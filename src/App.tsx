@@ -1,0 +1,372 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  Archive,
+  Bot,
+  CheckCircle2,
+  CircleDashed,
+  ClipboardCheck,
+  FileSearch,
+  Gauge,
+  GitBranch,
+  LayoutDashboard,
+  Lock,
+  Radar,
+  Route,
+  ShieldCheck,
+  Sparkles,
+  TerminalSquare
+} from "lucide-react";
+import { createDreamCommandClient, getConfiguredDataMode, loadDreamCommandDashboard } from "./api/client";
+import type {
+  AdapterState,
+  AttentionLevel,
+  Capability,
+  DreamCommandDashboardData,
+  DreamProject,
+  FreshnessState
+} from "./api/types";
+
+const client = createDreamCommandClient();
+
+function postureClass(posture: AttentionLevel | FreshnessState | AdapterState): string {
+  return `state state-${posture}`;
+}
+
+function frameIcon(frame: Capability["frame"]) {
+  if (frame === "Observe") return <Radar size={16} aria-hidden="true" />;
+  if (frame === "Assist") return <Sparkles size={16} aria-hidden="true" />;
+  return <Route size={16} aria-hidden="true" />;
+}
+
+function ProjectSelector({
+  projects,
+  selectedId,
+  onSelect
+}: {
+  projects: DreamProject[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <aside className="left-rail" aria-label="Dream Rooms">
+      <div className="brand-lockup">
+        <div className="brand-mark">DC</div>
+        <div>
+          <h1>Dream Command</h1>
+          <span>Operator shell</span>
+        </div>
+      </div>
+
+      <div className="rail-section">
+        <div className="section-label">Dream Rooms</div>
+        <div className="room-list">
+          {projects.map((project) => (
+            <button
+              className={`room-button ${project.id === selectedId ? "is-active" : ""}`}
+              key={project.id}
+              onClick={() => onSelect(project.id)}
+              type="button"
+            >
+              <span className="room-glyph">
+                <LayoutDashboard size={17} aria-hidden="true" />
+              </span>
+              <span className="room-copy">
+                <strong>{project.name}</strong>
+                <small>{project.room}</small>
+              </span>
+              <span className={postureClass(project.posture)} aria-label={project.posture} />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="rail-section compact">
+        <div className="section-label">Modes</div>
+        <div className="mode-stack">
+          <span className="mode-pill is-active">Observe</span>
+          <span className="mode-pill is-disabled">Assist</span>
+          <span className="mode-pill is-disabled">Operate</span>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function CommandSurface({
+  data,
+  selectedProject
+}: {
+  data: DreamCommandDashboardData;
+  selectedProject: DreamProject;
+}) {
+  const projectWorkOrders = data.workOrders.workOrders.filter(
+    (workOrder) => workOrder.projectId === selectedProject.id
+  );
+  const projectEvidence = data.evidence.evidence.filter((item) => item.projectId === selectedProject.id);
+
+  return (
+    <main className="command-surface">
+      <section className="hero-strip">
+        <div>
+          <span className="eyebrow">{data.status.authority.mode}</span>
+          <h2>{selectedProject.name}</h2>
+          <p>{selectedProject.summary}</p>
+        </div>
+        <div className="authority-chip">
+          <ShieldCheck size={18} aria-hidden="true" />
+          <span>{data.status.authority.canonicalSource}</span>
+        </div>
+      </section>
+
+      <section className="surface-grid">
+        <div className="panel wide">
+          <div className="panel-heading">
+            <div>
+              <span className="section-label">Command Surface</span>
+              <h3>{selectedProject.phase}</h3>
+            </div>
+            <span className={postureClass(selectedProject.posture)}>{selectedProject.posture}</span>
+          </div>
+          <div className="signal-grid">
+            {selectedProject.signals.map((signal) => (
+              <div className="signal-tile" key={signal}>
+                <CheckCircle2 size={17} aria-hidden="true" />
+                <span>{signal}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="panel">
+          <div className="panel-heading">
+            <span className="section-label">Telemetry</span>
+            <Gauge size={18} aria-hidden="true" />
+          </div>
+          <div className="freshness-list">
+            {data.freshness.freshness.map((signal) => (
+              <div className="freshness-row" key={signal.id}>
+                <div>
+                  <strong>{signal.label}</strong>
+                  <small>{signal.source}</small>
+                </div>
+                <span className={postureClass(signal.state)}>{signal.state}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <ContractAtlas data={data} />
+
+        <div className="panel">
+          <div className="panel-heading">
+            <span className="section-label">Room Queue</span>
+            <ClipboardCheck size={18} aria-hidden="true" />
+          </div>
+          {projectWorkOrders.length > 0 ? (
+            <div className="queue-list">
+              {projectWorkOrders.map((workOrder) => (
+                <div className="queue-row" key={workOrder.id}>
+                  <strong>{workOrder.title}</strong>
+                  <span>{workOrder.nextAction}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state">No room-specific work orders in fixture scope.</div>
+          )}
+        </div>
+
+        <div className="panel">
+          <div className="panel-heading">
+            <span className="section-label">Evidence</span>
+            <Archive size={18} aria-hidden="true" />
+          </div>
+          {projectEvidence.length > 0 ? (
+            <div className="evidence-list">
+              {projectEvidence.map((item) => (
+                <div className="evidence-row" key={item.id}>
+                  <FileSearch size={18} aria-hidden="true" />
+                  <div>
+                    <strong>{item.title}</strong>
+                    <small>{item.summary}</small>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state">Evidence lane reserved for normalized facade records.</div>
+          )}
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function ContractAtlas({ data }: { data: DreamCommandDashboardData }) {
+  return (
+    <div className="panel wide atlas-panel">
+      <div className="panel-heading">
+        <div>
+          <span className="section-label">Contract Atlas</span>
+          <h3>Authority projection map</h3>
+        </div>
+        <GitBranch size={18} aria-hidden="true" />
+      </div>
+      <div className="atlas-map">
+        {data.contractAtlas.nodes.map((node) => (
+          <div className={`atlas-node node-${node.state}`} key={node.id}>
+            <CircleDashed size={15} aria-hidden="true" />
+            <strong>{node.label}</strong>
+            <small>{node.kind}</small>
+          </div>
+        ))}
+      </div>
+      <div className="edge-strip">
+        {data.contractAtlas.edges.slice(0, 4).map((edge) => (
+          <span key={`${edge.from}-${edge.to}-${edge.label}`}>{edge.label}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function RightRail({ data }: { data: DreamCommandDashboardData }) {
+  return (
+    <aside className="right-rail" aria-label="Operational rail">
+      <section className="side-panel">
+        <div className="panel-heading">
+          <span className="section-label">Next Action</span>
+          <Activity size={18} aria-hidden="true" />
+        </div>
+        <strong>Review shell foundation</strong>
+        <p>Fixture contracts and read-only lanes are ready for operator review.</p>
+      </section>
+
+      <section className="side-panel">
+        <div className="panel-heading">
+          <span className="section-label">Capabilities</span>
+          <Bot size={18} aria-hidden="true" />
+        </div>
+        <div className="capability-list">
+          {data.capabilities.capabilities.map((capability) => (
+            <div className="capability-row" key={capability.id}>
+              {frameIcon(capability.frame)}
+              <div>
+                <strong>{capability.name}</strong>
+                <small>{capability.status}</small>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="side-panel">
+        <div className="panel-heading">
+          <span className="section-label">Adapter Status</span>
+          <TerminalSquare size={18} aria-hidden="true" />
+        </div>
+        <div className="adapter-list">
+          {data.adapters.map((adapter) => (
+            <div className="adapter-row" key={adapter.id}>
+              <div>
+                <strong>{adapter.name}</strong>
+                <small>{adapter.scope}</small>
+              </div>
+              <span className={postureClass(adapter.state)}>{adapter.state}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="side-panel">
+        <div className="panel-heading">
+          <span className="section-label">Approvals</span>
+          <Lock size={18} aria-hidden="true" />
+        </div>
+        <div className="approval-list">
+          {data.approvals.approvals.map((approval) => (
+            <div className="approval-row" key={approval.id}>
+              <strong>{approval.title}</strong>
+              <span>{approval.state}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+    </aside>
+  );
+}
+
+function CommandBar({ data }: { data: DreamCommandDashboardData }) {
+  return (
+    <footer className="command-bar">
+      <span>{data.status.operator.environmentName}</span>
+      <span>mode: {getConfiguredDataMode()}</span>
+      <span>generated: {new Date(data.status.generatedAt).toLocaleString()}</span>
+      <button type="button" disabled>
+        <TerminalSquare size={16} aria-hidden="true" />
+        Command disabled
+      </button>
+    </footer>
+  );
+}
+
+export function App() {
+  const [data, setData] = useState<DreamCommandDashboardData | null>(null);
+  const [selectedId, setSelectedId] = useState("dream-command");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    loadDreamCommandDashboard(client)
+      .then((dashboardData) => {
+        if (!active) return;
+        setData(dashboardData);
+        const defaultProject =
+          dashboardData.projects.projects.find((project) => project.id === "dream-command") ??
+          dashboardData.projects.projects[0];
+        setSelectedId(defaultProject.id);
+      })
+      .catch((caught: unknown) => {
+        if (!active) return;
+        setError(caught instanceof Error ? caught.message : "Unable to load Dream Command data.");
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const selectedProject = useMemo(() => {
+    if (!data) return null;
+    return data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0];
+  }, [data, selectedId]);
+
+  if (error) {
+    return (
+      <div className="boot-screen">
+        <strong>Dream Command could not load.</strong>
+        <span>{error}</span>
+      </div>
+    );
+  }
+
+  if (!data || !selectedProject) {
+    return (
+      <div className="boot-screen">
+        <Radar size={28} aria-hidden="true" />
+        <strong>Dream Command</strong>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <ProjectSelector projects={data.projects.projects} selectedId={selectedId} onSelect={setSelectedId} />
+      <CommandSurface data={data} selectedProject={selectedProject} />
+      <RightRail data={data} />
+      <CommandBar data={data} />
+    </div>
+  );
+}
