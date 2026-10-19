@@ -20,5 +20,6 @@ Each ADR records one decision: the context, what we chose, what we rejected and 
 | [0007](0007-layered-approval-gate.md) | Layered approval gate owned by Dream Command | accepted |
 | [0008](0008-deterministic-dag-scheduling.md) | Deterministic dependency-graph scheduling | accepted |
 | [0009](0009-agent-backends-on-open-protocols.md) | Agent backends on open stdio protocols behind one interface | accepted |
+| [0010](0010-conversations-operator-to-agents.md) | Conversations: owner to orchestrator with drill-down into agent work | proposed |
 
 Decided 2026-10-19. Source plan: Dream Studio docstore `workstreams/ide-direction/plan.md`.
