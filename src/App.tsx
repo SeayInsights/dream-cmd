@@ -17,7 +17,7 @@ import {
   Sparkles,
   TerminalSquare
 } from "lucide-react";
-import { createDreamCommandClient, getConfiguredDataMode, loadDreamCommandDashboard } from "./api/client";
+import { createDreamCommandClient, loadDreamCommandDashboard } from "./api/client";
 import type {
   AdapterState,
   AttentionLevel,
@@ -28,6 +28,7 @@ import type {
 } from "./api/types";
 import { pickDefaultProjectId } from "./api/defaultProject";
 import { nextActionFor } from "./api/nextAction";
+import { roomQueue } from "./api/roomQueue";
 import { AdapterList } from "./components/AdapterList";
 
 const client = createDreamCommandClient();
@@ -103,9 +104,7 @@ function CommandSurface({
   data: DreamCommandDashboardData;
   selectedProject: DreamProject;
 }) {
-  const projectWorkOrders = data.workOrders.workOrders.filter(
-    (workOrder) => workOrder.projectId === selectedProject.id
-  );
+  const queue = roomQueue(data.workOrders.workOrders, selectedProject.id);
   const projectEvidence = data.evidence.evidence.filter((item) => item.projectId === selectedProject.id);
 
   return (
@@ -179,14 +178,15 @@ function CommandSurface({
             <span className="section-label">Room Queue</span>
             <ClipboardCheck size={18} aria-hidden="true" />
           </div>
-          {projectWorkOrders.length > 0 ? (
+          {queue.items.length > 0 ? (
             <div className="queue-list">
-              {projectWorkOrders.map((workOrder) => (
+              {queue.items.map((workOrder) => (
                 <div className="queue-row" key={workOrder.id}>
                   <strong>{workOrder.title}</strong>
                   <span>{workOrder.nextAction}</span>
                 </div>
               ))}
+              {queue.hidden > 0 && <div className="empty-state">+{queue.hidden} more open work orders not shown.</div>}
             </div>
           ) : (
             <div className="empty-state">No open work orders for this room.</div>
@@ -211,7 +211,7 @@ function CommandSurface({
               ))}
             </div>
           ) : (
-            <div className="empty-state">Evidence lane reserved for normalized facade records.</div>
+            <div className="empty-state">No handoffs recorded for this project.</div>
           )}
         </div>
       </section>
@@ -314,7 +314,7 @@ function CommandBar({ data }: { data: DreamCommandDashboardData }) {
   return (
     <footer className="command-bar">
       <span>{data.status.operator.environmentName}</span>
-      <span>mode: {getConfiguredDataMode()}</span>
+      <span>mode: {data.status.operator.dataMode}</span>
       <span>generated: {new Date(data.status.generatedAt).toLocaleString()}</span>
       <button type="button" disabled>
         <TerminalSquare size={16} aria-hidden="true" />

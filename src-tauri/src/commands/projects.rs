@@ -139,14 +139,15 @@ pub fn list_work_orders(db: &Connection) -> Result<WorkOrdersResponse, String> {
         .query_map([], |row| {
             let status: String = row.get(5)?;
             let block_reason: Option<String> = row.get(6)?;
+            let id: String = row.get(0)?;
             Ok(WorkOrder {
-                id: row.get(0)?,
+                id: id.clone(),
                 title: row.get(1)?,
                 project_id: row.get(2)?,
                 milestone_id: row.get(3)?,
                 work_order_type: row.get(4)?,
                 state: map_wo_state(&status),
-                next_action: next_action_for(&status, block_reason.as_deref()),
+                next_action: next_action_for(&status, block_reason.as_deref(), &id),
                 updated_at: row.get(7)?,
             })
         })
@@ -205,13 +206,13 @@ fn map_wo_state(status: &str) -> String {
     .to_string()
 }
 
-fn next_action_for(status: &str, block_reason: Option<&str>) -> String {
+fn next_action_for(status: &str, block_reason: Option<&str>, id: &str) -> String {
     match status {
         "blocked" => match block_reason {
             Some(reason) => format!("Resolve: {reason}"),
             None => "Resolve the block".to_string(),
         },
-        "created" => "Run ds work-order start <id>".to_string(),
+        "created" => format!("Run ds work-order start {id}"),
         "in_progress" => "Continue work order execution".to_string(),
         "in_review" => "Wait for the review lanes".to_string(),
         "pushed" => "Wait for CI on the pushed work".to_string(),

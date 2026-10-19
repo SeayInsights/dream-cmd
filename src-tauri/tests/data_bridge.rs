@@ -84,6 +84,8 @@ fn work_orders_map_real_statuses_and_hide_retired_ones() {
 
     let state = |id: &str| response.work_orders.iter().find(|w| w.id == id).map(|w| w.state.clone());
     assert_eq!(state("w1").as_deref(), Some("draft"));
+    let next = |id: &str| response.work_orders.iter().find(|w| w.id == id).map(|w| w.next_action.clone());
+    assert_eq!(next("w1").as_deref(), Some("Run ds work-order start w1"), "the command names the work order");
     assert_eq!(state("w2").as_deref(), Some("approved_placeholder"));
     assert_eq!(state("w3").as_deref(), Some("blocked"));
     assert_eq!(state("w4"), None, "cancelled work orders are hidden");
@@ -208,8 +210,24 @@ fn adapter_state_is_unknown_until_it_can_be_detected() {
 
 #[test]
 fn the_bridge_waits_for_a_busy_database() {
+    use std::time::{Duration, Instant};
+    // Rollback-journal mode: a writer holding an EXCLUSIVE lock makes readers get SQLITE_BUSY
+    // unless they wait. Dream Studio writes this database while the app reads it.
     let path = temp_db("busy");
+    let writer = Connection::open(&path).expect("writer");
+    writer.execute_batch("BEGIN EXCLUSIVE;").expect("take the write lock");
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        writer.execute_batch("COMMIT;").expect("release the lock");
+    });
+
+    let started = Instant::now();
     let conn = open_db_at(&path).expect("open");
-    let waited_ms: i64 = conn.query_row("PRAGMA busy_timeout", [], |r| r.get(0)).expect("pragma");
-    assert!(waited_ms >= 3000, "a writer holding the lock must not fail reads immediately: {waited_ms} ms");
+    let value: i64 = conn
+        .query_row("SELECT x FROM t", [], |r| r.get(0))
+        .expect("the read must wait for the lock instead of failing with SQLITE_BUSY");
+
+    assert_eq!(value, 1);
+    assert!(started.elapsed() >= Duration::from_millis(300), "it should have waited for the writer");
+    release.join().expect("writer thread");
 }

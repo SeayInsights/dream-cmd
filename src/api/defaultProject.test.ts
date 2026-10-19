@@ -22,6 +22,12 @@ describe("pickDefaultProjectId", () => {
     expect(pickDefaultProjectId([project("other"), project("dream-command")])).toBe("dream-command");
   });
 
+  it("prefers the active project over a merely most-recent one when there is no dream-command id", () => {
+    const paused = { ...project("a"), phase: "paused" };
+    const active = { ...project("b"), phase: "active" };
+    expect(pickDefaultProjectId([paused, active])).toBe("b");
+  });
+
   it("falls back to the first project", () => {
     expect(pickDefaultProjectId([project("a"), project("b")])).toBe("a");
   });
