@@ -1,0 +1,24 @@
+# Architecture Decision Records
+
+Each ADR records one decision: the context, what we chose, what we rejected and why, and the consequences.
+
+**Rules**
+- One file per decision, numbered `NNNN-short-name.md`.
+- Status is `proposed`, `accepted`, or `superseded by NNNN`.
+- An accepted ADR is not edited. To change a decision, write a new ADR that supersedes it and update only the old one's status line.
+- Work orders cite the ADRs they rely on by number in their description.
+- Evidence notes say how strong the sources are. Most research here is secondhand (blogs, READMEs, forum posts); our own measurements outrank it.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](0001-standalone-and-owned.md) | Standalone and owned; no Fulcrum bridge | accepted |
+| [0002](0002-tauri-rust-shell.md) | Tauri 2 + Rust shell with a webview UI | accepted |
+| [0003](0003-editor-codemirror-vs-monaco.md) | Editor: CodeMirror 6 vs Monaco, decided by benchmark | proposed |
+| [0004](0004-worktree-per-task-and-merge-rules.md) | Worktree per task, with serialized merges | accepted |
+| [0005](0005-session-supervisor-core-ui-split.md) | Session supervisor as a module with a message boundary | accepted |
+| [0006](0006-own-pty-and-event-log.md) | Own the PTYs; persist sessions as an event log | accepted |
+| [0007](0007-layered-approval-gate.md) | Layered approval gate owned by Dream Command | accepted |
+| [0008](0008-deterministic-dag-scheduling.md) | Deterministic dependency-graph scheduling | accepted |
+| [0009](0009-agent-backends-on-open-protocols.md) | Agent backends on open stdio protocols behind one interface | accepted |
+
+Decided 2026-10-19. Source plan: Dream Studio docstore `workstreams/ide-direction/plan.md`.
