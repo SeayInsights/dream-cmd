@@ -1,4 +1,4 @@
-export type DataMode = "fixture" | "api";
+export type DataMode = "fixture" | "api" | "tauri";
 
 export type FreshnessState = "fresh" | "watch" | "stale" | "unknown";
 

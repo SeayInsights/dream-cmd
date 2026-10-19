@@ -1,4 +1,4 @@
-mod commands;
+pub mod commands;
 
 use commands::intelligence::{get_capabilities, get_contract_atlas, get_evidence, get_freshness};
 use commands::projects::{get_approvals, get_projects, get_work_orders};

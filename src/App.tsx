@@ -26,6 +26,7 @@ import type {
   DreamProject,
   FreshnessState
 } from "./api/types";
+import { AdapterList } from "./components/AdapterList";
 
 const client = createDreamCommandClient();
 
@@ -266,17 +267,7 @@ function RightRail({ data }: { data: DreamCommandDashboardData }) {
           <span className="section-label">Adapter Status</span>
           <TerminalSquare size={18} aria-hidden="true" />
         </div>
-        <div className="adapter-list">
-          {data.adapters.map((adapter) => (
-            <div className="adapter-row" key={adapter.id}>
-              <div>
-                <strong>{adapter.name}</strong>
-                <small>{adapter.scope}</small>
-              </div>
-              <span className={postureClass(adapter.state)}>{adapter.state}</span>
-            </div>
-          ))}
-        </div>
+        <AdapterList adapters={data.adapters} />
       </section>
 
       <section className="side-panel">
