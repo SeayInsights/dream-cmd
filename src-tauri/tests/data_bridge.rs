@@ -3,6 +3,8 @@
 // `open_db_at(&Path)` in commands::db and `commands` exported from the lib.
 
 use dream_command_lib::commands::db::open_db_at;
+use dream_command_lib::commands::intelligence::freshness_state_at;
+use dream_command_lib::commands::projects::{list_approvals, list_projects, list_work_orders};
 use rusqlite::Connection;
 use std::path::PathBuf;
 
@@ -34,4 +36,83 @@ fn missing_database_is_a_clear_error() {
 
     let err = open_db_at(&path).expect_err("missing db must be an error");
     assert!(err.contains("not found"), "error should say the database was not found: {err}");
+}
+
+// The real Dream Studio schema (columns trimmed to what the bridge reads). The queries
+// previously targeted ds_projects / ds_work_orders / ds_milestones, which do not exist.
+fn real_schema_db(name: &str) -> Connection {
+    let path = std::env::temp_dir().join(format!("dream-command-{}-{}.db", name, std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let conn = Connection::open(&path).expect("create temp db");
+    conn.execute_batch(
+        "CREATE TABLE business_projects (project_id TEXT, name TEXT, description TEXT, status TEXT, updated_at TEXT);
+         CREATE TABLE business_milestones (milestone_id TEXT, project_id TEXT, title TEXT, status TEXT, created_at TEXT, order_index INTEGER);
+         CREATE TABLE business_work_orders (work_order_id TEXT, project_id TEXT, milestone_id TEXT, title TEXT, status TEXT,
+                                            work_order_type TEXT, block_reason TEXT, updated_at TEXT);
+         INSERT INTO business_projects VALUES ('p1','Alpha','Alpha project','active','2026-10-19 10:00:00');
+         INSERT INTO business_projects VALUES ('p2','Gone','','deleted','2026-10-01 10:00:00');
+         INSERT INTO business_milestones VALUES ('m1','p1','Done milestone','complete','2026-09-01',0);
+         INSERT INTO business_milestones VALUES ('m2','p1','Current milestone','pending','2026-09-02',1);
+         INSERT INTO business_work_orders VALUES ('w1','p1','m2','Open one','created','infrastructure',NULL,'2026-10-19 09:00:00');
+         INSERT INTO business_work_orders VALUES ('w2','p1','m2','Finished','closed','infrastructure',NULL,'2026-10-18 09:00:00');
+         INSERT INTO business_work_orders VALUES ('w3','p1','m2','Stuck','blocked','infrastructure','waiting on review','2026-10-17 09:00:00');
+         INSERT INTO business_work_orders VALUES ('w4','p1','m2','Dropped','cancelled','infrastructure',NULL,'2026-10-16 09:00:00');
+         INSERT INTO business_work_orders VALUES ('w5','p1','m2','Removed','deleted','infrastructure',NULL,'2026-10-15 09:00:00');",
+    )
+    .expect("seed real schema");
+    conn
+}
+
+#[test]
+fn projects_come_from_business_tables_and_skip_deleted() {
+    let conn = real_schema_db("projects");
+    let response = list_projects(&conn).expect("projects");
+
+    assert_eq!(response.projects.len(), 1, "deleted projects are not listed");
+    let alpha = &response.projects[0];
+    assert_eq!(alpha.name, "Alpha");
+    assert_eq!(alpha.room, "Current milestone", "room is the first milestone not complete or deleted");
+    assert_eq!(alpha.phase, "active");
+    assert!(alpha.signals.iter().any(|s| s.contains("2 open work orders")), "created and blocked count as open: {:?}", alpha.signals);
+}
+
+#[test]
+fn work_orders_map_real_statuses_and_hide_retired_ones() {
+    let conn = real_schema_db("workorders");
+    let response = list_work_orders(&conn).expect("work orders");
+
+    let state = |id: &str| response.work_orders.iter().find(|w| w.id == id).map(|w| w.state.clone());
+    assert_eq!(state("w1").as_deref(), Some("draft"));
+    assert_eq!(state("w2").as_deref(), Some("approved_placeholder"));
+    assert_eq!(state("w3").as_deref(), Some("blocked"));
+    assert_eq!(state("w4"), None, "cancelled work orders are hidden");
+    assert_eq!(state("w5"), None, "deleted work orders are hidden");
+}
+
+#[test]
+fn approvals_are_the_blocked_work_orders_with_their_reason() {
+    let conn = real_schema_db("approvals");
+    let response = list_approvals(&conn).expect("approvals");
+
+    assert_eq!(response.approvals.len(), 1);
+    assert_eq!(response.approvals[0].work_order_id, "w3");
+    assert_eq!(response.approvals[0].note, "waiting on review");
+}
+
+#[test]
+fn a_missing_table_is_an_error_not_an_empty_list() {
+    let path = temp_db("empty-schema"); // has only table t
+    let conn = open_db_at(&path).expect("open");
+    assert!(list_projects(&conn).is_err(), "a schema mismatch must surface, not look like no projects");
+}
+
+#[test]
+fn freshness_is_computed_from_the_timestamp_age() {
+    let now = 1_792_411_200; // 2026-10-19T12:00:00Z
+    assert_eq!(freshness_state_at("2026-10-19 11:00:00", now), "fresh");
+    assert_eq!(freshness_state_at("2026-10-12T12:00:00+00:00", now), "fresh", "exactly 7 days is still fresh");
+    assert_eq!(freshness_state_at("2026-10-05 00:00:00", now), "watch");
+    assert_eq!(freshness_state_at("2026-05-27 03:17:30", now), "stale");
+    assert_eq!(freshness_state_at("", now), "unknown");
+    assert_eq!(freshness_state_at("not a date", now), "unknown");
 }

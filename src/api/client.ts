@@ -1,7 +1,7 @@
 import { ApiDreamCommandClient } from "./ApiDreamCommandClient";
 import { FixtureDreamCommandClient } from "./FixtureDreamCommandClient";
 import { TauriDreamCommandClient } from "./TauriDreamCommandClient";
-import type { DataMode, DreamCommandClient, DreamCommandDashboardData } from "./types";
+import type { DashboardRouteError, DataMode, DreamCommandClient, DreamCommandDashboardData } from "./types";
 
 function isRunningInTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -29,40 +29,60 @@ export function createDreamCommandClient(mode: DataMode = getConfiguredDataMode(
   return new FixtureDreamCommandClient();
 }
 
+function errorMessage(reason: unknown): string {
+  return reason instanceof Error ? reason.message : String(reason);
+}
+
+// The status route is required: nothing can render without it, so its failure rejects.
+// Every other route degrades to an empty value plus an entry in `errors`, so one bad
+// query (for example a missing table) cannot blank the whole dashboard.
 export async function loadDreamCommandDashboard(
   client: DreamCommandClient
 ): Promise<DreamCommandDashboardData> {
-  const [
-    status,
-    projects,
-    capabilities,
-    freshness,
-    workOrders,
-    approvals,
-    evidence,
-    contractAtlas,
-    adapters
-  ] = await Promise.all([
-    client.getStatus(),
-    client.getProjects(),
-    client.getCapabilities(),
-    client.getIntelligenceFreshness(),
-    client.getWorkOrders(),
-    client.getApprovals(),
-    client.getEvidence(),
-    client.getContractAtlas(),
-    client.getAdapterStatuses()
-  ]);
+  const [status, projects, capabilities, freshness, workOrders, approvals, evidence, contractAtlas, adapters] =
+    await Promise.allSettled([
+      client.getStatus(),
+      client.getProjects(),
+      client.getCapabilities(),
+      client.getIntelligenceFreshness(),
+      client.getWorkOrders(),
+      client.getApprovals(),
+      client.getEvidence(),
+      client.getContractAtlas(),
+      client.getAdapterStatuses()
+    ]);
+
+  if (status.status === "rejected") {
+    throw status.reason instanceof Error ? status.reason : new Error(errorMessage(status.reason));
+  }
+
+  const errors: DashboardRouteError[] = [];
+  function settle<T>(route: string, result: PromiseSettledResult<T>, empty: T): T {
+    if (result.status === "fulfilled") return result.value;
+    errors.push({ route, message: errorMessage(result.reason) });
+    return empty;
+  }
 
   return {
-    status,
-    projects,
-    capabilities,
-    freshness,
-    workOrders,
-    approvals,
-    evidence,
-    contractAtlas,
-    adapters
+    status: status.value,
+    projects: settle("projects", projects, { route: "/api/dream-command/projects", projects: [] }),
+    capabilities: settle("capabilities", capabilities, {
+      route: "/api/dream-command/capabilities",
+      capabilities: []
+    }),
+    freshness: settle("freshness", freshness, {
+      route: "/api/dream-command/intelligence-freshness",
+      freshness: []
+    }),
+    workOrders: settle("work-orders", workOrders, { route: "/api/dream-command/work-orders", workOrders: [] }),
+    approvals: settle("approvals", approvals, { route: "/api/dream-command/approvals", approvals: [] }),
+    evidence: settle("evidence", evidence, { route: "/api/dream-command/evidence", evidence: [] }),
+    contractAtlas: settle("contract-atlas", contractAtlas, {
+      route: "/api/dream-command/contract-atlas",
+      nodes: [],
+      edges: []
+    }),
+    adapters: settle("adapters", adapters, []),
+    errors
   };
 }

@@ -108,6 +108,19 @@ function CommandSurface({
 
   return (
     <main className="command-surface">
+      {data.errors.length > 0 && (
+        <section className="load-errors" role="alert">
+          <strong>Some Dream Studio data could not be loaded</strong>
+          <ul>
+            {data.errors.map((routeError) => (
+              <li key={routeError.route}>
+                <code>{routeError.route}</code>: {routeError.message}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="hero-strip">
         <div>
           <span className="eyebrow">{data.status.authority.mode}</span>

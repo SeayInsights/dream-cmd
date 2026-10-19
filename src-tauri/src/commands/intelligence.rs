@@ -108,75 +108,43 @@ pub fn get_capabilities() -> Result<CapabilitiesResponse, String> {
 
 #[tauri::command]
 pub fn get_freshness() -> Result<FreshnessResponse, String> {
-    let db = open_db()?;
+    list_freshness(&open_db()?, now_epoch_secs())
+}
+
+/// Freshness signals from sources that exist in Dream Studio today: the latest session
+/// handoff (aged from its timestamp) and the size of the gotcha registry.
+pub fn list_freshness(db: &rusqlite::Connection, now_epoch: i64) -> Result<FreshnessResponse, String> {
     let mut signals: Vec<FreshnessSignal> = Vec::new();
 
-    // Last session handoff
-    if let Ok(mut stmt) = db.prepare(
-        "SELECT id, project_id, created_at FROM raw_handoffs ORDER BY created_at DESC LIMIT 1",
-    ) {
-        if let Ok(mut rows) = stmt.query([]) {
-            if let Ok(Some(row)) = rows.next() {
-                let created_at: String = row.get::<_, Option<String>>(2).unwrap_or(None).unwrap_or_default();
-                signals.push(FreshnessSignal {
-                    id: "last-handoff".to_string(),
-                    label: "Last session handoff".to_string(),
-                    state: freshness_state(&created_at),
-                    age: created_at,
-                    source: "raw_handoffs".to_string(),
-                });
-            }
-        }
-    }
-
-    // Last hook execution
-    if let Ok(mut stmt) = db.prepare(
-        "SELECT hook_exec_id, hook_name, completed_at FROM hook_executions ORDER BY completed_at DESC LIMIT 1",
-    ) {
-        if let Ok(mut rows) = stmt.query([]) {
-            if let Ok(Some(row)) = rows.next() {
-                let hook_name: String = row.get::<_, Option<String>>(1).unwrap_or(None).unwrap_or_default();
-                let completed_at: String = row.get::<_, Option<String>>(2).unwrap_or(None).unwrap_or_default();
-                signals.push(FreshnessSignal {
-                    id: "last-hook".to_string(),
-                    label: format!("Last hook: {hook_name}"),
-                    state: freshness_state(&completed_at),
-                    age: completed_at,
-                    source: "hook_executions".to_string(),
-                });
-            }
-        }
-    }
-
-    // Gotcha count
-    if let Ok(count) = db.query_row(
-        "SELECT COUNT(*) FROM reg_gotchas",
-        [],
-        |row| row.get::<_, i64>(0),
-    ) {
+    let last_handoff: Option<String> = db
+        .query_row("SELECT created_at FROM raw_handoffs ORDER BY created_at DESC LIMIT 1", [], |row| {
+            row.get::<_, Option<String>>(0)
+        })
+        .or_else(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            other => Err(other),
+        })
+        .map_err(|e| e.to_string())?;
+    if let Some(created_at) = last_handoff {
         signals.push(FreshnessSignal {
-            id: "gotcha-count".to_string(),
-            label: format!("{count} gotchas in memory"),
-            state: if count > 0 { "fresh" } else { "unknown" }.to_string(),
-            age: String::new(),
-            source: "reg_gotchas".to_string(),
+            id: "last-handoff".to_string(),
+            label: "Last session handoff".to_string(),
+            state: freshness_state_at(&created_at, now_epoch),
+            age: created_at,
+            source: "raw_handoffs".to_string(),
         });
     }
 
-    // Skill count
-    if let Ok(count) = db.query_row(
-        "SELECT COUNT(*) FROM reg_skills",
-        [],
-        |row| row.get::<_, i64>(0),
-    ) {
-        signals.push(FreshnessSignal {
-            id: "skill-count".to_string(),
-            label: format!("{count} skills registered"),
-            state: if count > 0 { "fresh" } else { "stale" }.to_string(),
-            age: String::new(),
-            source: "reg_skills".to_string(),
-        });
-    }
+    let gotchas: i64 = db
+        .query_row("SELECT COUNT(*) FROM reg_gotchas", [], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    signals.push(FreshnessSignal {
+        id: "gotcha-count".to_string(),
+        label: format!("{gotchas} gotchas in memory"),
+        state: if gotchas > 0 { "fresh" } else { "unknown" }.to_string(),
+        age: String::new(),
+        source: "reg_gotchas".to_string(),
+    });
 
     Ok(FreshnessResponse {
         route: "/api/dream-command/intelligence-freshness".to_string(),
@@ -186,20 +154,25 @@ pub fn get_freshness() -> Result<FreshnessResponse, String> {
 
 #[tauri::command]
 pub fn get_evidence() -> Result<EvidenceResponse, String> {
-    let db = open_db()?;
+    list_evidence(&open_db()?)
+}
 
-    let mut evidence: Vec<EvidenceItem> = Vec::new();
+/// Recent session handoffs. Dream Studio has no audit_runs table, so handoffs are the only
+/// evidence source until a real one exists.
+pub fn list_evidence(db: &rusqlite::Connection) -> Result<EvidenceResponse, String> {
+    let mut stmt = db
+        .prepare(
+            "SELECT CAST(id AS TEXT), project_id, topic, next_action, created_at
+             FROM raw_handoffs
+             ORDER BY created_at DESC
+             LIMIT 10",
+        )
+        .map_err(|e| e.to_string())?;
 
-    // Recent handoffs as evidence
-    if let Ok(mut stmt) = db.prepare(
-        "SELECT id, project_id, topic, next_action, created_at
-         FROM raw_handoffs
-         ORDER BY created_at DESC
-         LIMIT 10",
-    ) {
-        if let Ok(rows) = stmt.query_map([], |row| {
+    let evidence = stmt
+        .query_map([], |row| {
             Ok(EvidenceItem {
-                id: row.get::<_, i64>(0).map(|i| i.to_string())?,
+                id: row.get(0)?,
                 project_id: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
                 title: row.get::<_, Option<String>>(2)?.unwrap_or_else(|| "Session handoff".to_string()),
                 kind: "handoff".to_string(),
@@ -207,32 +180,10 @@ pub fn get_evidence() -> Result<EvidenceResponse, String> {
                 summary: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
                 captured_at: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
             })
-        }) {
-            evidence.extend(rows.filter_map(|r| r.ok()));
-        }
-    }
-
-    // Recent audit runs as evidence
-    if let Ok(mut stmt) = db.prepare(
-        "SELECT audit_id, target_id, audit_type, summary, completed_at
-         FROM audit_runs
-         ORDER BY completed_at DESC
-         LIMIT 5",
-    ) {
-        if let Ok(rows) = stmt.query_map([], |row| {
-            Ok(EvidenceItem {
-                id: row.get::<_, String>(0)?,
-                project_id: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                title: format!("Audit: {}", row.get::<_, Option<String>>(2)?.unwrap_or_default()),
-                kind: "report".to_string(),
-                status: "available".to_string(),
-                summary: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                captured_at: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
-            })
-        }) {
-            evidence.extend(rows.filter_map(|r| r.ok()));
-        }
-    }
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
 
     Ok(EvidenceResponse {
         route: "/api/dream-command/evidence".to_string(),
@@ -268,30 +219,26 @@ pub fn get_contract_atlas() -> Result<ContractAtlasResponse, String> {
     });
 
     // Adapters as adapter nodes
-    if let Ok(mut stmt) = db.prepare(
-        "SELECT adapter_id, adapter_name, adapter_type FROM adapter_authority_profiles ORDER BY adapter_name",
-    ) {
-        if let Ok(rows) = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        }) {
-            for row in rows.filter_map(|r| r.ok()) {
-                nodes.push(ContractAtlasNode {
-                    id: row.0.clone(),
-                    label: row.1,
-                    kind: "adapter".to_string(),
-                    state: "projected".to_string(),
-                });
-                edges.push(ContractAtlasEdge {
-                    from: "dream-studio".to_string(),
-                    to: row.0,
-                    label: "manages".to_string(),
-                });
-            }
-        }
+    let mut stmt = db
+        .prepare("SELECT adapter_id, adapter_name FROM adapter_authority_profiles ORDER BY adapter_name")
+        .map_err(|e| e.to_string())?;
+    let adapters = stmt
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    for (id, name) in adapters {
+        nodes.push(ContractAtlasNode {
+            id: id.clone(),
+            label: name,
+            kind: "adapter".to_string(),
+            state: "projected".to_string(),
+        });
+        edges.push(ContractAtlasEdge {
+            from: "dream-studio".to_string(),
+            to: id,
+            label: "manages".to_string(),
+        });
     }
 
     Ok(ContractAtlasResponse {
@@ -310,11 +257,54 @@ fn frame_for_pack(pack: &str) -> String {
     .to_string()
 }
 
-fn freshness_state(timestamp: &str) -> String {
-    if timestamp.is_empty() {
+fn now_epoch_secs() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Freshness from a timestamp's age: fresh within 7 days, watch within 30, stale beyond.
+/// Accepts "YYYY-MM-DD HH:MM:SS" or ISO "YYYY-MM-DDTHH:MM:SS", optionally with fractional
+/// seconds or an offset; the time is read as UTC and any offset is ignored.
+pub fn freshness_state_at(timestamp: &str, now_epoch: i64) -> String {
+    let Some(then) = parse_epoch_secs(timestamp) else {
         return "unknown".to_string();
+    };
+    let age_days = (now_epoch - then) as f64 / 86_400.0;
+    if age_days <= 7.0 {
+        "fresh"
+    } else if age_days <= 30.0 {
+        "watch"
+    } else {
+        "stale"
     }
-    // Simple heuristic: if timestamp contains today's date prefix it's fresh
-    // Full date parsing would require chrono — keeping it lightweight for now
-    "fresh".to_string()
+    .to_string()
+}
+
+fn parse_epoch_secs(timestamp: &str) -> Option<i64> {
+    let t = timestamp.trim();
+    if t.len() < 19 || !t.is_char_boundary(19) {
+        return None;
+    }
+    let head = &t[..19];
+    let b = head.as_bytes();
+    if b[4] != b'-' || b[7] != b'-' || !(b[10] == b' ' || b[10] == b'T') || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let num = |a: usize, z: usize| head[a..z].parse::<i64>().ok();
+    let (y, m, d, hh, mm, ss) = (num(0, 4)?, num(5, 7)?, num(8, 10)?, num(11, 13)?, num(14, 16)?, num(17, 19)?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || hh > 23 || mm > 59 || ss > 60 {
+        return None;
+    }
+    // Days from civil date (Howard Hinnant's algorithm).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 86_400 + hh * 3_600 + mm * 60 + ss)
 }

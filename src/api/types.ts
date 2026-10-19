@@ -139,6 +139,11 @@ export interface AdapterStatus {
   note: string;
 }
 
+export interface DashboardRouteError {
+  route: string;
+  message: string;
+}
+
 export interface DreamCommandDashboardData {
   status: DreamCommandStatusResponse;
   projects: DreamCommandProjectsResponse;
@@ -149,6 +154,7 @@ export interface DreamCommandDashboardData {
   evidence: DreamCommandEvidenceResponse;
   contractAtlas: DreamCommandContractAtlasResponse;
   adapters: AdapterStatus[];
+  errors: DashboardRouteError[];
 }
 
 export interface DreamCommandClient {

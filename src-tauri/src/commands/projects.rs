@@ -1,4 +1,5 @@
 use serde::Serialize;
+use rusqlite::Connection;
 use super::db::open_db;
 
 #[derive(Serialize)]
@@ -53,40 +54,56 @@ pub struct ApprovalsResponse {
     pub approvals: Vec<Approval>,
 }
 
+// Dream Studio statuses that count as open work. Terminal states (closed, cancelled,
+// deleted) are not open; cancelled and deleted records are also hidden from listings.
+const OPEN_STATUSES: &str = "'created','in_progress','blocked','in_review','pushed','ci_issues'";
+
 #[tauri::command]
 pub fn get_projects() -> Result<ProjectsResponse, String> {
-    let db = open_db()?;
+    list_projects(&open_db()?)
+}
 
-    let mut stmt = db
-        .prepare(
-            "SELECT p.project_id, p.name, p.description, p.status, p.updated_at,
-                    (SELECT title FROM ds_milestones WHERE project_id = p.project_id AND status != 'complete' ORDER BY created_at LIMIT 1) as active_milestone,
-                    (SELECT COUNT(*) FROM ds_work_orders WHERE project_id = p.project_id AND status = 'open') as open_wo_count
-             FROM ds_projects p
-             ORDER BY p.updated_at DESC",
-        )
-        .map_err(|e| e.to_string())?;
+#[tauri::command]
+pub fn get_work_orders() -> Result<WorkOrdersResponse, String> {
+    list_work_orders(&open_db()?)
+}
+
+#[tauri::command]
+pub fn get_approvals() -> Result<ApprovalsResponse, String> {
+    list_approvals(&open_db()?)
+}
+
+pub fn list_projects(db: &Connection) -> Result<ProjectsResponse, String> {
+    let sql = format!(
+        "SELECT p.project_id, p.name, p.description, p.status, p.updated_at,
+                (SELECT m.title FROM business_milestones m
+                  WHERE m.project_id = p.project_id AND m.status NOT IN ('complete','deleted')
+                  ORDER BY m.order_index, m.created_at LIMIT 1),
+                (SELECT COUNT(*) FROM business_work_orders w
+                  WHERE w.project_id = p.project_id AND w.status IN ({OPEN_STATUSES}))
+         FROM business_projects p
+         WHERE p.status != 'deleted'
+         ORDER BY p.updated_at DESC"
+    );
+    let mut stmt = db.prepare(&sql).map_err(|e| e.to_string())?;
 
     let projects = stmt
         .query_map([], |row| {
-            let open_wos: i64 = row.get(6).unwrap_or(0);
-            let posture = if open_wos == 0 { "nominal" } else { "watch" }.to_string();
-            let active_milestone: String = row.get::<_, Option<String>>(5)?.unwrap_or_default();
-            let status: String = row.get(3)?;
+            let open_wos: i64 = row.get(6)?;
             Ok(DreamProject {
                 id: row.get(0)?,
                 name: row.get(1)?,
-                room: active_milestone,
-                phase: status,
-                posture,
+                room: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                phase: row.get(3)?,
+                posture: if open_wos == 0 { "nominal" } else { "watch" }.to_string(),
                 summary: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
                 signals: vec![format!("{open_wos} open work orders")],
                 updated_at: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
             })
         })
         .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
-        .collect();
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
 
     Ok(ProjectsResponse {
         route: "/api/dream-command/projects".to_string(),
@@ -94,15 +111,13 @@ pub fn get_projects() -> Result<ProjectsResponse, String> {
     })
 }
 
-#[tauri::command]
-pub fn get_work_orders() -> Result<WorkOrdersResponse, String> {
-    let db = open_db()?;
-
+pub fn list_work_orders(db: &Connection) -> Result<WorkOrdersResponse, String> {
     let mut stmt = db
         .prepare(
             "SELECT work_order_id, title, project_id, milestone_id,
                     work_order_type, status, block_reason, updated_at
-             FROM ds_work_orders
+             FROM business_work_orders
+             WHERE status NOT IN ('cancelled','deleted')
              ORDER BY updated_at DESC
              LIMIT 50",
         )
@@ -112,22 +127,20 @@ pub fn get_work_orders() -> Result<WorkOrdersResponse, String> {
         .query_map([], |row| {
             let status: String = row.get(5)?;
             let block_reason: Option<String> = row.get(6)?;
-            let state = map_wo_state(&status, block_reason.as_deref());
-            let next_action = next_action_for(&status, block_reason.as_deref());
             Ok(WorkOrder {
                 id: row.get(0)?,
                 title: row.get(1)?,
                 project_id: row.get(2)?,
                 milestone_id: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
                 work_order_type: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
-                state,
-                next_action,
+                state: map_wo_state(&status),
+                next_action: next_action_for(&status, block_reason.as_deref()),
                 updated_at: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
             })
         })
         .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
-        .collect();
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
 
     Ok(WorkOrdersResponse {
         route: "/api/dream-command/work-orders".to_string(),
@@ -135,16 +148,14 @@ pub fn get_work_orders() -> Result<WorkOrdersResponse, String> {
     })
 }
 
-#[tauri::command]
-pub fn get_approvals() -> Result<ApprovalsResponse, String> {
-    let db = open_db()?;
-
-    // Blocked work orders surface as approvals needing operator attention
+/// Blocked work orders are the items waiting on an operator decision. Dream Studio has no
+/// risk rating for them, so `risk` is reported as "medium" until it has a source.
+pub fn list_approvals(db: &Connection) -> Result<ApprovalsResponse, String> {
     let mut stmt = db
         .prepare(
-            "SELECT work_order_id, title, project_id, block_reason, updated_at
-             FROM ds_work_orders
-             WHERE status = 'blocked' OR block_reason IS NOT NULL
+            "SELECT work_order_id, title, block_reason
+             FROM business_work_orders
+             WHERE status = 'blocked'
              ORDER BY updated_at DESC
              LIMIT 20",
         )
@@ -152,19 +163,19 @@ pub fn get_approvals() -> Result<ApprovalsResponse, String> {
 
     let approvals = stmt
         .query_map([], |row| {
-            let block_reason: Option<String> = row.get(3)?;
+            let block_reason: Option<String> = row.get(2)?;
             Ok(Approval {
                 id: row.get::<_, String>(0)?,
                 work_order_id: row.get(0)?,
                 title: row.get(1)?,
                 state: "pending".to_string(),
                 risk: "medium".to_string(),
-                note: block_reason.unwrap_or_else(|| "Blocked — operator review required".to_string()),
+                note: block_reason.unwrap_or_else(|| "Blocked, operator review required".to_string()),
             })
         })
         .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
-        .collect();
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
 
     Ok(ApprovalsResponse {
         route: "/api/dream-command/approvals".to_string(),
@@ -172,28 +183,28 @@ pub fn get_approvals() -> Result<ApprovalsResponse, String> {
     })
 }
 
-fn map_wo_state(status: &str, block_reason: Option<&str>) -> String {
-    if block_reason.is_some() {
-        return "blocked".to_string();
-    }
+fn map_wo_state(status: &str) -> String {
     match status {
-        "open" => "ready_for_review",
-        "in_progress" => "ready_for_review",
         "blocked" => "blocked",
-        "complete" => "approved_placeholder",
-        _ => "draft",
+        "in_review" | "pushed" | "ci_issues" => "ready_for_review",
+        "closed" => "approved_placeholder",
+        _ => "draft", // created, in_progress and anything unrecognised
     }
     .to_string()
 }
 
 fn next_action_for(status: &str, block_reason: Option<&str>) -> String {
-    if let Some(reason) = block_reason {
-        return format!("Resolve: {reason}");
-    }
     match status {
-        "open" => "Run ds work-order start <id>".to_string(),
+        "blocked" => match block_reason {
+            Some(reason) => format!("Resolve: {reason}"),
+            None => "Resolve the block".to_string(),
+        },
+        "created" => "Run ds work-order start <id>".to_string(),
         "in_progress" => "Continue work order execution".to_string(),
-        "complete" => "Work order complete".to_string(),
+        "in_review" => "Wait for the review lanes".to_string(),
+        "pushed" => "Wait for CI on the pushed work".to_string(),
+        "ci_issues" => "Fix the failing CI run".to_string(),
+        "closed" => "Work order closed".to_string(),
         _ => String::new(),
     }
 }
