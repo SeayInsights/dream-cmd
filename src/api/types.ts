@@ -4,7 +4,7 @@ export type FreshnessState = "fresh" | "watch" | "stale" | "unknown";
 
 export type AttentionLevel = "nominal" | "watch" | "action" | "blocked";
 
-export type AdapterState = "online" | "paused" | "degraded" | "offline";
+export type AdapterState = "online" | "paused" | "degraded" | "offline" | "unknown";
 
 export type WorkOrderState = "draft" | "ready_for_review" | "blocked" | "approved_placeholder";
 
@@ -88,7 +88,7 @@ export interface Approval {
   workOrderId: string;
   title: string;
   state: ApprovalState;
-  risk: "low" | "medium" | "high";
+  risk: "low" | "medium" | "high" | "unknown";
   note: string;
 }
 

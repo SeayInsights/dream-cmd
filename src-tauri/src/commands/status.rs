@@ -32,20 +32,16 @@ pub struct StatusResponse {
     pub authority: Authority,
     pub operator: Operator,
     pub adapters: Vec<AdapterStatus>,
-    pub db_path: String,
 }
 
 #[tauri::command]
 pub fn get_status() -> Result<StatusResponse, String> {
     let db = open_db()?;
     let adapters = load_adapters(&db)?;
-    let db_path = super::db::dream_studio_db_path()
-        .map(|p| p.display().to_string())
-        .unwrap_or_default();
 
     Ok(StatusResponse {
         route: "/api/dream-command/status".to_string(),
-        generated_at: chrono_now(),
+        generated_at: iso_utc(now_epoch_secs()),
         authority: Authority {
             canonical_source: "Dream Studio".to_string(),
             projection: "Dream Command".to_string(),
@@ -58,10 +54,9 @@ pub fn get_status() -> Result<StatusResponse, String> {
         operator: Operator {
             environment_name: "local".to_string(),
             active_frame: "Observe".to_string(),
-            data_mode: "api".to_string(),
+            data_mode: "tauri".to_string(),
         },
         adapters,
-        db_path,
     })
 }
 
@@ -95,21 +90,38 @@ fn load_adapters(db: &rusqlite::Connection) -> Result<Vec<AdapterStatus>, String
     rows.map(|r| r.map_err(|e| e.to_string())).collect()
 }
 
-fn adapter_state_from_role(role: &str) -> String {
-    match role {
-        r if r.contains("primary") => "online",
-        r if r.contains("secondary") => "online",
-        r if r.contains("disabled") => "offline",
-        _ => "online",
-    }
-    .to_string()
+/// `authority_role` says what an adapter is for (projection, executor, reviewer...), not whether
+/// it is running, so the state stays "unknown" until installed CLIs can be detected.
+pub fn adapter_state_from_role(role: &str) -> String {
+    if role.contains("disabled") { "offline" } else { "unknown" }.to_string()
 }
 
-fn chrono_now() -> String {
+fn now_epoch_secs() -> i64 {
     use std::time::{SystemTime, UNIX_EPOCH};
-    let secs = SystemTime::now()
+    SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    format!("{secs}")
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Seconds since the Unix epoch as an ISO-8601 UTC timestamp, for example `2026-10-19T12:00:00Z`.
+pub fn iso_utc(epoch_secs: i64) -> String {
+    let days = epoch_secs.div_euclid(86_400);
+    let rem = epoch_secs.rem_euclid(86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3_600,
+        (rem % 3_600) / 60,
+        rem % 60
+    )
 }

@@ -78,7 +78,7 @@ pub fn list_projects(db: &Connection) -> Result<ProjectsResponse, String> {
         "SELECT p.project_id, p.name, p.description, p.status, p.updated_at,
                 (SELECT m.title FROM business_milestones m
                   WHERE m.project_id = p.project_id AND m.status NOT IN ('complete','deleted')
-                  ORDER BY m.order_index, m.created_at LIMIT 1),
+                  ORDER BY m.order_index, m.created_at, m.milestone_id LIMIT 1),
                 (SELECT COUNT(*) FROM business_work_orders w
                   WHERE w.project_id = p.project_id AND w.status IN ({OPEN_STATUSES}))
          FROM business_projects p
@@ -112,16 +112,28 @@ pub fn list_projects(db: &Connection) -> Result<ProjectsResponse, String> {
 }
 
 pub fn list_work_orders(db: &Connection) -> Result<WorkOrdersResponse, String> {
-    let mut stmt = db
-        .prepare(
-            "SELECT work_order_id, title, project_id, milestone_id,
-                    work_order_type, status, block_reason, updated_at
+    // Every open work order (a cap here hid most of a busy project's work), plus the 50 most
+    // recently touched closed ones. Timestamps fall back through last_updated_at, updated_at and
+    // created_at because many real rows have a NULL updated_at.
+    let sql = format!(
+        "SELECT work_order_id, COALESCE(title, '(untitled)'), COALESCE(project_id, ''), COALESCE(milestone_id, ''),
+                COALESCE(work_order_type, ''), status, block_reason,
+                COALESCE(last_updated_at, updated_at, created_at, '') AS ts
+         FROM business_work_orders
+         WHERE status IN ({OPEN_STATUSES})
+         UNION ALL
+         SELECT * FROM (
+             SELECT work_order_id, COALESCE(title, '(untitled)'), COALESCE(project_id, ''), COALESCE(milestone_id, ''),
+                    COALESCE(work_order_type, ''), status, block_reason,
+                    COALESCE(last_updated_at, updated_at, created_at, '') AS ts
              FROM business_work_orders
-             WHERE status NOT IN ('cancelled','deleted')
-             ORDER BY updated_at DESC
-             LIMIT 50",
-        )
-        .map_err(|e| e.to_string())?;
+             WHERE status = 'closed'
+             ORDER BY ts DESC
+             LIMIT 50
+         )
+         ORDER BY ts DESC"
+    );
+    let mut stmt = db.prepare(&sql).map_err(|e| e.to_string())?;
 
     let work_orders = stmt
         .query_map([], |row| {
@@ -131,11 +143,11 @@ pub fn list_work_orders(db: &Connection) -> Result<WorkOrdersResponse, String> {
                 id: row.get(0)?,
                 title: row.get(1)?,
                 project_id: row.get(2)?,
-                milestone_id: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                work_order_type: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                milestone_id: row.get(3)?,
+                work_order_type: row.get(4)?,
                 state: map_wo_state(&status),
                 next_action: next_action_for(&status, block_reason.as_deref()),
-                updated_at: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+                updated_at: row.get(7)?,
             })
         })
         .map_err(|e| e.to_string())?
@@ -149,14 +161,14 @@ pub fn list_work_orders(db: &Connection) -> Result<WorkOrdersResponse, String> {
 }
 
 /// Blocked work orders are the items waiting on an operator decision. Dream Studio has no
-/// risk rating for them, so `risk` is reported as "medium" until it has a source.
+/// risk rating for them, so `risk` is "unknown" rather than an invented value.
 pub fn list_approvals(db: &Connection) -> Result<ApprovalsResponse, String> {
     let mut stmt = db
         .prepare(
-            "SELECT work_order_id, title, block_reason
+            "SELECT work_order_id, COALESCE(title, '(untitled)'), block_reason
              FROM business_work_orders
              WHERE status = 'blocked'
-             ORDER BY updated_at DESC
+             ORDER BY COALESCE(last_updated_at, updated_at, created_at, '') DESC
              LIMIT 20",
         )
         .map_err(|e| e.to_string())?;
@@ -169,7 +181,7 @@ pub fn list_approvals(db: &Connection) -> Result<ApprovalsResponse, String> {
                 work_order_id: row.get(0)?,
                 title: row.get(1)?,
                 state: "pending".to_string(),
-                risk: "medium".to_string(),
+                risk: "unknown".to_string(),
                 note: block_reason.unwrap_or_else(|| "Blocked, operator review required".to_string()),
             })
         })

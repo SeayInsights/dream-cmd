@@ -26,6 +26,8 @@ import type {
   DreamProject,
   FreshnessState
 } from "./api/types";
+import { pickDefaultProjectId } from "./api/defaultProject";
+import { nextActionFor } from "./api/nextAction";
 import { AdapterList } from "./components/AdapterList";
 
 const client = createDreamCommandClient();
@@ -187,7 +189,7 @@ function CommandSurface({
               ))}
             </div>
           ) : (
-            <div className="empty-state">No room-specific work orders in fixture scope.</div>
+            <div className="empty-state">No open work orders for this room.</div>
           )}
         </div>
 
@@ -245,7 +247,8 @@ function ContractAtlas({ data }: { data: DreamCommandDashboardData }) {
   );
 }
 
-function RightRail({ data }: { data: DreamCommandDashboardData }) {
+function RightRail({ data, selectedProject }: { data: DreamCommandDashboardData; selectedProject: DreamProject }) {
+  const next = nextActionFor(data.workOrders.workOrders, selectedProject.id);
   return (
     <aside className="right-rail" aria-label="Operational rail">
       <section className="side-panel">
@@ -253,8 +256,14 @@ function RightRail({ data }: { data: DreamCommandDashboardData }) {
           <span className="section-label">Next Action</span>
           <Activity size={18} aria-hidden="true" />
         </div>
-        <strong>Review shell foundation</strong>
-        <p>Fixture contracts and read-only lanes are ready for operator review.</p>
+        {next ? (
+          <>
+            <strong>{next.title}</strong>
+            <p>{next.nextAction}</p>
+          </>
+        ) : (
+          <p>No open work orders for {selectedProject.name}.</p>
+        )}
       </section>
 
       <section className="side-panel">
@@ -317,7 +326,7 @@ function CommandBar({ data }: { data: DreamCommandDashboardData }) {
 
 export function App() {
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
-  const [selectedId, setSelectedId] = useState("dream-command");
+  const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -327,10 +336,7 @@ export function App() {
       .then((dashboardData) => {
         if (!active) return;
         setData(dashboardData);
-        const defaultProject =
-          dashboardData.projects.projects.find((project) => project.id === "dream-command") ??
-          dashboardData.projects.projects[0];
-        setSelectedId(defaultProject.id);
+        setSelectedId(pickDefaultProjectId(dashboardData.projects.projects) ?? "");
       })
       .catch((caught: unknown) => {
         if (!active) return;
@@ -344,7 +350,7 @@ export function App() {
 
   const selectedProject = useMemo(() => {
     if (!data) return null;
-    return data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0];
+    return data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
   }, [data, selectedId]);
 
   if (error) {
@@ -356,7 +362,7 @@ export function App() {
     );
   }
 
-  if (!data || !selectedProject) {
+  if (!data) {
     return (
       <div className="boot-screen">
         <Radar size={28} aria-hidden="true" />
@@ -365,11 +371,24 @@ export function App() {
     );
   }
 
+  if (!selectedProject) {
+    return (
+      <div className="boot-screen">
+        <strong>No projects found in Dream Studio.</strong>
+        {data.errors.map((routeError) => (
+          <span key={routeError.route}>
+            {routeError.route}: {routeError.message}
+          </span>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       <ProjectSelector projects={data.projects.projects} selectedId={selectedId} onSelect={setSelectedId} />
       <CommandSurface data={data} selectedProject={selectedProject} />
-      <RightRail data={data} />
+      <RightRail data={data} selectedProject={selectedProject} />
       <CommandBar data={data} />
     </div>
   );

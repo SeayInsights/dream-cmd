@@ -18,9 +18,13 @@ pub fn open_db_at(path: &Path) -> Result<Connection, String> {
     if !path.exists() {
         return Err(format!("Dream Studio database not found at {}", path.display()));
     }
-    Connection::open_with_flags(
+    let conn = Connection::open_with_flags(
         path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .map_err(|e| format!("Failed to open Dream Studio database: {e}"))
+    .map_err(|e| format!("Failed to open Dream Studio database: {e}"))?;
+    // Dream Studio writes this database while the app reads it; wait briefly instead of failing.
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|e| format!("Failed to set the database busy timeout: {e}"))?;
+    Ok(conn)
 }

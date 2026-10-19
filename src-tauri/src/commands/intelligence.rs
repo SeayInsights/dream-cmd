@@ -72,33 +72,50 @@ pub struct ContractAtlasResponse {
 
 #[tauri::command]
 pub fn get_capabilities() -> Result<CapabilitiesResponse, String> {
-    let db = open_db()?;
+    list_capabilities(&open_db()?)
+}
 
-    let mut stmt = db
-        .prepare(
-            "SELECT skill_id, pack, mode, description
-             FROM reg_skills
-             ORDER BY pack, mode
-             LIMIT 100",
+/// Capabilities are the registered skills. Dream Studio's database has no skills table today
+/// (skills live as files), so without `reg_skills` this reports one clearly labelled placeholder
+/// instead of an error or invented data, and uses real rows as soon as the table exists.
+pub fn list_capabilities(db: &rusqlite::Connection) -> Result<CapabilitiesResponse, String> {
+    let has_skills_table: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'reg_skills')",
+            [],
+            |row| row.get(0),
         )
         .map_err(|e| e.to_string())?;
 
-    let capabilities = stmt
-        .query_map([], |row| {
-            let pack: String = row.get(1)?;
-            let mode: String = row.get(2)?;
-            let frame = frame_for_pack(&pack);
-            Ok(Capability {
-                id: row.get(0)?,
-                name: format!("{pack}:{mode}"),
-                frame,
-                status: "available".to_string(),
-                summary: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+    let capabilities = if has_skills_table {
+        let mut stmt = db
+            .prepare("SELECT skill_id, pack, mode, description FROM reg_skills ORDER BY pack, mode LIMIT 100")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                let pack: String = row.get(1)?;
+                let mode: String = row.get(2)?;
+                Ok(Capability {
+                    id: row.get(0)?,
+                    name: format!("{pack}:{mode}"),
+                    frame: frame_for_pack(&pack),
+                    status: "available".to_string(),
+                    summary: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                })
             })
-        })
-        .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
-        .collect();
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        rows
+    } else {
+        vec![Capability {
+            id: "skills-registry".to_string(),
+            name: "Skills registry".to_string(),
+            frame: "Observe".to_string(),
+            status: "placeholder".to_string(),
+            summary: "Not available yet: Dream Studio has no skills table to read capabilities from.".to_string(),
+        }]
+    };
 
     Ok(CapabilitiesResponse {
         route: "/api/dream-command/capabilities".to_string(),
@@ -157,15 +174,21 @@ pub fn get_evidence() -> Result<EvidenceResponse, String> {
     list_evidence(&open_db()?)
 }
 
-/// Recent session handoffs. Dream Studio has no audit_runs table, so handoffs are the only
-/// evidence source until a real one exists.
+/// The three most recent session handoffs per project (a global newest-ten left most projects with
+/// none). Dream Studio has no audit_runs table, so handoffs are the only evidence source.
 pub fn list_evidence(db: &rusqlite::Connection) -> Result<EvidenceResponse, String> {
     let mut stmt = db
         .prepare(
-            "SELECT CAST(id AS TEXT), project_id, topic, next_action, created_at
-             FROM raw_handoffs
+            "SELECT CAST(id AS TEXT), COALESCE(project_id, ''), topic, next_action, created_at
+             FROM (
+                 SELECT *, ROW_NUMBER() OVER (
+                     PARTITION BY COALESCE(project_id, '') ORDER BY created_at DESC
+                 ) AS rn
+                 FROM raw_handoffs
+             )
+             WHERE rn <= 3
              ORDER BY created_at DESC
-             LIMIT 10",
+             LIMIT 200",
         )
         .map_err(|e| e.to_string())?;
 

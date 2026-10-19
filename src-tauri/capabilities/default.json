@@ -6,7 +6,6 @@
     "main"
   ],
   "permissions": [
-    "core:default",
-    "fs:allow-home-read-recursive"
+    "core:default"
   ]
 }
