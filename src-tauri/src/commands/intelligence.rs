@@ -158,7 +158,7 @@ pub fn list_freshness(db: &rusqlite::Connection, now_epoch: i64) -> Result<Fresh
     signals.push(FreshnessSignal {
         id: "gotcha-count".to_string(),
         label: format!("{gotchas} gotchas in memory"),
-        state: if gotchas > 0 { "fresh" } else { "unknown" }.to_string(),
+        state: "unknown".to_string(), // a row count has no age, so it must not read as fresh
         age: String::new(),
         source: "reg_gotchas".to_string(),
     });
@@ -216,7 +216,10 @@ pub fn list_evidence(db: &rusqlite::Connection) -> Result<EvidenceResponse, Stri
 
 #[tauri::command]
 pub fn get_contract_atlas() -> Result<ContractAtlasResponse, String> {
-    let db = open_db()?;
+    build_contract_atlas(&open_db()?)
+}
+
+pub fn build_contract_atlas(db: &rusqlite::Connection) -> Result<ContractAtlasResponse, String> {
     let mut nodes: Vec<ContractAtlasNode> = Vec::new();
     let mut edges: Vec<ContractAtlasEdge> = Vec::new();
 

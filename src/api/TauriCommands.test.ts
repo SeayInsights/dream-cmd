@@ -36,3 +36,37 @@ describe("TauriDreamCommandClient routes", () => {
     await expect((new TauriDreamCommandClient()[method] as () => Promise<unknown>)()).rejects.toThrow("boom from rust");
   });
 });
+
+describe("TauriDreamCommandClient conversion rules", () => {
+  beforeEach(() => invoke.mockReset());
+
+  it.each(routes)("%s camelCases an extra snake_case key even when the fixture has none", async (method, _command, _payload, _expected) => {
+    invoke.mockResolvedValueOnce(method === "getAdapterStatuses" ? [{ extra_field: 1 }] : { extra_field: 1 });
+
+    const result = (await (new TauriDreamCommandClient()[method] as () => Promise<unknown>)()) as Record<string, unknown> | Array<Record<string, unknown>>;
+    const first = Array.isArray(result) ? result[0] : result;
+
+    expect(first).toHaveProperty("extraField", 1);
+    expect(first).not.toHaveProperty("extra_field");
+  });
+
+  it("never rewrites string values, only keys", async () => {
+    invoke.mockResolvedValueOnce({ work_orders: [{ state: "in_progress", next_action: "run_it" }] });
+
+    const result = await new TauriDreamCommandClient().getWorkOrders();
+
+    expect(result.workOrders[0].state).toBe("in_progress");
+    expect(result.workOrders[0].nextAction).toBe("run_it");
+  });
+
+  it("rejects with a real Error, not the raw string", async () => {
+    invoke.mockRejectedValueOnce("boom from rust");
+
+    const rejection = await new TauriDreamCommandClient().getStatus().then(
+      () => null,
+      (error: unknown) => error
+    );
+
+    expect(rejection).toBeInstanceOf(Error);
+  });
+});

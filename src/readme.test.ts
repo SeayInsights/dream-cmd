@@ -6,8 +6,9 @@ describe("README", () => {
     expect(readme).not.toContain("No direct SQLite access");
   });
 
-  it("states that Dream Command reads Dream Studio SQLite read-only through the Rust core", () => {
-    expect(readme).toMatch(/read-only/i);
+  it("states that Dream Command only ever opens Dream Studio SQLite read-only", () => {
+    expect(readme).toContain("only ever opens it read-only");
+    expect(readme).not.toMatch(/read-write/i);
     expect(readme).toMatch(/Tauri/);
     expect(readme).toMatch(/studio\.db/);
   });

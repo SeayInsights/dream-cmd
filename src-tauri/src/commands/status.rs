@@ -36,12 +36,15 @@ pub struct StatusResponse {
 
 #[tauri::command]
 pub fn get_status() -> Result<StatusResponse, String> {
-    let db = open_db()?;
-    let adapters = load_adapters(&db)?;
+    build_status(&open_db()?, now_epoch_secs())
+}
+
+pub fn build_status(db: &rusqlite::Connection, now_epoch: i64) -> Result<StatusResponse, String> {
+    let adapters = load_adapters(db)?;
 
     Ok(StatusResponse {
         route: "/api/dream-command/status".to_string(),
-        generated_at: iso_utc(now_epoch_secs()),
+        generated_at: iso_utc(now_epoch),
         authority: Authority {
             canonical_source: "Dream Studio".to_string(),
             projection: "Dream Command".to_string(),

@@ -163,7 +163,10 @@ function CommandSurface({
               <div className="freshness-row" key={signal.id}>
                 <div>
                   <strong>{signal.label}</strong>
-                  <small>{signal.source}</small>
+                  <small>
+                    {signal.source}
+                    {signal.age ? ` · ${signal.age}` : ""}
+                  </small>
                 </div>
                 <span className={postureClass(signal.state)}>{signal.state}</span>
               </div>
@@ -298,6 +301,9 @@ function RightRail({ data, selectedProject }: { data: DreamCommandDashboardData;
           <Lock size={18} aria-hidden="true" />
         </div>
         <div className="approval-list">
+          {data.approvals.approvals.length === 0 && (
+            <p className="adapter-list-empty">No approval requests recorded in Dream Studio.</p>
+          )}
           {data.approvals.approvals.map((approval) => (
             <div className="approval-row" key={approval.id}>
               <strong>{approval.title}</strong>

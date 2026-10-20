@@ -18,8 +18,10 @@ describe("pickDefaultProjectId", () => {
     expect(pickDefaultProjectId([])).toBeNull();
   });
 
-  it("prefers the dream-command project when present", () => {
-    expect(pickDefaultProjectId([project("other"), project("dream-command")])).toBe("dream-command");
+  it("does not special-case a fixture id: an active project beats a non-active one named dream-command", () => {
+    const fixtureLike = { ...project("dream-command"), phase: "paused" };
+    const active = { ...project("a4befdce"), phase: "active" };
+    expect(pickDefaultProjectId([fixtureLike, active])).toBe("a4befdce");
   });
 
   it("prefers the active project over a merely most-recent one when there is no dream-command id", () => {
@@ -28,7 +30,8 @@ describe("pickDefaultProjectId", () => {
     expect(pickDefaultProjectId([paused, active])).toBe("b");
   });
 
-  it("falls back to the first project", () => {
-    expect(pickDefaultProjectId([project("a"), project("b")])).toBe("a");
+  it("falls back to the first project when none is active", () => {
+    const paused = (id: string) => ({ ...project(id), phase: "paused" });
+    expect(pickDefaultProjectId([paused("a"), paused("b")])).toBe("a");
   });
 });

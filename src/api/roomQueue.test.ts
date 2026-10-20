@@ -31,6 +31,13 @@ describe("roomQueue", () => {
     expect(queue.total).toBe(30);
   });
 
+  it("caps at 25 by default", () => {
+    const many = Array.from({ length: 40 }, (_, i) => wo(`d${i}`));
+    const queue = roomQueue(many, "p1");
+    expect(queue.items).toHaveLength(25);
+    expect(queue.hidden).toBe(15);
+  });
+
   it("puts the most recently updated work first", () => {
     const queue = roomQueue([wo("old", { updatedAt: "2026-01-01 00:00:00" }), wo("new")], "p1");
     expect(queue.items[0].id).toBe("new");

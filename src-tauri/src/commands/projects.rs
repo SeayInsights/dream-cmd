@@ -80,7 +80,9 @@ pub fn list_projects(db: &Connection) -> Result<ProjectsResponse, String> {
                   WHERE m.project_id = p.project_id AND m.status NOT IN ('complete','deleted')
                   ORDER BY m.order_index, m.created_at, m.milestone_id LIMIT 1),
                 (SELECT COUNT(*) FROM business_work_orders w
-                  WHERE w.project_id = p.project_id AND w.status IN ({OPEN_STATUSES}))
+                  WHERE w.project_id = p.project_id AND w.status IN ({OPEN_STATUSES})),
+                (SELECT COUNT(*) FROM business_work_orders w
+                  WHERE w.project_id = p.project_id AND w.status = 'blocked')
          FROM business_projects p
          WHERE p.status != 'deleted'
          ORDER BY p.updated_at DESC"
@@ -90,12 +92,20 @@ pub fn list_projects(db: &Connection) -> Result<ProjectsResponse, String> {
     let projects = stmt
         .query_map([], |row| {
             let open_wos: i64 = row.get(6)?;
+            let blocked_wos: i64 = row.get(7)?;
             Ok(DreamProject {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 room: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
                 phase: row.get(3)?,
-                posture: if open_wos == 0 { "nominal" } else { "watch" }.to_string(),
+                posture: if blocked_wos > 0 {
+                    "blocked"
+                } else if open_wos > 0 {
+                    "watch"
+                } else {
+                    "nominal"
+                }
+                .to_string(),
                 summary: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
                 signals: vec![format!("{open_wos} open work orders")],
                 updated_at: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
@@ -161,38 +171,14 @@ pub fn list_work_orders(db: &Connection) -> Result<WorkOrdersResponse, String> {
     })
 }
 
-/// Blocked work orders are the items waiting on an operator decision. Dream Studio has no
-/// risk rating for them, so `risk` is "unknown" rather than an invented value.
-pub fn list_approvals(db: &Connection) -> Result<ApprovalsResponse, String> {
-    let mut stmt = db
-        .prepare(
-            "SELECT work_order_id, COALESCE(title, '(untitled)'), block_reason
-             FROM business_work_orders
-             WHERE status = 'blocked'
-             ORDER BY COALESCE(last_updated_at, updated_at, created_at, '') DESC
-             LIMIT 20",
-        )
-        .map_err(|e| e.to_string())?;
-
-    let approvals = stmt
-        .query_map([], |row| {
-            let block_reason: Option<String> = row.get(2)?;
-            Ok(Approval {
-                id: row.get::<_, String>(0)?,
-                work_order_id: row.get(0)?,
-                title: row.get(1)?,
-                state: "pending".to_string(),
-                risk: "unknown".to_string(),
-                note: block_reason.unwrap_or_else(|| "Blocked, operator review required".to_string()),
-            })
-        })
-        .map_err(|e| e.to_string())?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
-
+/// Dream Studio records no approval requests, and a blocked work order is blocked, not waiting
+/// on an approval, so listing it as a pending approval was invented. Blocked work shows in the
+/// work-order list with its reason. This stays empty until Dream Command's own approval gate
+/// (ADR 0007) writes real requests.
+pub fn list_approvals(_db: &Connection) -> Result<ApprovalsResponse, String> {
     Ok(ApprovalsResponse {
         route: "/api/dream-command/approvals".to_string(),
-        approvals,
+        approvals: Vec::new(),
     })
 }
 

@@ -14,6 +14,8 @@ describe("AdapterList", () => {
 
     expect(html).toContain("Claude");
     expect(html).toContain("Codex");
+    expect(html).toContain("ready");
+    expect(html).toContain("cli");
     expect(html).toContain("state-online");
     expect(html).toContain("state-offline");
     expect(html.match(/class="panel"/g)).toHaveLength(2);
