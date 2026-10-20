@@ -855,13 +855,19 @@ fn the_closed_cap_orders_mixed_timestamp_formats_by_instant() {
 fn a_work_order_with_every_nullable_column_null_still_lists() {
     let conn = flow_db("allnull");
     conn.execute_batch(
-        "INSERT INTO business_work_orders VALUES ('n1', NULL, NULL, NULL, 'created', NULL, NULL, NULL, '2026-10-19 12:00:00', NULL);",
+        "INSERT INTO business_work_orders VALUES ('n1', NULL, NULL, NULL, 'created', NULL, NULL, NULL, '2026-10-19 12:00:00', NULL);
+         INSERT INTO business_work_orders VALUES ('n2', NULL, NULL, NULL, 'closed', NULL, NULL, NULL, '2026-10-19 11:00:00', NULL);",
     )
     .expect("seed");
     let wos = list_work_orders(&conn).expect("NULL project, milestone, title and type must not fail the route");
     let n = wos.work_orders.iter().find(|w| w.id == "n1").expect("n1");
     assert_eq!(
         (n.project_id.as_str(), n.milestone_id.as_str(), n.title.as_str(), n.work_order_type.as_str()),
+        ("", "", "(untitled)", "")
+    );
+    let closed = wos.work_orders.iter().find(|w| w.id == "n2").expect("closed rows with NULL columns list too");
+    assert_eq!(
+        (closed.project_id.as_str(), closed.milestone_id.as_str(), closed.title.as_str(), closed.work_order_type.as_str()),
         ("", "", "(untitled)", "")
     );
 }
@@ -891,4 +897,32 @@ fn unassigned_handoffs_produce_no_signal() {
         "a handoff with no project must not become a signal any room could show"
     );
     assert!(r.freshness.iter().any(|s| s.id == "gotcha-count" && s.project_id == "*"), "the global count remains");
+}
+
+#[test]
+fn freshness_surfaces_a_handoff_timestamp_that_cannot_be_decoded() {
+    let conn = Connection::open_in_memory().expect("memory db");
+    conn.execute_batch(
+        "CREATE TABLE raw_handoffs (id INTEGER PRIMARY KEY, project_id TEXT, topic TEXT, next_action TEXT, created_at BLOB);
+         CREATE TABLE reg_gotchas (gotcha_id INTEGER);
+         INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('p', 't', '', X'00FF');",
+    )
+    .expect("seed");
+    assert!(list_freshness(&conn, 1_792_411_200).is_err(), "an undecodable timestamp must surface, not drop the signal");
+}
+
+#[test]
+fn evidence_orders_mixed_timestamp_formats_by_instant() {
+    let conn = Connection::open_in_memory().expect("memory db");
+    conn.execute_batch(
+        "CREATE TABLE raw_handoffs (id INTEGER PRIMARY KEY, project_id TEXT, topic TEXT, next_action TEXT, created_at TEXT);
+         INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('p', 'e0', '', '2026-10-19T09:00:00+00:00');
+         INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('p', 'e1', '', '2026-10-19 10:00:00');
+         INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('p', 'e2', '', '2026-10-19T11:00:00+00:00');
+         INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('p', 'e3', '', '2026-10-19 12:00:00');
+         INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('p', 'e4', '', '2026-10-19T13:00:00+00:00');",
+    )
+    .expect("seed");
+    let titles: Vec<String> = list_evidence(&conn).expect("evidence").evidence.into_iter().map(|e| e.title).collect();
+    assert_eq!(titles, vec!["e4", "e3", "e2"], "the three newest by instant, newest first, across both text formats");
 }

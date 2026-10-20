@@ -37,4 +37,12 @@ describe("data mode selection", () => {
     expect(createDreamCommandClient("tauri")).toBeInstanceOf(TauriDreamCommandClient);
     expect(createDreamCommandClient("api")).toBeInstanceOf(ApiDreamCommandClient);
   });
+
+  it("chooses the client from the environment when called with no argument", () => {
+    expect(createDreamCommandClient()).toBeInstanceOf(FixtureDreamCommandClient);
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    expect(createDreamCommandClient()).toBeInstanceOf(TauriDreamCommandClient);
+    vi.stubEnv("VITE_DREAM_COMMAND_DATA_MODE", "api");
+    expect(createDreamCommandClient()).toBeInstanceOf(ApiDreamCommandClient);
+  });
 });

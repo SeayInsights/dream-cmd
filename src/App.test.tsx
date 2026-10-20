@@ -13,7 +13,14 @@ vi.mock("./api/client", async (importOriginal) => {
     {},
     { get: (_target, method: string) => (...args: unknown[]) => (current.client as unknown as Record<string, (...a: unknown[]) => unknown>)[method](...args) }
   );
-  return { ...real, createDreamCommandClient: () => proxy };
+  return {
+    ...real,
+    // App must let the factory pick the mode; forcing one would show fixture data in the desktop app.
+    createDreamCommandClient: (...args: unknown[]) => {
+      if (args.length > 0) throw new Error("App must call createDreamCommandClient() with no mode");
+      return proxy;
+    }
+  };
 });
 
 import { App } from "./App";
