@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextActionFor } from "./nextAction";
+import { latestOpenWork } from "./nextAction";
 import type { WorkOrder } from "./types";
 
 const wo = (over: Partial<WorkOrder>): WorkOrder => ({
@@ -12,25 +12,28 @@ const wo = (over: Partial<WorkOrder>): WorkOrder => ({
   ...over
 });
 
-describe("nextActionFor", () => {
+describe("latestOpenWork", () => {
   it("returns null when the project has no open work orders", () => {
-    expect(nextActionFor([wo({ state: "approved_placeholder" })], "p1")).toBeNull();
-    expect(nextActionFor([], "p1")).toBeNull();
+    expect(latestOpenWork([wo({ state: "approved_placeholder" })], "p1")).toBeNull();
+    expect(latestOpenWork([], "p1")).toBeNull();
   });
 
   it("ignores other projects and closed work", () => {
-    const result = nextActionFor(
+    const result = latestOpenWork(
       [wo({ id: "x", projectId: "p2", title: "other" }), wo({ id: "y", state: "approved_placeholder" })],
       "p1"
     );
     expect(result).toBeNull();
   });
 
-  it("returns the most recently updated open work order for the project", () => {
-    const result = nextActionFor(
-      [wo({ id: "old", title: "Old", updatedAt: "2026-10-01 00:00:00" }), wo({ id: "new", title: "New", nextAction: "Run it" })],
+  it("returns the most recently updated open work order with its state and time, not a canned instruction", () => {
+    const result = latestOpenWork(
+      [
+        wo({ id: "old", title: "Old", updatedAt: "2026-10-01 00:00:00" }),
+        wo({ id: "new", title: "New", state: "ready_for_review", updatedAt: "2026-10-19T11:00:00+00:00" })
+      ],
       "p1"
     );
-    expect(result).toEqual({ title: "New", nextAction: "Run it" });
+    expect(result).toEqual({ title: "New", state: "ready_for_review", updatedAt: "2026-10-19T11:00:00+00:00" });
   });
 });

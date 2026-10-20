@@ -5,6 +5,7 @@
 use dream_command_lib::commands::db::open_db_at;
 use dream_command_lib::commands::intelligence::{
     build_contract_atlas, freshness_state_at, list_capabilities, list_evidence, list_freshness,
+    parse_epoch_secs,
 };
 use dream_command_lib::commands::status::{adapter_state_from_role, build_status, iso_utc};
 use dream_command_lib::commands::projects::{list_approvals, list_projects, list_work_orders};
@@ -170,21 +171,6 @@ fn capabilities_report_a_placeholder_when_there_is_no_skills_source() {
 }
 
 #[test]
-fn capabilities_come_from_the_skills_table_when_it_exists() {
-    let conn = real_schema_db("withcaps");
-    conn.execute_batch(
-        "CREATE TABLE reg_skills (skill_id TEXT, pack TEXT, mode TEXT, description TEXT);
-         INSERT INTO reg_skills VALUES ('s1','ds-core','think','Think it through');",
-    )
-    .expect("seed skills");
-    let response = list_capabilities(&conn).expect("capabilities");
-
-    assert_eq!(response.capabilities.len(), 1);
-    assert_eq!(response.capabilities[0].name, "ds-core:think");
-    assert_eq!(response.capabilities[0].status, "available");
-}
-
-#[test]
 fn generated_at_is_iso_8601_utc() {
     assert_eq!(iso_utc(1_792_411_200), "2026-10-19T12:00:00Z");
     assert_eq!(iso_utc(0), "1970-01-01T00:00:00Z");
@@ -238,6 +224,8 @@ fn flow_db(name: &str) -> Connection {
          INSERT INTO business_projects VALUES ('p1','Flow','','active','2026-10-19 10:00:00');
          INSERT INTO business_projects VALUES ('p2','QuietOpen','','active','2026-10-18 10:00:00');
          INSERT INTO business_projects VALUES ('p3','Idle','','active','2026-10-17 10:00:00');
+         INSERT INTO business_projects VALUES ('p4','Paused','','paused','2026-10-01 10:00:00');
+         INSERT INTO business_work_orders VALUES ('z1','p4','m9','Paused open','created','infrastructure',NULL,NULL,'2026-10-01 04:00:00','2026-09-01');
          INSERT INTO business_milestones VALUES ('m0','p1','Deleted one','deleted','2026-01-01',0);
          INSERT INTO business_milestones VALUES ('m2','p1','Second','pending','2026-02-01',2);
          INSERT INTO business_milestones VALUES ('m1','p1','First real','pending','2026-03-01',1);
@@ -279,6 +267,7 @@ fn posture_reflects_blocked_and_open_work() {
     assert_eq!(posture("p1"), "blocked", "a blocked work order must show");
     assert_eq!(posture("p2"), "watch", "open work and nothing blocked");
     assert_eq!(posture("p3"), "nominal", "no open work");
+    assert_eq!(posture("p4"), "unknown", "posture is only assessed for active projects");
 }
 
 #[test]
@@ -408,24 +397,6 @@ fn evidence_lists_exactly_the_three_newest_per_project_newest_first() {
 }
 
 #[test]
-fn capabilities_are_ordered_by_pack_then_mode_and_framed_by_pack() {
-    let conn = real_schema_db("capsorder");
-    conn.execute_batch(
-        "CREATE TABLE reg_skills (skill_id TEXT, pack TEXT, mode TEXT, description TEXT);
-         INSERT INTO reg_skills VALUES ('s3','zz-unknown','x','');
-         INSERT INTO reg_skills VALUES ('s2','ds-domains','build','');
-         INSERT INTO reg_skills VALUES ('s1','ds-core','think','Think it through');",
-    )
-    .expect("seed");
-    let caps = list_capabilities(&conn).expect("capabilities").capabilities;
-    let names: Vec<(&str, &str)> = caps.iter().map(|c| (c.name.as_str(), c.frame.as_str())).collect();
-    assert_eq!(
-        names,
-        vec![("ds-core:think", "Assist"), ("ds-domains:build", "Operate"), ("zz-unknown:x", "Observe")]
-    );
-}
-
-#[test]
 fn status_reports_read_only_authority_and_unknown_adapter_state() {
     let conn = Connection::open_in_memory().expect("memory db");
     conn.execute_batch(
@@ -446,18 +417,177 @@ fn status_reports_read_only_authority_and_unknown_adapter_state() {
 }
 
 #[test]
-fn contract_atlas_has_one_node_and_one_edge_per_adapter() {
+fn contract_atlas_states_and_edges_come_from_each_adapters_role() {
     let conn = Connection::open_in_memory().expect("memory db");
     conn.execute_batch(
         "CREATE TABLE adapter_authority_profiles (adapter_id TEXT, adapter_type TEXT, adapter_name TEXT, authority_role TEXT);
          INSERT INTO adapter_authority_profiles VALUES ('a1','claude','Claude Code','projection');
-         INSERT INTO adapter_authority_profiles VALUES ('a2','codex','Codex','projection');",
+         INSERT INTO adapter_authority_profiles VALUES ('a2','codex','Codex','executor');",
     )
     .expect("seed");
     let atlas = build_contract_atlas(&conn).expect("atlas");
-    let adapter_nodes = atlas.nodes.iter().filter(|n| n.kind == "adapter").count();
-    let manages = atlas.edges.iter().filter(|e| e.label == "manages").count();
-    assert_eq!(adapter_nodes, 2);
-    assert_eq!(manages, 2);
+    let node = |id: &str| atlas.nodes.iter().find(|n| n.id == id).map(|n| (n.kind.clone(), n.state.clone())).expect(id);
+    assert_eq!(node("a1"), ("adapter".to_string(), "projected".to_string()));
+    assert_eq!(node("a2"), ("adapter".to_string(), "placeholder".to_string()), "only a projection role is a projected adapter");
+    let edge = |to: &str| atlas.edges.iter().find(|e| e.from == "dream-studio" && e.to == to).map(|e| e.label.clone()).expect(to);
+    assert_eq!(edge("a1"), "projection");
+    assert_eq!(edge("a2"), "executor");
     assert!(atlas.nodes.iter().any(|n| n.id == "dream-studio" && n.state == "canonical"));
+}
+
+
+
+#[test]
+fn capabilities_are_an_explicit_placeholder_and_never_read_an_assumed_skills_table() {
+    // Dream Studio dropped its skills table; reading one that happens to exist would be guessing its schema.
+    let conn = real_schema_db("nocaps2");
+    conn.execute_batch(
+        "CREATE TABLE reg_skills (skill_id TEXT, pack TEXT, mode TEXT, description TEXT);
+         INSERT INTO reg_skills VALUES ('s1','ds-core','think','Think it through');",
+    )
+    .expect("seed");
+    let caps = list_capabilities(&conn).expect("capabilities").capabilities;
+    assert_eq!(caps.len(), 1);
+    assert_eq!(caps[0].status, "placeholder");
+    assert_eq!(caps[0].id, "skills-registry");
+}
+
+#[test]
+fn reads_a_wal_database_while_a_writer_is_mid_transaction() {
+    use std::time::{Duration, Instant};
+    // The real Dream Studio database is in WAL mode: a reader must see the last committed state
+    // immediately while another connection holds an open write transaction.
+    let path = std::env::temp_dir().join(format!("dream-command-wal-{}.db", std::process::id()));
+    for ext in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{}", path.display(), ext));
+    }
+    let writer = Connection::open(&path).expect("writer");
+    writer.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t (x INTEGER); INSERT INTO t VALUES (1);").expect("seed");
+    writer.execute_batch("BEGIN; INSERT INTO t VALUES (2);").expect("hold an open write transaction");
+
+    let started = Instant::now();
+    let conn = open_db_at(&path).expect("open read-only");
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM t", [], |r| r.get(0)).expect("read");
+    assert_eq!(count, 1, "only committed rows are visible");
+    assert!(started.elapsed() < Duration::from_secs(2), "a WAL reader must not wait for the writer");
+    assert!(conn.execute("INSERT INTO t VALUES (3)", []).is_err(), "and it is still read-only");
+    writer.execute_batch("ROLLBACK;").expect("release");
+}
+
+#[test]
+fn mixed_timestamp_formats_sort_by_instant_not_by_text() {
+    let conn = flow_db("mixedts");
+    conn.execute_batch(
+        "DELETE FROM business_work_orders;
+         INSERT INTO business_work_orders VALUES ('a_iso_early','p1','m1','A','created','infrastructure',NULL,NULL,'2026-10-19T09:00:00+00:00',NULL);
+         INSERT INTO business_work_orders VALUES ('b_space_mid','p1','m1','B','created','infrastructure',NULL,NULL,'2026-10-19 10:00:00',NULL);
+         INSERT INTO business_work_orders VALUES ('c_iso_late','p1','m1','C','created','infrastructure',NULL,NULL,'2026-10-19T11:00:00+00:00',NULL);",
+    )
+    .expect("seed");
+    let ids: Vec<String> = list_work_orders(&conn).expect("work orders").work_orders.into_iter().map(|w| w.id).collect();
+    assert_eq!(ids, vec!["c_iso_late", "b_space_mid", "a_iso_early"], "text order would put the space format last");
+}
+
+#[test]
+fn projects_are_listed_newest_first() {
+    let conn = flow_db("projorder");
+    let ids: Vec<String> = list_projects(&conn).expect("projects").projects.into_iter().map(|p| p.id).collect();
+    assert_eq!(ids, vec!["p1", "p2", "p3", "p4"]);
+}
+
+#[test]
+fn closed_work_says_so() {
+    let conn = flow_db("closedtext");
+    conn.execute_batch(
+        "INSERT INTO business_work_orders VALUES ('done','p1','m1','Done','closed','infrastructure',NULL,NULL,'2026-10-10 00:00:00',NULL);",
+    )
+    .expect("seed");
+    let wos = list_work_orders(&conn).expect("work orders");
+    let done = wos.work_orders.iter().find(|w| w.id == "done").expect("done");
+    assert_eq!((done.state.as_str(), done.next_action.as_str()), ("approved_placeholder", "Work order closed"));
+}
+
+#[test]
+fn row_decode_failures_surface_on_every_route() {
+    let make = |schema: &str| {
+        let conn = Connection::open_in_memory().expect("memory db");
+        conn.execute_batch(schema).expect("schema");
+        conn
+    };
+    let wo = make(
+        "CREATE TABLE business_work_orders (work_order_id TEXT, project_id TEXT, milestone_id TEXT, title BLOB, status TEXT, work_order_type TEXT, block_reason TEXT, updated_at TEXT, last_updated_at TEXT, created_at TEXT);
+         INSERT INTO business_work_orders VALUES ('w','p','m',X'00FF','created','t',NULL,NULL,'2026-10-19 00:00:00',NULL);",
+    );
+    assert!(list_work_orders(&wo).is_err(), "work orders must surface a decode failure");
+
+    let ev = make(
+        "CREATE TABLE raw_handoffs (id INTEGER PRIMARY KEY, project_id TEXT, topic BLOB, next_action TEXT, created_at TEXT);
+         INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('p', X'00FF', '', '2026-10-19 00:00:00');",
+    );
+    assert!(list_evidence(&ev).is_err(), "evidence must surface a decode failure");
+
+    let atlas = make(
+        "CREATE TABLE adapter_authority_profiles (adapter_id TEXT, adapter_type TEXT, adapter_name BLOB, authority_role TEXT);
+         INSERT INTO adapter_authority_profiles VALUES ('a','t',X'00FF','projection');",
+    );
+    assert!(build_contract_atlas(&atlas).is_err(), "the atlas must surface a decode failure");
+
+    let fresh = make("CREATE TABLE raw_handoffs (id INTEGER PRIMARY KEY, project_id TEXT, topic TEXT, next_action TEXT, created_at TEXT);");
+    assert!(list_freshness(&fresh, 1_792_411_200).is_err(), "a missing gotcha table must surface, not vanish");
+}
+
+#[test]
+fn freshness_uses_the_newest_handoff() {
+    let now = 1_792_411_200;
+    let conn = Connection::open_in_memory().expect("memory db");
+    conn.execute_batch(
+        "CREATE TABLE raw_handoffs (id INTEGER PRIMARY KEY, project_id TEXT, topic TEXT, next_action TEXT, created_at TEXT);
+         CREATE TABLE reg_gotchas (gotcha_id INTEGER);",
+    )
+    .expect("schema");
+    for secs_ago in [60 * 86_400, 3_600, 90 * 86_400] {
+        conn.execute(
+            "INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('p','t','',?1)",
+            rusqlite::params![iso_utc(now - secs_ago)],
+        )
+        .expect("seed");
+    }
+    let r = list_freshness(&conn, now).expect("freshness");
+    let handoff = r.freshness.iter().find(|s| s.id == "last-handoff").expect("handoff signal");
+    assert_eq!(handoff.state, "fresh", "the newest handoff decides, not the first or oldest row");
+}
+
+#[test]
+fn timestamps_are_validated_and_round_trip_exactly() {
+    for bad in ["2026-02-30 00:00:00", "2026-04-31 00:00:00", "2026-13-01 00:00:00", "2026-00-10 00:00:00", "2026-10-00 00:00:00", "2026-10-19 24:00:00", "2026-10-19 00:60:00"] {
+        assert_eq!(parse_epoch_secs(bad), None, "{bad} is not a real timestamp");
+    }
+    let mut e: i64 = -2_000_000_000;
+    while e < 4_100_000_000 {
+        assert_eq!(parse_epoch_secs(&iso_utc(e)), Some(e), "round trip failed at {e} ({})", iso_utc(e));
+        e += 86_400 * 37 + 3_601;
+    }
+    for e in [951_782_400i64, 951_868_800, 4_107_542_400, 1_704_067_200, 1_709_164_800] {
+        assert_eq!(parse_epoch_secs(&iso_utc(e)), Some(e), "leap/Jan/Feb edge {}", iso_utc(e));
+    }
+    assert_eq!(parse_epoch_secs("2026-10-19T12:00:00.123456+00:00"), parse_epoch_secs("2026-10-19 12:00:00"), "suffixes are ignored");
+}
+
+#[test]
+fn evidence_rows_carry_their_source_fields() {
+    let conn = Connection::open_in_memory().expect("memory db");
+    conn.execute_batch(
+        "CREATE TABLE raw_handoffs (id INTEGER PRIMARY KEY, project_id TEXT, topic TEXT, next_action TEXT, created_at TEXT);
+         INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('proj', 'The topic', 'Do the thing', '2026-10-19 10:00:00');
+         INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES (NULL, NULL, NULL, '2026-10-18 10:00:00');",
+    )
+    .expect("seed");
+    let evidence = list_evidence(&conn).expect("evidence").evidence;
+    let first = &evidence[0];
+    assert_eq!(
+        (first.project_id.as_str(), first.title.as_str(), first.summary.as_str(), first.captured_at.as_str(), first.kind.as_str(), first.status.as_str()),
+        ("proj", "The topic", "Do the thing", "2026-10-19 10:00:00", "handoff", "available")
+    );
+    let blank = &evidence[1];
+    assert_eq!((blank.project_id.as_str(), blank.title.as_str()), ("", "Session handoff"));
 }

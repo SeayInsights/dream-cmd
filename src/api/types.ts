@@ -2,7 +2,7 @@ export type DataMode = "fixture" | "api" | "tauri";
 
 export type FreshnessState = "fresh" | "watch" | "stale" | "unknown";
 
-export type AttentionLevel = "nominal" | "watch" | "action" | "blocked";
+export type AttentionLevel = "nominal" | "watch" | "action" | "blocked" | "unknown";
 
 export type AdapterState = "online" | "paused" | "degraded" | "offline" | "unknown";
 

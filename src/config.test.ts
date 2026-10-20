@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import capabilitiesRaw from "../src-tauri/capabilities/default.json?raw";
+import dbRaw from "../src-tauri/src/commands/db.rs?raw";
 import libRaw from "../src-tauri/src/lib.rs?raw";
 import tauriConfRaw from "../src-tauri/tauri.conf.json?raw";
 import packageRaw from "../package.json?raw";
@@ -21,40 +22,53 @@ function directives(policy: string): Record<string, string[]> {
   );
 }
 
+const ALLOWED_PROD: Record<string, string[]> = {
+  "default-src": ["'self'"],
+  "script-src": ["'self'"],
+  "style-src": ["'self'", "'unsafe-inline'"],
+  "img-src": ["'self'", "data:"],
+  "connect-src": ["'self'", "ipc:", "http://ipc.localhost"],
+  "base-uri": ["'self'"],
+  "form-action": ["'none'"]
+};
+
 describe("Tauri hardening", () => {
-  it("sets a strict production Content-Security-Policy", () => {
-    const csp = tauriConf.app.security.csp;
-    expect(csp).toBeTruthy();
-    const d = directives(csp ?? "");
-    expect(d["default-src"]).toEqual(["'self'"]);
-    expect(d["script-src"]).toEqual(["'self'"]);
-    expect(d["base-uri"]).toEqual(["'self'"]);
-    expect(d["form-action"]).toEqual(["'none'"]);
-    for (const [name, values] of Object.entries(d)) {
-      expect(values, `${name} must not allow everything`).not.toContain("*");
-      expect(values, `${name} must not allow eval`).not.toContain("'unsafe-eval'");
-    }
-    expect(d["connect-src"]).not.toContain("*");
-  });
-
-  it("keeps the development policy from allowing eval or wildcards", () => {
-    const dev = (tauriConf.app.security as { devCsp?: string }).devCsp ?? "";
-    const d = directives(dev);
-    for (const [name, values] of Object.entries(d)) {
-      expect(values, `${name} (dev) must not allow everything`).not.toContain("*");
-      expect(values, `${name} (dev) must not allow eval`).not.toContain("'unsafe-eval'");
+  it("allows exactly the production policy and nothing more", () => {
+    const d = directives(tauriConf.app.security.csp ?? "");
+    expect(Object.keys(d).sort()).toEqual(Object.keys(ALLOWED_PROD).sort());
+    for (const [name, allowed] of Object.entries(ALLOWED_PROD)) {
+      expect([...d[name]].sort(), name).toEqual([...allowed].sort());
     }
   });
 
-  it("grants the webview no template permission bundle and no filesystem access", () => {
-    expect(capabilities.permissions).not.toContain("core:default");
-    expect(capabilities.permissions.filter((p) => p.startsWith("fs:"))).toEqual([]);
+  it("keeps the development policy to the same shape plus the local dev server", () => {
+    const dev = directives((tauriConf.app.security as { devCsp?: string }).devCsp ?? "");
+    expect(Object.keys(dev).length).toBeGreaterThan(0);
+    for (const [name, values] of Object.entries(dev)) {
+      const extra = values.filter((v) => !(ALLOWED_PROD[name] ?? []).includes(v));
+      const permittedExtra = ["'unsafe-inline'", "http://localhost:5173", "ws://localhost:5173"];
+      expect(extra.filter((v) => !permittedExtra.includes(v)), `${name} (dev) adds only the dev server`).toEqual([]);
+      expect(values).not.toContain("'unsafe-eval'");
+      expect(values).not.toContain("*");
+    }
+  });
+
+  it("grants the webview no permissions at all", () => {
+    expect(capabilities.permissions).toEqual([]);
     expect(libRaw).not.toContain("tauri_plugin_fs");
   });
 
-  it("keeps debug logging off the disk", () => {
-    expect(libRaw).toContain("TargetKind::Stdout");
+  it("keeps debug logging on stdout only, clearing the default targets first", () => {
+    const clear = libRaw.indexOf(".clear_targets()");
+    const stdout = libRaw.indexOf("TargetKind::Stdout");
+    expect(clear).toBeGreaterThan(-1);
+    expect(stdout).toBeGreaterThan(clear);
     expect(libRaw).not.toContain("LogDir");
+  });
+
+  it("opens the Dream Studio database read-only and nowhere read-write", () => {
+    expect(dbRaw).toContain("SQLITE_OPEN_READ_ONLY");
+    expect(dbRaw).not.toMatch(/READ_WRITE|SQLITE_OPEN_CREATE/);
   });
 });
 

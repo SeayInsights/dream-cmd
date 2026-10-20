@@ -85,7 +85,7 @@ pub fn list_projects(db: &Connection) -> Result<ProjectsResponse, String> {
                   WHERE w.project_id = p.project_id AND w.status = 'blocked')
          FROM business_projects p
          WHERE p.status != 'deleted'
-         ORDER BY p.updated_at DESC"
+         ORDER BY COALESCE(julianday(p.updated_at), 0) DESC, p.name"
     );
     let mut stmt = db.prepare(&sql).map_err(|e| e.to_string())?;
 
@@ -93,12 +93,17 @@ pub fn list_projects(db: &Connection) -> Result<ProjectsResponse, String> {
         .query_map([], |row| {
             let open_wos: i64 = row.get(6)?;
             let blocked_wos: i64 = row.get(7)?;
+            let status: String = row.get(3)?;
             Ok(DreamProject {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 room: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
-                phase: row.get(3)?,
-                posture: if blocked_wos > 0 {
+                phase: status.clone(),
+                // Posture is assessed for active projects only; a paused or archived project has no
+                // current posture to report.
+                posture: if status != "active" {
+                    "unknown"
+                } else if blocked_wos > 0 {
                     "blocked"
                 } else if open_wos > 0 {
                     "watch"
@@ -125,23 +130,28 @@ pub fn list_work_orders(db: &Connection) -> Result<WorkOrdersResponse, String> {
     // Every open work order (a cap here hid most of a busy project's work), plus the 50 most
     // recently touched closed ones. Timestamps fall back through last_updated_at, updated_at and
     // created_at because many real rows have a NULL updated_at.
+    // SQLite only allows a bare column in the ORDER BY of a compound select, so the union is
+    // wrapped and ordered by instant (julianday) rather than by text: real rows mix the
+    // "YYYY-MM-DD HH:MM:SS" and ISO "T...+00:00" forms, which do not sort together as text.
     let sql = format!(
-        "SELECT work_order_id, COALESCE(title, '(untitled)'), COALESCE(project_id, ''), COALESCE(milestone_id, ''),
-                COALESCE(work_order_type, ''), status, block_reason,
-                COALESCE(last_updated_at, updated_at, created_at, '') AS ts
-         FROM business_work_orders
-         WHERE status IN ({OPEN_STATUSES})
-         UNION ALL
-         SELECT * FROM (
+        "SELECT * FROM (
              SELECT work_order_id, COALESCE(title, '(untitled)'), COALESCE(project_id, ''), COALESCE(milestone_id, ''),
                     COALESCE(work_order_type, ''), status, block_reason,
                     COALESCE(last_updated_at, updated_at, created_at, '') AS ts
              FROM business_work_orders
-             WHERE status = 'closed'
-             ORDER BY ts DESC
-             LIMIT 50
+             WHERE status IN ({OPEN_STATUSES})
+             UNION ALL
+             SELECT * FROM (
+                 SELECT work_order_id, COALESCE(title, '(untitled)'), COALESCE(project_id, ''), COALESCE(milestone_id, ''),
+                        COALESCE(work_order_type, ''), status, block_reason,
+                        COALESCE(last_updated_at, updated_at, created_at, '') AS ts
+                 FROM business_work_orders
+                 WHERE status = 'closed'
+                 ORDER BY julianday(COALESCE(last_updated_at, updated_at, created_at)) DESC, work_order_id
+                 LIMIT 50
+             )
          )
-         ORDER BY ts DESC"
+         ORDER BY julianday(ts) DESC, work_order_id"
     );
     let mut stmt = db.prepare(&sql).map_err(|e| e.to_string())?;
 

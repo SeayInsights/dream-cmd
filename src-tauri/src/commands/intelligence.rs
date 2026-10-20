@@ -75,51 +75,19 @@ pub fn get_capabilities() -> Result<CapabilitiesResponse, String> {
     list_capabilities(&open_db()?)
 }
 
-/// Capabilities are the registered skills. Dream Studio's database has no skills table today
-/// (skills live as files), so without `reg_skills` this reports one clearly labelled placeholder
-/// instead of an error or invented data, and uses real rows as soon as the table exists.
-pub fn list_capabilities(db: &rusqlite::Connection) -> Result<CapabilitiesResponse, String> {
-    let has_skills_table: bool = db
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'reg_skills')",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|e| e.to_string())?;
-
-    let capabilities = if has_skills_table {
-        let mut stmt = db
-            .prepare("SELECT skill_id, pack, mode, description FROM reg_skills ORDER BY pack, mode LIMIT 100")
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map([], |row| {
-                let pack: String = row.get(1)?;
-                let mode: String = row.get(2)?;
-                Ok(Capability {
-                    id: row.get(0)?,
-                    name: format!("{pack}:{mode}"),
-                    frame: frame_for_pack(&pack),
-                    status: "available".to_string(),
-                    summary: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                })
-            })
-            .map_err(|e| e.to_string())?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
-        rows
-    } else {
-        vec![Capability {
+/// Capabilities would be the registered skills, but Dream Studio's database has no skills table
+/// (it was dropped), and guessing a schema for one is how this bridge once queried tables that
+/// did not exist. So this reports one clearly labelled placeholder until a real source exists.
+pub fn list_capabilities(_db: &rusqlite::Connection) -> Result<CapabilitiesResponse, String> {
+    Ok(CapabilitiesResponse {
+        route: "/api/dream-command/capabilities".to_string(),
+        capabilities: vec![Capability {
             id: "skills-registry".to_string(),
             name: "Skills registry".to_string(),
             frame: "Observe".to_string(),
             status: "placeholder".to_string(),
-            summary: "Not available yet: Dream Studio has no skills table to read capabilities from.".to_string(),
-        }]
-    };
-
-    Ok(CapabilitiesResponse {
-        route: "/api/dream-command/capabilities".to_string(),
-        capabilities,
+            summary: "Not available yet: Dream Studio's database has no skills table to read capabilities from.".to_string(),
+        }],
     })
 }
 
@@ -246,24 +214,25 @@ pub fn build_contract_atlas(db: &rusqlite::Connection) -> Result<ContractAtlasRe
 
     // Adapters as adapter nodes
     let mut stmt = db
-        .prepare("SELECT adapter_id, adapter_name FROM adapter_authority_profiles ORDER BY adapter_name")
+        .prepare("SELECT adapter_id, adapter_name, authority_role FROM adapter_authority_profiles ORDER BY adapter_name")
         .map_err(|e| e.to_string())?;
     let adapters = stmt
-        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
-    for (id, name) in adapters {
+    for (id, name, role) in adapters {
         nodes.push(ContractAtlasNode {
             id: id.clone(),
             label: name,
             kind: "adapter".to_string(),
-            state: "projected".to_string(),
+            // Only an adapter whose authority role is projection is a projected adapter.
+            state: if role == "projection" { "projected" } else { "placeholder" }.to_string(),
         });
         edges.push(ContractAtlasEdge {
             from: "dream-studio".to_string(),
             to: id,
-            label: "manages".to_string(),
+            label: role,
         });
     }
 
@@ -272,15 +241,6 @@ pub fn build_contract_atlas(db: &rusqlite::Connection) -> Result<ContractAtlasRe
         nodes,
         edges,
     })
-}
-
-fn frame_for_pack(pack: &str) -> String {
-    match pack {
-        "ds-core" | "ds-quality" | "ds-analyze" => "Assist",
-        "ds-domains" | "ds-workflow" | "ds-career" => "Operate",
-        _ => "Observe",
-    }
-    .to_string()
 }
 
 fn now_epoch_secs() -> i64 {
@@ -309,7 +269,7 @@ pub fn freshness_state_at(timestamp: &str, now_epoch: i64) -> String {
     .to_string()
 }
 
-fn parse_epoch_secs(timestamp: &str) -> Option<i64> {
+pub fn parse_epoch_secs(timestamp: &str) -> Option<i64> {
     let t = timestamp.trim();
     if t.len() < 19 || !t.is_char_boundary(19) {
         return None;
@@ -321,7 +281,7 @@ fn parse_epoch_secs(timestamp: &str) -> Option<i64> {
     }
     let num = |a: usize, z: usize| head[a..z].parse::<i64>().ok();
     let (y, m, d, hh, mm, ss) = (num(0, 4)?, num(5, 7)?, num(8, 10)?, num(11, 13)?, num(14, 16)?, num(17, 19)?);
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || hh > 23 || mm > 59 || ss > 60 {
+    if !(1..=12).contains(&m) || d < 1 || d > days_in_month(y, m) || hh > 23 || mm > 59 || ss > 60 {
         return None;
     }
     // Days from civil date (Howard Hinnant's algorithm).
@@ -333,4 +293,14 @@ fn parse_epoch_secs(timestamp: &str) -> Option<i64> {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
     Some(days * 86_400 + hh * 3_600 + mm * 60 + ss)
+}
+
+fn days_in_month(year: i64, month: i64) -> i64 {
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        _ => 28,
+    }
 }

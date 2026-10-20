@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Activity,
   Archive,
@@ -27,7 +27,7 @@ import type {
   FreshnessState
 } from "./api/types";
 import { pickDefaultProjectId } from "./api/defaultProject";
-import { nextActionFor } from "./api/nextAction";
+import { latestOpenWork } from "./api/nextAction";
 import { roomQueue } from "./api/roomQueue";
 import { AdapterList } from "./components/AdapterList";
 
@@ -251,18 +251,21 @@ function ContractAtlas({ data }: { data: DreamCommandDashboardData }) {
 }
 
 function RightRail({ data, selectedProject }: { data: DreamCommandDashboardData; selectedProject: DreamProject }) {
-  const next = nextActionFor(data.workOrders.workOrders, selectedProject.id);
+  const latest = latestOpenWork(data.workOrders.workOrders, selectedProject.id);
+  const approvalsFailed = data.errors.some((routeError) => routeError.route === "approvals");
   return (
     <aside className="right-rail" aria-label="Operational rail">
       <section className="side-panel">
         <div className="panel-heading">
-          <span className="section-label">Next Action</span>
+          <span className="section-label">Latest open work</span>
           <Activity size={18} aria-hidden="true" />
         </div>
-        {next ? (
+        {latest ? (
           <>
-            <strong>{next.title}</strong>
-            <p>{next.nextAction}</p>
+            <strong>{latest.title}</strong>
+            <p>
+              {latest.state} · updated {latest.updatedAt}
+            </p>
           </>
         ) : (
           <p>No open work orders for {selectedProject.name}.</p>
@@ -301,7 +304,8 @@ function RightRail({ data, selectedProject }: { data: DreamCommandDashboardData;
           <Lock size={18} aria-hidden="true" />
         </div>
         <div className="approval-list">
-          {data.approvals.approvals.length === 0 && (
+          {approvalsFailed && <p className="adapter-list-empty">Could not load approvals.</p>}
+          {!approvalsFailed && data.approvals.approvals.length === 0 && (
             <p className="adapter-list-empty">No approval requests recorded in Dream Studio.</p>
           )}
           {data.approvals.approvals.map((approval) => (
@@ -354,11 +358,6 @@ export function App() {
     };
   }, []);
 
-  const selectedProject = useMemo(() => {
-    if (!data) return null;
-    return data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
-  }, [data, selectedId]);
-
   if (error) {
     return (
       <div className="boot-screen">
@@ -377,6 +376,21 @@ export function App() {
     );
   }
 
+  return <AppView data={data} selectedId={selectedId} onSelect={setSelectedId} />;
+}
+
+export function AppView({
+  data,
+  selectedId,
+  onSelect
+}: {
+  data: DreamCommandDashboardData;
+  selectedId: string;
+  onSelect: (id: string) => void;
+}) {
+  const selectedProject =
+    data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
+
   if (!selectedProject) {
     return (
       <div className="boot-screen">
@@ -392,7 +406,7 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <ProjectSelector projects={data.projects.projects} selectedId={selectedId} onSelect={setSelectedId} />
+      <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
       <CommandSurface data={data} selectedProject={selectedProject} />
       <RightRail data={data} selectedProject={selectedProject} />
       <CommandBar data={data} />
