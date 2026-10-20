@@ -442,6 +442,8 @@ fn contract_atlas_states_and_edges_come_from_each_adapters_role() {
     .expect("seed");
     let atlas = build_contract_atlas(&conn).expect("atlas");
     let node = |id: &str| atlas.nodes.iter().find(|n| n.id == id).map(|n| (n.kind.clone(), n.state.clone())).expect(id);
+    let label = |id: &str| atlas.nodes.iter().find(|n| n.id == id).map(|n| n.label.clone()).expect(id);
+    assert_eq!((label("a1").as_str(), label("a2").as_str()), ("Claude Code", "Codex"));
     assert_eq!(node("a1"), ("adapter".to_string(), "projected".to_string()));
     assert_eq!(node("a2"), ("adapter".to_string(), "placeholder".to_string()), "only a projection role is a projected adapter");
     let edge = |to: &str| atlas.edges.iter().find(|e| e.from == "dream-studio" && e.to == to).map(|e| e.label.clone()).expect(to);
@@ -639,6 +641,8 @@ fn project_fields_come_from_the_right_columns() {
     assert_eq!(p1.summary, "Flow summary");
     assert_eq!(p1.phase, "active");
     assert_eq!(p1.updated_at, "2026-10-19 10:00:00");
+    let paused = projects.projects.iter().find(|p| p.id == "p4").expect("p4");
+    assert_eq!(paused.phase, "paused", "phase is the project's own status, not a constant");
 }
 
 #[test]

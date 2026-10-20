@@ -43,7 +43,7 @@ function frameIcon(frame: Capability["frame"]) {
   return <Route size={16} aria-hidden="true" />;
 }
 
-function ProjectSelector({
+export function ProjectSelector({
   projects,
   selectedId,
   onSelect

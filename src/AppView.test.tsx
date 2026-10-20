@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { loadDreamCommandDashboard } from "./api/client";
 import { FixtureDreamCommandClient } from "./api/FixtureDreamCommandClient";
 import type { DreamCommandDashboardData, WorkOrder } from "./api/types";
-import { AppView } from "./App";
+import { AppView, ProjectSelector } from "./App";
 
 const wo = (id: string, over: Partial<WorkOrder> = {}): WorkOrder => ({
   id,
@@ -136,14 +136,18 @@ describe("AppView", () => {
     const data = await baseData();
     const project = data.projects.projects[0];
     data.projects.projects[0] = { ...project, posture: "blocked" };
-    data.capabilities.capabilities = [{ id: "c", name: "Zed:Specific", frame: "Observe", status: "available", summary: "" }];
+    data.projects.projects[1] = { ...data.projects.projects[1], posture: "nominal" };
+    data.projects.projects[2] = { ...data.projects.projects[2], posture: "unknown" };
+    data.capabilities.capabilities = [{ id: "c", name: "Zed:Specific", frame: "Observe", status: "disabled", summary: "" }];
     data.freshness.freshness = [{ id: "f", label: "Odd Label", state: "stale", age: "", source: "src-x" }];
     const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
-    expect(html).toContain("Zed:Specific");
+    expect(html).toContain("<strong>Zed:Specific</strong><small>disabled</small>");
     expect(html).toContain("Odd Label");
     expect(html).toContain("state-stale");
     expect(html).toContain("src-x");
-    expect(html).toContain("state-blocked");
+    expect(html).toContain("state state-blocked");
+    expect(html).toContain("state state-nominal");
+    expect(html).toContain("state state-unknown");
   });
 
   it("shows the selected project, not just the first", async () => {
@@ -151,5 +155,26 @@ describe("AppView", () => {
     const second = data.projects.projects[1];
     const html = renderToStaticMarkup(<AppView data={data} selectedId={second.id} onSelect={() => {}} />);
     expect(html).toContain(`<h2>${second.name}</h2>`);
+  });
+
+  it("calls onSelect with the project's id when its room is clicked", async () => {
+    const data = await baseData();
+    const projects = data.projects.projects;
+    const calls: string[] = [];
+    const tree = ProjectSelector({ projects, selectedId: "", onSelect: (id: string) => calls.push(id) });
+
+    const buttons: Array<{ props: { onClick: () => void } }> = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (node === null || typeof node !== "object") return;
+      const element = node as { type?: unknown; props?: { children?: unknown; onClick?: () => void } };
+      if (element.type === "button") buttons.push(element as { props: { onClick: () => void } });
+      walk(element.props?.children);
+    };
+    walk(tree);
+
+    expect(buttons).toHaveLength(projects.length);
+    buttons.forEach((button) => button.props.onClick());
+    expect(calls).toEqual(projects.map((project) => project.id));
   });
 });
