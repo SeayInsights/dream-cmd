@@ -304,4 +304,21 @@ describe("AppView", () => {
     expect(html).not.toContain("Orphan handoff");
     expect(html).not.toContain("Elsewhere handoff");
   });
+
+  it("says exactly one open work order is hidden when there are 26", async () => {
+    const data = await baseData();
+    const project = data.projects.projects[0];
+    data.workOrders.workOrders = Array.from({ length: 26 }, (_, i) => wo(`o${i}`, { projectId: project.id }));
+    const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
+    expect(html).toContain("+1 more open work orders not shown.");
+    data.workOrders.workOrders = data.workOrders.workOrders.slice(0, 25);
+    expect(renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />)).not.toContain("more open work orders");
+  });
+
+  it("falls back to the first project when the selection matches nothing, by name", async () => {
+    const data = await baseData();
+    data.projects.projects[0] = { ...data.projects.projects[0], name: "Zed First Project" };
+    const html = renderToStaticMarkup(<AppView data={data} selectedId="no-such-id" onSelect={() => {}} />);
+    expect(html).toContain("<h2>Zed First Project</h2>");
+  });
 });

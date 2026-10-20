@@ -4,6 +4,7 @@ import clientRaw from "./api/TauriDreamCommandClient.ts?raw";
 import dbRaw from "../src-tauri/src/commands/db.rs?raw";
 import libRaw from "../src-tauri/src/lib.rs?raw";
 import tauriConfRaw from "../src-tauri/tauri.conf.json?raw";
+import viteConfigRaw from "../vite.config.ts?raw";
 
 const commandSources = import.meta.glob("../src-tauri/src/commands/*.rs", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const capabilityFiles = import.meta.glob("../src-tauri/capabilities/*.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
@@ -150,5 +151,26 @@ describe("Tauri config, exactly", () => {
       windows: ["main"],
       permissions: []
     });
+  });
+
+  it("serves the built frontend from disk and the dev server from localhost only", () => {
+    const full = JSON.parse(tauriConfRaw) as Record<string, unknown>;
+    expect(full.identifier).toBe("com.twinrootsllc.dreamcommand");
+    expect(full.build).toEqual({
+      frontendDist: "../dist",
+      devUrl: "http://localhost:5173",
+      beforeDevCommand: "npm run dev",
+      beforeBuildCommand: "npm run build"
+    });
+    expect(Object.keys(full).sort()).toEqual(["$schema", "app", "build", "bundle", "identifier", "productName", "version"]);
+    const bundle = full.bundle as { active: boolean; targets: string; icon: string[]; android?: unknown };
+    expect(bundle.active).toBe(true);
+    expect(bundle.icon.every((icon) => icon.startsWith("icons/"))).toBe(true);
+  });
+
+  it("keeps the dev server bound to localhost", () => {
+    expect(viteConfigRaw).toMatch(/host:\s*false/);
+    expect(viteConfigRaw).toMatch(/strictPort:\s*true/);
+    expect(viteConfigRaw).toMatch(/port:\s*5173/);
   });
 });

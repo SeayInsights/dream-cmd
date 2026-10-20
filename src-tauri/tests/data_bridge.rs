@@ -964,3 +964,44 @@ fn the_atlas_root_and_operator_surface_are_fixed_points_of_the_model() {
     let root = atlas.edges.iter().find(|e| e.from == "dream-studio" && e.to == "dream-command").expect("root edge");
     assert_eq!(root.label, "projects to");
 }
+
+#[test]
+fn a_blocked_work_order_with_no_reason_says_so_and_invents_nothing() {
+    let conn = flow_db("noreason");
+    conn.execute_batch(
+        "INSERT INTO business_work_orders VALUES ('b1','p1','m1','No reason','blocked','infrastructure',NULL,NULL,'2026-10-19 12:00:00',NULL);
+         INSERT INTO business_work_orders VALUES ('b2','p1','m1','Blank reason','blocked','infrastructure','   ',NULL,'2026-10-19 12:01:00',NULL);",
+    )
+    .expect("seed");
+    let wos = list_work_orders(&conn).expect("work orders");
+    for id in ["b1", "b2"] {
+        let w = wos.work_orders.iter().find(|w| w.id == id).expect(id);
+        assert_eq!(w.next_action, "Blocked, no reason recorded");
+    }
+}
+
+#[test]
+fn null_columns_become_empty_text_never_invented_text() {
+    let conn = flow_db("nulldefaults");
+    conn.execute_batch(
+        "INSERT INTO business_projects VALUES ('pn','NullProject',NULL,'active',NULL);
+         CREATE TABLE raw_handoffs (id INTEGER PRIMARY KEY, project_id TEXT, topic TEXT, next_action TEXT, created_at TEXT);
+         INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('pn', NULL, NULL, NULL);",
+    )
+    .expect("seed");
+    let projects = list_projects(&conn).expect("projects");
+    let p = projects.projects.iter().find(|p| p.id == "pn").expect("pn");
+    assert_eq!((p.room.as_str(), p.summary.as_str(), p.updated_at.as_str()), ("", "", ""));
+
+    let evidence = list_evidence(&conn).expect("evidence").evidence;
+    let e = evidence.iter().find(|e| e.project_id == "pn").expect("handoff with NULLs");
+    assert_eq!((e.title.as_str(), e.summary.as_str(), e.captured_at.as_str()), ("Session handoff", "", ""));
+}
+
+#[test]
+fn a_malformed_timestamp_with_a_multibyte_character_never_panics() {
+    // The 19th byte falls inside a multi-byte character: slicing there would panic inside a command.
+    assert_eq!(parse_epoch_secs("2026-10-19 10:00:0é"), None);
+    assert_eq!(parse_epoch_secs("2026-10-19 10:00:é0"), None);
+    assert_eq!(freshness_state_at("日本語日本語日本語日本語日本語日本語日本語", 1_792_411_200), "unknown");
+}
