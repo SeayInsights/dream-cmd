@@ -74,6 +74,7 @@ export interface WorkOrder {
   title: string;
   projectId: string;
   state: WorkOrderState;
+  status: string;
   nextAction: string;
   updatedAt: string;
 }

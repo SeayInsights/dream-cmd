@@ -110,6 +110,7 @@ export const workOrdersFixture: DreamCommandWorkOrdersResponse = {
       title: "Dream Command read-only shell foundation",
       projectId: "dream-command",
       state: "ready_for_review",
+      status: "in_review",
       nextAction: "Review fixture contracts and shell layout.",
       updatedAt: "2026-05-15T09:30:00-04:00"
     },
@@ -118,6 +119,7 @@ export const workOrdersFixture: DreamCommandWorkOrdersResponse = {
       title: "Assist import lane",
       projectId: "dream-room-prototype",
       state: "draft",
+      status: "created",
       nextAction: "Keep disabled until facade import contract is approved.",
       updatedAt: "2026-05-15T09:20:00-04:00"
     }

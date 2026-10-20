@@ -7,6 +7,7 @@ const wo = (id: string, over: Partial<WorkOrder> = {}): WorkOrder => ({
   title: id,
   projectId: "p1",
   state: "draft",
+  status: "created",
   nextAction: "",
   updatedAt: "2026-10-19 09:00:00",
   ...over

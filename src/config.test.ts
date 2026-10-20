@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import capabilitiesRaw from "../src-tauri/capabilities/default.json?raw";
+import clientRaw from "./api/TauriDreamCommandClient.ts?raw";
 import dbRaw from "../src-tauri/src/commands/db.rs?raw";
 import libRaw from "../src-tauri/src/lib.rs?raw";
 import tauriConfRaw from "../src-tauri/tauri.conf.json?raw";
@@ -64,6 +65,20 @@ describe("Tauri hardening", () => {
     expect(clear).toBeGreaterThan(-1);
     expect(stdout).toBeGreaterThan(clear);
     expect(libRaw).not.toContain("LogDir");
+  });
+
+  it("does not expose the Tauri global, disable CSP asset rewriting, or open a remote capability", () => {
+    const app = tauriConf.app as { withGlobalTauri?: boolean; security: { dangerousDisableAssetCspModification?: unknown } };
+    expect(app.withGlobalTauri ?? false).toBe(false);
+    expect(app.security.dangerousDisableAssetCspModification ?? false).toBe(false);
+    expect(Object.keys(capabilities)).not.toContain("remote");
+  });
+
+  it("registers exactly the commands the frontend client calls", () => {
+    const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/(get_[a-z_]+)/g)].map((m) => m[1]).sort();
+    const called = [...clientRaw.matchAll(/this\.call\("(get_[a-z_]+)"\)/g)].map((m) => m[1]).sort();
+    expect(registered.length).toBe(9);
+    expect(registered).toEqual(called);
   });
 
   it("opens the Dream Studio database read-only and nowhere read-write", () => {

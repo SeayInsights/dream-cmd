@@ -1,5 +1,5 @@
 use serde::Serialize;
-use super::db::open_db;
+use super::db::{now_epoch_secs, open_db};
 
 #[derive(Serialize)]
 pub struct Authority {
@@ -97,14 +97,6 @@ fn load_adapters(db: &rusqlite::Connection) -> Result<Vec<AdapterStatus>, String
 /// it is running, so the state stays "unknown" until installed CLIs can be detected.
 pub fn adapter_state_from_role(role: &str) -> String {
     if role.contains("disabled") { "offline" } else { "unknown" }.to_string()
-}
-
-fn now_epoch_secs() -> i64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
 }
 
 /// Seconds since the Unix epoch as an ISO-8601 UTC timestamp, for example `2026-10-19T12:00:00Z`.

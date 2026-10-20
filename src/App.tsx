@@ -17,7 +17,7 @@ import {
   Sparkles,
   TerminalSquare
 } from "lucide-react";
-import { createDreamCommandClient, loadDreamCommandDashboard } from "./api/client";
+import { createDreamCommandClient } from "./api/client";
 import type {
   AdapterState,
   AttentionLevel,
@@ -26,7 +26,7 @@ import type {
   DreamProject,
   FreshnessState
 } from "./api/types";
-import { pickDefaultProjectId } from "./api/defaultProject";
+import { bootstrap } from "./api/bootstrap";
 import { latestOpenWork } from "./api/nextAction";
 import { roomQueue } from "./api/roomQueue";
 import { AdapterList } from "./components/AdapterList";
@@ -264,7 +264,7 @@ function RightRail({ data, selectedProject }: { data: DreamCommandDashboardData;
           <>
             <strong>{latest.title}</strong>
             <p>
-              {latest.state} · updated {latest.updatedAt}
+              {latest.status} · updated {latest.updatedAt}
             </p>
           </>
         ) : (
@@ -342,16 +342,15 @@ export function App() {
   useEffect(() => {
     let active = true;
 
-    loadDreamCommandDashboard(client)
-      .then((dashboardData) => {
-        if (!active) return;
-        setData(dashboardData);
-        setSelectedId(pickDefaultProjectId(dashboardData.projects.projects) ?? "");
-      })
-      .catch((caught: unknown) => {
-        if (!active) return;
-        setError(caught instanceof Error ? caught.message : "Unable to load Dream Command data.");
-      });
+    bootstrap(client).then((result) => {
+      if (!active) return;
+      if ("error" in result) {
+        setError(result.error);
+        return;
+      }
+      setData(result.data);
+      setSelectedId(result.selectedId);
+    });
 
     return () => {
       active = false;

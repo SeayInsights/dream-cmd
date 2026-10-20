@@ -10,6 +10,7 @@ const wo = (id: string, over: Partial<WorkOrder> = {}): WorkOrder => ({
   title: `Title ${id}`,
   projectId: "",
   state: "draft",
+  status: "created",
   nextAction: `Action ${id}`,
   updatedAt: "2026-10-19 09:00:00",
   ...over
@@ -37,12 +38,13 @@ describe("AppView", () => {
   it("labels the right rail as the latest open work, with its state, not as a next action", async () => {
     const data = await baseData();
     const project = data.projects.projects[0];
-    data.workOrders.workOrders = [wo("latest", { projectId: project.id, state: "ready_for_review" })];
+    data.workOrders.workOrders = [wo("latest", { projectId: project.id, state: "ready_for_review", status: "ci_issues" })];
     const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
     expect(html).toContain("Latest open work");
     expect(html).not.toContain("Next Action");
     expect(html).toContain("Title latest");
-    expect(html).toContain("ready_for_review");
+    expect(html).toContain("ci_issues");
+    expect(html).not.toContain("ready_for_review");
   });
 
   it("falls back to the first project when the selected id matches nothing", async () => {
@@ -96,5 +98,58 @@ describe("AppView", () => {
       <AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />
     );
     expect(html).toContain("2026-10-19T13:24:13Z");
+  });
+
+  it("lists open work in every state, not only drafts", async () => {
+    const data = await baseData();
+    const project = data.projects.projects[0];
+    data.workOrders.workOrders = [
+      wo("a", { projectId: project.id, state: "draft" }),
+      wo("b", { projectId: project.id, state: "ready_for_review" }),
+      wo("c", { projectId: project.id, state: "blocked" })
+    ];
+    const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
+    for (const id of ["a", "b", "c"]) expect(html).toContain(`Title ${id}`);
+  });
+
+  it("filters evidence to the selected project", async () => {
+    const data = await baseData();
+    const project = data.projects.projects[0];
+    data.evidence.evidence = [
+      { id: "e1", title: "Mine", projectId: project.id, kind: "handoff", status: "available", summary: "", capturedAt: "x" },
+      { id: "e2", title: "Theirs", projectId: "someone-else", kind: "handoff", status: "available", summary: "", capturedAt: "x" }
+    ];
+    const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
+    expect(html).toContain("Mine");
+    expect(html).not.toContain("Theirs");
+  });
+
+  it("says how many open work orders are not shown", async () => {
+    const data = await baseData();
+    const project = data.projects.projects[0];
+    data.workOrders.workOrders = Array.from({ length: 30 }, (_, i) => wo(`w${i}`, { projectId: project.id }));
+    const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
+    expect(html).toContain("+5 more open work orders not shown.");
+  });
+
+  it("shows capabilities, freshness and posture exactly as given", async () => {
+    const data = await baseData();
+    const project = data.projects.projects[0];
+    data.projects.projects[0] = { ...project, posture: "blocked" };
+    data.capabilities.capabilities = [{ id: "c", name: "Zed:Specific", frame: "Observe", status: "available", summary: "" }];
+    data.freshness.freshness = [{ id: "f", label: "Odd Label", state: "stale", age: "", source: "src-x" }];
+    const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
+    expect(html).toContain("Zed:Specific");
+    expect(html).toContain("Odd Label");
+    expect(html).toContain("state-stale");
+    expect(html).toContain("src-x");
+    expect(html).toContain("state-blocked");
+  });
+
+  it("shows the selected project, not just the first", async () => {
+    const data = await baseData();
+    const second = data.projects.projects[1];
+    const html = renderToStaticMarkup(<AppView data={data} selectedId={second.id} onSelect={() => {}} />);
+    expect(html).toContain(`<h2>${second.name}</h2>`);
   });
 });

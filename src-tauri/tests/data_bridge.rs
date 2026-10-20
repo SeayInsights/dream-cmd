@@ -2,7 +2,9 @@
 // against a copy of the database, never the live file. This needs
 // `open_db_at(&Path)` in commands::db and `commands` exported from the lib.
 
-use dream_command_lib::commands::db::open_db_at;
+use dream_command_lib::commands::db::{now_epoch_secs, open_db_at};
+use dream_command_lib::commands::intelligence::get_freshness;
+use dream_command_lib::commands::status::get_status;
 use dream_command_lib::commands::intelligence::{
     build_contract_atlas, freshness_state_at, list_capabilities, list_evidence, list_freshness,
     parse_epoch_secs,
@@ -88,7 +90,7 @@ fn work_orders_map_real_statuses_and_hide_retired_ones() {
     let state = |id: &str| response.work_orders.iter().find(|w| w.id == id).map(|w| w.state.clone());
     assert_eq!(state("w1").as_deref(), Some("draft"));
     let next = |id: &str| response.work_orders.iter().find(|w| w.id == id).map(|w| w.next_action.clone());
-    assert_eq!(next("w1").as_deref(), Some("Run ds work-order start w1"), "the command names the work order");
+    assert_eq!(next("w1").as_deref(), Some("Not started"));
     assert_eq!(state("w2").as_deref(), Some("approved_placeholder"));
     assert_eq!(state("w3").as_deref(), Some("blocked"));
     assert_eq!(state("w4"), None, "cancelled work orders are hidden");
@@ -191,6 +193,11 @@ fn the_bridge_waits_for_a_busy_database() {
     // Rollback-journal mode: a writer holding an EXCLUSIVE lock makes readers get SQLITE_BUSY
     // unless they wait. Dream Studio writes this database while the app reads it.
     let path = temp_db("busy");
+    // Pin rollback-journal mode explicitly so this test means the same whatever temp_db does.
+    Connection::open(&path)
+        .expect("setup")
+        .execute_batch("PRAGMA journal_mode=DELETE;")
+        .expect("rollback-journal mode");
     let writer = Connection::open(&path).expect("writer");
     writer.execute_batch("BEGIN EXCLUSIVE;").expect("take the write lock");
     let release = std::thread::spawn(move || {
@@ -221,7 +228,7 @@ fn flow_db(name: &str) -> Connection {
          CREATE TABLE business_milestones (milestone_id TEXT, project_id TEXT, title TEXT, status TEXT, created_at TEXT, order_index INTEGER);
          CREATE TABLE business_work_orders (work_order_id TEXT, project_id TEXT, milestone_id TEXT, title TEXT, status TEXT,
                                             work_order_type TEXT, block_reason TEXT, updated_at TEXT, last_updated_at TEXT, created_at TEXT);
-         INSERT INTO business_projects VALUES ('p1','Flow','','active','2026-10-19 10:00:00');
+         INSERT INTO business_projects VALUES ('p1','Flow','Flow summary','active','2026-10-19 10:00:00');
          INSERT INTO business_projects VALUES ('p2','QuietOpen','','active','2026-10-18 10:00:00');
          INSERT INTO business_projects VALUES ('p3','Idle','','active','2026-10-17 10:00:00');
          INSERT INTO business_projects VALUES ('p4','Paused','','paused','2026-10-01 10:00:00');
@@ -251,12 +258,20 @@ fn every_in_flight_status_counts_as_open_and_maps_to_its_state() {
 
     let wos = list_work_orders(&conn).expect("work orders");
     let get = |id: &str| wos.work_orders.iter().find(|w| w.id == id).unwrap_or_else(|| panic!("{id} missing"));
-    assert_eq!((get("f1").state.as_str(), get("f1").next_action.as_str()), ("draft", "Continue work order execution"));
-    assert_eq!((get("f2").state.as_str(), get("f2").next_action.as_str()), ("ready_for_review", "Wait for the review lanes"));
-    assert_eq!((get("f3").state.as_str(), get("f3").next_action.as_str()), ("ready_for_review", "Wait for CI on the pushed work"));
-    assert_eq!((get("f4").state.as_str(), get("f4").next_action.as_str()), ("ready_for_review", "Fix the failing CI run"));
-    assert_eq!((get("f5").state.as_str(), get("f5").next_action.as_str()), ("blocked", "Resolve: waiting on review"));
-    assert_eq!(get("f6").next_action, "Run ds work-order start f6");
+    // The recorded status is carried as-is, so the UI never shows a flattened label.
+    assert_eq!((get("f1").state.as_str(), get("f1").status.as_str()), ("draft", "in_progress"));
+    assert_eq!((get("f2").state.as_str(), get("f2").status.as_str()), ("ready_for_review", "in_review"));
+    assert_eq!((get("f3").state.as_str(), get("f3").status.as_str()), ("ready_for_review", "pushed"));
+    assert_eq!((get("f4").state.as_str(), get("f4").status.as_str()), ("ready_for_review", "ci_issues"));
+    assert_eq!((get("f5").state.as_str(), get("f5").status.as_str()), ("blocked", "blocked"));
+    assert_eq!((get("f6").state.as_str(), get("f6").status.as_str()), ("draft", "created"));
+    // Next-action text states facts only; no column records a recommended action.
+    assert_eq!(get("f1").next_action, "in_progress, last updated 2026-10-19 09:00:00");
+    assert_eq!(get("f2").next_action, "in_review, last updated 2026-10-19 08:00:00");
+    assert_eq!(get("f3").next_action, "pushed, last updated 2026-10-19 07:00:00");
+    assert_eq!(get("f4").next_action, "ci_issues, last updated 2026-10-19 06:00:00");
+    assert_eq!(get("f5").next_action, "Blocked: waiting on review");
+    assert_eq!(get("f6").next_action, "Not started");
 }
 
 #[test]
@@ -504,7 +519,7 @@ fn closed_work_says_so() {
     .expect("seed");
     let wos = list_work_orders(&conn).expect("work orders");
     let done = wos.work_orders.iter().find(|w| w.id == "done").expect("done");
-    assert_eq!((done.state.as_str(), done.next_action.as_str()), ("approved_placeholder", "Work order closed"));
+    assert_eq!((done.state.as_str(), done.next_action.as_str()), ("approved_placeholder", "Closed"));
 }
 
 #[test]
@@ -590,4 +605,116 @@ fn evidence_rows_carry_their_source_fields() {
     );
     let blank = &evidence[1];
     assert_eq!((blank.project_id.as_str(), blank.title.as_str()), ("", "Session handoff"));
+}
+
+#[test]
+fn the_bridge_sets_its_own_ten_second_busy_timeout() {
+    // rusqlite defaults to 5 s; the bridge deliberately waits longer for Dream Studio's writer.
+    let conn = open_db_at(&temp_db("timeout")).expect("open");
+    let waited_ms: i64 = conn.query_row("PRAGMA busy_timeout", [], |r| r.get(0)).expect("pragma");
+    assert_eq!(waited_ms, 10_000);
+}
+
+#[test]
+fn work_order_fields_come_from_the_right_columns() {
+    let conn = flow_db("wofields");
+    conn.execute_batch(
+        "INSERT INTO business_work_orders VALUES ('x1','pX','mX','Distinct title','created','type-x',NULL,NULL,'2026-10-19 12:34:56','2026-09-09');",
+    )
+    .expect("seed");
+    let wos = list_work_orders(&conn).expect("work orders");
+    let x = wos.work_orders.iter().find(|w| w.id == "x1").expect("x1");
+    assert_eq!(
+        (x.title.as_str(), x.project_id.as_str(), x.milestone_id.as_str(), x.work_order_type.as_str(), x.updated_at.as_str()),
+        ("Distinct title", "pX", "mX", "type-x", "2026-10-19 12:34:56")
+    );
+}
+
+#[test]
+fn project_fields_come_from_the_right_columns() {
+    let conn = flow_db("projfields");
+    let projects = list_projects(&conn).expect("projects");
+    let p1 = projects.projects.iter().find(|p| p.id == "p1").expect("p1");
+    assert_eq!(p1.name, "Flow");
+    assert_eq!(p1.summary, "Flow summary");
+    assert_eq!(p1.phase, "active");
+    assert_eq!(p1.updated_at, "2026-10-19 10:00:00");
+}
+
+#[test]
+fn adapter_fields_come_from_the_right_columns_and_decode_errors_surface() {
+    let conn = Connection::open_in_memory().expect("memory db");
+    conn.execute_batch(
+        "CREATE TABLE adapter_authority_profiles (adapter_id TEXT, adapter_type TEXT, adapter_name TEXT, authority_role TEXT);
+         INSERT INTO adapter_authority_profiles VALUES ('id-1','type-1','Name One','role-one');",
+    )
+    .expect("seed");
+    let status = build_status(&conn, 1_792_411_200).expect("status");
+    let a = &status.adapters[0];
+    assert_eq!((a.id.as_str(), a.name.as_str(), a.scope.as_str(), a.note.as_str()), ("id-1", "Name One", "type-1", "role-one"));
+
+    let bad = Connection::open_in_memory().expect("memory db");
+    bad.execute_batch(
+        "CREATE TABLE adapter_authority_profiles (adapter_id TEXT, adapter_type TEXT, adapter_name BLOB, authority_role TEXT);
+         INSERT INTO adapter_authority_profiles VALUES ('a','t',X'00FF','projection');",
+    )
+    .expect("seed");
+    assert!(build_status(&bad, 1_792_411_200).is_err(), "adapter decode errors must surface");
+}
+
+#[test]
+fn freshness_surfaces_a_missing_handoff_table_and_carries_the_handoff_timestamp_as_its_age() {
+    let no_handoffs = Connection::open_in_memory().expect("memory db");
+    no_handoffs.execute_batch("CREATE TABLE reg_gotchas (gotcha_id INTEGER);").expect("schema");
+    assert!(list_freshness(&no_handoffs, 1_792_411_200).is_err(), "a missing raw_handoffs table is an error, not no signal");
+
+    let conn = Connection::open_in_memory().expect("memory db");
+    conn.execute_batch(
+        "CREATE TABLE raw_handoffs (id INTEGER PRIMARY KEY, project_id TEXT, topic TEXT, next_action TEXT, created_at TEXT);
+         CREATE TABLE reg_gotchas (gotcha_id INTEGER);
+         INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('p','t','','2026-10-19 11:00:00');",
+    )
+    .expect("schema");
+    let r = list_freshness(&conn, 1_792_411_200).expect("freshness");
+    let handoff = r.freshness.iter().find(|s| s.id == "last-handoff").expect("handoff");
+    assert_eq!(handoff.age, "2026-10-19 11:00:00", "the age field shows when it happened");
+    assert_eq!((handoff.source.as_str(), handoff.label.as_str()), ("raw_handoffs", "Last session handoff"));
+}
+
+#[test]
+fn now_is_the_real_clock() {
+    let real = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_secs() as i64;
+    assert!((now_epoch_secs() - real).abs() <= 5, "now_epoch_secs must be the wall clock");
+}
+
+#[test]
+fn the_command_wrappers_read_the_home_database_and_use_the_current_time() {
+    // The commands open the database under the home directory and stamp it with the current time.
+    // Everything here runs in one test because it sets the process environment.
+    let home = std::env::temp_dir().join(format!("dream-command-home-{}", std::process::id()));
+    let state = home.join(".dream-studio").join("state");
+    std::fs::create_dir_all(&state).expect("home dirs");
+    let db = state.join("studio.db");
+    let _ = std::fs::remove_file(&db);
+    let conn = Connection::open(&db).expect("create home db");
+    let forty_days_ago = iso_utc(now_epoch_secs() - 40 * 86_400);
+    conn.execute_batch(&format!(
+        "CREATE TABLE raw_handoffs (id INTEGER PRIMARY KEY, project_id TEXT, topic TEXT, next_action TEXT, created_at TEXT);
+         CREATE TABLE reg_gotchas (gotcha_id INTEGER);
+         CREATE TABLE adapter_authority_profiles (adapter_id TEXT, adapter_type TEXT, adapter_name TEXT, authority_role TEXT);
+         INSERT INTO adapter_authority_profiles VALUES ('a','t','Adapter','projection');
+         INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('p','t','','{forty_days_ago}');"
+    ))
+    .expect("seed");
+    drop(conn);
+    std::env::set_var("USERPROFILE", &home);
+    std::env::set_var("HOME", &home);
+
+    let fresh = get_freshness().expect("freshness through the wrapper");
+    let handoff = fresh.freshness.iter().find(|s| s.id == "last-handoff").expect("handoff");
+    assert_eq!(handoff.state, "stale", "a 40 day old handoff is stale against the real clock");
+
+    let status = get_status().expect("status through the wrapper");
+    let stamped = parse_epoch_secs(&status.generated_at).expect("generated_at parses");
+    assert!((stamped - now_epoch_secs()).abs() <= 5, "generated_at is now: {}", status.generated_at);
 }

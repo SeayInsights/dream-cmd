@@ -28,6 +28,7 @@ pub struct WorkOrder {
     pub milestone_id: String,
     pub work_order_type: String,
     pub state: String,
+    pub status: String,
     pub next_action: String,
     pub updated_at: String,
 }
@@ -159,6 +160,7 @@ pub fn list_work_orders(db: &Connection) -> Result<WorkOrdersResponse, String> {
         .query_map([], |row| {
             let status: String = row.get(5)?;
             let block_reason: Option<String> = row.get(6)?;
+            let ts: String = row.get(7)?;
             let id: String = row.get(0)?;
             Ok(WorkOrder {
                 id: id.clone(),
@@ -167,8 +169,9 @@ pub fn list_work_orders(db: &Connection) -> Result<WorkOrdersResponse, String> {
                 milestone_id: row.get(3)?,
                 work_order_type: row.get(4)?,
                 state: map_wo_state(&status),
-                next_action: next_action_for(&status, block_reason.as_deref(), &id),
-                updated_at: row.get(7)?,
+                next_action: next_action_for(&status, block_reason.as_deref(), &ts),
+                status,
+                updated_at: ts,
             })
         })
         .map_err(|e| e.to_string())?
@@ -202,18 +205,17 @@ fn map_wo_state(status: &str) -> String {
     .to_string()
 }
 
-fn next_action_for(status: &str, block_reason: Option<&str>, id: &str) -> String {
+/// What the record says, not a recommendation: Dream Studio has no column for a recommended
+/// action, and a canned instruction read as one for work stuck in review for weeks.
+fn next_action_for(status: &str, block_reason: Option<&str>, last_updated: &str) -> String {
     match status {
         "blocked" => match block_reason {
-            Some(reason) => format!("Resolve: {reason}"),
-            None => "Resolve the block".to_string(),
+            Some(reason) if !reason.trim().is_empty() => format!("Blocked: {reason}"),
+            _ => "Blocked, no reason recorded".to_string(),
         },
-        "created" => format!("Run ds work-order start {id}"),
-        "in_progress" => "Continue work order execution".to_string(),
-        "in_review" => "Wait for the review lanes".to_string(),
-        "pushed" => "Wait for CI on the pushed work".to_string(),
-        "ci_issues" => "Fix the failing CI run".to_string(),
-        "closed" => "Work order closed".to_string(),
-        _ => String::new(),
+        "created" => "Not started".to_string(),
+        "closed" => "Closed".to_string(),
+        other if last_updated.is_empty() => other.to_string(),
+        other => format!("{other}, last updated {last_updated}"),
     }
 }

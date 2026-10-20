@@ -1,5 +1,5 @@
 use serde::Serialize;
-use super::db::open_db;
+use super::db::{now_epoch_secs, open_db};
 
 #[derive(Serialize)]
 pub struct Capability {
@@ -241,14 +241,6 @@ pub fn build_contract_atlas(db: &rusqlite::Connection) -> Result<ContractAtlasRe
         nodes,
         edges,
     })
-}
-
-fn now_epoch_secs() -> i64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
 }
 
 /// Freshness from a timestamp's age: fresh within 7 days, watch within 30, stale beyond.

@@ -7,6 +7,7 @@ const wo = (over: Partial<WorkOrder>): WorkOrder => ({
   title: "t",
   projectId: "p1",
   state: "draft",
+  status: "created",
   nextAction: "Do it",
   updatedAt: "2026-10-19 09:00:00",
   ...over
@@ -30,10 +31,10 @@ describe("latestOpenWork", () => {
     const result = latestOpenWork(
       [
         wo({ id: "old", title: "Old", updatedAt: "2026-10-01 00:00:00" }),
-        wo({ id: "new", title: "New", state: "ready_for_review", updatedAt: "2026-10-19T11:00:00+00:00" })
+        wo({ id: "new", title: "New", state: "ready_for_review", status: "in_review", updatedAt: "2026-10-19T11:00:00+00:00" })
       ],
       "p1"
     );
-    expect(result).toEqual({ title: "New", state: "ready_for_review", updatedAt: "2026-10-19T11:00:00+00:00" });
+    expect(result).toEqual({ title: "New", status: "in_review", updatedAt: "2026-10-19T11:00:00+00:00" });
   });
 });
