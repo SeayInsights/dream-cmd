@@ -127,7 +127,11 @@ pub fn list_freshness(db: &rusqlite::Connection, now_epoch: i64) -> Result<Fresh
     for (project_id, created_at) in handoffs {
         signals.push(FreshnessSignal {
             id: format!("last-handoff:{project_id}"),
-            label: "Last session handoff".to_string(),
+            label: if project_id.is_empty() {
+                "Last session handoff (no project)".to_string()
+            } else {
+                "Last session handoff".to_string()
+            },
             state: freshness_state_at(&created_at, now_epoch),
             age: created_at,
             source: "raw_handoffs".to_string(),

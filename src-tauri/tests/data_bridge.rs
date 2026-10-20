@@ -232,6 +232,7 @@ fn flow_db(name: &str) -> Connection {
          INSERT INTO business_projects VALUES ('p2','QuietOpen','','active','2026-10-18 10:00:00');
          INSERT INTO business_projects VALUES ('p3','Idle','','active','2026-10-17 10:00:00');
          INSERT INTO business_projects VALUES ('p4','Paused','','paused','2026-10-01 10:00:00');
+         INSERT INTO business_projects VALUES ('p6','Archived','','archived','2026-09-01 10:00:00');
          INSERT INTO business_work_orders VALUES ('z1','p4','m9','Paused open','created','infrastructure',NULL,NULL,'2026-10-01 04:00:00','2026-09-01');
          INSERT INTO business_milestones VALUES ('m0','p1','Deleted one','deleted','2026-01-01',0);
          INSERT INTO business_milestones VALUES ('m2','p1','Second','pending','2026-02-01',2);
@@ -274,6 +275,7 @@ fn every_in_flight_status_counts_as_open_and_maps_to_its_state() {
     assert_eq!(get("f6").next_action, "Not started");
     let posture = |id: &str| projects.projects.iter().find(|p| p.id == id).map(|p| p.posture.clone()).expect(id);
     assert_eq!((posture("p1").as_str(), posture("p2").as_str(), posture("p3").as_str(), posture("p4").as_str()), ("blocked", "watch", "nominal", "unknown"));
+    assert_eq!(posture("p6"), "unknown", "an archived project with no open work is not nominal");
 }
 
 #[test]
@@ -285,6 +287,7 @@ fn posture_reflects_blocked_and_open_work() {
     assert_eq!(posture("p2"), "watch", "open work and nothing blocked");
     assert_eq!(posture("p3"), "nominal", "no open work");
     assert_eq!(posture("p4"), "unknown", "posture is only assessed for active projects");
+    assert_eq!(posture("p6"), "unknown", "an archived project with no open work is not nominal");
 }
 
 #[test]
@@ -487,6 +490,8 @@ fn reads_a_wal_database_while_a_writer_is_mid_transaction() {
     let started = Instant::now();
     let conn = open_db_at(&path).expect("open read-only");
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM t", [], |r| r.get(0)).expect("read");
+    let journal: String = conn.query_row("PRAGMA journal_mode", [], |row| row.get(0)).expect("journal mode");
+    assert_eq!(journal, "wal", "this test is about a WAL database");
     assert_eq!(count, 1, "only committed rows are visible");
     assert!(started.elapsed() < Duration::from_secs(2), "a WAL reader must not wait for the writer");
     assert!(conn.execute("INSERT INTO t VALUES (3)", []).is_err(), "and it is still read-only");
@@ -537,7 +542,7 @@ fn projects_are_listed_newest_first() {
     conn.execute_batch("INSERT INTO business_projects VALUES ('p5','Newest','','active','2026-10-20 08:00:00');")
         .expect("seed");
     let ids: Vec<String> = list_projects(&conn).expect("projects").projects.into_iter().map(|p| p.id).collect();
-    assert_eq!(ids, vec!["p5", "p1", "p2", "p3", "p4"]);
+    assert_eq!(ids, vec!["p5", "p1", "p2", "p3", "p4", "p6"]);
 }
 
 #[test]
@@ -749,6 +754,8 @@ fn the_command_wrappers_read_the_home_database_and_use_the_current_time() {
     let status = get_status().expect("status through the wrapper");
     let stamped = parse_epoch_secs(&status.generated_at).expect("generated_at parses");
     assert!((stamped - now_epoch_secs()).abs() <= 5, "generated_at is now: {}", status.generated_at);
+    let conn = dream_command_lib::commands::db::open_db().expect("open_db resolves the home database");
+    assert!(conn.execute("CREATE TABLE zz (x INTEGER)", []).is_err(), "open_db must be read-only");
 }
 
 #[test]
@@ -813,6 +820,10 @@ fn handoff_freshness_is_reported_per_project() {
     assert_eq!(by_project("busy").as_deref(), Some("fresh"), "each project's newest handoff, not the global newest");
     assert_eq!(by_project("quiet").as_deref(), Some("stale"), "a quiet project is not freshened by another project's handoff");
     assert_eq!(by_project("").as_deref(), Some("fresh"), "handoffs with no project are their own signal");
+    let unassigned = r.freshness.iter().find(|s| s.id.starts_with("last-handoff") && s.project_id.is_empty()).expect("unassigned");
+    let assigned = r.freshness.iter().find(|s| s.project_id == "busy").expect("busy");
+    assert_eq!(assigned.label, "Last session handoff");
+    assert_eq!(unassigned.label, "Last session handoff (no project)", "an unassigned handoff must not read as the room's own");
     assert_eq!(by_project("nobody"), None, "no handoff, no signal");
     let counts = r.freshness.iter().filter(|s| s.id.starts_with("last-handoff")).count();
     assert_eq!(counts, 3);
@@ -840,4 +851,40 @@ fn the_closed_cap_orders_mixed_timestamp_formats_by_instant() {
         wos.work_orders.iter().filter(|w| w.id.starts_with("mc")).map(|w| w.id.clone()).collect();
     let expected: std::collections::HashSet<String> = (10..60).map(|i| format!("mc{i}")).collect();
     assert_eq!(kept, expected, "the 50 newest by instant survive, whatever text format they use");
+}
+
+#[test]
+fn a_work_order_with_every_nullable_column_null_still_lists() {
+    let conn = flow_db("allnull");
+    conn.execute_batch(
+        "INSERT INTO business_work_orders VALUES ('n1', NULL, NULL, NULL, 'created', NULL, NULL, NULL, '2026-10-19 12:00:00', NULL);",
+    )
+    .expect("seed");
+    let wos = list_work_orders(&conn).expect("NULL project, milestone, title and type must not fail the route");
+    let n = wos.work_orders.iter().find(|w| w.id == "n1").expect("n1");
+    assert_eq!(
+        (n.project_id.as_str(), n.milestone_id.as_str(), n.title.as_str(), n.work_order_type.as_str()),
+        ("", "", "(untitled)", "")
+    );
+}
+
+#[test]
+fn unassigned_handoffs_are_labelled_as_such_and_never_read_as_a_rooms_own() {
+    let now = 1_792_411_200;
+    let conn = Connection::open_in_memory().expect("memory db");
+    conn.execute_batch(
+        "CREATE TABLE raw_handoffs (id INTEGER PRIMARY KEY, project_id TEXT, topic TEXT, next_action TEXT, created_at TEXT);
+         CREATE TABLE reg_gotchas (gotcha_id INTEGER);",
+    )
+    .expect("schema");
+    conn.execute(
+        "INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES (NULL, 't', '', ?1)",
+        rusqlite::params![iso_utc(now - 3_600)],
+    )
+    .expect("seed");
+    let r = list_freshness(&conn, now).expect("freshness");
+    let unassigned = r.freshness.iter().find(|s| s.id.starts_with("last-handoff")).expect("signal");
+    assert_eq!(unassigned.project_id, "");
+    assert_eq!(unassigned.label, "Last session handoff (no project)");
+    assert!(!r.freshness.iter().any(|s| s.label == "Last session handoff"), "no signal may claim to be a project's own");
 }

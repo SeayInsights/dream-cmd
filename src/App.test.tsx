@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FixtureDreamCommandClient } from "./api/FixtureDreamCommandClient";
 import { pickDefaultProjectId } from "./api/defaultProject";
@@ -69,5 +69,20 @@ describe("App load wiring", () => {
     const { container } = render(<App />);
 
     await waitFor(() => expect(container.querySelector("main h2")?.textContent).toBe(reshaped[1].name));
+  });
+
+  it("switches rooms when one is clicked", async () => {
+    const fixture = new FixtureDreamCommandClient();
+    current.client = fixture;
+    const projects = (await fixture.getProjects()).projects;
+    const target = projects[projects.length - 1];
+
+    const { container, findByText } = render(<App />);
+    await waitFor(() => expect(container.querySelector("main h2")).not.toBeNull());
+    const roomButton = (await findByText(target.name, { selector: ".room-copy strong" })).closest("button");
+    expect(roomButton).not.toBeNull();
+    fireEvent.click(roomButton as HTMLButtonElement);
+
+    await waitFor(() => expect(container.querySelector("main h2")?.textContent).toBe(target.name));
   });
 });

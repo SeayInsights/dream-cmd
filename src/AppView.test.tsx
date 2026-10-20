@@ -251,4 +251,44 @@ describe("AppView", () => {
       expect(html, text).toContain(text);
     }
   });
+
+  it("uses the selected project everywhere, not the first one", async () => {
+    const data = await baseData();
+    const [first, second] = data.projects.projects;
+    data.projects.projects[0] = { ...first, posture: "nominal", signals: ["First signal"] };
+    data.projects.projects[1] = { ...second, posture: "blocked", signals: ["Second signal"] };
+    data.workOrders.workOrders = [
+      wo("w1", { projectId: first.id, title: "First room work" }),
+      wo("w2", { projectId: second.id, title: "Second room work", status: "ci_issues", updatedAt: "2026-10-19 11:00:00" })
+    ];
+    data.evidence.evidence = [
+      { id: "e1", title: "First evidence", projectId: first.id, kind: "handoff", status: "available", summary: "", capturedAt: "x" },
+      { id: "e2", title: "Second evidence", projectId: second.id, kind: "handoff", status: "available", summary: "", capturedAt: "x" }
+    ];
+    data.freshness.freshness = [
+      { id: "f1", label: "First telemetry", state: "fresh", age: "", source: "s", projectId: first.id },
+      { id: "f2", label: "Second telemetry", state: "stale", age: "", source: "s", projectId: second.id }
+    ];
+
+    const html = renderToStaticMarkup(<AppView data={data} selectedId={second.id} onSelect={() => {}} />);
+
+    for (const present of ["Second room work", "Second evidence", "Second telemetry", "Second signal", "ci_issues"]) {
+      expect(html, present).toContain(present);
+    }
+    for (const absent of ["First room work", "First evidence", "First telemetry", "First signal"]) {
+      expect(html, absent).not.toContain(absent);
+    }
+    expect(html).toContain(`<h2>${second.name}</h2>`);
+    expect(html).toContain('class="state state-blocked">blocked</span>');
+    expect(html).not.toContain('class="state state-nominal">nominal</span>');
+  });
+
+  it("shows the time the status route reports, not the current time", async () => {
+    const data = await baseData();
+    data.status.generatedAt = "2001-02-03T04:05:06Z";
+    const html = renderToStaticMarkup(
+      <AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />
+    );
+    expect(html).toContain(`generated: ${new Date("2001-02-03T04:05:06Z").toLocaleString()}`);
+  });
 });

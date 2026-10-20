@@ -77,6 +77,21 @@ describe("Tauri hardening", () => {
     expect(libRaw).not.toContain("LogDir");
   });
 
+  it("declares no inline capabilities in the Tauri config", () => {
+    const app = tauriConf.app as { security: Record<string, unknown> } & Record<string, unknown>;
+    expect(app.capabilities).toBeUndefined();
+    expect(app.security.capabilities).toBeUndefined();
+  });
+
+  it("opens the database only through open_db, in every command, and nowhere else", () => {
+    for (const [file, source] of Object.entries(commandSources)) {
+      if (!file.endsWith("/db.rs")) expect(source, file).not.toMatch(/Connection::open/);
+      for (const match of source.matchAll(/#\[tauri::command\]\s*pub fn ([a-z_]+)\([^)]*\)[^{]*\{([\s\S]*?)\n\}/g)) {
+        expect(match[2], `${file}: ${match[1]} must open the database through open_db()`).toContain("open_db()");
+      }
+    }
+  });
+
   it("leaves the asset protocol off", () => {
     const security = tauriConf.app.security as { assetProtocol?: { enable?: boolean } };
     expect(security.assetProtocol?.enable ?? false).toBe(false);
