@@ -926,3 +926,41 @@ fn evidence_orders_mixed_timestamp_formats_by_instant() {
     let titles: Vec<String> = list_evidence(&conn).expect("evidence").evidence.into_iter().map(|e| e.title).collect();
     assert_eq!(titles, vec!["e4", "e3", "e2"], "the three newest by instant, newest first, across both text formats");
 }
+
+#[test]
+fn evidence_returns_at_most_two_hundred_rows_and_three_per_project() {
+    let conn = Connection::open_in_memory().expect("memory db");
+    conn.execute_batch(
+        "CREATE TABLE raw_handoffs (id INTEGER PRIMARY KEY, project_id TEXT, topic TEXT, next_action TEXT, created_at TEXT);",
+    )
+    .expect("schema");
+    // 80 projects x 4 handoffs = 320 rows; three per project is 240 candidates, capped at 200.
+    for project in 0..80 {
+        for n in 0..4 {
+            conn.execute(
+                "INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES (?1, ?2, '', ?3)",
+                rusqlite::params![format!("proj{project:02}"), format!("t{n}"), format!("2026-10-{:02} 10:{:02}:00", 1 + (project % 28), n)],
+            )
+            .expect("seed");
+        }
+    }
+    let evidence = list_evidence(&conn).expect("evidence").evidence;
+    assert_eq!(evidence.len(), 200, "the cap is 200 rows");
+    let per_project = |p: &str| evidence.iter().filter(|e| e.project_id == p).count();
+    assert!(evidence.iter().all(|e| per_project(&e.project_id) <= 3), "never more than three per project");
+    let ids: std::collections::HashSet<&str> = evidence.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(ids.len(), 200, "every evidence id is distinct, not a constant");
+}
+
+#[test]
+fn the_atlas_root_and_operator_surface_are_fixed_points_of_the_model() {
+    let conn = Connection::open_in_memory().expect("memory db");
+    conn.execute_batch("CREATE TABLE adapter_authority_profiles (adapter_id TEXT, adapter_type TEXT, adapter_name TEXT, authority_role TEXT);")
+        .expect("schema");
+    let atlas = build_contract_atlas(&conn).expect("atlas");
+    let node = |id: &str| atlas.nodes.iter().find(|n| n.id == id).map(|n| (n.label.clone(), n.kind.clone(), n.state.clone())).expect(id);
+    assert_eq!(node("dream-studio"), ("Dream Studio".to_string(), "authority".to_string(), "canonical".to_string()));
+    assert_eq!(node("dream-command"), ("Dream Command".to_string(), "operator_surface".to_string(), "projected".to_string()));
+    let root = atlas.edges.iter().find(|e| e.from == "dream-studio" && e.to == "dream-command").expect("root edge");
+    assert_eq!(root.label, "projects to");
+}

@@ -45,4 +45,19 @@ describe("data mode selection", () => {
     vi.stubEnv("VITE_DREAM_COMMAND_DATA_MODE", "api");
     expect(createDreamCommandClient()).toBeInstanceOf(ApiDreamCommandClient);
   });
+
+  it("honours an explicit tauri mode even outside the desktop app", () => {
+    vi.stubEnv("VITE_DREAM_COMMAND_DATA_MODE", "tauri");
+    expect(getConfiguredDataMode()).toBe("tauri");
+  });
+
+  it("passes the configured API base URL to the API client", async () => {
+    vi.stubEnv("VITE_DREAM_COMMAND_API_BASE_URL", "https://api.example.test");
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createDreamCommandClient("api").getStatus();
+
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/dream-command/status", expect.anything());
+  });
 });

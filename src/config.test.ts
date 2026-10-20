@@ -129,3 +129,26 @@ describe("dependency hygiene", () => {
     }
   });
 });
+
+describe("Tauri config, exactly", () => {
+  it("has exactly the reviewed app section: one local window, and the reviewed policies, nothing else", () => {
+    expect(tauriConf.app).toEqual({
+      windows: [{ title: "Dream Command", width: 1280, height: 800, resizable: true, fullscreen: false }],
+      security: {
+        csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; base-uri 'self'; form-action 'none'",
+        devCsp:
+          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://localhost:5173 ws://localhost:5173; base-uri 'self'; form-action 'none'"
+      }
+    });
+  });
+
+  it("has exactly the reviewed capability file", () => {
+    expect(JSON.parse(capabilitiesRaw)).toEqual({
+      $schema: "../gen/schemas/desktop-schema.json",
+      identifier: "default",
+      description: "No webview permissions: the app's own commands need none and nothing uses a core API.",
+      windows: ["main"],
+      permissions: []
+    });
+  });
+});
