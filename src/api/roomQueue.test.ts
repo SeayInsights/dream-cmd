@@ -43,4 +43,12 @@ describe("roomQueue", () => {
     const queue = roomQueue([wo("old", { updatedAt: "2026-01-01 00:00:00" }), wo("new")], "p1");
     expect(queue.items[0].id).toBe("new");
   });
+
+  it("orders mixed timestamp formats by instant, not by text", () => {
+    const queue = roomQueue(
+      [wo("iso", { updatedAt: "2026-10-19T09:00:00+00:00" }), wo("space", { updatedAt: "2026-10-19 10:00:00" })],
+      "p1"
+    );
+    expect(queue.items.map((item) => item.id)).toEqual(["space", "iso"]);
+  });
 });

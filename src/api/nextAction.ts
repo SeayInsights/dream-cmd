@@ -1,3 +1,4 @@
+import { newestFirst } from "./time";
 import type { WorkOrder } from "./types";
 
 export interface LatestOpenWork {
@@ -13,6 +14,6 @@ export interface LatestOpenWork {
 export function latestOpenWork(workOrders: WorkOrder[], projectId: string): LatestOpenWork | null {
   const open = workOrders
     .filter((workOrder) => workOrder.projectId === projectId && workOrder.state !== "approved_placeholder")
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    .sort((a, b) => newestFirst(a.updatedAt, b.updatedAt));
   return open.length > 0 ? { title: open[0].title, status: open[0].status, updatedAt: open[0].updatedAt } : null;
 }

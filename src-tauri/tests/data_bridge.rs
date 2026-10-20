@@ -508,8 +508,11 @@ fn mixed_timestamp_formats_sort_by_instant_not_by_text() {
 #[test]
 fn projects_are_listed_newest_first() {
     let conn = flow_db("projorder");
+    // Inserted last but the newest: ordering must come from the data, not from insertion order.
+    conn.execute_batch("INSERT INTO business_projects VALUES ('p5','Newest','','active','2026-10-20 08:00:00');")
+        .expect("seed");
     let ids: Vec<String> = list_projects(&conn).expect("projects").projects.into_iter().map(|p| p.id).collect();
-    assert_eq!(ids, vec!["p1", "p2", "p3", "p4"]);
+    assert_eq!(ids, vec!["p5", "p1", "p2", "p3", "p4"]);
 }
 
 #[test]
@@ -721,4 +724,26 @@ fn the_command_wrappers_read_the_home_database_and_use_the_current_time() {
     let status = get_status().expect("status through the wrapper");
     let stamped = parse_epoch_secs(&status.generated_at).expect("generated_at parses");
     assert!((stamped - now_epoch_secs()).abs() <= 5, "generated_at is now: {}", status.generated_at);
+}
+
+#[test]
+fn timestamp_precedence_is_last_updated_then_updated_then_created() {
+    let conn = flow_db("tsprecedence");
+    conn.execute_batch(
+        "DELETE FROM business_work_orders;
+         INSERT INTO business_work_orders VALUES ('only_updated','p1','m1','U','created','t',NULL,'2026-10-10 00:00:00',NULL,'2026-09-01 00:00:00');
+         INSERT INTO business_work_orders VALUES ('both_set','p1','m1','B','created','t',NULL,'2026-10-20 00:00:00','2026-10-12 00:00:00','2026-09-01 00:00:00');
+         INSERT INTO business_work_orders VALUES ('only_created','p1','m1','C','created','t',NULL,NULL,NULL,'2026-10-05 00:00:00');",
+    )
+    .expect("seed");
+    let wos = list_work_orders(&conn).expect("work orders").work_orders;
+    let shown: Vec<(&str, &str)> = wos.iter().map(|w| (w.id.as_str(), w.updated_at.as_str())).collect();
+    assert_eq!(
+        shown,
+        vec![
+            ("both_set", "2026-10-12 00:00:00"),      // last_updated_at wins over a newer updated_at
+            ("only_updated", "2026-10-10 00:00:00"),  // updated_at is used when last_updated_at is NULL
+            ("only_created", "2026-10-05 00:00:00"),  // created_at is the last resort
+        ]
+    );
 }

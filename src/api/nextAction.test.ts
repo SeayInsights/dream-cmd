@@ -37,4 +37,15 @@ describe("latestOpenWork", () => {
     );
     expect(result).toEqual({ title: "New", status: "in_review", updatedAt: "2026-10-19T11:00:00+00:00" });
   });
+
+  it("orders mixed timestamp formats by instant, not by text", () => {
+    const result = latestOpenWork(
+      [
+        wo({ id: "iso", title: "Iso nine", updatedAt: "2026-10-19T09:00:00+00:00" }),
+        wo({ id: "space", title: "Space ten", updatedAt: "2026-10-19 10:00:00" })
+      ],
+      "p1"
+    );
+    expect(result?.title).toBe("Space ten");
+  });
 });

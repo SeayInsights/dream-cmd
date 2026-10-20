@@ -112,3 +112,24 @@ lanes:
     why: >-
       No mutation runner is configured for this project, so an automatic answer is not
       available; adding one is a separate work order.
+
+  - id: evidence-referee
+    seat: "Resolution judge"
+    model: sonnet
+    question: >-
+      A finding was resolved by a replacement test. Does that test actually exercise the defect the
+      finding named, so that reverting the fix would turn it red, or does it pass for another reason?
+    signature: >-
+      A replacement test that tells the two commits apart only because source text changed, or
+      because a name matches, without running the behaviour the finding was about.
+    precedent: >-
+      Dream Studio review round four, recorded in core/work_orders/review_answers.py: a grep of
+      churned source resolved a finding without exercising the defect, which is why a referee judges
+      every replacement resolution.
+    measurement: >-
+      Not detectable by a script: whether a test is about the defect needs a reader to compare the
+      finding with what the test runs, then break the fix in the container and see it go red.
+    judgment: true
+    why: >-
+      No tool maps a finding's described defect to the test that claims to cover it, so a reviewer
+      must read both and revert the fix in the sandbox to see the test fail.

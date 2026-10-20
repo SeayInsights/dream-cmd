@@ -4,6 +4,8 @@ import clientRaw from "./api/TauriDreamCommandClient.ts?raw";
 import dbRaw from "../src-tauri/src/commands/db.rs?raw";
 import libRaw from "../src-tauri/src/lib.rs?raw";
 import tauriConfRaw from "../src-tauri/tauri.conf.json?raw";
+
+const capabilityFiles = import.meta.glob("../src-tauri/capabilities/*.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -54,7 +56,14 @@ describe("Tauri hardening", () => {
     }
   });
 
-  it("grants the webview no permissions at all", () => {
+  it("grants the webview no permissions at all, in every capability file", () => {
+    expect(Object.keys(capabilityFiles).length).toBeGreaterThan(0);
+    for (const [file, raw] of Object.entries(capabilityFiles)) {
+      const parsed = JSON.parse(raw) as { permissions?: string[]; windows?: string[]; remote?: unknown };
+      expect(parsed.permissions, file).toEqual([]);
+      expect(parsed.windows ?? [], file).not.toContain("*");
+      expect(parsed.remote, file).toBeUndefined();
+    }
     expect(capabilities.permissions).toEqual([]);
     expect(libRaw).not.toContain("tauri_plugin_fs");
   });
@@ -65,6 +74,11 @@ describe("Tauri hardening", () => {
     expect(clear).toBeGreaterThan(-1);
     expect(stdout).toBeGreaterThan(clear);
     expect(libRaw).not.toContain("LogDir");
+  });
+
+  it("leaves the asset protocol off", () => {
+    const security = tauriConf.app.security as { assetProtocol?: { enable?: boolean } };
+    expect(security.assetProtocol?.enable ?? false).toBe(false);
   });
 
   it("does not expose the Tauri global, disable CSP asset rewriting, or open a remote capability", () => {

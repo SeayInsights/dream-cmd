@@ -177,4 +177,43 @@ describe("AppView", () => {
     buttons.forEach((button) => button.props.onClick());
     expect(calls).toEqual(projects.map((project) => project.id));
   });
+
+  it("shows each open work order's recorded next-action text, including a block reason", async () => {
+    const data = await baseData();
+    const project = data.projects.projects[0];
+    data.workOrders.workOrders = [
+      wo("blocked1", { projectId: project.id, state: "blocked", status: "blocked", nextAction: "Blocked: waiting on review" })
+    ];
+    const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
+    expect(html).toContain("Blocked: waiting on review");
+  });
+
+  it("lists every adapter by name", async () => {
+    const data = await baseData();
+    data.adapters = [
+      { id: "a1", name: "Adapter Alpha", state: "unknown", scope: "s1", note: "" },
+      { id: "a2", name: "Adapter Beta", state: "offline", scope: "s2", note: "" }
+    ];
+    const html = renderToStaticMarkup(
+      <AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />
+    );
+    expect(html).toContain("Adapter Alpha");
+    expect(html).toContain("Adapter Beta");
+  });
+
+  it("shows the authority mode and the data mode it was given", async () => {
+    const data = await baseData();
+    data.status.authority.mode = "read_only";
+    data.status.operator.dataMode = "tauri";
+    const html = renderToStaticMarkup(
+      <AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />
+    );
+    expect(html).toContain(">read_only<");
+    expect(html).not.toContain("read_write");
+    expect(html).toContain("mode: tauri");
+    data.status.operator.dataMode = "api";
+    expect(
+      renderToStaticMarkup(<AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />)
+    ).toContain("mode: api");
+  });
 });

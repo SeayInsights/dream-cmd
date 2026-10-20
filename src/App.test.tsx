@@ -1,0 +1,56 @@
+// @vitest-environment jsdom
+import { cleanup, render, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FixtureDreamCommandClient } from "./api/FixtureDreamCommandClient";
+import { pickDefaultProjectId } from "./api/defaultProject";
+import type { DreamCommandClient } from "./api/types";
+
+// App builds its client once at import; route every call to whatever the test installs.
+const current = vi.hoisted(() => ({ client: null as DreamCommandClient | null }));
+vi.mock("./api/client", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./api/client")>();
+  const proxy = new Proxy(
+    {},
+    { get: (_target, method: string) => (...args: unknown[]) => (current.client as unknown as Record<string, (...a: unknown[]) => unknown>)[method](...args) }
+  );
+  return { ...real, createDreamCommandClient: () => proxy };
+});
+
+import { App } from "./App";
+
+afterEach(() => cleanup());
+
+describe("App load wiring", () => {
+  it("shows the loaded dashboard with the default project selected", async () => {
+    const fixture = new FixtureDreamCommandClient();
+    current.client = fixture;
+    const projects = (await fixture.getProjects()).projects;
+    const expected = projects.find((p) => p.id === pickDefaultProjectId(projects))?.name;
+
+    const { container } = render(<App />);
+
+    await waitFor(() => expect(container.querySelector("main h2")?.textContent).toBe(expected));
+  });
+
+  it("shows the load error instead of staying on the splash screen", async () => {
+    const base = new FixtureDreamCommandClient();
+    current.client = Object.assign(Object.create(base), {
+      getStatus: () => Promise.reject(new Error("Dream Studio database not found at X"))
+    }) as DreamCommandClient;
+
+    const { container } = render(<App />);
+
+    await waitFor(() => expect(container.textContent).toContain("Dream Command could not load."));
+    expect(container.textContent).toContain("Dream Studio database not found at X");
+  });
+
+  it("shows the splash while loading", () => {
+    current.client = {
+      ...new FixtureDreamCommandClient(),
+      getStatus: () => new Promise(() => {})
+    } as unknown as DreamCommandClient;
+    const { container } = render(<App />);
+    expect(container.textContent).toContain("Dream Command");
+    expect(container.querySelector("main")).toBeNull();
+  });
+});
