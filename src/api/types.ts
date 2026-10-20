@@ -62,6 +62,8 @@ export interface FreshnessSignal {
   state: FreshnessState;
   age: string;
   source: string;
+  /** The project this signal is about, or empty when it is not about one project. */
+  projectId: string;
 }
 
 export interface DreamCommandFreshnessResponse {

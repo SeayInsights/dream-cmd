@@ -53,4 +53,21 @@ describe("App load wiring", () => {
     expect(container.textContent).toContain("Dream Command");
     expect(container.querySelector("main")).toBeNull();
   });
+
+  it("opens on the active project, not the first one", async () => {
+    const base = new FixtureDreamCommandClient();
+    const projects = (await base.getProjects()).projects;
+    const reshaped = [
+      { ...projects[0], phase: "paused" },
+      { ...projects[1], phase: "active" },
+      ...projects.slice(2).map((p) => ({ ...p, phase: "paused" }))
+    ];
+    current.client = Object.assign(Object.create(base), {
+      getProjects: async () => ({ route: "/api/dream-command/projects", projects: reshaped })
+    }) as DreamCommandClient;
+
+    const { container } = render(<App />);
+
+    await waitFor(() => expect(container.querySelector("main h2")?.textContent).toBe(reshaped[1].name));
+  });
 });

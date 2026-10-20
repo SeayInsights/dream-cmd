@@ -5,6 +5,7 @@ import dbRaw from "../src-tauri/src/commands/db.rs?raw";
 import libRaw from "../src-tauri/src/lib.rs?raw";
 import tauriConfRaw from "../src-tauri/tauri.conf.json?raw";
 
+const commandSources = import.meta.glob("../src-tauri/src/commands/*.rs", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const capabilityFiles = import.meta.glob("../src-tauri/capabilities/*.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 import packageRaw from "../package.json?raw";
 
@@ -88,11 +89,15 @@ describe("Tauri hardening", () => {
     expect(Object.keys(capabilities)).not.toContain("remote");
   });
 
-  it("registers exactly the commands the frontend client calls", () => {
-    const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/(get_[a-z_]+)/g)].map((m) => m[1]).sort();
-    const called = [...clientRaw.matchAll(/this\.call\("(get_[a-z_]+)"\)/g)].map((m) => m[1]).sort();
-    expect(registered.length).toBe(9);
-    expect(registered).toEqual(called);
+  it("registers exactly the commands the Rust sources declare and the frontend client calls", () => {
+    const declared = Object.values(commandSources)
+      .flatMap((source) => [...source.matchAll(/#\[tauri::command\]\s*pub fn ([a-z_]+)/g)].map((m) => m[1]))
+      .sort();
+    const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_]+),/g)].map((m) => m[1]).sort();
+    const called = [...clientRaw.matchAll(/this\.call\("([a-z_]+)"\)/g)].map((m) => m[1]).sort();
+    expect(declared.length).toBe(9);
+    expect(registered).toEqual(declared);
+    expect(called).toEqual(declared);
   });
 
   it("opens the Dream Studio database read-only and nowhere read-write", () => {

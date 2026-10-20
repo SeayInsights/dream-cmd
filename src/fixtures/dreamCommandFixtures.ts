@@ -83,21 +83,24 @@ export const freshnessFixture: DreamCommandFreshnessResponse = {
       label: "Contract Atlas",
       state: "fresh",
       age: "fixture snapshot",
-      source: "/api/dream-command/contract-atlas"
+      source: "/api/dream-command/contract-atlas",
+      projectId: ""
     },
     {
       id: "work-orders",
       label: "Work Orders",
       state: "watch",
       age: "fixture snapshot",
-      source: "/api/dream-command/work-orders"
+      source: "/api/dream-command/work-orders",
+      projectId: ""
     },
     {
       id: "evidence",
       label: "Evidence",
       state: "unknown",
       age: "placeholder",
-      source: "/api/dream-command/evidence"
+      source: "/api/dream-command/evidence",
+      projectId: ""
     }
   ]
 };

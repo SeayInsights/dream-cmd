@@ -92,7 +92,7 @@ describe("AppView", () => {
   it("shows each freshness signal's age when it has one", async () => {
     const data = await baseData();
     data.freshness.freshness = [
-      { id: "f", label: "Last session handoff", state: "fresh", age: "2026-10-19T13:24:13Z", source: "raw_handoffs" }
+      { id: "f", label: "Last session handoff", state: "fresh", age: "2026-10-19T13:24:13Z", source: "raw_handoffs", projectId: "" }
     ];
     const html = renderToStaticMarkup(
       <AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />
@@ -139,7 +139,7 @@ describe("AppView", () => {
     data.projects.projects[1] = { ...data.projects.projects[1], posture: "nominal" };
     data.projects.projects[2] = { ...data.projects.projects[2], posture: "unknown" };
     data.capabilities.capabilities = [{ id: "c", name: "Zed:Specific", frame: "Observe", status: "disabled", summary: "" }];
-    data.freshness.freshness = [{ id: "f", label: "Odd Label", state: "stale", age: "", source: "src-x" }];
+    data.freshness.freshness = [{ id: "f", label: "Odd Label", state: "stale", age: "", source: "src-x", projectId: "" }];
     const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
     expect(html).toContain("<strong>Zed:Specific</strong><small>disabled</small>");
     expect(html).toContain("Odd Label");
@@ -215,5 +215,40 @@ describe("AppView", () => {
     expect(
       renderToStaticMarkup(<AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />)
     ).toContain("mode: api");
+  });
+
+  it("shows telemetry for the selected project and the global signals, not another project's", async () => {
+    const data = await baseData();
+    const [first, second] = data.projects.projects;
+    data.freshness.freshness = [
+      { id: "h1", label: "First handoff", state: "fresh", age: "", source: "raw_handoffs", projectId: first.id },
+      { id: "h2", label: "Second handoff", state: "stale", age: "", source: "raw_handoffs", projectId: second.id },
+      { id: "g", label: "Global count", state: "unknown", age: "", source: "reg_gotchas", projectId: "" }
+    ];
+    const html = renderToStaticMarkup(<AppView data={data} selectedId={first.id} onSelect={() => {}} />);
+    expect(html).toContain("First handoff");
+    expect(html).toContain("Global count");
+    expect(html).not.toContain("Second handoff");
+  });
+
+  it("shows the project's signals, the atlas nodes, evidence summaries, the latest work's time and approval rows", async () => {
+    const data = await baseData();
+    const project = data.projects.projects[0];
+    data.projects.projects[0] = { ...project, signals: ["Signal Zero", "Signal One"] };
+    data.contractAtlas.nodes = [
+      { id: "n1", label: "Atlas Node One", kind: "adapter", state: "placeholder" },
+      { id: "n2", label: "Atlas Node Two", kind: "adapter", state: "projected" }
+    ];
+    data.evidence.evidence = [
+      { id: "e", title: "Ev", projectId: project.id, kind: "handoff", status: "available", summary: "Summary Text Here", capturedAt: "x" }
+    ];
+    data.workOrders.workOrders = [wo("u", { projectId: project.id, updatedAt: "2026-10-19 09:30:00", status: "in_review" })];
+    data.approvals.approvals = [
+      { id: "ap", workOrderId: "u", title: "Approval Row Title", state: "pending", risk: "unknown", note: "" }
+    ];
+    const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
+    for (const text of ["Signal Zero", "Signal One", "Atlas Node One", "Atlas Node Two", "Summary Text Here", "2026-10-19 09:30:00", "Approval Row Title"]) {
+      expect(html, text).toContain(text);
+    }
   });
 });

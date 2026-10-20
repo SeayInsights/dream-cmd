@@ -23,6 +23,8 @@ pub struct FreshnessSignal {
     pub state: String,
     pub age: String,
     pub source: String,
+    /// The project this signal is about, or empty for a signal that is not about one project.
+    pub project_id: String,
 }
 
 #[derive(Serialize)]
@@ -101,22 +103,35 @@ pub fn get_freshness() -> Result<FreshnessResponse, String> {
 pub fn list_freshness(db: &rusqlite::Connection, now_epoch: i64) -> Result<FreshnessResponse, String> {
     let mut signals: Vec<FreshnessSignal> = Vec::new();
 
-    let last_handoff: Option<String> = db
-        .query_row("SELECT created_at FROM raw_handoffs ORDER BY created_at DESC LIMIT 1", [], |row| {
-            row.get::<_, Option<String>>(0)
-        })
-        .or_else(|e| match e {
-            rusqlite::Error::QueryReturnedNoRows => Ok(None),
-            other => Err(other),
-        })
+    // One signal per project: its own newest handoff, aged from its own timestamp. A single global
+    // newest handoff made a quiet project look fresh because another project had just written one.
+    let mut stmt = db
+        .prepare(
+            "SELECT pid, created_at FROM (
+                 SELECT COALESCE(project_id, '') AS pid, created_at,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY COALESCE(project_id, '') ORDER BY julianday(created_at) DESC
+                        ) AS rn
+                 FROM raw_handoffs
+                 WHERE created_at IS NOT NULL
+             )
+             WHERE rn = 1
+             ORDER BY julianday(created_at) DESC, pid",
+        )
         .map_err(|e| e.to_string())?;
-    if let Some(created_at) = last_handoff {
+    let handoffs = stmt
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    for (project_id, created_at) in handoffs {
         signals.push(FreshnessSignal {
-            id: "last-handoff".to_string(),
+            id: format!("last-handoff:{project_id}"),
             label: "Last session handoff".to_string(),
             state: freshness_state_at(&created_at, now_epoch),
             age: created_at,
             source: "raw_handoffs".to_string(),
+            project_id,
         });
     }
 
@@ -129,6 +144,7 @@ pub fn list_freshness(db: &rusqlite::Connection, now_epoch: i64) -> Result<Fresh
         state: "unknown".to_string(), // a row count has no age, so it must not read as fresh
         age: String::new(),
         source: "reg_gotchas".to_string(),
+        project_id: String::new(),
     });
 
     Ok(FreshnessResponse {
@@ -150,12 +166,12 @@ pub fn list_evidence(db: &rusqlite::Connection) -> Result<EvidenceResponse, Stri
             "SELECT CAST(id AS TEXT), COALESCE(project_id, ''), topic, next_action, created_at
              FROM (
                  SELECT *, ROW_NUMBER() OVER (
-                     PARTITION BY COALESCE(project_id, '') ORDER BY created_at DESC
+                     PARTITION BY COALESCE(project_id, '') ORDER BY julianday(created_at) DESC
                  ) AS rn
                  FROM raw_handoffs
              )
              WHERE rn <= 3
-             ORDER BY created_at DESC
+             ORDER BY julianday(created_at) DESC
              LIMIT 200",
         )
         .map_err(|e| e.to_string())?;

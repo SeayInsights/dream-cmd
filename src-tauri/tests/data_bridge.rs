@@ -272,6 +272,8 @@ fn every_in_flight_status_counts_as_open_and_maps_to_its_state() {
     assert_eq!(get("f4").next_action, "ci_issues, last updated 2026-10-19 06:00:00");
     assert_eq!(get("f5").next_action, "Blocked: waiting on review");
     assert_eq!(get("f6").next_action, "Not started");
+    let posture = |id: &str| projects.projects.iter().find(|p| p.id == id).map(|p| p.posture.clone()).expect(id);
+    assert_eq!((posture("p1").as_str(), posture("p2").as_str(), posture("p3").as_str(), posture("p4").as_str()), ("blocked", "watch", "nominal", "unknown"));
 }
 
 #[test]
@@ -376,9 +378,9 @@ fn freshness_signals_age_the_handoff_and_never_call_a_count_fresh() {
         r.freshness.iter().find(|s| s.id == id).map(|s| s.state.clone())
     };
 
-    assert_eq!(state(&build(Some(3_600)), "last-handoff").as_deref(), Some("fresh"));
-    assert_eq!(state(&build(Some(60 * 86_400)), "last-handoff").as_deref(), Some("stale"));
-    assert_eq!(state(&build(None), "last-handoff"), None, "no handoff, no signal");
+    assert_eq!(state(&build(Some(3_600)), "last-handoff:p").as_deref(), Some("fresh"));
+    assert_eq!(state(&build(Some(60 * 86_400)), "last-handoff:p").as_deref(), Some("stale"));
+    assert_eq!(state(&build(None), "last-handoff:p"), None, "no handoff, no signal");
     let counted = build(None);
     let gotchas = counted.freshness.iter().find(|s| s.id == "gotcha-count").expect("gotcha count");
     assert_eq!(gotchas.state, "unknown", "a row count has no age, so it cannot be fresh");
@@ -573,7 +575,7 @@ fn freshness_uses_the_newest_handoff() {
         .expect("seed");
     }
     let r = list_freshness(&conn, now).expect("freshness");
-    let handoff = r.freshness.iter().find(|s| s.id == "last-handoff").expect("handoff signal");
+    let handoff = r.freshness.iter().find(|s| s.id == "last-handoff:p").expect("handoff signal");
     assert_eq!(handoff.state, "fresh", "the newest handoff decides, not the first or oldest row");
 }
 
@@ -683,7 +685,7 @@ fn freshness_surfaces_a_missing_handoff_table_and_carries_the_handoff_timestamp_
     )
     .expect("schema");
     let r = list_freshness(&conn, 1_792_411_200).expect("freshness");
-    let handoff = r.freshness.iter().find(|s| s.id == "last-handoff").expect("handoff");
+    let handoff = r.freshness.iter().find(|s| s.id == "last-handoff:p").expect("handoff");
     assert_eq!(handoff.age, "2026-10-19 11:00:00", "the age field shows when it happened");
     assert_eq!((handoff.source.as_str(), handoff.label.as_str()), ("raw_handoffs", "Last session handoff"));
 }
@@ -718,7 +720,7 @@ fn the_command_wrappers_read_the_home_database_and_use_the_current_time() {
     std::env::set_var("HOME", &home);
 
     let fresh = get_freshness().expect("freshness through the wrapper");
-    let handoff = fresh.freshness.iter().find(|s| s.id == "last-handoff").expect("handoff");
+    let handoff = fresh.freshness.iter().find(|s| s.id == "last-handoff:p").expect("handoff");
     assert_eq!(handoff.state, "stale", "a 40 day old handoff is stale against the real clock");
 
     let status = get_status().expect("status through the wrapper");
@@ -762,4 +764,57 @@ fn the_closed_cap_orders_by_updated_at_when_last_updated_is_null() {
     let kept: Vec<&str> = wos.work_orders.iter().filter(|w| w.id.starts_with("uc")).map(|w| w.id.as_str()).collect();
     assert_eq!(kept.len(), 50);
     assert!(kept.contains(&"uc59") && !kept.contains(&"uc0"), "the cap keeps the newest by updated_at, not by created_at");
+}
+
+#[test]
+fn handoff_freshness_is_reported_per_project() {
+    let now = 1_792_411_200;
+    let conn = Connection::open_in_memory().expect("memory db");
+    conn.execute_batch(
+        "CREATE TABLE raw_handoffs (id INTEGER PRIMARY KEY, project_id TEXT, topic TEXT, next_action TEXT, created_at TEXT);
+         CREATE TABLE reg_gotchas (gotcha_id INTEGER);",
+    )
+    .expect("schema");
+    for (project, secs_ago) in [("busy", 3_600), ("busy", 90 * 86_400), ("quiet", 60 * 86_400)] {
+        conn.execute(
+            "INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES (?1, 't', '', ?2)",
+            rusqlite::params![project, iso_utc(now - secs_ago)],
+        )
+        .expect("seed");
+    }
+    conn.execute("INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES (NULL, 't', '', ?1)", rusqlite::params![iso_utc(now - 3_600)])
+        .expect("seed null project");
+
+    let r = list_freshness(&conn, now).expect("freshness");
+    let by_project = |p: &str| r.freshness.iter().find(|s| s.id.starts_with("last-handoff") && s.project_id == p).map(|s| s.state.clone());
+    assert_eq!(by_project("busy").as_deref(), Some("fresh"), "each project's newest handoff, not the global newest");
+    assert_eq!(by_project("quiet").as_deref(), Some("stale"), "a quiet project is not freshened by another project's handoff");
+    assert_eq!(by_project("").as_deref(), Some("fresh"), "handoffs with no project are their own signal");
+    assert_eq!(by_project("nobody"), None, "no handoff, no signal");
+    let counts = r.freshness.iter().filter(|s| s.id.starts_with("last-handoff")).count();
+    assert_eq!(counts, 3);
+    let gotchas = r.freshness.iter().find(|s| s.id == "gotcha-count").expect("gotchas");
+    assert_eq!(gotchas.project_id, "", "the gotcha count is not about one project");
+}
+
+#[test]
+fn the_closed_cap_orders_mixed_timestamp_formats_by_instant() {
+    let conn = flow_db("closedmixed");
+    for i in 0..60 {
+        let stamp = if i % 2 == 0 {
+            format!("2026-08-01 {:02}:{:02}:00", i / 60, i % 60)
+        } else {
+            format!("2026-08-01T{:02}:{:02}:00+00:00", i / 60, i % 60)
+        };
+        conn.execute(
+            "INSERT INTO business_work_orders VALUES (?1, 'p1', 'm1', 'Closed', 'closed', 'infrastructure', NULL, NULL, ?2, '2026-09-01')",
+            rusqlite::params![format!("mc{i}"), stamp],
+        )
+        .expect("seed closed");
+    }
+    let wos = list_work_orders(&conn).expect("work orders");
+    let kept: std::collections::HashSet<String> =
+        wos.work_orders.iter().filter(|w| w.id.starts_with("mc")).map(|w| w.id.clone()).collect();
+    let expected: std::collections::HashSet<String> = (10..60).map(|i| format!("mc{i}")).collect();
+    assert_eq!(kept, expected, "the 50 newest by instant survive, whatever text format they use");
 }

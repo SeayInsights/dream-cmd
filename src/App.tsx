@@ -159,7 +159,9 @@ function CommandSurface({
             <Gauge size={18} aria-hidden="true" />
           </div>
           <div className="freshness-list">
-            {data.freshness.freshness.map((signal) => (
+            {data.freshness.freshness
+              .filter((signal) => signal.projectId === "" || signal.projectId === selectedProject.id)
+              .map((signal) => (
               <div className="freshness-row" key={signal.id}>
                 <div>
                   <strong>{signal.label}</strong>
