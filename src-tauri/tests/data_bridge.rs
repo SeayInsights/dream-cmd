@@ -505,6 +505,29 @@ fn mixed_timestamp_formats_sort_by_instant_not_by_text() {
     .expect("seed");
     let ids: Vec<String> = list_work_orders(&conn).expect("work orders").work_orders.into_iter().map(|w| w.id).collect();
     assert_eq!(ids, vec!["c_iso_late", "b_space_mid", "a_iso_early"], "text order would put the space format last");
+
+    // The same holds for the closed-work cap: the 50 newest by instant survive, whatever text format they use.
+    for i in 0..60 {
+        let stamp = if i % 2 == 0 {
+            format!("2026-08-01 {:02}:{:02}:00", i / 60, i % 60)
+        } else {
+            format!("2026-08-01T{:02}:{:02}:00+00:00", i / 60, i % 60)
+        };
+        conn.execute(
+            "INSERT INTO business_work_orders VALUES (?1, 'p1', 'm1', 'Closed', 'closed', 'infrastructure', NULL, NULL, ?2, '2026-09-01')",
+            rusqlite::params![format!("cm{i}"), stamp],
+        )
+        .expect("seed closed");
+    }
+    let kept: std::collections::HashSet<String> = list_work_orders(&conn)
+        .expect("work orders")
+        .work_orders
+        .into_iter()
+        .filter(|w| w.id.starts_with("cm"))
+        .map(|w| w.id)
+        .collect();
+    let expected: std::collections::HashSet<String> = (10..60).map(|i| format!("cm{i}")).collect();
+    assert_eq!(kept, expected, "the closed cap must order by instant too");
 }
 
 #[test]
