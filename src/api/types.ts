@@ -62,7 +62,7 @@ export interface FreshnessSignal {
   state: FreshnessState;
   age: string;
   source: string;
-  /** The project this signal is about, or empty when it is not about one project. */
+  /** The project this signal is about, or "*" for a signal about everything. Any other value belongs to no room. */
   projectId: string;
 }
 

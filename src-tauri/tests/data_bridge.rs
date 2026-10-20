@@ -819,16 +819,14 @@ fn handoff_freshness_is_reported_per_project() {
     let by_project = |p: &str| r.freshness.iter().find(|s| s.id.starts_with("last-handoff") && s.project_id == p).map(|s| s.state.clone());
     assert_eq!(by_project("busy").as_deref(), Some("fresh"), "each project's newest handoff, not the global newest");
     assert_eq!(by_project("quiet").as_deref(), Some("stale"), "a quiet project is not freshened by another project's handoff");
-    assert_eq!(by_project("").as_deref(), Some("fresh"), "handoffs with no project are their own signal");
-    let unassigned = r.freshness.iter().find(|s| s.id.starts_with("last-handoff") && s.project_id.is_empty()).expect("unassigned");
+    assert_eq!(by_project(""), None, "a handoff with no project belongs to no room");
     let assigned = r.freshness.iter().find(|s| s.project_id == "busy").expect("busy");
     assert_eq!(assigned.label, "Last session handoff");
-    assert_eq!(unassigned.label, "Last session handoff (no project)", "an unassigned handoff must not read as the room's own");
     assert_eq!(by_project("nobody"), None, "no handoff, no signal");
     let counts = r.freshness.iter().filter(|s| s.id.starts_with("last-handoff")).count();
-    assert_eq!(counts, 3);
+    assert_eq!(counts, 2);
     let gotchas = r.freshness.iter().find(|s| s.id == "gotcha-count").expect("gotchas");
-    assert_eq!(gotchas.project_id, "", "the gotcha count is not about one project");
+    assert_eq!(gotchas.project_id, "*", "the gotcha count is global, marked as such");
 }
 
 #[test]
@@ -869,7 +867,7 @@ fn a_work_order_with_every_nullable_column_null_still_lists() {
 }
 
 #[test]
-fn unassigned_handoffs_are_labelled_as_such_and_never_read_as_a_rooms_own() {
+fn unassigned_handoffs_produce_no_signal() {
     let now = 1_792_411_200;
     let conn = Connection::open_in_memory().expect("memory db");
     conn.execute_batch(
@@ -882,9 +880,15 @@ fn unassigned_handoffs_are_labelled_as_such_and_never_read_as_a_rooms_own() {
         rusqlite::params![iso_utc(now - 3_600)],
     )
     .expect("seed");
+    conn.execute(
+        "INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('', 't', '', ?1)",
+        rusqlite::params![iso_utc(now - 3_600)],
+    )
+    .expect("seed empty project");
     let r = list_freshness(&conn, now).expect("freshness");
-    let unassigned = r.freshness.iter().find(|s| s.id.starts_with("last-handoff")).expect("signal");
-    assert_eq!(unassigned.project_id, "");
-    assert_eq!(unassigned.label, "Last session handoff (no project)");
-    assert!(!r.freshness.iter().any(|s| s.label == "Last session handoff"), "no signal may claim to be a project's own");
+    assert!(
+        !r.freshness.iter().any(|s| s.id.starts_with("last-handoff")),
+        "a handoff with no project must not become a signal any room could show"
+    );
+    assert!(r.freshness.iter().any(|s| s.id == "gotcha-count" && s.project_id == "*"), "the global count remains");
 }

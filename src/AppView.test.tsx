@@ -92,7 +92,7 @@ describe("AppView", () => {
   it("shows each freshness signal's age when it has one", async () => {
     const data = await baseData();
     data.freshness.freshness = [
-      { id: "f", label: "Last session handoff", state: "fresh", age: "2026-10-19T13:24:13Z", source: "raw_handoffs", projectId: "" }
+      { id: "f", label: "Last session handoff", state: "fresh", age: "2026-10-19T13:24:13Z", source: "raw_handoffs", projectId: "*" }
     ];
     const html = renderToStaticMarkup(
       <AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />
@@ -139,7 +139,7 @@ describe("AppView", () => {
     data.projects.projects[1] = { ...data.projects.projects[1], posture: "nominal" };
     data.projects.projects[2] = { ...data.projects.projects[2], posture: "unknown" };
     data.capabilities.capabilities = [{ id: "c", name: "Zed:Specific", frame: "Observe", status: "disabled", summary: "" }];
-    data.freshness.freshness = [{ id: "f", label: "Odd Label", state: "stale", age: "", source: "src-x", projectId: "" }];
+    data.freshness.freshness = [{ id: "f", label: "Odd Label", state: "stale", age: "", source: "src-x", projectId: "*" }];
     const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
     expect(html).toContain("<strong>Zed:Specific</strong><small>disabled</small>");
     expect(html).toContain("Odd Label");
@@ -223,7 +223,7 @@ describe("AppView", () => {
     data.freshness.freshness = [
       { id: "h1", label: "First handoff", state: "fresh", age: "", source: "raw_handoffs", projectId: first.id },
       { id: "h2", label: "Second handoff", state: "stale", age: "", source: "raw_handoffs", projectId: second.id },
-      { id: "g", label: "Global count", state: "unknown", age: "", source: "reg_gotchas", projectId: "" }
+      { id: "g", label: "Global count", state: "unknown", age: "", source: "reg_gotchas", projectId: "*" }
     ];
     const html = renderToStaticMarkup(<AppView data={data} selectedId={first.id} onSelect={() => {}} />);
     expect(html).toContain("First handoff");
@@ -290,5 +290,18 @@ describe("AppView", () => {
       <AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />
     );
     expect(html).toContain(`generated: ${new Date("2001-02-03T04:05:06Z").toLocaleString()}`);
+  });
+
+  it("shows no telemetry row for a signal that belongs to no project", async () => {
+    const data = await baseData();
+    data.freshness.freshness = [
+      { id: "orphan", label: "Orphan handoff", state: "fresh", age: "", source: "raw_handoffs", projectId: "" },
+      { id: "elsewhere", label: "Elsewhere handoff", state: "fresh", age: "", source: "raw_handoffs", projectId: "no-such-project" }
+    ];
+    const html = renderToStaticMarkup(
+      <AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />
+    );
+    expect(html).not.toContain("Orphan handoff");
+    expect(html).not.toContain("Elsewhere handoff");
   });
 });

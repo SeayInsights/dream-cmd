@@ -160,7 +160,7 @@ function CommandSurface({
           </div>
           <div className="freshness-list">
             {data.freshness.freshness
-              .filter((signal) => signal.projectId === "" || signal.projectId === selectedProject.id)
+              .filter((signal) => signal.projectId === "*" || signal.projectId === selectedProject.id)
               .map((signal) => (
               <div className="freshness-row" key={signal.id}>
                 <div>

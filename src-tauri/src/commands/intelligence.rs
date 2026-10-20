@@ -16,6 +16,9 @@ pub struct CapabilitiesResponse {
     pub capabilities: Vec<Capability>,
 }
 
+/// Marks a freshness signal that is about everything rather than one project.
+pub const GLOBAL_SCOPE: &str = "*";
+
 #[derive(Serialize)]
 pub struct FreshnessSignal {
     pub id: String,
@@ -23,7 +26,8 @@ pub struct FreshnessSignal {
     pub state: String,
     pub age: String,
     pub source: String,
-    /// The project this signal is about, or empty for a signal that is not about one project.
+    /// The project this signal is about, or GLOBAL_SCOPE for a signal about everything. A signal
+    /// with any other empty or unknown project belongs to no room and is shown in none.
     pub project_id: String,
 }
 
@@ -113,7 +117,7 @@ pub fn list_freshness(db: &rusqlite::Connection, now_epoch: i64) -> Result<Fresh
                             PARTITION BY COALESCE(project_id, '') ORDER BY julianday(created_at) DESC
                         ) AS rn
                  FROM raw_handoffs
-                 WHERE created_at IS NOT NULL
+                 WHERE created_at IS NOT NULL AND COALESCE(project_id, '') != ''
              )
              WHERE rn = 1
              ORDER BY julianday(created_at) DESC, pid",
@@ -127,11 +131,7 @@ pub fn list_freshness(db: &rusqlite::Connection, now_epoch: i64) -> Result<Fresh
     for (project_id, created_at) in handoffs {
         signals.push(FreshnessSignal {
             id: format!("last-handoff:{project_id}"),
-            label: if project_id.is_empty() {
-                "Last session handoff (no project)".to_string()
-            } else {
-                "Last session handoff".to_string()
-            },
+            label: "Last session handoff".to_string(),
             state: freshness_state_at(&created_at, now_epoch),
             age: created_at,
             source: "raw_handoffs".to_string(),
@@ -148,7 +148,7 @@ pub fn list_freshness(db: &rusqlite::Connection, now_epoch: i64) -> Result<Fresh
         state: "unknown".to_string(), // a row count has no age, so it must not read as fresh
         age: String::new(),
         source: "reg_gotchas".to_string(),
-        project_id: String::new(),
+        project_id: GLOBAL_SCOPE.to_string(),
     });
 
     Ok(FreshnessResponse {
