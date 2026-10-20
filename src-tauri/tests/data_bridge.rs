@@ -747,3 +747,19 @@ fn timestamp_precedence_is_last_updated_then_updated_then_created() {
         ]
     );
 }
+
+#[test]
+fn the_closed_cap_orders_by_updated_at_when_last_updated_is_null() {
+    let conn = flow_db("closedcap2");
+    for i in 0..60 {
+        conn.execute(
+            "INSERT INTO business_work_orders VALUES (?1, 'p1', 'm1', 'Closed', 'closed', 'infrastructure', NULL, ?2, NULL, '2026-09-01 00:00:00')",
+            rusqlite::params![format!("uc{i}"), format!("2026-08-01 {:02}:{:02}:00", i / 60, i % 60)],
+        )
+        .expect("seed closed");
+    }
+    let wos = list_work_orders(&conn).expect("work orders");
+    let kept: Vec<&str> = wos.work_orders.iter().filter(|w| w.id.starts_with("uc")).map(|w| w.id.as_str()).collect();
+    assert_eq!(kept.len(), 50);
+    assert!(kept.contains(&"uc59") && !kept.contains(&"uc0"), "the cap keeps the newest by updated_at, not by created_at");
+}
