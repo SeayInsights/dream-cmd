@@ -1005,3 +1005,19 @@ fn a_malformed_timestamp_with_a_multibyte_character_never_panics() {
     assert_eq!(parse_epoch_secs("2026-10-19 10:00:é0"), None);
     assert_eq!(freshness_state_at("日本語日本語日本語日本語日本語日本語日本語", 1_792_411_200), "unknown");
 }
+
+#[test]
+fn the_newest_handoff_per_project_is_chosen_by_instant_across_text_formats() {
+    let now = 1_792_411_200; // 2026-10-19T12:00:00Z
+    let conn = Connection::open_in_memory().expect("memory db");
+    conn.execute_batch(
+        "CREATE TABLE raw_handoffs (id INTEGER PRIMARY KEY, project_id TEXT, topic TEXT, next_action TEXT, created_at TEXT);
+         CREATE TABLE reg_gotchas (gotcha_id INTEGER);
+         INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('p', 'earlier iso', '', '2026-10-19T09:00:00+00:00');
+         INSERT INTO raw_handoffs (project_id, topic, next_action, created_at) VALUES ('p', 'later space', '', '2026-10-19 10:00:00');",
+    )
+    .expect("seed");
+    let r = list_freshness(&conn, now).expect("freshness");
+    let handoff = r.freshness.iter().find(|s| s.id == "last-handoff:p").expect("handoff");
+    assert_eq!(handoff.age, "2026-10-19 10:00:00", "text order would pick the ISO row because T sorts after a space");
+}
