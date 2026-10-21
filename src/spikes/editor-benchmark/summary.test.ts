@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { median, runError, summarizeScenario, type RunRecord } from "./summary.mjs";
+import { loadedBytes, median, runError, summarizeScenario, type RunRecord } from "./summary.mjs";
 
 // The harness's arithmetic and its verdict on a run, tested on their own, because results.json is
 // only as honest as these two functions.
@@ -82,5 +82,32 @@ describe("summarizeScenario", () => {
   it("keeps every run, in order", () => {
     const runs = [run({ privateBytes: 1 }), run({ privateBytes: 2 })];
     expect(summarizeScenario(runs).runs).toEqual(runs);
+  });
+});
+
+describe("loadedBytes", () => {
+  it("adds up the bytes of every successful response, scenario files excluded", () => {
+    expect(
+      loadedBytes([
+        { path: "/bench-monaco.html", status: 200, bytes: 400 },
+        { path: "/assets/monaco-abc.js", status: 200, bytes: 4_000_000 },
+        { path: "/assets/ts.worker-def.js", status: 200, bytes: 7_000_000 },
+        { path: "/scenario/large-log", status: 200, bytes: 20_971_520 }
+      ])
+    ).toBe(400 + 4_000_000 + 7_000_000);
+  });
+
+  it("does not count a response that was not a success", () => {
+    expect(
+      loadedBytes([
+        { path: "/assets/a.js", status: 200, bytes: 10 },
+        { path: "/assets/missing.js", status: 404, bytes: 9 },
+        { path: "/forbidden", status: 403, bytes: 9 }
+      ])
+    ).toBe(10);
+  });
+
+  it("is zero when nothing was loaded", () => {
+    expect(loadedBytes([])).toBe(0);
   });
 });

@@ -77,6 +77,36 @@ describe("benchmark server", () => {
     expect(nested.body).toContain("export const a");
   });
 
+  it("logs each response with its path, its status and the bytes it sent, which are what the benchmark calls loaded bytes", async () => {
+    const before = sandbox.log.length;
+    const ok = await get(sandbox, "/ok.txt");
+    const js = await get(sandbox, "/assets/a.js");
+    const missing = await get(sandbox, "/nothing-here.txt");
+    const entries = sandbox.log.slice(before);
+    expect(entries).toEqual([
+      { path: "/ok.txt", status: 200, bytes: Buffer.byteLength(ok.body) },
+      { path: "/assets/a.js", status: 200, bytes: Buffer.byteLength(js.body) },
+      { path: "/nothing-here.txt", status: 404, bytes: Buffer.byteLength(missing.body) }
+    ]);
+    // Known sizes, so a log that recorded zero or the wrong length could not agree with them.
+    expect(entries.map((entry) => entry.bytes)).toEqual([9, 20, 9]);
+  });
+
+  it("logs the path without its query string, as the pages are requested with one", async () => {
+    const before = sandbox.log.length;
+    expect((await get(sandbox, "/ok.txt?scenario=idle")).body).toBe("served-ok");
+    expect(sandbox.log.slice(before)).toEqual([{ path: "/ok.txt", status: 200, bytes: 9 }]);
+  });
+
+  it("logs a scenario response with the length of the JSON it sent, counting bytes and not characters", async () => {
+    const before = server.log.length;
+    const reply = await get(server, "/scenario/idle");
+    const entry = server.log.slice(before)[0];
+    expect(entry).toMatchObject({ path: "/scenario/idle", status: 200 });
+    expect(entry.bytes).toBe(Buffer.byteLength(reply.body, "utf8"));
+    expect(entry.bytes).toBeGreaterThan(1000);
+  });
+
   it("never serves the secret beside its static directory, however many levels the path climbs or however it is written", async () => {
     const climbs: ((n: number) => string)[] = [
       (n) => "/" + "../".repeat(n),

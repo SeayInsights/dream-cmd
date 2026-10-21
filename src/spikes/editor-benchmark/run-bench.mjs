@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { startServer } from "./serve.mjs";
 import { decide, editors as allEditors, scenarios as allScenarios, SCENARIO_TIMEOUT_SECONDS } from "./decision.ts";
-import { median, runError, summarizeScenario } from "./summary.mjs";
+import { loadedBytes, median, runError, summarizeScenario } from "./summary.mjs";
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -162,7 +162,7 @@ async function runOnce(server, editor, scenario) {
       verified = reply.result?.value ? JSON.parse(reply.result.value) : null;
     }
     cdp.close();
-    const loadedBytes = server.log.filter((r) => r.status === 200 && !r.path.startsWith("/scenario/")).reduce((sum, r) => sum + r.bytes, 0);
+    const loaded = loadedBytes(server.log);
     const wrong = verified ? verified.filter((row) => !row.equal).map((row) => row.name) : [];
     const error = runError({ outcome, verified, timeoutSeconds: SCENARIO_TIMEOUT_SECONDS });
     return {
@@ -173,7 +173,7 @@ async function runOnce(server, editor, scenario) {
       processCount: memory.processCount,
       jsHeapBytes: outcome?.jsHeapBytes ?? null,
       readyMs: outcome ? Math.round(outcome.readyMs) : null,
-      loadedBytes,
+      loadedBytes: loaded,
       files: outcome?.files ?? [],
       fullTextShown: verified ? wrong.length === 0 : null
     };

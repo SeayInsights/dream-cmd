@@ -34,3 +34,9 @@ export function summarizeScenario(runs) {
     medianLoadedBytes: Math.round(median(runs.map((run) => run.loadedBytes)))
   };
 }
+
+// Bytes the page loaded: every successful response the local server logged, except the scenario
+// files themselves, which are the test input and not part of what the editor costs to load.
+export function loadedBytes(log) {
+  return log.filter((entry) => entry.status === 200 && !entry.path.startsWith("/scenario/")).reduce((sum, entry) => sum + entry.bytes, 0);
+}

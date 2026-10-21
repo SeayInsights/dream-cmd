@@ -3,6 +3,7 @@ import adr from "../../../docs/adr/0003-editor-codemirror-vs-monaco.md?raw";
 import results from "./results.json";
 import { decide, SCENARIO_TIMEOUT_SECONDS, TIE_BREAK_PERCENT, type Editor } from "./decision";
 import { replaceResultSection } from "./write-adr-result.mjs";
+import { languageFor } from "./adapter";
 
 // ADR 0003 says the editor is chosen by a benchmark and that the numbers are recorded in the ADR.
 // This test holds the ADR to that: it is accepted, every number the ADR states is the number in the
@@ -164,6 +165,50 @@ describe("ADR 0003 records the editor benchmark", () => {
     expect(data.columns.medianOpenMs).toContain("start of page load");
   });
 
+  it("measured bytes that were really loaded: every run is positive and Monaco loaded more code than CodeMirror", () => {
+    for (const editor of editors) {
+      for (const scenario of scenarios) {
+        for (const run of cell(editor, scenario).runs) expect(run.loadedBytes, `${editor} ${scenario}`).toBeGreaterThan(0);
+      }
+      expect(data.editors[editor].bundleBytes, `${editor} bundle`).toBeGreaterThan(0);
+    }
+    expect(data.editors.monaco.bundleBytes).toBeGreaterThan(data.editors.codemirror.bundleBytes);
+  });
+
+  it("states as its decision the editor the rule chose, and not the other", () => {
+    const winner = decide(data);
+    const loser: Editor = winner === "codemirror" ? "monaco" : "codemirror";
+    expect(adr).toContain(`- Use ${names[winner]}.`);
+    expect(adr).not.toContain(`- Use ${names[loser]}.`);
+  });
+
+  it("describes the scenarios as they were run: the files opened, their languages and sizes, and the scenarios that decide", () => {
+    const tabFiles = cell("codemirror", "tabs").runs[0].files;
+    expect(tabFiles.length).toBe(8);
+    expect(adr).toContain("eight real files from this repository");
+    expect(new Set(tabFiles.map((file) => languageFor(file.name))).size).toBe(4);
+    expect(adr).toContain("in four languages");
+    for (const editor of editors) expect(cell(editor, "tabs").runs.every((run) => run.files.length === 8)).toBe(true);
+    const jsonBytes = cell("codemirror", "large-json").runs[0].files[0].bytes;
+    const logBytes = cell("codemirror", "large-log").runs[0].files[0].bytes;
+    expect(adr).toContain(`(a ${mb(jsonBytes)} MB JSON file)`);
+    expect(adr).toContain(`(a ${mb(logBytes)} MB log file)`);
+    expect(adr).toContain("(`tabs`, `large-json`, `large-log`)");
+  });
+
+  it("is right that no measured gap reaches the tie-break boundary, as the ADR says", () => {
+    expect(adr).toContain("No measured gap reaches the boundary");
+    for (const scenario of ["tabs", "large-json", "large-log"]) {
+      const a = cell("codemirror", scenario).medianPrivateBytes;
+      const b = cell("monaco", scenario).medianPrivateBytes;
+      const hi = Math.max(a, b);
+      const lo = Math.min(a, b);
+      expect((hi - lo) * 100, scenario).toBeGreaterThan(hi * TIE_BREAK_PERCENT);
+      // and not even close: the closest gap is more than half as large again as the boundary
+      expect((hi - lo) * 100, scenario).toBeGreaterThan(hi * TIE_BREAK_PERCENT * 1.5);
+    }
+  });
+
   it("has a Result section that is exactly what the generator writes from the committed results", () => {
     // Every sentence in the section, not just its figures, is held to results.json and the generator.
     expect(replaceResultSection(adr, data)).toBe(adr);
@@ -201,5 +246,7 @@ describe("ADR 0003 records the editor benchmark", () => {
     const units = section.match(/\b(MB|MiB|GB|GiB|megabytes?|gigabytes?)\b/gi) ?? [];
     const named = section.match(/\b20 MB\b/g) ?? [];
     expect(units.length).toBe(named.length);
+    // Nor a percentage, a size in KB or a time in milliseconds: the Result section holds those.
+    expect(section.match(/\d\s?(%|KB|ms|milliseconds?|seconds?)(?![a-z])/gi) ?? []).toEqual([]);
   });
 });

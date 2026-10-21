@@ -25,3 +25,4 @@ export function runError(input: {
   timeoutSeconds: number;
 }): string | null;
 export function summarizeScenario(runs: RunRecord[]): ScenarioSummary;
+export function loadedBytes(log: { path: string; status: number; bytes: number }[]): number;

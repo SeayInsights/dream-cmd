@@ -140,6 +140,39 @@ describe("the benchmark driver", () => {
       expect((window.__verify?.() ?? []).every((r) => !r.equal)).toBe(true);
     });
 
+    // A large file is the case this check exists for, so the differences are placed far from the start and
+    // the end, where a check of only the beginning, the end or the length would not see them.
+    const long = "a line of source text that goes on a little\n".repeat(400);
+
+    it("finds a changed character far into a long file", async () => {
+      serve([{ name: "long.log", text: long }]);
+      const middle = Math.floor(long.length / 2);
+      await runScenario(new FakeAdapter((f) => f.text.slice(0, middle) + "#" + f.text.slice(middle + 1)), document.createElement("div"));
+      expect(window.__verify?.()[0]).toMatchObject({ equal: false, expectedChars: long.length, actualChars: long.length });
+    });
+
+    it("finds a long file that lost its tail, and one that gained extra text", async () => {
+      serve([{ name: "long.log", text: long }]);
+      await runScenario(new FakeAdapter((f) => f.text.slice(0, f.text.length - 20)), document.createElement("div"));
+      expect(window.__verify?.()[0].equal).toBe(false);
+      serve([{ name: "long.log", text: long }]);
+      await runScenario(new FakeAdapter((f) => f.text + "extra"), document.createElement("div"));
+      expect(window.__verify?.()[0].equal).toBe(false);
+    });
+
+    it("finds a long file that lost a stretch in the middle but kept its beginning and its end", async () => {
+      serve([{ name: "long.log", text: long }]);
+      const from = Math.floor(long.length / 2);
+      await runScenario(new FakeAdapter((f) => f.text.slice(0, from) + f.text.slice(from + 50)), document.createElement("div"));
+      expect(window.__verify?.()[0]).toMatchObject({ equal: false, expectedChars: long.length, actualChars: long.length - 50 });
+    });
+
+    it("accepts a long file held exactly", async () => {
+      serve([{ name: "long.log", text: long }]);
+      await runScenario(new FakeAdapter(), document.createElement("div"));
+      expect(window.__verify?.()[0]).toMatchObject({ equal: true, expectedChars: long.length, actualChars: long.length });
+    });
+
     it("does not count a different line ending as a difference, but does count a different character", async () => {
       serve([{ name: "crlf.txt", text: "a\r\nb\r\nc" }]);
       await runScenario(new FakeAdapter((f) => f.text.replace(/\r\n/g, "\n")), document.createElement("div"));
