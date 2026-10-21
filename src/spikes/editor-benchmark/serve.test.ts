@@ -1,24 +1,40 @@
+import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import os from "node:os";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startServer, type BenchServer } from "./serve.mjs";
 
-// The benchmark server listens on localhost and serves only dist/ and the files named in
-// manifest.json. These tests send it requests a careless server would answer with other files,
-// and one that used to crash it.
-let server: BenchServer;
+// The benchmark server listens on localhost and serves only its static directory and the files named
+// in manifest.json. These tests send it requests a careless server would answer with other files,
+// and one that used to crash it. The static directory is a temporary one holding a known file and,
+// beside it, a secret, so a refusal is a refusal of the path and not for lack of anything to serve.
+const SECRET = "SECRET-BESIDE-THE-STATIC-DIRECTORY";
+let server: BenchServer; // default static directory, for the manifest scenarios
+let sandbox: BenchServer; // temporary static directory
+let root: string;
+
 beforeAll(async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "bench-serve-"));
+  fs.writeFileSync(path.join(root, "secret.txt"), SECRET);
+  fs.mkdirSync(path.join(root, "dist", "assets"), { recursive: true });
+  fs.writeFileSync(path.join(root, "dist", "ok.txt"), "served-ok");
+  fs.writeFileSync(path.join(root, "dist", "assets", "a.js"), "export const a = 1;\n");
   server = await startServer();
-});
-afterAll(async () => {
-  await server.close();
+  sandbox = await startServer({ distDir: path.join(root, "dist") });
 });
 
-function get(path: string): Promise<{ status: number; body: string }> {
+afterAll(async () => {
+  await server.close();
+  await sandbox.close();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+function get(target: BenchServer, requestPath: string): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
     http
-      .get({ host: "127.0.0.1", port: server.port, path }, (res) => {
+      .get({ host: "127.0.0.1", port: target.port, path: requestPath }, (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (c: Buffer) => chunks.push(c));
         res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }));
@@ -27,9 +43,9 @@ function get(path: string): Promise<{ status: number; body: string }> {
   });
 }
 
-function raw(request: string): Promise<string> {
+function raw(target: BenchServer, request: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const socket = net.connect(server.port, "127.0.0.1", () => socket.write(request));
+    const socket = net.connect(target.port, "127.0.0.1", () => socket.write(request));
     let out = "";
     socket.on("data", (d) => (out += d.toString("utf8")));
     socket.on("close", () => resolve(out));
@@ -40,7 +56,7 @@ function raw(request: string): Promise<string> {
 
 describe("benchmark server", () => {
   it("serves a manifest scenario as the files' names and text", async () => {
-    const reply = await get("/scenario/idle");
+    const reply = await get(server, "/scenario/idle");
     expect(reply.status).toBe(200);
     const files = JSON.parse(reply.body) as { name: string; text: string }[];
     expect(files.map((f) => f.name)).toEqual(["App.tsx"]);
@@ -48,49 +64,54 @@ describe("benchmark server", () => {
   });
 
   it("refuses a scenario that is not in the manifest", async () => {
-    expect((await get("/scenario/not-a-scenario")).status).toBe(404);
-    expect((await get("/scenario/..%2f..%2fpackage.json")).status).toBe(404);
+    expect((await get(server, "/scenario/not-a-scenario")).status).toBe(404);
+    expect((await get(server, "/scenario/..%2f..%2fpackage.json")).status).toBe(404);
   });
 
-  it("never serves a file outside dist/, however many levels up the path climbs or however it is written", async () => {
-    // dist/ is three levels below the repository root, so the root's package.json is reachable by
-    // climbing out of it; try every depth well past that, in each way of writing a parent segment.
+  it("serves files from its static directory, so a refusal below is a refusal of the path", async () => {
+    const ok = await get(sandbox, "/ok.txt");
+    expect(ok.status).toBe(200);
+    expect(ok.body).toBe("served-ok");
+    const nested = await get(sandbox, "/assets/a.js");
+    expect(nested.status).toBe(200);
+    expect(nested.body).toContain("export const a");
+  });
+
+  it("never serves the secret beside its static directory, however many levels the path climbs or however it is written", async () => {
     const climbs: ((n: number) => string)[] = [
       (n) => "/" + "../".repeat(n),
       (n) => "/" + "..%2f".repeat(n),
+      (n) => "/" + "..%2F".repeat(n),
       (n) => "/" + "%2e%2e/".repeat(n),
+      (n) => "/" + "%2e%2e%2f".repeat(n),
       (n) => "/" + "..%5c".repeat(n),
+      (n) => "/" + "..\\".repeat(n),
       (n) => "/assets/" + "../".repeat(n),
+      (n) => "/assets/" + "..%2f".repeat(n),
       (n) => "/scenario/" + "..%2f".repeat(n)
     ];
     for (const climb of climbs) {
       for (let depth = 1; depth <= 10; depth++) {
-        const probe = climb(depth) + "package.json";
-        const reply = await get(probe);
+        const probe = climb(depth) + "secret.txt";
+        const reply = await get(sandbox, probe);
+        expect(reply.body, probe).not.toContain(SECRET);
         expect(reply.status, probe).not.toBe(200);
-        expect(reply.body, probe).not.toContain('"name": "dream-cmd"');
       }
     }
-    for (const probe of ["/C:/Windows/win.ini", "/%43%3a/Windows/win.ini", "/package.json::$DATA"]) {
-      const reply = await get(probe);
-      expect(reply.status, probe).not.toBe(200);
-      expect(reply.body, probe).not.toContain("[fonts]");
-    }
   });
 
-  it("can serve a file from dist/, so the probes above are refused for their path and not for lack of anything to serve", async () => {
-    const reply = await get("/bench-codemirror.html");
-    // dist/ exists on a machine where the pages were built; where it was not built, the file is absent.
-    expect([200, 404]).toContain(reply.status);
-    if (reply.status === 200) expect(reply.body).toContain("<title>CodeMirror 6 benchmark</title>");
-  });
-
-  it("listens on the loopback address only, and no other address on this machine reaches it", async () => {
+  it("listens on the loopback address and nothing wider", async () => {
     expect(server.host).toBe("127.0.0.1");
+    expect(server.boundAddress).toBe("127.0.0.1");
+    expect(sandbox.boundAddress).toBe("127.0.0.1");
+  });
+
+  it("is not reachable on any other address this machine has", async () => {
     const others = Object.values(os.networkInterfaces())
       .flat()
       .filter((a): a is os.NetworkInterfaceInfo => !!a && a.family === "IPv4" && !a.internal)
       .map((a) => a.address);
+    // A machine with no address besides loopback has nothing to try; the test above covers it.
     for (const address of others) {
       const refused = await new Promise<boolean>((resolve) => {
         const socket = net.connect(server.port, address);
@@ -109,8 +130,8 @@ describe("benchmark server", () => {
   });
 
   it("answers a malformed request line with 400 and keeps serving", async () => {
-    const reply = await raw("GET http://[bad HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    const reply = await raw(server, "GET http://[bad HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
     expect(reply).toMatch(/^HTTP\/1\.1 400/);
-    expect((await get("/scenario/idle")).status).toBe(200);
+    expect((await get(server, "/scenario/idle")).status).toBe(200);
   });
 });

@@ -8,9 +8,15 @@
 //    measurements, when a test showed the rule was silent; the measured data never reached it.)
 // 3. If, in every deciding scenario, the two editors are within 10% of each other, memory does not
 //    decide and CodeMirror 6 is chosen for its smaller, modular bundle. The gap is taken as a share
-//    of the higher figure, and a gap of exactly 10% counts as within. (This sentence was added on
-//    2026-10-21, after the measurements, when review showed the rule was silent on the boundary;
-//    every measured gap was 17% or more.)
+//    of the higher figure, and a gap of exactly 10% counts as within. (The code committed before the
+//    measurements treated exactly 10% as outside the tie. Both this sentence and the code were changed
+//    on 2026-10-21, after the measurements, because the written rule says "within". No measured gap
+//    reaches the boundary, so the verdict is the same under either reading.)
+
+/** Rule 3: two editors this close, as a percentage of the higher figure, are a tie on memory. */
+export const TIE_BREAK_PERCENT = 10;
+/** Rule 1: a scenario that reports nothing within this long counts as failed (run-bench.mjs uses it). */
+export const SCENARIO_TIMEOUT_SECONDS = 60;
 
 export type Editor = "codemirror" | "monaco";
 export const editors: Editor[] = ["codemirror", "monaco"];
@@ -45,7 +51,7 @@ export function decide(results: { editors: Record<Editor, EditorResults> }): Edi
     const lo = Math.min(cm.medianPrivateBytes, mo.medianPrivateBytes);
     const hi = Math.max(cm.medianPrivateBytes, mo.medianPrivateBytes);
     // Integer arithmetic, so a gap of exactly 10% is not decided by rounding: gap/hi > 10%.
-    if ((hi - lo) * 10 > hi) someGapBeyondTenPercent = true;
+    if ((hi - lo) * 100 > hi * TIE_BREAK_PERCENT) someGapBeyondTenPercent = true;
   }
   if (!someGapBeyondTenPercent) return "codemirror";
   return wins.codemirror >= wins.monaco ? "codemirror" : "monaco";

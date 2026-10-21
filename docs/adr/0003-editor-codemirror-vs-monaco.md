@@ -19,7 +19,7 @@ The prose of this rule was written and committed on 2026-10-21 (commit 73f8536) 
 **Rule.**
 1. An editor that fails a scenario (an error, or no result within 60 seconds) loses that scenario.
 2. Of the deciding scenarios (`tabs`, `large-json`, `large-log`), the editor with the lower median memory in more of them wins. An equal number of wins, which needs a scenario both editors failed, goes to CodeMirror 6 as in rule 3. This sentence was added after the measurements, when a test showed the rule was silent on it; the measured data never reached that case.
-3. If, in every deciding scenario, the two are within 10% of each other, memory does not decide and CodeMirror 6 is chosen for its smaller, modular bundle. The gap is taken as a share of the higher figure, and a gap of exactly 10% counts as within. This sentence was added after the measurements, when review showed the rule was silent on the boundary; every measured gap was 17% or more.
+3. If, in every deciding scenario, the two are within 10% of each other, memory does not decide and CodeMirror 6 is chosen for its smaller, modular bundle. The gap is taken as a share of the higher figure, and a gap of exactly 10% counts as within. The code committed before the measurements treated exactly 10% as outside the tie; this sentence and the code were changed after the measurements, because the written rule says "within". No measured gap reaches the boundary, so the verdict is the same under either reading.
 
 Time to show the files and the bytes each editor loads are recorded as well but do not decide.
 
@@ -39,7 +39,7 @@ Measured on 2026-10-21 on the owner's machine (AMD Ryzen 7 9800X3D 8-Core Proces
 
 Winner: CodeMirror 6.
 
-CodeMirror 6 used less memory in every scenario: 42% less with eight tabs, 34% less with the 9 MB JSON file and 18% less with the 20 MB log, so rule 2 applies and rule 3 does not. Runs were tight (eight tabs: CodeMirror 223 to 230 MB, Monaco 383 to 386 MB), so the gaps are far outside run-to-run noise. Both editors showed both large files in full (9,340,374 and 20,971,520 bytes): after each run's memory was sampled, the page read the text back from the editor and compared it with the file, and every run matched. Bytes loaded in the eight-tab scenario: CodeMirror 6 bundle: 699853 bytes; Monaco bundle: 12800589 bytes. Only memory decides; time and bytes are for reference.
+CodeMirror 6 used less memory in every scenario: 42% less with eight tabs, 34% less with the 9 MB JSON file and 18% less with the 20 MB log, so rule 2 applies and rule 3 does not. Runs were tight (eight tabs: CodeMirror 223 to 230 MB, Monaco 383 to 386 MB), so the gaps are far outside run-to-run noise. Both editors showed both large files in full (9,340,374 and 20,971,520 bytes): after each run's memory was sampled, the page read the text back from the editor and compared it with its own fetched copy of the file, ignoring line-ending differences, and every run matched. Bytes loaded in the eight-tab scenario: CodeMirror 6 bundle: 699853 bytes; Monaco bundle: 12800589 bytes. Only memory decides; time and bytes are for reference.
 
 Cost of a large file: CodeMirror 6 used 198 MB above blank for the 20 MB log, about 10 times the size of the file.
 

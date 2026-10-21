@@ -16,6 +16,7 @@ both editors, and `npm test` from the root runs this folder's tests.
 | `results.json` | What the benchmark measured, every run included |
 | `adr-recorded.test.ts` | Holds the ADR to `results.json` |
 | `bench-*.html`, `bench-*.ts`, `serve.mjs`, `run-bench.mjs` | The harness: pages, local server, runner |
+| `summary.mjs`, `summary.test.ts`, `bench-driver.test.ts`, `serve.test.ts` | Tests of the harness itself: how runs are summed, what makes a run fail, whether the driver notices an editor holding the wrong text, and what the server will and will not serve |
 | `manifest.json` | The files each scenario opens (two are large real files on the owner's machine) |
 | `write-adr-result.mjs` | Rebuilds the ADR's Result section from `results.json` |
 

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import adr from "../../../docs/adr/0003-editor-codemirror-vs-monaco.md?raw";
 import results from "./results.json";
-import { decide, type Editor } from "./decision";
+import { decide, SCENARIO_TIMEOUT_SECONDS, TIE_BREAK_PERCENT, type Editor } from "./decision";
+import { replaceResultSection } from "./write-adr-result.mjs";
 
 // ADR 0003 says the editor is chosen by a benchmark and that the numbers are recorded in the ADR.
 // This test holds the ADR to that: it is accepted, every number the ADR states is the number in the
@@ -163,13 +164,34 @@ describe("ADR 0003 records the editor benchmark", () => {
     expect(data.columns.medianOpenMs).toContain("start of page load");
   });
 
+  it("has a Result section that is exactly what the generator writes from the committed results", () => {
+    // Every sentence in the section, not just its figures, is held to results.json and the generator.
+    expect(replaceResultSection(adr, data)).toBe(adr);
+  });
+
+  it("states the rule's numbers as the code has them, and says plainly what was changed after measuring", () => {
+    expect(adr).toContain(`within ${TIE_BREAK_PERCENT}% of each other`);
+    expect(adr).toContain(`no result within ${SCENARIO_TIMEOUT_SECONDS} seconds`);
+    expect(adr).toContain("a gap of exactly 10% counts as within");
+    expect(adr).toContain("treated exactly 10% as outside the tie");
+    expect(adr).toContain("changed after the measurements");
+    expect(adr).toContain("This sentence was added after the measurements, when a test showed the rule was silent on it");
+    expect(adr).toContain("the verdict is the same under either reading");
+    expect(TIE_BREAK_PERCENT).toBe(10);
+  });
+
   it("states no memory figure of its own in the limits and consequences, where nothing would keep it in step with the results", () => {
     const start = adr.indexOf("## What this does not show");
     const end = adr.indexOf("## Evidence");
     expect(start).toBeGreaterThan(0);
     expect(end).toBeGreaterThan(start);
-    const figures = adr.slice(start, end).match(/\b\d+(\.\d+)? ?MB\b/g) ?? [];
+    const section = adr.slice(start, end);
+    const figures = section.match(/\b\d+(\.\d+)? ?(MB|MiB|GB|GiB|megabytes?|gigabytes?)\b/gi) ?? [];
     // "20 MB" only names the large log file, whose exact size is checked against the results above.
     expect(figures.filter((figure) => figure.replace(" ", "") !== "20MB")).toEqual([]);
+    // Any other mention of a size unit, however the number is written, is also a figure of its own.
+    const units = section.match(/\b(MB|MiB|GB|GiB|megabytes?|gigabytes?)\b/gi) ?? [];
+    const named = section.match(/\b20 MB\b/g) ?? [];
+    expect(units.length).toBe(named.length);
   });
 });

@@ -10,7 +10,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { startServer } from "./serve.mjs";
-import { decide, editors as allEditors, scenarios as allScenarios } from "./decision.ts";
+import { decide, editors as allEditors, scenarios as allScenarios, SCENARIO_TIMEOUT_SECONDS } from "./decision.ts";
+import { median, runError, summarizeScenario } from "./summary.mjs";
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -24,13 +25,7 @@ const runs = Number(args.runs ?? 3);
 const editors = (args.editors ?? allEditors.join(",")).split(",");
 const scenarios = (args.scenarios ?? allScenarios.join(",")).split(",");
 const outPath = args.out ?? path.join(here, "results.json");
-const TIMEOUT_MS = 60_000;
-
-const median = (values) => {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length === 0 ? 0 : sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-};
+const TIMEOUT_MS = SCENARIO_TIMEOUT_SECONDS * 1000;
 
 class Cdp {
   static async connect(url) {
@@ -169,9 +164,7 @@ async function runOnce(server, editor, scenario) {
     cdp.close();
     const loadedBytes = server.log.filter((r) => r.status === 200 && !r.path.startsWith("/scenario/")).reduce((sum, r) => sum + r.bytes, 0);
     const wrong = verified ? verified.filter((row) => !row.equal).map((row) => row.name) : [];
-    const error = outcome
-      ? outcome.error ?? (verified === null ? "the page could not verify what the editor held" : wrong.length ? `the editor did not hold the full text of: ${wrong.join(", ")}` : null)
-      : `no result within ${TIMEOUT_MS / 1000} seconds`;
+    const error = runError({ outcome, verified, timeoutSeconds: SCENARIO_TIMEOUT_SECONDS });
     return {
       failed: error !== null,
       error,
@@ -255,18 +248,7 @@ async function main() {
   for (const editor of editors) {
     const byScenario = {};
     for (const scenario of scenarios) {
-      const runList = collected[editor][scenario];
-      const failedRuns = runList.filter((x) => x.failed).length;
-      const ok = runList.filter((x) => !x.failed);
-      byScenario[scenario] = {
-        failed: failedRuns * 2 > runList.length,
-        failedRuns,
-        runs: runList,
-        medianPrivateBytes: Math.round(median(runList.map((x) => x.privateBytes))),
-        medianWorkingSetBytes: Math.round(median(runList.map((x) => x.workingSetBytes))),
-        medianOpenMs: Math.round(median(ok.map((x) => x.readyMs))),
-        medianLoadedBytes: Math.round(median(runList.map((x) => x.loadedBytes)))
-      };
+      byScenario[scenario] = summarizeScenario(collected[editor][scenario]);
     }
     out.editors[editor] = { bundleBytes: byScenario.tabs?.medianLoadedBytes ?? 0, scenarios: byScenario };
   }

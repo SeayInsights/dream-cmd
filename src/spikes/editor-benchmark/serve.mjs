@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const dist = path.join(here, "dist");
+const defaultDist = path.join(here, "dist");
 const repoRoot = path.resolve(here, "../../..");
 
 const types = {
@@ -24,7 +24,9 @@ const types = {
 // Loopback only: nothing on the network can reach this server.
 export const HOST = "127.0.0.1";
 
-export async function startServer() {
+// distDir is for tests, which serve a temporary directory instead of the built pages.
+export async function startServer({ distDir = defaultDist } = {}) {
+  const dist = path.resolve(distDir);
   const manifest = JSON.parse(await readFile(path.join(here, "manifest.json"), "utf8"));
   const log = [];
 
@@ -56,6 +58,8 @@ export async function startServer() {
       }
       const relative = url.pathname === "/" ? "/index.html" : url.pathname;
       const full = path.normalize(path.join(dist, relative));
+      // URL parsing already collapses ".." segments (including %2e and backslash forms), so this check is a
+      // second line of defence; serve.test.ts covers the ways a path could still get past the parser.
       if (!full.startsWith(dist + path.sep)) return send(403, "forbidden", "text/plain");
       return send(200, await readFile(full), types[path.extname(full)] ?? "application/octet-stream");
     } catch {
@@ -66,6 +70,8 @@ export async function startServer() {
   await new Promise((resolve) => server.listen(0, HOST, resolve));
   return {
     host: HOST,
+    // The address the socket is really bound to, which is what decides who can connect.
+    boundAddress: server.address().address,
     port: server.address().port,
     log,
     close: () => new Promise((resolve) => server.close(resolve))
