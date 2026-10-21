@@ -1,6 +1,7 @@
 import { basicSetup } from "codemirror";
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { undo } from "@codemirror/commands";
 import { language as languageFacet } from "@codemirror/language";
 import { javascript } from "@codemirror/lang-javascript";
 import { rust } from "@codemirror/lang-rust";
@@ -59,10 +60,10 @@ export class CodeMirrorAdapter implements EditorAdapter {
 
   activate(name: string): void {
     const view = this.requireView();
-    const next = this.states.get(name);
-    if (!next) throw new Error(`No open tab named ${name}`);
+    if (!this.states.has(name)) throw new Error(`No open tab named ${name}`);
+    // Save the tab being left first, so showing the tab that is already shown keeps its edits.
     if (this.active !== null) this.states.set(this.active, view.state);
-    view.setState(next);
+    view.setState(this.states.get(name) as EditorState);
     this.active = name;
   }
 
@@ -87,6 +88,18 @@ export class CodeMirrorAdapter implements EditorAdapter {
 
   insert(text: string): void {
     this.requireView().dispatch({ changes: { from: 0, insert: text } });
+  }
+
+  moveCursor(offset: number): void {
+    this.requireView().dispatch({ selection: { anchor: offset } });
+  }
+
+  cursorOffset(): number {
+    return this.requireView().state.selection.main.head;
+  }
+
+  undo(): void {
+    undo(this.requireView());
   }
 
   dispose(): void {

@@ -1,5 +1,5 @@
 {
-  "note": "Files each benchmark scenario opens. 'repo' paths are relative to the repository root; 'absolute' paths are large real files on the owner's machine. Contents are served to the browser locally and never stored or committed; only their sizes are recorded in results.json.",
+  "note": "Files each benchmark scenario opens. 'repo' paths are relative to the repository root; 'absolute' paths are large real files on the owner's machine, so this file names local paths. Their contents are served to the browser on 127.0.0.1 and are never stored or committed; results.json records each file's name and size only.",
   "scenarios": {
     "idle": [{ "base": "repo", "path": "src/App.tsx" }],
     "tabs": [

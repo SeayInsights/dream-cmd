@@ -26,7 +26,14 @@ export async function startServer() {
   const log = [];
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    let url;
+    try {
+      url = new URL(req.url ?? "/", "http://127.0.0.1");
+    } catch {
+      res.writeHead(400, { "content-type": "text/plain" });
+      res.end("bad request");
+      return;
+    }
     const send = (status, body, type) => {
       res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
       res.end(body);

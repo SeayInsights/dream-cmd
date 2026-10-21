@@ -160,9 +160,18 @@ async function runOnce(server, editor, scenario) {
       await sleep(250);
     }
     const memory = await settledMemory(instance.dir);
+    // Checked after memory is sampled, because reading a 20 MB document back is itself costly.
+    let verified = null;
+    if (outcome && !outcome.error) {
+      const reply = await cdp.send("Runtime.evaluate", { expression: "JSON.stringify(window.__verify ? window.__verify() : null)", returnByValue: true }, sessionId);
+      verified = reply.result?.value ? JSON.parse(reply.result.value) : null;
+    }
     cdp.close();
     const loadedBytes = server.log.filter((r) => r.status === 200 && !r.path.startsWith("/scenario/")).reduce((sum, r) => sum + r.bytes, 0);
-    const error = outcome ? outcome.error : `no result within ${TIMEOUT_MS / 1000} seconds`;
+    const wrong = verified ? verified.filter((row) => !row.equal).map((row) => row.name) : [];
+    const error = outcome
+      ? outcome.error ?? (verified === null ? "the page could not verify what the editor held" : wrong.length ? `the editor did not hold the full text of: ${wrong.join(", ")}` : null)
+      : `no result within ${TIMEOUT_MS / 1000} seconds`;
     return {
       failed: error !== null,
       error,
@@ -172,7 +181,8 @@ async function runOnce(server, editor, scenario) {
       jsHeapBytes: outcome?.jsHeapBytes ?? null,
       readyMs: outcome ? Math.round(outcome.readyMs) : null,
       loadedBytes,
-      files: outcome?.files ?? []
+      files: outcome?.files ?? [],
+      fullTextShown: verified ? wrong.length === 0 : null
     };
   } finally {
     await stopEdge(instance);
@@ -189,7 +199,7 @@ async function blankBaseline() {
       await stopEdge(instance);
     }
   }
-  return median(values);
+  return values;
 }
 
 async function main() {
@@ -201,13 +211,15 @@ async function main() {
   const collected = Object.fromEntries(editors.map((e) => [e, Object.fromEntries(scenarios.map((s) => [s, []]))]));
 
   console.log("measuring a blank browser for the baseline");
-  const baselineBlankPageBytes = await blankBaseline();
+  const baselineBlankRuns = await blankBaseline();
+  const baselineBlankPageBytes = median(baselineBlankRuns);
 
   for (let r = 0; r < runs; r++) {
     for (const scenario of scenarios) {
       const order = r % 2 === 0 ? editors : [...editors].reverse();
       for (const editor of order) {
         const result = await runOnce(server, editor, scenario);
+        result.position = order.indexOf(editor) + 1; // 1 = this editor ran first in its pair
         collected[editor][scenario].push(result);
         console.log(
           `run ${r + 1}/${runs} ${editor.padEnd(10)} ${scenario.padEnd(10)} ${result.failed ? "FAILED " + result.error : ""} ` +
@@ -231,6 +243,13 @@ async function main() {
     method:
       "Fresh headless Microsoft Edge per run with an empty profile; page navigated over the DevTools protocol; memory is the summed private working set of every process of that instance, median of 3 samples taken 4 to 6 seconds after the page reported done; editors alternate order each run.",
     baselineBlankPageBytes,
+    baselineBlankRuns,
+    columns: {
+      medianPrivateBytes: "summed private working set of the whole browser instance, medians of runs",
+      medianOpenMs: "milliseconds from the start of page load until the last file is shown; includes loading the editor code, fetching the file and mounting",
+      medianLoadedBytes: "bytes the page requested from the local server, including worker scripts and language chunks",
+      bundleBytes: "medianLoadedBytes of the tabs scenario"
+    },
     editors: {}
   };
   for (const editor of editors) {

@@ -3,7 +3,9 @@
 //
 // 1. An editor that fails a scenario loses that scenario.
 // 2. Of the deciding scenarios (tabs and the two large files), the editor with the lower median
-//    memory in more of them wins.
+//    memory in more of them wins. An equal number of wins, which needs a scenario both editors
+//    failed, goes to CodeMirror 6 as in rule 3. (This sentence was added on 2026-10-21 after the
+//    measurements, when a test showed the rule was silent; the measured data never reached it.)
 // 3. If, in every deciding scenario, the two editors are within 10% of each other, memory does not
 //    decide and CodeMirror 6 is chosen for its smaller, modular bundle.
 

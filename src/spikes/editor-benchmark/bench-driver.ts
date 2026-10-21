@@ -13,11 +13,23 @@ export interface BenchOutcome {
   jsHeapBytes: number | null;
 }
 
+export interface VerifyRow {
+  name: string;
+  expectedChars: number;
+  actualChars: number;
+  equal: boolean;
+}
+
 declare global {
   interface Window {
     __bench?: BenchOutcome;
+    /** Shows each opened file and compares what the editor holds with the file's text. */
+    __verify?: () => VerifyRow[];
   }
 }
+
+// Line endings are compared as LF: CodeMirror stores a CRLF file with LF and re-adds the ending on save.
+const normalize = (text: string) => text.replace(/\r\n?/g, "\n");
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -40,6 +52,13 @@ export async function runScenario(adapter: EditorAdapter, host: HTMLElement): Pr
     const response = await fetch(`/scenario/${encodeURIComponent(scenario)}`);
     if (!response.ok) throw new Error(`scenario request failed: ${response.status}`);
     const files = (await response.json()) as BenchFile[];
+    window.__verify = () =>
+      files.map((file) => {
+        adapter.activate(file.name);
+        const expected = normalize(file.text);
+        const actual = normalize(adapter.text());
+        return { name: file.name, expectedChars: expected.length, actualChars: actual.length, equal: expected === actual };
+      });
     adapter.mount(host);
     for (const file of files) {
       const started = performance.now();

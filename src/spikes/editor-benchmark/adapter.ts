@@ -24,6 +24,12 @@ export interface EditorAdapter {
   language(): LanguageId;
   /** Insert text at the start of the tab being shown. */
   insert(text: string): void;
+  /** Put the cursor at a character offset in the tab being shown. */
+  moveCursor(offset: number): void;
+  /** Character offset of the cursor in the tab being shown. */
+  cursorOffset(): number;
+  /** Take back the last edit in the tab being shown. */
+  undo(): void;
   /** Remove everything this adapter added to the page. */
   dispose(): void;
 }

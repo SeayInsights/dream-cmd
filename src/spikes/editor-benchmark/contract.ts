@@ -81,8 +81,40 @@ export function runAdapterContract(label: string, create: () => EditorAdapter) {
       expect(() => adapter.activate("missing.ts")).toThrow();
     });
 
+    it("keeps each tab's cursor where it was left when another tab is shown", () => {
+      adapter.open(files[0]);
+      adapter.moveCursor(7);
+      adapter.open(files[1]);
+      adapter.moveCursor(3);
+      adapter.activate("a.ts");
+      expect(adapter.cursorOffset()).toBe(7);
+      adapter.activate("b.rs");
+      expect(adapter.cursorOffset()).toBe(3);
+    });
+
+    it("keeps edits when a file that is already open is opened again", () => {
+      adapter.open(files[0]);
+      adapter.insert("// edited\n");
+      adapter.open(files[0]);
+      expect(adapter.tabs()).toEqual(["a.ts"]);
+      expect(adapter.text()).toBe("// edited\n" + files[0].text);
+    });
+
+    it("takes back the last edit, and only in the tab being shown", () => {
+      adapter.open(files[0]);
+      adapter.open(files[1]);
+      adapter.insert("// two\n");
+      adapter.activate("a.ts");
+      adapter.insert("// one\n");
+      adapter.undo();
+      expect(adapter.text()).toBe(files[0].text);
+      adapter.activate("b.rs");
+      expect(adapter.text()).toBe("// two\n" + files[1].text);
+    });
+
     it("removes everything it added to the page when disposed", () => {
       adapter.open(files[0]);
+      expect(host.childElementCount, "the editor is in the page before it is disposed").toBeGreaterThan(0);
       adapter.dispose();
       expect(host.childElementCount).toBe(0);
       adapter = create();

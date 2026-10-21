@@ -58,6 +58,20 @@ export class MonacoAdapter implements EditorAdapter {
     this.requireEditor().executeEdits("bench", [{ range: new monaco.Range(1, 1, 1, 1), text }]);
   }
 
+  moveCursor(offset: number): void {
+    this.requireEditor().setPosition(this.requireModel().getPositionAt(offset));
+  }
+
+  cursorOffset(): number {
+    const position = this.requireEditor().getPosition();
+    if (!position) throw new Error("No cursor");
+    return this.requireModel().getOffsetAt(position);
+  }
+
+  undo(): void {
+    this.requireEditor().trigger("bench", "undo", null);
+  }
+
   dispose(): void {
     this.editor?.dispose();
     for (const model of this.models.values()) model.dispose();
