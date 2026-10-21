@@ -1021,3 +1021,55 @@ fn the_newest_handoff_per_project_is_chosen_by_instant_across_text_formats() {
     let handoff = r.freshness.iter().find(|s| s.id == "last-handoff:p").expect("handoff");
     assert_eq!(handoff.age, "2026-10-19 10:00:00", "text order would pick the ISO row because T sorts after a space");
 }
+
+#[test]
+fn blocked_posture_depends_on_blocked_work_only() {
+    let conn = flow_db("blockedonly");
+    conn.execute_batch(
+        "DELETE FROM business_projects; DELETE FROM business_work_orders;
+         INSERT INTO business_projects VALUES ('only_blocked','OnlyBlocked','','active','2026-10-19 10:00:00');
+         INSERT INTO business_projects VALUES ('only_review','OnlyReview','','active','2026-10-18 10:00:00');
+         INSERT INTO business_work_orders VALUES ('x1','only_blocked','m1','B','blocked','t','why',NULL,'2026-10-19 09:00:00',NULL);
+         INSERT INTO business_work_orders VALUES ('x2','only_review','m1','R','in_review','t',NULL,NULL,'2026-10-19 09:00:00',NULL);",
+    )
+    .expect("seed");
+    let projects = list_projects(&conn).expect("projects");
+    let posture = |id: &str| projects.projects.iter().find(|p| p.id == id).map(|p| p.posture.clone()).expect(id);
+    assert_eq!(posture("only_blocked"), "blocked", "a project whose only open work is blocked is blocked");
+    assert_eq!(posture("only_review"), "watch", "in review is open work, not blocked work");
+}
+
+#[test]
+fn projects_are_ordered_by_instant_across_timestamp_text_formats() {
+    let conn = flow_db("projmixed");
+    conn.execute_batch(
+        "DELETE FROM business_projects;
+         INSERT INTO business_projects VALUES ('iso_early','IsoEarly','','active','2026-10-19T09:00:00+00:00');
+         INSERT INTO business_projects VALUES ('space_mid','SpaceMid','','active','2026-10-19 10:00:00');
+         INSERT INTO business_projects VALUES ('iso_late','IsoLate','','active','2026-10-19T11:00:00+00:00');",
+    )
+    .expect("seed");
+    let ids: Vec<String> = list_projects(&conn).expect("projects").projects.into_iter().map(|p| p.id).collect();
+    assert_eq!(ids, vec!["iso_late", "space_mid", "iso_early"], "text order would put the space format last");
+}
+
+#[test]
+fn only_a_projection_role_is_a_projected_adapter() {
+    let conn = Connection::open_in_memory().expect("memory db");
+    conn.execute_batch(
+        "CREATE TABLE adapter_authority_profiles (adapter_id TEXT, adapter_type TEXT, adapter_name TEXT, authority_role TEXT);
+         INSERT INTO adapter_authority_profiles VALUES ('r1','t','Projection','projection');
+         INSERT INTO adapter_authority_profiles VALUES ('r2','t','Executor','executor');
+         INSERT INTO adapter_authority_profiles VALUES ('r3','t','Reviewer','reviewer');
+         INSERT INTO adapter_authority_profiles VALUES ('r4','t','Observer','observer');
+         INSERT INTO adapter_authority_profiles VALUES ('r5','t','Empty','');
+         INSERT INTO adapter_authority_profiles VALUES ('r6','t','Lookalike','projection-extra');",
+    )
+    .expect("seed");
+    let atlas = build_contract_atlas(&conn).expect("atlas");
+    let state = |id: &str| atlas.nodes.iter().find(|n| n.id == id).map(|n| n.state.clone()).expect(id);
+    assert_eq!(state("r1"), "projected");
+    for id in ["r2", "r3", "r4", "r5", "r6"] {
+        assert_eq!(state(id), "placeholder", "{id} is not a projection role");
+    }
+}
