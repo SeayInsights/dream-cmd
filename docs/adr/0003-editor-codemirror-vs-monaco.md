@@ -1,6 +1,6 @@
 # 0003 — Editor: CodeMirror 6 vs Monaco, decided by benchmark
 
-Status: proposed. Becomes accepted when the milestone 1 benchmark is recorded here.
+Status: accepted (2026-10-21). The benchmark is recorded below.
 
 ## Context
 Monaco is the editor core of VS Code and has the most built-in language features. CodeMirror 6 is modular and smaller. Language features (completion, diagnostics) will come from LSP servers in either case.
@@ -23,8 +23,35 @@ Written on 2026-10-21, before any number was measured, so the verdict cannot be 
 
 Time to show the files and the bytes each editor loads are recorded as well but do not decide.
 
+## Result
+Measured on 2026-10-21 on the owner's machine (AMD Ryzen 7 9800X3D, 31.6 GB, Windows 11) in Microsoft Edge 155.0.4283.62, three runs per row, medians shown. Every run is in `src/spikes/editor-benchmark/results.json`. A blank Edge with no page costs 188 MB, so "above blank" subtracts it.
+
+| Editor | Scenario | Memory MB | Above blank MB | Show files ms | Loaded KB |
+|---|---|---|---|---|---|
+| CodeMirror 6 | idle | 212 | 24 | 158 | 683 |
+| CodeMirror 6 | tabs | 227 | 39 | 337 | 683 |
+| CodeMirror 6 | large-json | 255 | 67 | 214 | 683 |
+| CodeMirror 6 | large-log | 390 | 203 | 691 | 683 |
+| Monaco | idle | 340 | 152 | 187 | 11428 |
+| Monaco | tabs | 384 | 196 | 393 | 12500 |
+| Monaco | large-json | 383 | 196 | 410 | 4531 |
+| Monaco | large-log | 470 | 282 | 857 | 4381 |
+
+Winner: CodeMirror 6.
+
+CodeMirror 6 used less memory in every scenario: 41% less with eight tabs, 34% less with the 9 MB JSON file and 17% less with the 20 MB log, so rule 2 applies and rule 3 does not. Runs were tight (eight tabs: CodeMirror 222 to 228 MB, Monaco 378 to 386 MB), so the gaps are far outside run-to-run noise. Both editors showed both large files at full size (9,340,374 and 20,971,520 bytes) and neither failed a run. Bytes loaded in the eight-tab scenario: CodeMirror 6 bundle: 699484 bytes; Monaco bundle: 12800119 bytes. Only memory decides; time and bytes are for reference.
+
+## What this does not show
+- It ran headless Edge, not WebView2 inside the Tauri app. They share an engine, but absolute figures will differ, and the 188 MB blank-browser cost is inside every figure. The comparison between the editors is what was measured.
+- Monaco ran with its standard setup, including its TypeScript, CSS, JSON and HTML language workers. Monaco configured without its built-in language services (which LSP is meant to replace) was not measured and would narrow the gap; by how much is unknown.
+- Typing and scrolling latency, search, very long lines and accessibility were not measured.
+- Files were highlighted as plain text for the two large cases in both editors.
+
 ## Consequences
-Until then, editor code sits behind a thin interface so the choice is reversible.
+- Use CodeMirror 6. Editor code stays behind the thin interface in `src/spikes/editor-benchmark/adapter.ts`, so a later change stays cheap; that adapter and its contract test are the starting point for the editor work order.
+- A 20 MB file cost CodeMirror 203 MB above blank, about ten times the file size. The editor work order must decide a large-file policy (for example a read-only plain view above a size limit) instead of opening anything in the full editor.
+- The spike lives under `src/spikes/editor-benchmark/` with its own dependencies so the app's `package.json` is untouched until the editor work order adopts CodeMirror.
+- Monaco 0.57.0 depends on a `dompurify` version with two low-severity advisories (`npm audit`, 2026-10-21; the suggested fix is to downgrade to 0.56). It did not decide anything here.
 
 ## Evidence
-Bundle sizes come from two vendor migration write-ups. No solid runtime memory comparison was found. The claim that CodeMirror uses less memory at runtime is unverified.
+Our own measurement (above) replaces the earlier reliance on vendor write-ups: Replit's reported bundle sizes (about 51 MB unpacked for Monaco and related libraries against about 8.2 MB for CodeMirror 6) and Sourcegraph's 2.4 MB Monaco download point the same way as the loaded bytes measured here. The claim that CodeMirror uses less memory at runtime, previously unverified, held in all four scenarios.

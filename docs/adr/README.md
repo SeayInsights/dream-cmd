@@ -13,7 +13,7 @@ Each ADR records one decision: the context, what we chose, what we rejected and 
 |---|---|---|
 | [0001](0001-standalone-and-owned.md) | Standalone and owned; no Fulcrum bridge | accepted |
 | [0002](0002-tauri-rust-shell.md) | Tauri 2 + Rust shell with a webview UI | accepted |
-| [0003](0003-editor-codemirror-vs-monaco.md) | Editor: CodeMirror 6 vs Monaco, decided by benchmark | proposed |
+| [0003](0003-editor-codemirror-vs-monaco.md) | Editor: CodeMirror 6, chosen by benchmark over Monaco | accepted |
 | [0004](0004-worktree-per-task-and-merge-rules.md) | Worktree per task, with serialized merges | accepted |
 | [0005](0005-session-supervisor-core-ui-split.md) | Session supervisor as a module with a message boundary | accepted |
 | [0006](0006-own-pty-and-event-log.md) | Own the PTYs; persist sessions as an event log | accepted |

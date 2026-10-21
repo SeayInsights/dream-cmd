@@ -1,0 +1,658 @@
+{
+  "measuredAt": "2026-10-21T15:45:16.399Z",
+  "elapsedSeconds": 290,
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor           ",
+    "logicalCpus": 16,
+    "totalMemoryBytes": 33945907200,
+    "edge": "155.0.4283.62"
+  },
+  "method": "Fresh headless Microsoft Edge per run with an empty profile; page navigated over the DevTools protocol; memory is the summed private working set of every process of that instance, median of 3 samples taken 4 to 6 seconds after the page reported done; editors alternate order each run.",
+  "baselineBlankPageBytes": 196997120,
+  "editors": {
+    "codemirror": {
+      "bundleBytes": 699484,
+      "scenarios": {
+        "idle": {
+          "failed": false,
+          "failedRuns": 0,
+          "runs": [
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 226201600,
+              "workingSetBytes": 829194240,
+              "processCount": 15,
+              "jsHeapBytes": 5205055,
+              "readyMs": 158,
+              "loadedBytes": 699484,
+              "files": [
+                {
+                  "name": "App.tsx",
+                  "bytes": 13182
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 222322688,
+              "workingSetBytes": 824897536,
+              "processCount": 15,
+              "jsHeapBytes": 5212327,
+              "readyMs": 164,
+              "loadedBytes": 699484,
+              "files": [
+                {
+                  "name": "App.tsx",
+                  "bytes": 13182
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 220033024,
+              "workingSetBytes": 822296576,
+              "processCount": 15,
+              "jsHeapBytes": 5177391,
+              "readyMs": 155,
+              "loadedBytes": 699484,
+              "files": [
+                {
+                  "name": "App.tsx",
+                  "bytes": 13182
+                }
+              ]
+            }
+          ],
+          "medianPrivateBytes": 222322688,
+          "medianWorkingSetBytes": 824897536,
+          "medianOpenMs": 158,
+          "medianLoadedBytes": 699484
+        },
+        "tabs": {
+          "failed": false,
+          "failedRuns": 0,
+          "runs": [
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 239161344,
+              "workingSetBytes": 844226560,
+              "processCount": 15,
+              "jsHeapBytes": 7216434,
+              "readyMs": 337,
+              "loadedBytes": 699484,
+              "files": [
+                {
+                  "name": "App.tsx",
+                  "bytes": 13182
+                },
+                {
+                  "name": "AppView.test.tsx",
+                  "bytes": 16381
+                },
+                {
+                  "name": "main.tsx",
+                  "bytes": 235
+                },
+                {
+                  "name": "intelligence.rs",
+                  "bytes": 10994
+                },
+                {
+                  "name": "data_bridge.rs",
+                  "bytes": 59349
+                },
+                {
+                  "name": "styles.css",
+                  "bytes": 9397
+                },
+                {
+                  "name": "README.md",
+                  "bytes": 1461
+                },
+                {
+                  "name": "0010-conversations-operator-to-agents.md",
+                  "bytes": 4411
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 232316928,
+              "workingSetBytes": 837197824,
+              "processCount": 15,
+              "jsHeapBytes": 7201134,
+              "readyMs": 351,
+              "loadedBytes": 699484,
+              "files": [
+                {
+                  "name": "App.tsx",
+                  "bytes": 13182
+                },
+                {
+                  "name": "AppView.test.tsx",
+                  "bytes": 16381
+                },
+                {
+                  "name": "main.tsx",
+                  "bytes": 235
+                },
+                {
+                  "name": "intelligence.rs",
+                  "bytes": 10994
+                },
+                {
+                  "name": "data_bridge.rs",
+                  "bytes": 59349
+                },
+                {
+                  "name": "styles.css",
+                  "bytes": 9397
+                },
+                {
+                  "name": "README.md",
+                  "bytes": 1461
+                },
+                {
+                  "name": "0010-conversations-operator-to-agents.md",
+                  "bytes": 4411
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 238166016,
+              "workingSetBytes": 842301440,
+              "processCount": 15,
+              "jsHeapBytes": 7207386,
+              "readyMs": 323,
+              "loadedBytes": 699484,
+              "files": [
+                {
+                  "name": "App.tsx",
+                  "bytes": 13182
+                },
+                {
+                  "name": "AppView.test.tsx",
+                  "bytes": 16381
+                },
+                {
+                  "name": "main.tsx",
+                  "bytes": 235
+                },
+                {
+                  "name": "intelligence.rs",
+                  "bytes": 10994
+                },
+                {
+                  "name": "data_bridge.rs",
+                  "bytes": 59349
+                },
+                {
+                  "name": "styles.css",
+                  "bytes": 9397
+                },
+                {
+                  "name": "README.md",
+                  "bytes": 1461
+                },
+                {
+                  "name": "0010-conversations-operator-to-agents.md",
+                  "bytes": 4411
+                }
+              ]
+            }
+          ],
+          "medianPrivateBytes": 238166016,
+          "medianWorkingSetBytes": 842301440,
+          "medianOpenMs": 337,
+          "medianLoadedBytes": 699484
+        },
+        "large-json": {
+          "failed": false,
+          "failedRuns": 0,
+          "runs": [
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 272400384,
+              "workingSetBytes": 877207552,
+              "processCount": 15,
+              "jsHeapBytes": 57595984,
+              "readyMs": 214,
+              "loadedBytes": 699484,
+              "files": [
+                {
+                  "name": "audit-results.json",
+                  "bytes": 9340374
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 266194944,
+              "workingSetBytes": 868409344,
+              "processCount": 15,
+              "jsHeapBytes": 57619600,
+              "readyMs": 213,
+              "loadedBytes": 699484,
+              "files": [
+                {
+                  "name": "audit-results.json",
+                  "bytes": 9340374
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 267153408,
+              "workingSetBytes": 875290624,
+              "processCount": 15,
+              "jsHeapBytes": 57563036,
+              "readyMs": 221,
+              "loadedBytes": 699484,
+              "files": [
+                {
+                  "name": "audit-results.json",
+                  "bytes": 9340374
+                }
+              ]
+            }
+          ],
+          "medianPrivateBytes": 267153408,
+          "medianWorkingSetBytes": 875290624,
+          "medianOpenMs": 214,
+          "medianLoadedBytes": 699484
+        },
+        "large-log": {
+          "failed": false,
+          "failedRuns": 0,
+          "runs": [
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 411791360,
+              "workingSetBytes": 1015889920,
+              "processCount": 15,
+              "jsHeapBytes": 165535416,
+              "readyMs": 623,
+              "loadedBytes": 699484,
+              "files": [
+                {
+                  "name": "Primary1791416620355601800_76A86FDA-009F-41BC-A1DA-5AB77CE1F190.log",
+                  "bytes": 20971520
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 401985536,
+              "workingSetBytes": 1003843584,
+              "processCount": 15,
+              "jsHeapBytes": 165534752,
+              "readyMs": 691,
+              "loadedBytes": 699484,
+              "files": [
+                {
+                  "name": "Primary1791416620355601800_76A86FDA-009F-41BC-A1DA-5AB77CE1F190.log",
+                  "bytes": 20971520
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 409460736,
+              "workingSetBytes": 1011482624,
+              "processCount": 15,
+              "jsHeapBytes": 165538956,
+              "readyMs": 700,
+              "loadedBytes": 699484,
+              "files": [
+                {
+                  "name": "Primary1791416620355601800_76A86FDA-009F-41BC-A1DA-5AB77CE1F190.log",
+                  "bytes": 20971520
+                }
+              ]
+            }
+          ],
+          "medianPrivateBytes": 409460736,
+          "medianWorkingSetBytes": 1011482624,
+          "medianOpenMs": 691,
+          "medianLoadedBytes": 699484
+        }
+      }
+    },
+    "monaco": {
+      "bundleBytes": 12800119,
+      "scenarios": {
+        "idle": {
+          "failed": false,
+          "failedRuns": 0,
+          "runs": [
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 355442688,
+              "workingSetBytes": 968409088,
+              "processCount": 15,
+              "jsHeapBytes": 17111929,
+              "readyMs": 187,
+              "loadedBytes": 11702231,
+              "files": [
+                {
+                  "name": "App.tsx",
+                  "bytes": 13182
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 358072320,
+              "workingSetBytes": 971747328,
+              "processCount": 15,
+              "jsHeapBytes": 17260621,
+              "readyMs": 178,
+              "loadedBytes": 11702231,
+              "files": [
+                {
+                  "name": "App.tsx",
+                  "bytes": 13182
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 356470784,
+              "workingSetBytes": 968785920,
+              "processCount": 15,
+              "jsHeapBytes": 17261141,
+              "readyMs": 198,
+              "loadedBytes": 11702231,
+              "files": [
+                {
+                  "name": "App.tsx",
+                  "bytes": 13182
+                }
+              ]
+            }
+          ],
+          "medianPrivateBytes": 356470784,
+          "medianWorkingSetBytes": 968785920,
+          "medianOpenMs": 187,
+          "medianLoadedBytes": 11702231
+        },
+        "tabs": {
+          "failed": false,
+          "failedRuns": 0,
+          "runs": [
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 396554240,
+              "workingSetBytes": 1014042624,
+              "processCount": 15,
+              "jsHeapBytes": 24402195,
+              "readyMs": 393,
+              "loadedBytes": 12800119,
+              "files": [
+                {
+                  "name": "App.tsx",
+                  "bytes": 13182
+                },
+                {
+                  "name": "AppView.test.tsx",
+                  "bytes": 16381
+                },
+                {
+                  "name": "main.tsx",
+                  "bytes": 235
+                },
+                {
+                  "name": "intelligence.rs",
+                  "bytes": 10994
+                },
+                {
+                  "name": "data_bridge.rs",
+                  "bytes": 59349
+                },
+                {
+                  "name": "styles.css",
+                  "bytes": 9397
+                },
+                {
+                  "name": "README.md",
+                  "bytes": 1461
+                },
+                {
+                  "name": "0010-conversations-operator-to-agents.md",
+                  "bytes": 4411
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 404230144,
+              "workingSetBytes": 1018167296,
+              "processCount": 15,
+              "jsHeapBytes": 26724046,
+              "readyMs": 379,
+              "loadedBytes": 12800119,
+              "files": [
+                {
+                  "name": "App.tsx",
+                  "bytes": 13182
+                },
+                {
+                  "name": "AppView.test.tsx",
+                  "bytes": 16381
+                },
+                {
+                  "name": "main.tsx",
+                  "bytes": 235
+                },
+                {
+                  "name": "intelligence.rs",
+                  "bytes": 10994
+                },
+                {
+                  "name": "data_bridge.rs",
+                  "bytes": 59349
+                },
+                {
+                  "name": "styles.css",
+                  "bytes": 9397
+                },
+                {
+                  "name": "README.md",
+                  "bytes": 1461
+                },
+                {
+                  "name": "0010-conversations-operator-to-agents.md",
+                  "bytes": 4411
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 402198528,
+              "workingSetBytes": 1015152640,
+              "processCount": 15,
+              "jsHeapBytes": 27239794,
+              "readyMs": 398,
+              "loadedBytes": 12800119,
+              "files": [
+                {
+                  "name": "App.tsx",
+                  "bytes": 13182
+                },
+                {
+                  "name": "AppView.test.tsx",
+                  "bytes": 16381
+                },
+                {
+                  "name": "main.tsx",
+                  "bytes": 235
+                },
+                {
+                  "name": "intelligence.rs",
+                  "bytes": 10994
+                },
+                {
+                  "name": "data_bridge.rs",
+                  "bytes": 59349
+                },
+                {
+                  "name": "styles.css",
+                  "bytes": 9397
+                },
+                {
+                  "name": "README.md",
+                  "bytes": 1461
+                },
+                {
+                  "name": "0010-conversations-operator-to-agents.md",
+                  "bytes": 4411
+                }
+              ]
+            }
+          ],
+          "medianPrivateBytes": 402198528,
+          "medianWorkingSetBytes": 1015152640,
+          "medianOpenMs": 393,
+          "medianLoadedBytes": 12800119
+        },
+        "large-json": {
+          "failed": false,
+          "failedRuns": 0,
+          "runs": [
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 398725120,
+              "workingSetBytes": 1009315840,
+              "processCount": 15,
+              "jsHeapBytes": 78489959,
+              "readyMs": 402,
+              "loadedBytes": 4639509,
+              "files": [
+                {
+                  "name": "audit-results.json",
+                  "bytes": 9340374
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 409305088,
+              "workingSetBytes": 1020534784,
+              "processCount": 15,
+              "jsHeapBytes": 78457331,
+              "readyMs": 410,
+              "loadedBytes": 4639509,
+              "files": [
+                {
+                  "name": "audit-results.json",
+                  "bytes": 9340374
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 402051072,
+              "workingSetBytes": 1013628928,
+              "processCount": 15,
+              "jsHeapBytes": 78497779,
+              "readyMs": 462,
+              "loadedBytes": 4639509,
+              "files": [
+                {
+                  "name": "audit-results.json",
+                  "bytes": 9340374
+                }
+              ]
+            }
+          ],
+          "medianPrivateBytes": 402051072,
+          "medianWorkingSetBytes": 1013628928,
+          "medianOpenMs": 410,
+          "medianLoadedBytes": 4639509
+        },
+        "large-log": {
+          "failed": false,
+          "failedRuns": 0,
+          "runs": [
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 493207552,
+              "workingSetBytes": 1103675392,
+              "processCount": 15,
+              "jsHeapBytes": 180574150,
+              "readyMs": 862,
+              "loadedBytes": 4486281,
+              "files": [
+                {
+                  "name": "Primary1791416620355601800_76A86FDA-009F-41BC-A1DA-5AB77CE1F190.log",
+                  "bytes": 20971520
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 493015040,
+              "workingSetBytes": 1103527936,
+              "processCount": 15,
+              "jsHeapBytes": 180571534,
+              "readyMs": 840,
+              "loadedBytes": 4486281,
+              "files": [
+                {
+                  "name": "Primary1791416620355601800_76A86FDA-009F-41BC-A1DA-5AB77CE1F190.log",
+                  "bytes": 20971520
+                }
+              ]
+            },
+            {
+              "failed": false,
+              "error": null,
+              "privateBytes": 489603072,
+              "workingSetBytes": 1100640256,
+              "processCount": 15,
+              "jsHeapBytes": 180590662,
+              "readyMs": 857,
+              "loadedBytes": 4486281,
+              "files": [
+                {
+                  "name": "Primary1791416620355601800_76A86FDA-009F-41BC-A1DA-5AB77CE1F190.log",
+                  "bytes": 20971520
+                }
+              ]
+            }
+          ],
+          "medianPrivateBytes": 493015040,
+          "medianWorkingSetBytes": 1103527936,
+          "medianOpenMs": 857,
+          "medianLoadedBytes": 4486281
+        }
+      }
+    }
+  },
+  "winner": "codemirror"
+}
