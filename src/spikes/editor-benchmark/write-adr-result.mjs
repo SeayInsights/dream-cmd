@@ -63,12 +63,16 @@ Cost of a large file: CodeMirror 6 used ${mb(cmLogAbove)} MB above blank for the
 `;
 }
 
-// Returns the ADR text with its Result section replaced.
+// Returns the ADR text with its Result section replaced. A checkout on Windows may give the ADR CRLF line
+// endings; the text is handled as LF and its original endings are put back.
 export function replaceResultSection(adrText, results) {
-  const start = adrText.indexOf(RESULT_START);
-  const end = adrText.indexOf(RESULT_END);
+  const crlf = adrText.includes("\r\n");
+  const lf = adrText.replace(/\r\n/g, "\n");
+  const start = lf.indexOf(RESULT_START);
+  const end = lf.indexOf(RESULT_END);
   if (start < 0 || end < 0 || end < start) throw new Error("the Result section markers were not found in the ADR");
-  return adrText.slice(0, start) + renderResultSection(results) + adrText.slice(end);
+  const replaced = lf.slice(0, start) + renderResultSection(results) + lf.slice(end);
+  return crlf ? replaced.replace(/\n/g, "\r\n") : replaced;
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));

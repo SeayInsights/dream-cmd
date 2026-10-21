@@ -169,6 +169,14 @@ describe("ADR 0003 records the editor benchmark", () => {
     expect(replaceResultSection(adr, data)).toBe(adr);
   });
 
+  it("does that whether the checkout gave the ADR LF or CRLF line endings, and keeps whichever it was given", () => {
+    const lf = adr.replace(/\r\n/g, "\n");
+    const crlf = lf.replace(/\n/g, "\r\n");
+    expect(replaceResultSection(lf, data)).toBe(lf);
+    expect(replaceResultSection(crlf, data)).toBe(crlf);
+    expect(replaceResultSection(crlf, data)).not.toBe(lf);
+  });
+
   it("states the rule's numbers as the code has them, and says plainly what was changed after measuring", () => {
     expect(adr).toContain(`within ${TIE_BREAK_PERCENT}% of each other`);
     expect(adr).toContain(`no result within ${SCENARIO_TIMEOUT_SECONDS} seconds`);
