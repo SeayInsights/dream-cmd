@@ -5,12 +5,13 @@ Status: accepted (2026-10-21).
 ## Context
 Dream Studio's database is the authority (ADR 0001). Dream Command has so far only read it: the data bridge opens the database read-only, and the README says so. The approved workspace spec needs Dream Command to record things: each agent's tool policy, policy and approval entries for the audit log, threads and messages, and shared Context.
 
-A defect found while planning shows the risk. `ds design-brief create` reported success and returned a brief id, and the event reached the processed folder, yet no row was ever written. The create path swallows write errors. Dream Studio work order 96f43f40 tracks it. Writes that go through event projections can fail without any visible sign.
+A defect found while planning shows the risk. On 2026-10-21 `ds design-brief create` reported success and returned a brief id, the matching event appeared in Dream Studio's processed-events folder, and `ds spool ingest` reported no failures, yet no row was written to the brief table. In the Dream Studio source read for this record, the create function ignores any error raised while it writes the event. Dream Studio work order 96f43f40 tracks it. Writes that go through event projections can fail without any visible sign, and the reason is not yet known.
 
 ## Decision
 1. **Write only through Dream Studio.** Dream Command writes to Dream Studio only through Dream Studio's own commands and events, and never with direct SQL. Reads stay direct and read-only.
 2. **Confirm every write by reading it back.** A write that cannot be read back is shown to the owner as failed, not as done.
 3. **Tool policy and shared Context are Dream Studio tables.** Policy rows record the agent, the project, the capability (read files, edit files, run commands, network, git commit, git push, Dream Studio), the decision (allow, ask or deny) and the scope. Context rows record key, value, project, author and update time. These tables are a Dream Studio change made in the Dream Studio repository, tracked there as work orders.
+   Threads and messages are events (ADR 0006) and are written the same way. ADR 0006 says the event log is in SQLite but not which database. **Open:** whether thread and message events live in Dream Studio's database or in a Dream Command database must be decided before the first Conversations work order starts. Until then this ADR commits only to "no direct SQL into Dream Studio".
 4. **Audit entries follow ADR 0007.** Policy changes and approval decisions go to the hash-chained, redacted log. Where the chain is stored is settled when the policy tables are designed; it must be readable from Dream Studio.
 5. **Deferred:** Vault, Artifacts, scheduled work. Cost and usage come from the Dream Studio back end and Dream Command adds no cost tables.
 

@@ -1,6 +1,6 @@
 # 0011 — Workspace layout and navigation
 
-Status: accepted (2026-10-21). Refines 0010.
+Status: accepted (2026-10-21). Refines 0010, which stays proposed. This ADR renames 0010's three levels (operator thread, work view, agent traffic) as Main, thread and agent, and adds the layout, the members list and per-agent tool control.
 
 ## Context
 The owner reviewed layout mockups over several rounds. The first three options differed in what they could do, not only in how they were arranged, so they were redone with one identical set of functions. The owner then chose the thread-tree layout ("A2") and asked for three changes: members move back under the threads, members show every available agent when Main is selected and only the thread's agents when a thread is selected, and each agent's tools are manageable from the interface. The approved spec is the Dream Studio docstore entry `specs/workspace-ui/spec.md`.
@@ -23,9 +23,9 @@ The owner reviewed layout mockups over several rounds. The first three options d
 
 ## Consequences and risks
 - A tree of threads can get long. The filter, ordering and collapsing in decision 7 are requirements, not polish.
-- The agent panel promises controls that must be backed by the gate for every backend (ADR 0009). Where a backend cannot enforce a rule, the panel must say so and must not show Deny for something it cannot block.
+- The agent panel promises controls that must be backed by the gate for every backend (ADR 0007 requires the gate for each backend). ADR 0010 notes that backends differ in what they support, so where a backend cannot enforce a rule the panel must say so and must not show Deny for something it cannot block.
 - Threads and messages need the event log (ADR 0006) and a thread store. No work in this ADR can ship before those exist.
 - Policy and Context need Dream Studio tables, and the interface now writes (ADR 0012).
 
 ## Evidence
-The layout comes from the owner's choices across the mockup rounds. The mockups use sample content and are a design reference, not a tested prototype. Nothing here has been usability-tested. Slack and Discord behavior is taken from the secondary sources cited in ADR 0010.
+The layout comes from the owner's choices across the mockup rounds. The project rail, the breadcrumb and the toggling of the Files and Connectors panels are taken from the approved "A2 refined" mockup; the spec describes only the toggling of the agent panel. The mockups use sample content and are a design reference, not a tested prototype. Nothing here has been usability-tested. Slack and Discord behavior is taken from the secondary sources cited in ADR 0010.
