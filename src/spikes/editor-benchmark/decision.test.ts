@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decide, type Editor, type EditorResults, type ScenarioResult } from "./decision";
+import { decide, deciding, editors, scenarios, type Editor, type EditorResults, type ScenarioResult } from "./decision";
 
 // Builds results for both editors. Memory is given in MB for tabs, large-json and large-log; the
 // idle scenario is filled so that it points the opposite way, to prove it never decides.
@@ -66,5 +66,38 @@ describe("the ADR 0003 decision rule", () => {
   it("the idle scenario never decides", () => {
     expect(run(editor([100, 100, 100], [false, false, false], 900), editor([200, 200, 200], [false, false, false], 100))).toBe("codemirror");
     expect(run(editor([200, 200, 200], [false, false, false], 100), editor([100, 100, 100], [false, false, false], 900))).toBe("monaco");
+  });
+
+  it("rule 3 boundary: a gap of exactly 10% counts as within, so CodeMirror is chosen even though Monaco is lower in all three", () => {
+    expect(run(editor([1000, 1000, 1000]), editor([900, 900, 900]))).toBe("codemirror");
+  });
+
+  it("rule 3 boundary: a gap just over 10% leaves the tie-break, so the lower editor wins", () => {
+    expect(run(editor([1000, 1000, 1000]), editor([899, 899, 899]))).toBe("monaco");
+    expect(run(editor([1000, 1000, 1000]), editor([895, 895, 895]))).toBe("monaco");
+  });
+
+  it("rule 3: the gap is a share of the higher figure, not of the lower one", () => {
+    // 200 against 181: 9.5% of the higher figure (within), 10.5% of the lower one (beyond).
+    expect(run(editor([200, 200, 200]), editor([181, 181, 181]))).toBe("codemirror");
+    expect(run(editor([181, 181, 181]), editor([200, 200, 200]))).toBe("codemirror");
+  });
+
+  it("equal memory goes to CodeMirror even when a failure takes the decision out of rule 3", () => {
+    // Monaco failed tabs, so CodeMirror takes it and the gap rule no longer applies. The other two
+    // scenarios are equal: three wins to CodeMirror. If equal went to Monaco it would be two to one.
+    expect(run(editor([100, 100, 100]), editor([100, 100, 100], [true, false, false]))).toBe("codemirror");
+  });
+
+  it("a failed scenario takes the decision out of rule 3 even when the rest are within 10%", () => {
+    // Monaco failed tabs (CodeMirror wins it). In the other two Monaco is 4% lower: within 10%, so
+    // rule 3 would give CodeMirror, but the failure means rule 3 does not apply, and Monaco wins two to one.
+    expect(run(editor([100, 100, 100]), editor([100, 96, 96], [true, false, false]))).toBe("monaco");
+  });
+
+  it("names exactly the scenarios and editors the benchmark and the ADR use", () => {
+    expect([...scenarios]).toEqual(["idle", "tabs", "large-json", "large-log"]);
+    expect([...deciding]).toEqual(["tabs", "large-json", "large-log"]);
+    expect([...editors]).toEqual(["codemirror", "monaco"]);
   });
 });

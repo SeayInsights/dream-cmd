@@ -117,6 +117,7 @@ export function runAdapterContract(label: string, create: () => EditorAdapter) {
       expect(host.childElementCount, "the editor is in the page before it is disposed").toBeGreaterThan(0);
       adapter.dispose();
       expect(host.childElementCount).toBe(0);
+      expect(adapter.tabs(), "no tab is left open after dispose").toEqual([]);
       adapter = create();
       adapter.mount(host);
     });

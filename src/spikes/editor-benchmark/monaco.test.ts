@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import * as monaco from "monaco-editor";
 import { runAdapterContract } from "./contract";
 import { MonacoAdapter } from "./monaco-adapter";
@@ -18,6 +18,25 @@ window.matchMedia ??= ((query: string) => ({
 })) as unknown as typeof window.matchMedia;
 
 runAdapterContract("Monaco", () => new MonacoAdapter());
+
+// Opening a CSS or TypeScript model makes Monaco import that language's features in the background.
+// Without this wait the import can land after the test environment is torn down, which fails the run.
+afterAll(async () => {
+  await vi.dynamicImportSettled();
+});
+
+describe("Monaco adapter setup", () => {
+  it("has the minimap off, as the ADR says, because the CodeMirror setup has none", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const adapter = new MonacoAdapter();
+    adapter.mount(host);
+    const editor = monaco.editor.getEditors()[0];
+    expect(editor.getOption(monaco.editor.EditorOption.minimap).enabled).toBe(false);
+    adapter.dispose();
+    host.remove();
+  });
+});
 
 // Disposing Monaco's models also empties the page, so the contract's page check cannot see an
 // editor that was never disposed. Monaco keeps its own registry of live editors and models.

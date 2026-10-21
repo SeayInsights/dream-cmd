@@ -21,6 +21,9 @@ const types = {
   ".svg": "image/svg+xml"
 };
 
+// Loopback only: nothing on the network can reach this server.
+export const HOST = "127.0.0.1";
+
 export async function startServer() {
   const manifest = JSON.parse(await readFile(path.join(here, "manifest.json"), "utf8"));
   const log = [];
@@ -60,8 +63,9 @@ export async function startServer() {
     }
   });
 
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => server.listen(0, HOST, resolve));
   return {
+    host: HOST,
     port: server.address().port,
     log,
     close: () => new Promise((resolve) => server.close(resolve))

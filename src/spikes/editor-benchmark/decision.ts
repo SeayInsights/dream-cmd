@@ -7,7 +7,10 @@
 //    failed, goes to CodeMirror 6 as in rule 3. (This sentence was added on 2026-10-21 after the
 //    measurements, when a test showed the rule was silent; the measured data never reached it.)
 // 3. If, in every deciding scenario, the two editors are within 10% of each other, memory does not
-//    decide and CodeMirror 6 is chosen for its smaller, modular bundle.
+//    decide and CodeMirror 6 is chosen for its smaller, modular bundle. The gap is taken as a share
+//    of the higher figure, and a gap of exactly 10% counts as within. (This sentence was added on
+//    2026-10-21, after the measurements, when review showed the rule was silent on the boundary;
+//    every measured gap was 17% or more.)
 
 export type Editor = "codemirror" | "monaco";
 export const editors: Editor[] = ["codemirror", "monaco"];
@@ -28,21 +31,22 @@ export interface EditorResults {
 
 export function decide(results: { editors: Record<Editor, EditorResults> }): Editor {
   const wins: Record<Editor, number> = { codemirror: 0, monaco: 0 };
-  let largestMargin = 0;
+  let someGapBeyondTenPercent = false;
   for (const name of deciding) {
     const cm = results.editors.codemirror.scenarios[name];
     const mo = results.editors.monaco.scenarios[name];
     if (cm.failed && mo.failed) continue;
     if (cm.failed || mo.failed) {
       wins[cm.failed ? "monaco" : "codemirror"] += 1;
-      largestMargin = 1;
+      someGapBeyondTenPercent = true;
       continue;
     }
     wins[cm.medianPrivateBytes <= mo.medianPrivateBytes ? "codemirror" : "monaco"] += 1;
     const lo = Math.min(cm.medianPrivateBytes, mo.medianPrivateBytes);
     const hi = Math.max(cm.medianPrivateBytes, mo.medianPrivateBytes);
-    largestMargin = Math.max(largestMargin, (hi - lo) / hi);
+    // Integer arithmetic, so a gap of exactly 10% is not decided by rounding: gap/hi > 10%.
+    if ((hi - lo) * 10 > hi) someGapBeyondTenPercent = true;
   }
-  if (largestMargin < 0.1) return "codemirror";
+  if (!someGapBeyondTenPercent) return "codemirror";
   return wins.codemirror >= wins.monaco ? "codemirror" : "monaco";
 }

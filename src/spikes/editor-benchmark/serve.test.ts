@@ -1,5 +1,6 @@
 import http from "node:http";
 import net from "node:net";
+import os from "node:os";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startServer, type BenchServer } from "./serve.mjs";
 
@@ -51,22 +52,59 @@ describe("benchmark server", () => {
     expect((await get("/scenario/..%2f..%2fpackage.json")).status).toBe(404);
   });
 
-  it("never serves a file outside dist/, whatever the path looks like", async () => {
-    const probes = [
-      "/../../../package.json",
-      "/..%2f..%2f..%2fpackage.json",
-      "/%2e%2e/%2e%2e/%2e%2e/package.json",
-      "/..%5c..%5c..%5cpackage.json",
-      "/assets/../../../../package.json",
-      "/C:/Windows/win.ini",
-      "/%43%3a/Windows/win.ini",
-      "/package.json::$DATA"
+  it("never serves a file outside dist/, however many levels up the path climbs or however it is written", async () => {
+    // dist/ is three levels below the repository root, so the root's package.json is reachable by
+    // climbing out of it; try every depth well past that, in each way of writing a parent segment.
+    const climbs: ((n: number) => string)[] = [
+      (n) => "/" + "../".repeat(n),
+      (n) => "/" + "..%2f".repeat(n),
+      (n) => "/" + "%2e%2e/".repeat(n),
+      (n) => "/" + "..%5c".repeat(n),
+      (n) => "/assets/" + "../".repeat(n),
+      (n) => "/scenario/" + "..%2f".repeat(n)
     ];
-    for (const probe of probes) {
+    for (const climb of climbs) {
+      for (let depth = 1; depth <= 10; depth++) {
+        const probe = climb(depth) + "package.json";
+        const reply = await get(probe);
+        expect(reply.status, probe).not.toBe(200);
+        expect(reply.body, probe).not.toContain('"name": "dream-cmd"');
+      }
+    }
+    for (const probe of ["/C:/Windows/win.ini", "/%43%3a/Windows/win.ini", "/package.json::$DATA"]) {
       const reply = await get(probe);
       expect(reply.status, probe).not.toBe(200);
-      expect(reply.body, probe).not.toContain('"name": "dream-cmd"');
       expect(reply.body, probe).not.toContain("[fonts]");
+    }
+  });
+
+  it("can serve a file from dist/, so the probes above are refused for their path and not for lack of anything to serve", async () => {
+    const reply = await get("/bench-codemirror.html");
+    // dist/ exists on a machine where the pages were built; where it was not built, the file is absent.
+    expect([200, 404]).toContain(reply.status);
+    if (reply.status === 200) expect(reply.body).toContain("<title>CodeMirror 6 benchmark</title>");
+  });
+
+  it("listens on the loopback address only, and no other address on this machine reaches it", async () => {
+    expect(server.host).toBe("127.0.0.1");
+    const others = Object.values(os.networkInterfaces())
+      .flat()
+      .filter((a): a is os.NetworkInterfaceInfo => !!a && a.family === "IPv4" && !a.internal)
+      .map((a) => a.address);
+    for (const address of others) {
+      const refused = await new Promise<boolean>((resolve) => {
+        const socket = net.connect(server.port, address);
+        socket.on("connect", () => {
+          socket.destroy();
+          resolve(false);
+        });
+        socket.on("error", () => resolve(true));
+        setTimeout(() => {
+          socket.destroy();
+          resolve(true);
+        }, 1500);
+      });
+      expect(refused, `reachable on ${address}`).toBe(true);
     }
   });
 
