@@ -18,6 +18,12 @@ pub fn run() {
                 window.state::<PtyState>().0.kill_all();
             }
         })
+        .on_page_load(|webview, payload| {
+            // A page that starts loading has dropped its terminals' channels and ids; end what it opened.
+            if let tauri::webview::PageLoadEvent::Started = payload.event() {
+                webview.state::<PtyState>().0.kill_owned_by(webview.label());
+            }
+        })
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(

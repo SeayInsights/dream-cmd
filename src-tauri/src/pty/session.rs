@@ -198,6 +198,8 @@ impl Flow {
 }
 
 struct Session {
+    /// Who opened it (the label of the webview that did), so a page that goes away takes its terminals with it.
+    owner: String,
     sink: Sink,
     exit_sent: AtomicBool,
     kill_requested: AtomicBool,
@@ -259,10 +261,16 @@ impl PtyManager {
 
     /// Starts a program in a new PTY and returns the session id. Nothing is left behind on failure.
     pub fn spawn(&self, spec: SpawnSpec, sink: Sink) -> Result<u32, PtyError> {
+        self.spawn_owned("", spec, sink)
+    }
+
+    /// Like `spawn`, for a session that belongs to `owner`: `kill_owned_by` ends it.
+    pub fn spawn_owned(&self, owner: &str, spec: SpawnSpec, sink: Sink) -> Result<u32, PtyError> {
         check_size(spec.rows, spec.cols)?;
         if let Some(dir) = &spec.cwd {
             if !dir.is_dir() {
-                return Err(PtyError::Spawn(format!("the working directory does not exist: {}", dir.display())));
+                let why = if dir.exists() { "is not a directory" } else { "does not exist" };
+                return Err(PtyError::Spawn(format!("the working directory {why}: {}", dir.display())));
             }
         }
 
@@ -293,6 +301,7 @@ impl PtyManager {
 
         let flow = Arc::new(Flow::new());
         let session = Arc::new(Session {
+            owner: owner.to_string(),
             sink: Arc::clone(&sink),
             exit_sent: AtomicBool::new(false),
             kill_requested: AtomicBool::new(false),
@@ -320,7 +329,12 @@ impl PtyManager {
         std::thread::Builder::new()
             .name(format!("pty-waiter-{id}"))
             .spawn(move || {
-                let code = child.wait().ok().map(|status| status.exit_code() as i32);
+                // A program ended by a signal has no exit code: portable-pty fills one in (1), which would be
+                // shown as if the program had chosen it.
+                let code = child.wait().ok().and_then(|status| match status.signal() {
+                    Some(_) => None,
+                    None => Some(status.exit_code() as i32),
+                });
                 #[cfg(windows)]
                 if !session.kill_requested.load(Ordering::SeqCst) {
                     if let Some(job) = &session.job {
@@ -392,6 +406,16 @@ impl PtyManager {
             }
         });
         Ok(())
+    }
+
+    /// Ends every session `owner` opened. A page that reloads has lost its channels and its session ids, so
+    /// what it opened could never be written to, acknowledged or closed again.
+    pub fn kill_owned_by(&self, owner: &str) {
+        let ids: Vec<u32> =
+            self.sessions.lock().unwrap().iter().filter(|(_, s)| s.owner == owner).map(|(id, _)| *id).collect();
+        for id in ids {
+            let _ = self.kill(id);
+        }
     }
 
     pub fn kill_all(&self) {

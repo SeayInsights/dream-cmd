@@ -91,6 +91,10 @@ fn has_exit(events: &[PtyEvent]) -> bool {
 /// starts and waits for the reply before the shell runs; xterm.js answers it in the real app, and these
 /// tests have no emulator, so the sink answers instead.
 fn spawn_with_terminal(m: &Arc<PtyManager>, spec: SpawnSpec, c: &Arc<Collector>) -> Result<u32, PtyError> {
+    spawn_owned_with_terminal(m, "", spec, c)
+}
+
+fn spawn_owned_with_terminal(m: &Arc<PtyManager>, owner: &str, spec: SpawnSpec, c: &Arc<Collector>) -> Result<u32, PtyError> {
     let id_cell: Arc<Mutex<Option<u32>>> = Arc::new(Mutex::new(None));
     let record = c.sink();
     let recorder = Arc::clone(c);
@@ -118,7 +122,7 @@ fn spawn_with_terminal(m: &Arc<PtyManager>, spec: SpawnSpec, c: &Arc<Collector>)
         }
         record(event);
     });
-    let id = m.spawn(spec, sink)?;
+    let id = m.spawn_owned(owner, spec, sink)?;
     *id_cell.lock().unwrap() = Some(id);
     Ok(id)
 }
@@ -566,4 +570,116 @@ fn a_program_started_detached_outlives_a_shell_that_ended_on_its_own() {
     let still_there = waiting_programs(118);
     kill_programs(&still_there);
     assert!(!still_there.is_empty(), "a shell that ended by itself must not take down what it left running");
+}
+
+// ---- review round 2: honest reports, ownership, and what only a precise test can tell -------------------
+
+// A program ended by a signal has no exit code. The pseudo-terminal library fills one in (1), and showing that
+// would claim the program chose it.
+#[cfg(unix)]
+#[test]
+fn a_program_ended_by_a_signal_is_reported_with_no_exit_code() {
+    let m = Arc::new(PtyManager::new());
+    let c = Collector::new();
+    spawn_with_terminal(&m, run_command("kill -9 $$", ""), &c).expect("spawn");
+    wait_for_exit(&c);
+    assert_eq!(c.exit(), Some(None), "a signal death must not be given an exit code");
+}
+
+#[test]
+fn a_working_directory_that_is_a_file_is_not_called_missing() {
+    let file = std::env::temp_dir().join(format!("pty-cwd-file-{}.txt", std::process::id()));
+    std::fs::write(&file, "not a directory").unwrap();
+    let m = Arc::new(PtyManager::new());
+    let c = Collector::new();
+    let mut in_a_file = long_running();
+    in_a_file.cwd = Some(file.clone());
+    let message = match spawn_with_terminal(&m, in_a_file, &c) {
+        Err(error @ PtyError::Spawn(_)) => error.to_string(),
+        other => panic!("expected a spawn error, got {other:?}"),
+    };
+    let mut missing = long_running();
+    missing.cwd = Some(PathBuf::from("this-directory-does-not-exist-7f3a9"));
+    let missing_message = spawn_with_terminal(&m, missing, &c).unwrap_err().to_string();
+    std::fs::remove_file(&file).ok();
+    assert!(message.contains("is not a directory"), "{message}");
+    assert!(!message.contains("does not exist"), "{message}");
+    assert!(missing_message.contains("does not exist"), "{missing_message}");
+    assert_eq!(m.count(), 0);
+}
+
+#[test]
+fn ending_a_pages_terminals_leaves_other_pages_alone() {
+    let m = Arc::new(PtyManager::new());
+    let (first, second, other) = (Collector::new(), Collector::new(), Collector::new());
+    spawn_owned_with_terminal(&m, "page-1", long_running(), &first).expect("spawn");
+    spawn_owned_with_terminal(&m, "page-1", long_running(), &second).expect("spawn");
+    let other_id = spawn_owned_with_terminal(&m, "page-2", long_running(), &other).expect("spawn");
+
+    m.kill_owned_by("nobody");
+    assert_eq!(m.count(), 3, "an owner with no sessions ends nothing");
+
+    m.kill_owned_by("page-1");
+    first.wait_for("the first of the page's terminals to end", has_exit);
+    second.wait_for("the second of the page's terminals to end", has_exit);
+    assert_eq!(m.count(), 1, "only the other page's terminal remains");
+    assert!(other.exit().is_none(), "the other page's terminal must keep running");
+    assert!(m.write(other_id, b"x").is_ok());
+
+    m.kill_owned_by("page-2");
+    other.wait_for("the last terminal to end", has_exit);
+    assert_eq!(m.count(), 0);
+}
+
+// Acknowledging part of what was sent lets only that much more through. A counter that went to zero on any
+// acknowledgement would let a whole high-water mark through again and the bound would be gone.
+#[test]
+fn acknowledging_part_of_the_output_lets_only_that_much_more_through() {
+    let m = Arc::new(PtyManager::new());
+    let c = Collector::new();
+    let _turn = heavy();
+    let flood = FloodFile::new("partial", FloodFile::LARGE);
+    let id = spawn_with_terminal(&m, flood.print(), &c).expect("spawn");
+    let stalled = wait_until_paused(&c);
+    let half = stalled / 2;
+    m.ack(id, half).expect("ack");
+    c.wait_for("output to move on after a partial acknowledgement", |e| {
+        e.iter().map(|x| if let PtyEvent::Output(b) = x { b.len() } else { 0 }).sum::<usize>() > stalled
+    });
+    let second = wait_until_paused(&c);
+    // Still unacknowledged after the ack: stalled - half. The reader runs on until that is back at the mark.
+    let allowed = stalled + HIGH_WATER_BYTES.saturating_sub(stalled - half) + 2 * READ_CHUNK_BYTES;
+    assert!(second <= allowed, "{stalled} then {second} after acknowledging {half}: at most {allowed} may arrive");
+    m.kill(id).ok();
+}
+
+// A kill must release a reader that is waiting for an acknowledgement. The existing pause test kills after the
+// reader has resumed, so it would pass without that; this one kills while the reader is paused.
+#[test]
+fn a_session_paused_by_flow_control_ends_promptly_when_killed() {
+    let m = Arc::new(PtyManager::new());
+    let c = Collector::new();
+    let _turn = heavy();
+    let flood = FloodFile::new("pausedkill", FloodFile::LARGE);
+    let id = spawn_with_terminal(&m, flood.print(), &c).expect("spawn");
+    wait_until_paused(&c);
+    m.kill(id).expect("kill");
+    // Promptly: the drain timeout (2 s) would end it too, so a kill that leaves the reader waiting is caught.
+    c.wait_for_within(Duration::from_millis(1500), "the paused session to exit promptly after kill", has_exit);
+}
+
+// A program the shell started in a console of its own is not ended by closing the pseudo-console, so only the
+// job object ends it when the session is killed. Without that it would linger until the session is dropped,
+// seconds later, which this limit is shorter than.
+#[cfg(windows)]
+#[test]
+fn killing_a_session_ends_a_program_the_shell_started_in_its_own_console() {
+    let m = Arc::new(PtyManager::new());
+    let c = Collector::new();
+    let both = spec("cmd.exe", &["/c", "start /min ping -n 119 127.0.0.1 > nul & ping -n 120 127.0.0.1 > nul"]);
+    let id = spawn_with_terminal(&m, both, &c).expect("spawn");
+    wait_for_programs(119, true, "the program started in its own console never appeared");
+    m.kill(id).expect("kill");
+    wait_for_exit(&c);
+    wait_for_programs_within(Duration::from_millis(2500), 119, false, "the program in its own console is still running after the session was killed");
 }

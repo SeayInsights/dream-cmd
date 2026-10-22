@@ -125,8 +125,10 @@ describe("Tauri hardening", () => {
   });
 
   it("lets the webview open a terminal but never choose what runs in it", () => {
-    // A webview that could name a program would be a way to run anything; it may only ask for the user's
-    // default shell, in a directory, at a size, and be sent the output.
+    // The default shell is already a way to run anything as the user, so a script in the webview has that
+    // authority whatever is checked here (commands.rs says so). What this test holds is narrower: there is
+    // no second way in. The webview may only ask for the user's default shell, in a directory, at a size,
+    // and be sent the output; it cannot name a program, arguments or an environment.
     const signatures = [...ptyCommandsRaw.matchAll(/#\[tauri::command\]\s*pub fn ([a-z_]+)\(([^)]*)\)/g)];
     expect(signatures).toHaveLength(5);
     // Names are read by their "name:" shape, because a type such as State<'_, PtyState> has a comma in it.
@@ -134,12 +136,22 @@ describe("Tauri hardening", () => {
     for (const [, name, params] of signatures) {
       const paramNames = namesOf(params);
       expect(paramNames.length, `${name} must have parameters to check`).toBeGreaterThan(0);
-      for (const forbidden of ["program", "command", "cmd", "args", "argv", "shell", "exe", "executable", "env", "path"]) {
+      for (const forbidden of ["program", "command", "cmd", "args", "argv", "shell", "exe", "executable", "env", "environment", "envs", "path"]) {
         expect(paramNames, `${name} must not accept ${forbidden}`).not.toContain(forbidden);
       }
     }
     const spawn = signatures.find(([, name]) => name === "pty_spawn");
-    expect(namesOf(spawn?.[2] ?? "")).toEqual(["state", "cwd", "rows", "cols", "on_event"]);
+    // `webview` is filled in by Tauri (it is how a session knows which page opened it), not sent by the page.
+    expect(namesOf(spawn?.[2] ?? "")).toEqual(["state", "webview", "cwd", "rows", "cols", "on_event"]);
+  });
+
+  it("ends a page's terminals when the page reloads, and every terminal when the window closes", () => {
+    // Without this a reload leaves shells running with no way to reach them again.
+    expect(libRaw).toMatch(/\.on_page_load\(/);
+    expect(libRaw).toMatch(/PageLoadEvent::Started/);
+    expect(libRaw).toMatch(/kill_owned_by\(webview\.label\(\)\)/);
+    expect(libRaw).toMatch(/WindowEvent::Destroyed[\s\S]*kill_all\(\)/);
+    expect(ptyCommandsRaw).toMatch(/spawn_owned\(webview\.label\(\)/);
   });
 
   it("still uses no shell or process plugin and gives the webview no permission for the terminal", () => {
