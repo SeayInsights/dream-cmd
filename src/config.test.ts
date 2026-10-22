@@ -3,6 +3,9 @@ import capabilitiesRaw from "../src-tauri/capabilities/default.json?raw";
 import clientRaw from "./api/TauriDreamCommandClient.ts?raw";
 import dbRaw from "../src-tauri/src/commands/db.rs?raw";
 import libRaw from "../src-tauri/src/lib.rs?raw";
+import cargoRaw from "../src-tauri/Cargo.toml?raw";
+import ptyCommandsRaw from "../src-tauri/src/pty/commands.rs?raw";
+import tauriPtyRaw from "./components/Terminal/tauriPty.ts?raw";
 import tauriConfRaw from "../src-tauri/tauri.conf.json?raw";
 import viteConfigRaw from "../vite.config.ts?raw";
 
@@ -105,15 +108,47 @@ describe("Tauri hardening", () => {
     expect(Object.keys(capabilities)).not.toContain("remote");
   });
 
-  it("registers exactly the commands the Rust sources declare and the frontend client calls", () => {
-    const declared = Object.values(commandSources)
-      .flatMap((source) => [...source.matchAll(/#\[tauri::command\]\s*pub fn ([a-z_]+)/g)].map((m) => m[1]))
+  it("registers exactly the commands the Rust sources declare and the frontend clients call", () => {
+    const names = (source: string) => [...source.matchAll(/#\[tauri::command\]\s*pub fn ([a-z_]+)/g)].map((m) => m[1]).sort();
+    const dashboard = Object.values(commandSources).flatMap(names).sort();
+    const terminal = names(ptyCommandsRaw);
+    const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
+      .map((m) => m[1].split("::").pop() as string)
       .sort();
-    const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_]+),/g)].map((m) => m[1]).sort();
-    const called = [...clientRaw.matchAll(/this\.call\("([a-z_]+)"\)/g)].map((m) => m[1]).sort();
-    expect(declared.length).toBe(9);
-    expect(registered).toEqual(declared);
-    expect(called).toEqual(declared);
+    const calledDashboard = [...clientRaw.matchAll(/this\.call\("([a-z_]+)"\)/g)].map((m) => m[1]).sort();
+    const calledTerminal = [...tauriPtyRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect(dashboard.length).toBe(9);
+    expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
+    expect(registered).toEqual([...dashboard, ...terminal].sort());
+    expect(calledDashboard).toEqual(dashboard);
+    expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
+  });
+
+  it("lets the webview open a terminal but never choose what runs in it", () => {
+    // A webview that could name a program would be a way to run anything; it may only ask for the user's
+    // default shell, in a directory, at a size, and be sent the output.
+    const signatures = [...ptyCommandsRaw.matchAll(/#\[tauri::command\]\s*pub fn ([a-z_]+)\(([^)]*)\)/g)];
+    expect(signatures).toHaveLength(5);
+    // Names are read by their "name:" shape, because a type such as State<'_, PtyState> has a comma in it.
+    const namesOf = (params: string) => [...params.matchAll(/\b([a-z_]+)\s*:(?!:)/g)].map((m) => m[1]);
+    for (const [, name, params] of signatures) {
+      const paramNames = namesOf(params);
+      expect(paramNames.length, `${name} must have parameters to check`).toBeGreaterThan(0);
+      for (const forbidden of ["program", "command", "cmd", "args", "argv", "shell", "exe", "executable", "env", "path"]) {
+        expect(paramNames, `${name} must not accept ${forbidden}`).not.toContain(forbidden);
+      }
+    }
+    const spawn = signatures.find(([, name]) => name === "pty_spawn");
+    expect(namesOf(spawn?.[2] ?? "")).toEqual(["state", "cwd", "rows", "cols", "on_event"]);
+  });
+
+  it("still uses no shell or process plugin and gives the webview no permission for the terminal", () => {
+    expect(cargoRaw).not.toMatch(/tauri-plugin-shell|tauri-plugin-process|tauri-plugin-pty/);
+    expect(libRaw).not.toMatch(/tauri_plugin_shell|tauri_plugin_process/);
+    expect(capabilities.permissions).toEqual([]);
+    // Output reaches the webview over a channel passed to the command, which needs no event permission.
+    expect(tauriPtyRaw).not.toMatch(/@tauri-apps\/api\/event/);
+    expect(ptyCommandsRaw).toMatch(/Channel<InvokeResponseBody>/);
   });
 
   it("opens the Dream Studio database read-only and nowhere read-write", () => {
