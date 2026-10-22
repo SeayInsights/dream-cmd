@@ -375,7 +375,9 @@ fn the_working_directory_is_honoured() {
 /// Waits until output has reached the high-water mark and then stopped changing, and returns how much
 /// arrived. ConPTY and a shell deliver at their own speed, so this waits for the pause instead of guessing a time.
 fn wait_until_paused(c: &Collector) -> usize {
-    let deadline = Instant::now() + WAIT;
+    // A megabyte through ConPTY takes about two seconds on a quiet machine and over a minute on one whose
+    // processors are all busy; this limit only separates "slow" from "never".
+    let deadline = Instant::now() + Duration::from_secs(240);
     let mut last = c.output_len();
     let mut stable_since = Instant::now();
     loop {
@@ -423,7 +425,7 @@ fn a_receiver_that_keeps_up_gets_the_whole_output() {
     let flood = FloodFile::new("whole", FloodFile::SMALL);
     let id = spawn_with_terminal(&m, flood.print(), &c).expect("spawn");
     let mut acked = 0;
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + Duration::from_secs(240);
     while c.exit().is_none() {
         let have = c.output_len();
         if have > acked {
@@ -545,13 +547,16 @@ fn killing_a_session_also_ends_the_programs_the_shell_started() {
 
 // A program the user started detached from the terminal (in its own console on Windows) is theirs: it must
 // survive the shell ending on its own. A console program that shares the terminal ends with it, as it
-// would when a console window is closed; that is the operating system's rule and is not tested here.
+// would when a console window is closed (on Unix it gets SIGHUP when the terminal closes); that is the
+// operating system's rule and is not tested here. `setsid` is the Unix counterpart of `start`: its own session.
 #[test]
 fn a_program_started_detached_outlives_a_shell_that_ended_on_its_own() {
     let m = Arc::new(PtyManager::new());
     let c = Collector::new();
     let leave = run_command(
-        "sleep 118 </dev/null >/dev/null 2>&1 & echo started",
+        // Give the forked child time to leave the terminal's session before this shell ends; a shell that
+        // exits first hangs up on a child that has not yet left.
+        "setsid -f sleep 118 </dev/null >/dev/null 2>&1; sleep 0.3; echo started",
         "start /min ping -n 118 127.0.0.1 > nul & echo started",
     );
     spawn_with_terminal(&m, leave, &c).expect("spawn");
