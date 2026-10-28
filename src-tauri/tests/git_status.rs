@@ -221,6 +221,20 @@ fn names_with_spaces_and_non_ascii_characters_come_back_exactly() {
     let mut paths: Vec<&str> = s.files.iter().map(|f| f.path.as_str()).collect();
     paths.sort();
     assert_eq!(paths, ["café ünï.txt", "with space.txt"]);
+    assert!(s.notices.is_empty(), "names that are valid text need no notice: {:?}", s.notices);
+}
+
+// A name that is not valid text cannot be shown exactly: it is listed with replacement characters, and asking for
+// its diff cannot name it. The list has to say so, or it shows a file that is not quite the file.
+#[cfg(unix)]
+#[test]
+fn a_file_name_that_is_not_valid_text_is_listed_approximately_and_says_so() {
+    use std::os::unix::ffi::OsStrExt;
+    let repo = Repo::with_one_commit("nonutf8");
+    std::fs::write(repo.dir.join(std::ffi::OsStr::from_bytes(b"bad\xff.txt")), "x\n").unwrap();
+    let s = status(&repo.dir).unwrap();
+    assert!(s.files.iter().any(|f| f.path.contains('\u{FFFD}')), "{:?}", s.files);
+    assert!(s.notices.iter().any(|n| n.contains("not valid text")), "{:?}", s.notices);
 }
 
 #[test]

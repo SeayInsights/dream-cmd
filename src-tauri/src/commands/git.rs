@@ -47,6 +47,8 @@ const MAX_STATUS_BYTES: usize = 32 * 1024 * 1024;
 const GIT_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long git is given to finish by itself once its output reached the limit, before it is ended.
 const CAP_GRACE: Duration = Duration::from_millis(150);
+/// How long the end of git's output is waited for once git itself has exited.
+const READER_WAIT: Duration = Duration::from_secs(5);
 const MAX_STDERR_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,17 +185,22 @@ fn base_command(dir: &Path, overrides: &[String]) -> Command {
     command
 }
 
-fn read_capped(mut source: impl Read, limit: usize) -> (Vec<u8>, bool) {
+/// Reads `source` to its end, keeping at most `limit` bytes. The flag says the output was longer than that. A read
+/// that fails partway is an error: it is not the end of the output, and a caller must not take what was read so
+/// far for all of it.
+fn read_capped(mut source: impl Read, limit: usize) -> std::io::Result<(Vec<u8>, bool)> {
     let mut data = Vec::new();
     let mut chunk = [0u8; 64 * 1024];
     loop {
         match source.read(&mut chunk) {
-            Ok(0) | Err(_) => return (data, false),
+            Ok(0) => return Ok((data, false)),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
             Ok(n) => {
                 data.extend_from_slice(&chunk[..n]);
                 if data.len() > limit {
                     data.truncate(limit);
-                    return (data, true);
+                    return Ok((data, true));
                 }
             }
         }
@@ -209,6 +216,14 @@ fn run(dir: &Path, args: &[&str], stdout_limit: usize) -> Result<Output, GitErro
 fn run_with(dir: &Path, overrides: &[String], args: &[&str], stdout_limit: usize) -> Result<Output, GitError> {
     let mut command = base_command(dir, overrides);
     command.args(args);
+    execute(command, stdout_limit, READER_WAIT)
+}
+
+/// Starts `command` (stdin closed, stdout and stderr piped), reads its output with a cap, and ends it if it runs
+/// too long. An output that could not be read to its end, or never ends, is an error, never a result that looks
+/// complete.
+fn execute(mut command: Command, stdout_limit: usize, reader_wait: Duration) -> Result<Output, GitError> {
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => GitError::GitMissing,
         _ => GitError::Failed(e.to_string()),
@@ -220,15 +235,16 @@ fn run_with(dir: &Path, overrides: &[String], args: &[&str], stdout_limit: usize
     let (out_tx, out_rx) = mpsc::channel();
     let flag = Arc::clone(&capped);
     std::thread::spawn(move || {
-        let (data, hit) = read_capped(stdout, stdout_limit);
-        if hit {
+        let result = read_capped(stdout, stdout_limit);
+        if matches!(result, Ok((_, true))) {
             flag.store(true, Ordering::SeqCst);
         }
-        let _ = out_tx.send((data, hit));
+        let _ = out_tx.send(result);
     });
     let (err_tx, err_rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let (data, _) = read_capped(stderr, MAX_STDERR_BYTES);
+        // What git says on stderr is only used to explain a failure, so a read error here is not fatal.
+        let data = read_capped(stderr, MAX_STDERR_BYTES).map(|(data, _)| data).unwrap_or_default();
         let _ = err_tx.send(data);
     });
 
@@ -263,11 +279,19 @@ fn run_with(dir: &Path, overrides: &[String], args: &[&str], stdout_limit: usize
         }
         std::thread::sleep(Duration::from_millis(5));
     };
-    let (stdout, hit) = out_rx.recv().unwrap_or_default();
-    let stderr = String::from_utf8_lossy(&err_rx.recv().unwrap_or_default()).into_owned();
+    // git has exited, so its output should end at once; if something it started still holds the pipe it does not,
+    // and waiting for it would hold a worker thread for as long as that helper lives.
+    let (stdout, hit) = match out_rx.recv_timeout(reader_wait) {
+        Ok(Ok(read)) => read,
+        Ok(Err(e)) => return Err(GitError::Failed(format!("reading git's output failed: {e}"))),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            return Err(GitError::Failed("git finished but its output did not end: a program it started is still holding it open".into()))
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => return Err(GitError::Failed("reading git's output stopped unexpectedly".into())),
+    };
+    let stderr = String::from_utf8_lossy(&err_rx.recv_timeout(reader_wait).unwrap_or_default()).into_owned();
     Ok(Output { stdout, capped: hit, stderr, code })
 }
-
 fn first_line(text: &str) -> String {
     let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
     line.strip_prefix("fatal: ").unwrap_or(line).to_string()
@@ -550,6 +574,11 @@ pub fn status(repo: &Path) -> Result<GitStatus, GitError> {
     let paths: Vec<&str> = status.files.iter().map(|f| f.path.as_str()).collect();
     let filter_notice = filter_notice(&opened, &paths)?;
     status.notices = filter_notice.into_iter().chain(opened.notices.iter().cloned()).collect();
+    // A name git printed that is not valid UTF-8 was turned into text with replacement characters, so it is not
+    // exactly the file's name and cannot be used to ask for it.
+    if std::str::from_utf8(&out.stdout).is_err() {
+        status.notices.push("Some file names are not valid text: they are listed approximately and cannot be opened.".to_string());
+    }
     Ok(status)
 }
 
@@ -660,4 +689,85 @@ pub async fn git_diff(repo: String, path: String, area: DiffArea) -> Result<GitD
     tauri::async_runtime::spawn_blocking(move || diff(Path::new(&repo), &path, area).map_err(|e| e.to_string()))
         .await
         .map_err(|e| format!("git diff did not finish: {e}"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    /// Yields `first`, then fails with `error`.
+    struct FailsAfter {
+        first: Vec<u8>,
+        error: Option<Error>,
+    }
+
+    impl Read for FailsAfter {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if !self.first.is_empty() {
+                let n = self.first.len().min(buf.len());
+                buf[..n].copy_from_slice(&self.first[..n]);
+                self.first.drain(..n);
+                return Ok(n);
+            }
+            match self.error.take() {
+                Some(e) => Err(e),
+                None => Ok(0),
+            }
+        }
+    }
+
+    // A read that fails halfway is not the end of the output. Treating it as one would hand a partial list to a
+    // caller that takes it for the whole list (no filters named, no changes, no gitlinks).
+    #[test]
+    fn a_read_error_is_an_error_and_not_the_end_of_the_output() {
+        let source = FailsAfter { first: b"partial".to_vec(), error: Some(Error::new(ErrorKind::Other, "the pipe broke")) };
+        let result = read_capped(source, 1024);
+        assert!(result.is_err(), "a failed read was taken for the end of the output: {result:?}");
+    }
+
+    #[test]
+    fn an_interrupted_read_is_tried_again_and_a_clean_end_is_the_end() {
+        let source = FailsAfter { first: b"whole".to_vec(), error: Some(Error::new(ErrorKind::Interrupted, "signal")) };
+        assert_eq!(read_capped(source, 1024).unwrap(), (b"whole".to_vec(), false));
+    }
+
+    #[test]
+    fn output_over_the_limit_is_cut_and_says_so() {
+        let source = FailsAfter { first: vec![b'x'; 100], error: None };
+        let (data, cut) = read_capped(source, 10).unwrap();
+        assert_eq!((data.len(), cut), (10, true));
+    }
+
+    fn piped(mut command: Command) -> Command {
+        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command
+    }
+
+    // git can exit while something it started still holds the output pipe open. Waiting for the end of the
+    // output then never finishes; the command has to fail instead of hanging a worker thread for good.
+    #[cfg(unix)]
+    #[test]
+    fn a_helper_that_keeps_the_pipe_open_after_git_exits_fails_the_command_instead_of_hanging() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 20 & echo hello"]);
+        let started = Instant::now();
+        let result = execute(piped(command), 1024, Duration::from_millis(300));
+        assert!(started.elapsed() < Duration::from_secs(10), "it waited {:?}", started.elapsed());
+        assert!(matches!(result, Err(GitError::Failed(_))), "{:?}", result.map(|o| o.stdout));
+    }
+
+    #[test]
+    fn a_program_that_finishes_normally_reports_its_output_and_code() {
+        let mut command = if cfg!(windows) { Command::new("cmd") } else { Command::new("sh") };
+        if cfg!(windows) {
+            command.args(["/c", "echo hello"]);
+        } else {
+            command.args(["-c", "echo hello"]);
+        }
+        let out = execute(piped(command), 1024, Duration::from_secs(5)).unwrap();
+        assert_eq!(out.code, Some(0));
+        assert!(String::from_utf8_lossy(&out.stdout).contains("hello"));
+        assert!(!out.capped);
+    }
 }

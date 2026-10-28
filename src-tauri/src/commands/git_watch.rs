@@ -34,6 +34,9 @@ pub const MAX_WATCHERS: usize = 4;
 pub const QUIET: Duration = Duration::from_millis(300);
 /// The shortest time between two messages from one watcher.
 pub const MIN_GAP: Duration = Duration::from_millis(500);
+/// The longest a message is held back waiting for the changes to stop: past this it is sent even though they have
+/// not, so a steady stream of changes cannot keep the panel from ever refreshing.
+pub const MAX_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WatchError {
@@ -133,6 +136,15 @@ fn wakes(git_dirs: &[PathBuf], event: &Event) -> bool {
     event.paths.is_empty() || event.paths.iter().any(|p| relevant(git_dirs, p))
 }
 
+/// Whether something the backend reported should wake the panel. A failure of the backend itself does: the watcher
+/// may have stopped working, and the panel's own refresh then shows whether git still answers.
+fn wake_for(git_dirs: &[PathBuf], event: notify::Result<Event>) -> bool {
+    match event {
+        Ok(event) => wakes(git_dirs, &event),
+        Err(_) => true,
+    }
+}
+
 fn real(path: PathBuf) -> PathBuf {
     path.canonicalize().unwrap_or(path)
 }
@@ -188,10 +200,8 @@ impl Watchers {
         let (tx, rx) = mpsc::channel::<()>();
         let event_dirs = special.clone();
         let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
-            if let Ok(event) = event {
-                if wakes(&event_dirs, &event) {
-                    let _ = tx.send(());
-                }
+            if wake_for(&event_dirs, event) {
+                let _ = tx.send(());
             }
         })
         .map_err(|e| WatchError::Failed(e.to_string()))?;
@@ -286,9 +296,12 @@ fn debounce(events: mpsc::Receiver<()>, stopped: Arc<AtomicBool>, notify: Notify
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
-        // Keep waiting while more arrives; speak once it has been quiet for QUIET.
+        // Keep waiting while more arrives; speak once it has been quiet for QUIET, or once MAX_WAIT has passed
+        // since the first change, whichever comes first.
+        let first = Instant::now();
         loop {
             match events.recv_timeout(QUIET) {
+                Ok(()) if first.elapsed() >= MAX_WAIT => break,
                 Ok(()) => continue,
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -343,5 +356,33 @@ pub fn git_unwatch(state: State<'_, GitWatchState>, id: u32) -> Result<(), Strin
         Ok(())
     } else {
         Err(format!("no such watcher: {id}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notify::event::{AccessKind, CreateKind, ModifyKind};
+
+    fn event(kind: EventKind, path: &str) -> Event {
+        Event::new(kind).add_path(PathBuf::from(path))
+    }
+
+    // The backend failing (a watch limit reached, a watched folder removed) is not "nothing happened". The watcher
+    // goes quiet when it fails, so the panel is told to look again, and its own refresh then shows whether git still
+    // answers.
+    #[test]
+    fn an_error_from_the_watching_backend_wakes_the_panel() {
+        assert!(wake_for(&[], Err(notify::Error::generic("the watch limit was reached"))));
+    }
+
+    #[test]
+    fn a_change_wakes_it_and_a_read_does_not() {
+        let dirs = [PathBuf::from("/repo/.git")];
+        assert!(wake_for(&dirs, Ok(event(EventKind::Modify(ModifyKind::Any), "/repo/a.txt"))));
+        assert!(wake_for(&dirs, Ok(event(EventKind::Create(CreateKind::File), "/repo/b.txt"))));
+        assert!(!wake_for(&dirs, Ok(event(EventKind::Access(AccessKind::Any), "/repo/a.txt"))));
+        assert!(!wake_for(&dirs, Ok(event(EventKind::Modify(ModifyKind::Any), "/repo/.git/objects/ab/cd"))));
+        assert!(wake_for(&dirs, Ok(event(EventKind::Modify(ModifyKind::Any), "/repo/.git/index"))));
     }
 }

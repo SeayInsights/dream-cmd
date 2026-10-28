@@ -135,8 +135,12 @@ describe("Tauri hardening", () => {
 
   it("keeps the git commands to running git itself, on the repository's own terms", () => {
     // git is the only program they start, and it is never given what the webview sent as an option or a pattern.
-    expect([...gitRaw.matchAll(/Command::new\(([^)]*)\)/g)].map((m) => m[1])).toEqual(['"git"']);
-    expect(gitWatchRaw).not.toMatch(/Command::new|std::process/);
+    // Only the production code counts: the unit tests below `#[cfg(test)]` start small programs of their own.
+    const gitProduction = gitRaw.split("#[cfg(test)]")[0];
+    const watchProduction = gitWatchRaw.split("#[cfg(test)]")[0];
+    expect(gitRaw.includes("#[cfg(test)]"), "the split below assumes the unit tests come last").toBe(true);
+    expect([...gitProduction.matchAll(/Command::new\(([^)]*)\)/g)].map((m) => m[1])).toEqual(['"git"']);
+    expect(watchProduction).not.toMatch(/Command::new|std::process/);
     for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "--no-ext-diff", "--no-textconv"]) {
       expect(gitRaw, flag).toContain(flag);
     }

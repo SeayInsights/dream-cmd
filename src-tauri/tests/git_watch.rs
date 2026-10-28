@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dream_command_lib::commands::git::{status, GitError};
-use dream_command_lib::commands::git_watch::{Notify, WatchError, WatchStage, Watchers, MAX_WATCHERS, MIN_GAP};
+use dream_command_lib::commands::git_watch::{Notify, WatchError, WatchStage, Watchers, MAX_WATCHERS, MAX_WAIT, MIN_GAP};
 
 struct Repo {
     dir: PathBuf,
@@ -183,6 +183,37 @@ fn a_steady_trickle_of_changes_is_one_message_after_it_stops() {
     std::thread::sleep(Duration::from_millis(1500));
     let n = count.load(Ordering::SeqCst);
     assert!(n <= 2, "changes 100 ms apart for 1.5 s produced {n} messages; the watcher should wait for quiet");
+}
+
+// Waiting for quiet must not wait forever. A process that writes inside the repository more often than the quiet
+// period (a dev server's log, a build into an ignored folder) would otherwise keep the panel from ever
+// refreshing, with nothing to say it is out of date.
+#[test]
+fn a_steady_stream_of_changes_still_gets_a_message_within_a_bounded_time() {
+    let repo = Repo::new("stream");
+    let watchers = Watchers::new();
+    let times = Arc::new(std::sync::Mutex::new(Vec::<Instant>::new()));
+    let recorder = Arc::clone(&times);
+    let notify: Notify = Arc::new(move || recorder.lock().unwrap().push(Instant::now()));
+    watchers.watch("page", &repo.dir, notify).expect("watch");
+    std::thread::sleep(Duration::from_millis(1500));
+    times.lock().unwrap().clear();
+    let started = Instant::now();
+    // changes every 20 ms, far closer together than the quiet period (so that a busy machine cannot open a gap
+    // longer than it), for well over the longest wait
+    let stream_for = MAX_WAIT * 3;
+    let mut i = 0;
+    while started.elapsed() < stream_for {
+        repo.write("a.txt", &format!("v{i}\n"));
+        i += 1;
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let times = times.lock().unwrap();
+    let first = times.first().expect("no message at all while changes kept arriving");
+    let waited = first.duration_since(started);
+    // the first message comes about MAX_WAIT after the first change, not after the stream ends
+    assert!(waited < MAX_WAIT + Duration::from_secs(2), "the first message came {waited:?} after the first change");
+    assert!(times.len() >= 2, "only {} message(s) in {stream_for:?} of steady changes", times.len());
 }
 
 #[test]
