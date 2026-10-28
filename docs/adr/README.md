@@ -23,5 +23,6 @@ Each ADR records one decision: the context, what we chose, what we rejected and 
 | [0010](0010-conversations-operator-to-agents.md) | Conversations: owner to orchestrator with drill-down into agent work | proposed |
 | [0011](0011-workspace-layout-and-navigation.md) | Workspace layout and navigation: thread tree, members, agent panel | accepted |
 | [0012](0012-writes-to-dream-studio-policy-and-context.md) | Writes to Dream Studio; tool policy and Context storage | accepted |
+| [0013](0013-terminal-gives-the-webview-a-shell.md) | The terminal gives the webview a shell; the webview's own content is the boundary | proposed |
 
 Decided 2026-10-19. Source plan: Dream Studio docstore `workstreams/ide-direction/plan.md`.
