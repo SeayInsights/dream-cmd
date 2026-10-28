@@ -14,7 +14,9 @@ ENV PATH=/usr/local/cargo/bin:${PATH}
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 
 WORKDIR /app
+# npm workspaces: every workspace's manifest must exist before npm ci or its packages are not installed.
 COPY package.json package-lock.json ./
+COPY src/spikes/editor-benchmark/package.json src/spikes/editor-benchmark/package.json
 RUN npm ci
 
 COPY . .

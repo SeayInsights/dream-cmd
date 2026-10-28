@@ -1,0 +1,23 @@
+{
+  "note": "Files each benchmark scenario opens. 'repo' paths are relative to the repository root; 'absolute' paths are large real files on the owner's machine, so this file names local paths. Their contents are served to the browser on 127.0.0.1 and are never stored or committed; results.json records each file's name and size only.",
+  "scenarios": {
+    "idle": [{ "base": "repo", "path": "src/App.tsx" }],
+    "tabs": [
+      { "base": "repo", "path": "src/App.tsx" },
+      { "base": "repo", "path": "src/AppView.test.tsx" },
+      { "base": "repo", "path": "src/main.tsx" },
+      { "base": "repo", "path": "src-tauri/src/commands/intelligence.rs" },
+      { "base": "repo", "path": "src-tauri/tests/data_bridge.rs" },
+      { "base": "repo", "path": "src/styles.css" },
+      { "base": "repo", "path": "README.md" },
+      { "base": "repo", "path": "docs/adr/0010-conversations-operator-to-agents.md" }
+    ],
+    "large-json": [{ "base": "absolute", "path": "C:/Users/danni/builds/dannis-naomi/audit-results.json" }],
+    "large-log": [
+      {
+        "base": "absolute",
+        "path": "C:/Users/danni/.dream-studio/diagnostics/2026-10-07/bakeoff/codex/env/tmp/Diagnostics/EXCEL/Primary1791416620355601800_76A86FDA-009F-41BC-A1DA-5AB77CE1F190.log"
+      }
+    ]
+  }
+}
