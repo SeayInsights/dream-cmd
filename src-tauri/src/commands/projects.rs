@@ -1,4 +1,5 @@
 use serde::Serialize;
+use rusqlite::Connection;
 use super::db::open_db;
 
 #[derive(Serialize)]
@@ -27,6 +28,7 @@ pub struct WorkOrder {
     pub milestone_id: String,
     pub work_order_type: String,
     pub state: String,
+    pub status: String,
     pub next_action: String,
     pub updated_at: String,
 }
@@ -53,40 +55,71 @@ pub struct ApprovalsResponse {
     pub approvals: Vec<Approval>,
 }
 
+// Dream Studio statuses that count as open work. Terminal states (closed, cancelled,
+// deleted) are not open; cancelled and deleted records are also hidden from listings.
+const OPEN_STATUSES: &str = "'created','in_progress','blocked','in_review','pushed','ci_issues'";
+
 #[tauri::command]
 pub fn get_projects() -> Result<ProjectsResponse, String> {
-    let db = open_db()?;
+    list_projects(&open_db()?)
+}
 
-    let mut stmt = db
-        .prepare(
-            "SELECT p.project_id, p.name, p.description, p.status, p.updated_at,
-                    (SELECT title FROM ds_milestones WHERE project_id = p.project_id AND status != 'complete' ORDER BY created_at LIMIT 1) as active_milestone,
-                    (SELECT COUNT(*) FROM ds_work_orders WHERE project_id = p.project_id AND status = 'open') as open_wo_count
-             FROM ds_projects p
-             ORDER BY p.updated_at DESC",
-        )
-        .map_err(|e| e.to_string())?;
+#[tauri::command]
+pub fn get_work_orders() -> Result<WorkOrdersResponse, String> {
+    list_work_orders(&open_db()?)
+}
+
+#[tauri::command]
+pub fn get_approvals() -> Result<ApprovalsResponse, String> {
+    list_approvals(&open_db()?)
+}
+
+pub fn list_projects(db: &Connection) -> Result<ProjectsResponse, String> {
+    let sql = format!(
+        "SELECT p.project_id, p.name, p.description, p.status, p.updated_at,
+                (SELECT m.title FROM business_milestones m
+                  WHERE m.project_id = p.project_id AND m.status NOT IN ('complete','deleted')
+                  ORDER BY m.order_index, m.created_at, m.milestone_id LIMIT 1),
+                (SELECT COUNT(*) FROM business_work_orders w
+                  WHERE w.project_id = p.project_id AND w.status IN ({OPEN_STATUSES})),
+                (SELECT COUNT(*) FROM business_work_orders w
+                  WHERE w.project_id = p.project_id AND w.status = 'blocked')
+         FROM business_projects p
+         WHERE p.status != 'deleted'
+         ORDER BY COALESCE(julianday(p.updated_at), 0) DESC, p.name"
+    );
+    let mut stmt = db.prepare(&sql).map_err(|e| e.to_string())?;
 
     let projects = stmt
         .query_map([], |row| {
-            let open_wos: i64 = row.get(6).unwrap_or(0);
-            let posture = if open_wos == 0 { "nominal" } else { "watch" }.to_string();
-            let active_milestone: String = row.get::<_, Option<String>>(5)?.unwrap_or_default();
+            let open_wos: i64 = row.get(6)?;
+            let blocked_wos: i64 = row.get(7)?;
             let status: String = row.get(3)?;
             Ok(DreamProject {
                 id: row.get(0)?,
                 name: row.get(1)?,
-                room: active_milestone,
-                phase: status,
-                posture,
+                room: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                phase: status.clone(),
+                // Posture is assessed for active projects only; a paused or archived project has no
+                // current posture to report.
+                posture: if status != "active" {
+                    "unknown"
+                } else if blocked_wos > 0 {
+                    "blocked"
+                } else if open_wos > 0 {
+                    "watch"
+                } else {
+                    "nominal"
+                }
+                .to_string(),
                 summary: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
                 signals: vec![format!("{open_wos} open work orders")],
                 updated_at: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
             })
         })
         .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
-        .collect();
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
 
     Ok(ProjectsResponse {
         route: "/api/dream-command/projects".to_string(),
@@ -94,40 +127,56 @@ pub fn get_projects() -> Result<ProjectsResponse, String> {
     })
 }
 
-#[tauri::command]
-pub fn get_work_orders() -> Result<WorkOrdersResponse, String> {
-    let db = open_db()?;
-
-    let mut stmt = db
-        .prepare(
-            "SELECT work_order_id, title, project_id, milestone_id,
-                    work_order_type, status, block_reason, updated_at
-             FROM ds_work_orders
-             ORDER BY updated_at DESC
-             LIMIT 50",
-        )
-        .map_err(|e| e.to_string())?;
+pub fn list_work_orders(db: &Connection) -> Result<WorkOrdersResponse, String> {
+    // Every open work order (a cap here hid most of a busy project's work), plus the 50 most
+    // recently touched closed ones. Timestamps fall back through last_updated_at, updated_at and
+    // created_at because many real rows have a NULL updated_at.
+    // SQLite only allows a bare column in the ORDER BY of a compound select, so the union is
+    // wrapped and ordered by instant (julianday) rather than by text: real rows mix the
+    // "YYYY-MM-DD HH:MM:SS" and ISO "T...+00:00" forms, which do not sort together as text.
+    let sql = format!(
+        "SELECT * FROM (
+             SELECT work_order_id, COALESCE(title, '(untitled)'), COALESCE(project_id, ''), COALESCE(milestone_id, ''),
+                    COALESCE(work_order_type, ''), status, block_reason,
+                    COALESCE(last_updated_at, updated_at, created_at, '') AS ts
+             FROM business_work_orders
+             WHERE status IN ({OPEN_STATUSES})
+             UNION ALL
+             SELECT * FROM (
+                 SELECT work_order_id, COALESCE(title, '(untitled)'), COALESCE(project_id, ''), COALESCE(milestone_id, ''),
+                        COALESCE(work_order_type, ''), status, block_reason,
+                        COALESCE(last_updated_at, updated_at, created_at, '') AS ts
+                 FROM business_work_orders
+                 WHERE status = 'closed'
+                 ORDER BY julianday(COALESCE(last_updated_at, updated_at, created_at)) DESC, work_order_id
+                 LIMIT 50
+             )
+         )
+         ORDER BY julianday(ts) DESC, work_order_id"
+    );
+    let mut stmt = db.prepare(&sql).map_err(|e| e.to_string())?;
 
     let work_orders = stmt
         .query_map([], |row| {
             let status: String = row.get(5)?;
             let block_reason: Option<String> = row.get(6)?;
-            let state = map_wo_state(&status, block_reason.as_deref());
-            let next_action = next_action_for(&status, block_reason.as_deref());
+            let ts: String = row.get(7)?;
+            let id: String = row.get(0)?;
             Ok(WorkOrder {
-                id: row.get(0)?,
+                id: id.clone(),
                 title: row.get(1)?,
                 project_id: row.get(2)?,
-                milestone_id: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                work_order_type: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
-                state,
-                next_action,
-                updated_at: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+                milestone_id: row.get(3)?,
+                work_order_type: row.get(4)?,
+                state: map_wo_state(&status),
+                next_action: next_action_for(&status, block_reason.as_deref(), &ts),
+                status,
+                updated_at: ts,
             })
         })
         .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
-        .collect();
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
 
     Ok(WorkOrdersResponse {
         route: "/api/dream-command/work-orders".to_string(),
@@ -135,65 +184,38 @@ pub fn get_work_orders() -> Result<WorkOrdersResponse, String> {
     })
 }
 
-#[tauri::command]
-pub fn get_approvals() -> Result<ApprovalsResponse, String> {
-    let db = open_db()?;
-
-    // Blocked work orders surface as approvals needing operator attention
-    let mut stmt = db
-        .prepare(
-            "SELECT work_order_id, title, project_id, block_reason, updated_at
-             FROM ds_work_orders
-             WHERE status = 'blocked' OR block_reason IS NOT NULL
-             ORDER BY updated_at DESC
-             LIMIT 20",
-        )
-        .map_err(|e| e.to_string())?;
-
-    let approvals = stmt
-        .query_map([], |row| {
-            let block_reason: Option<String> = row.get(3)?;
-            Ok(Approval {
-                id: row.get::<_, String>(0)?,
-                work_order_id: row.get(0)?,
-                title: row.get(1)?,
-                state: "pending".to_string(),
-                risk: "medium".to_string(),
-                note: block_reason.unwrap_or_else(|| "Blocked — operator review required".to_string()),
-            })
-        })
-        .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
-        .collect();
-
+/// Dream Studio records no approval requests, and a blocked work order is blocked, not waiting
+/// on an approval, so listing it as a pending approval was invented. Blocked work shows in the
+/// work-order list with its reason. This stays empty until Dream Command's own approval gate
+/// (ADR 0007) writes real requests.
+pub fn list_approvals(_db: &Connection) -> Result<ApprovalsResponse, String> {
     Ok(ApprovalsResponse {
         route: "/api/dream-command/approvals".to_string(),
-        approvals,
+        approvals: Vec::new(),
     })
 }
 
-fn map_wo_state(status: &str, block_reason: Option<&str>) -> String {
-    if block_reason.is_some() {
-        return "blocked".to_string();
-    }
+fn map_wo_state(status: &str) -> String {
     match status {
-        "open" => "ready_for_review",
-        "in_progress" => "ready_for_review",
         "blocked" => "blocked",
-        "complete" => "approved_placeholder",
-        _ => "draft",
+        "in_review" | "pushed" | "ci_issues" => "ready_for_review",
+        "closed" => "approved_placeholder",
+        _ => "draft", // created, in_progress and anything unrecognised
     }
     .to_string()
 }
 
-fn next_action_for(status: &str, block_reason: Option<&str>) -> String {
-    if let Some(reason) = block_reason {
-        return format!("Resolve: {reason}");
-    }
+/// What the record says, not a recommendation: Dream Studio has no column for a recommended
+/// action, and a canned instruction read as one for work stuck in review for weeks.
+fn next_action_for(status: &str, block_reason: Option<&str>, last_updated: &str) -> String {
     match status {
-        "open" => "Run ds work-order start <id>".to_string(),
-        "in_progress" => "Continue work order execution".to_string(),
-        "complete" => "Work order complete".to_string(),
-        _ => String::new(),
+        "blocked" => match block_reason {
+            Some(reason) if !reason.trim().is_empty() => format!("Blocked: {reason}"),
+            _ => "Blocked, no reason recorded".to_string(),
+        },
+        "created" => "Not started".to_string(),
+        "closed" => "Closed".to_string(),
+        other if last_updated.is_empty() => other.to_string(),
+        other => format!("{other}, last updated {last_updated}"),
     }
 }

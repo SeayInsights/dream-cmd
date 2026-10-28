@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Activity,
   Archive,
@@ -17,7 +17,7 @@ import {
   Sparkles,
   TerminalSquare
 } from "lucide-react";
-import { createDreamCommandClient, getConfiguredDataMode, loadDreamCommandDashboard } from "./api/client";
+import { createDreamCommandClient } from "./api/client";
 import type {
   AdapterState,
   AttentionLevel,
@@ -26,6 +26,10 @@ import type {
   DreamProject,
   FreshnessState
 } from "./api/types";
+import { bootstrap } from "./api/bootstrap";
+import { latestOpenWork } from "./api/nextAction";
+import { roomQueue } from "./api/roomQueue";
+import { AdapterList } from "./components/AdapterList";
 
 const client = createDreamCommandClient();
 
@@ -39,7 +43,7 @@ function frameIcon(frame: Capability["frame"]) {
   return <Route size={16} aria-hidden="true" />;
 }
 
-function ProjectSelector({
+export function ProjectSelector({
   projects,
   selectedId,
   onSelect
@@ -100,13 +104,24 @@ function CommandSurface({
   data: DreamCommandDashboardData;
   selectedProject: DreamProject;
 }) {
-  const projectWorkOrders = data.workOrders.workOrders.filter(
-    (workOrder) => workOrder.projectId === selectedProject.id
-  );
+  const queue = roomQueue(data.workOrders.workOrders, selectedProject.id);
   const projectEvidence = data.evidence.evidence.filter((item) => item.projectId === selectedProject.id);
 
   return (
     <main className="command-surface">
+      {data.errors.length > 0 && (
+        <section className="load-errors" role="alert">
+          <strong>Some Dream Studio data could not be loaded</strong>
+          <ul>
+            {data.errors.map((routeError) => (
+              <li key={routeError.route}>
+                <code>{routeError.route}</code>: {routeError.message}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="hero-strip">
         <div>
           <span className="eyebrow">{data.status.authority.mode}</span>
@@ -144,11 +159,16 @@ function CommandSurface({
             <Gauge size={18} aria-hidden="true" />
           </div>
           <div className="freshness-list">
-            {data.freshness.freshness.map((signal) => (
+            {data.freshness.freshness
+              .filter((signal) => signal.projectId === "*" || signal.projectId === selectedProject.id)
+              .map((signal) => (
               <div className="freshness-row" key={signal.id}>
                 <div>
                   <strong>{signal.label}</strong>
-                  <small>{signal.source}</small>
+                  <small>
+                    {signal.source}
+                    {signal.age ? ` · ${signal.age}` : ""}
+                  </small>
                 </div>
                 <span className={postureClass(signal.state)}>{signal.state}</span>
               </div>
@@ -163,17 +183,18 @@ function CommandSurface({
             <span className="section-label">Room Queue</span>
             <ClipboardCheck size={18} aria-hidden="true" />
           </div>
-          {projectWorkOrders.length > 0 ? (
+          {queue.items.length > 0 ? (
             <div className="queue-list">
-              {projectWorkOrders.map((workOrder) => (
+              {queue.items.map((workOrder) => (
                 <div className="queue-row" key={workOrder.id}>
                   <strong>{workOrder.title}</strong>
                   <span>{workOrder.nextAction}</span>
                 </div>
               ))}
+              {queue.hidden > 0 && <div className="empty-state">+{queue.hidden} more open work orders not shown.</div>}
             </div>
           ) : (
-            <div className="empty-state">No room-specific work orders in fixture scope.</div>
+            <div className="empty-state">No open work orders for this room.</div>
           )}
         </div>
 
@@ -195,7 +216,7 @@ function CommandSurface({
               ))}
             </div>
           ) : (
-            <div className="empty-state">Evidence lane reserved for normalized facade records.</div>
+            <div className="empty-state">No handoffs recorded for this project.</div>
           )}
         </div>
       </section>
@@ -231,16 +252,26 @@ function ContractAtlas({ data }: { data: DreamCommandDashboardData }) {
   );
 }
 
-function RightRail({ data }: { data: DreamCommandDashboardData }) {
+function RightRail({ data, selectedProject }: { data: DreamCommandDashboardData; selectedProject: DreamProject }) {
+  const latest = latestOpenWork(data.workOrders.workOrders, selectedProject.id);
+  const approvalsFailed = data.errors.some((routeError) => routeError.route === "approvals");
   return (
     <aside className="right-rail" aria-label="Operational rail">
       <section className="side-panel">
         <div className="panel-heading">
-          <span className="section-label">Next Action</span>
+          <span className="section-label">Latest open work</span>
           <Activity size={18} aria-hidden="true" />
         </div>
-        <strong>Review shell foundation</strong>
-        <p>Fixture contracts and read-only lanes are ready for operator review.</p>
+        {latest ? (
+          <>
+            <strong>{latest.title}</strong>
+            <p>
+              {latest.status} · updated {latest.updatedAt}
+            </p>
+          </>
+        ) : (
+          <p>No open work orders for {selectedProject.name}.</p>
+        )}
       </section>
 
       <section className="side-panel">
@@ -266,17 +297,7 @@ function RightRail({ data }: { data: DreamCommandDashboardData }) {
           <span className="section-label">Adapter Status</span>
           <TerminalSquare size={18} aria-hidden="true" />
         </div>
-        <div className="adapter-list">
-          {data.adapters.map((adapter) => (
-            <div className="adapter-row" key={adapter.id}>
-              <div>
-                <strong>{adapter.name}</strong>
-                <small>{adapter.scope}</small>
-              </div>
-              <span className={postureClass(adapter.state)}>{adapter.state}</span>
-            </div>
-          ))}
-        </div>
+        <AdapterList adapters={data.adapters} />
       </section>
 
       <section className="side-panel">
@@ -285,6 +306,10 @@ function RightRail({ data }: { data: DreamCommandDashboardData }) {
           <Lock size={18} aria-hidden="true" />
         </div>
         <div className="approval-list">
+          {approvalsFailed && <p className="adapter-list-empty">Could not load approvals.</p>}
+          {!approvalsFailed && data.approvals.approvals.length === 0 && (
+            <p className="adapter-list-empty">No approval requests recorded in Dream Studio.</p>
+          )}
           {data.approvals.approvals.map((approval) => (
             <div className="approval-row" key={approval.id}>
               <strong>{approval.title}</strong>
@@ -301,7 +326,7 @@ function CommandBar({ data }: { data: DreamCommandDashboardData }) {
   return (
     <footer className="command-bar">
       <span>{data.status.operator.environmentName}</span>
-      <span>mode: {getConfiguredDataMode()}</span>
+      <span>mode: {data.status.operator.dataMode}</span>
       <span>generated: {new Date(data.status.generatedAt).toLocaleString()}</span>
       <button type="button" disabled>
         <TerminalSquare size={16} aria-hidden="true" />
@@ -313,35 +338,26 @@ function CommandBar({ data }: { data: DreamCommandDashboardData }) {
 
 export function App() {
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
-  const [selectedId, setSelectedId] = useState("dream-command");
+  const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
 
-    loadDreamCommandDashboard(client)
-      .then((dashboardData) => {
-        if (!active) return;
-        setData(dashboardData);
-        const defaultProject =
-          dashboardData.projects.projects.find((project) => project.id === "dream-command") ??
-          dashboardData.projects.projects[0];
-        setSelectedId(defaultProject.id);
-      })
-      .catch((caught: unknown) => {
-        if (!active) return;
-        setError(caught instanceof Error ? caught.message : "Unable to load Dream Command data.");
-      });
+    bootstrap(client).then((result) => {
+      if (!active) return;
+      if ("error" in result) {
+        setError(result.error);
+        return;
+      }
+      setData(result.data);
+      setSelectedId(result.selectedId);
+    });
 
     return () => {
       active = false;
     };
   }, []);
-
-  const selectedProject = useMemo(() => {
-    if (!data) return null;
-    return data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0];
-  }, [data, selectedId]);
 
   if (error) {
     return (
@@ -352,7 +368,7 @@ export function App() {
     );
   }
 
-  if (!data || !selectedProject) {
+  if (!data) {
     return (
       <div className="boot-screen">
         <Radar size={28} aria-hidden="true" />
@@ -361,11 +377,39 @@ export function App() {
     );
   }
 
+  return <AppView data={data} selectedId={selectedId} onSelect={setSelectedId} />;
+}
+
+export function AppView({
+  data,
+  selectedId,
+  onSelect
+}: {
+  data: DreamCommandDashboardData;
+  selectedId: string;
+  onSelect: (id: string) => void;
+}) {
+  const selectedProject =
+    data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
+
+  if (!selectedProject) {
+    return (
+      <div className="boot-screen">
+        <strong>No projects found in Dream Studio.</strong>
+        {data.errors.map((routeError) => (
+          <span key={routeError.route}>
+            {routeError.route}: {routeError.message}
+          </span>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
-      <ProjectSelector projects={data.projects.projects} selectedId={selectedId} onSelect={setSelectedId} />
+      <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
       <CommandSurface data={data} selectedProject={selectedProject} />
-      <RightRail data={data} />
+      <RightRail data={data} selectedProject={selectedProject} />
       <CommandBar data={data} />
     </div>
   );

@@ -1,0 +1,135 @@
+# Dream Command's own review lanes (Dream Studio marker file; see
+# core/work_orders/project_review_lanes.py in Dream Studio).
+#
+# `mode: replace` because Dream Studio's own bench asks Dream Studio's questions about
+# Dream Studio's tree, and none of its scopes match this project. Each lane below came
+# from a defect found in this project on 2026-10-19, so it is asked again, not guessed.
+#
+# Project lanes are judgment-only in this Dream Studio version: a detector or eval would
+# run against Dream Studio's tree, not this one. Each `why` names what is missing.
+mode: replace
+lanes:
+  - id: a-query-for-a-table-that-does-not-exist
+    seat: "Bridge fidelity"
+    model: sonnet
+    question: >-
+      For every table and column the Rust data bridge queries, does it exist in Dream Studio's
+      real database with the type the code reads, and is every open of that database read-only?
+    signature: >-
+      Queries written against an imagined schema compile and pass tests that build their own
+      tables, then fail or return nothing on the real database. Row errors dropped with
+      filter_map(ok) make a failing route look like an empty one.
+    precedent: >-
+      Dream Command, 2026-10-19: projects, work orders, approvals and capabilities queried
+      ds_projects, ds_work_orders, ds_milestones and reg_skills, none of which exist in
+      studio.db. Four of nine routes failed live while every test passed.
+    measurement: >-
+      No detector can know Dream Studio's real schema from this tree, and the review container
+      deliberately has no host database. The reviewer reads each query against a read-only
+      schema listing given in the evidence and runs the Rust tests in the container.
+    scope:
+      - "src-tauri/src/**"
+      - "src-tauri/tests/**"
+    judgment: true
+    why: >-
+      A mechanical check needs a pinned copy of Dream Studio's schema in this repository to
+      compare queries against; none exists yet and adding one is its own work order.
+
+  - id: a-value-shown-with-no-source
+    seat: "Honest data"
+    model: sonnet
+    question: >-
+      Does every value the operator sees come from a record, or is any of it invented: a
+      hard-coded state, a defaulted rating, leftover fixture wording, or a freshness label with
+      no age behind it?
+    signature: >-
+      A literal that was a placeholder in the fixtures survives into live mode and reads as a
+      measurement. The screen looks complete, so nothing fails.
+    precedent: >-
+      Dream Command, 2026-10-19: every adapter showed online and every approval risk medium,
+      freshness read fresh for any non-empty timestamp, and the right rail said Review shell
+      foundation, all with no data behind them.
+    measurement: >-
+      Not detectable by search: a literal online is legitimate when something detected it. The
+      reviewer follows each displayed value back to the query or detector that produces it and
+      reports the ones that end in a literal.
+    scope:
+      - "src/**"
+      - "src-tauri/src/**"
+    judgment: true
+    why: >-
+      No tool traces a displayed value to its source across the Rust and TypeScript boundary;
+      that needs a data-flow map this project does not have yet.
+
+  - id: a-compromised-webview-can-do-more-than-it-needs
+    seat: "Webview boundary"
+    model: sonnet
+    question: >-
+      If script ran inside the webview, what could it reach: filesystem scope, exposed Rust
+      commands, the content security policy, the network, and the data those commands return?
+    signature: >-
+      A permission copied from a template or a plugin added for a later feature stays granted
+      with no call site, so the app's real attack surface is larger than its code.
+    precedent: >-
+      Dream Command, 2026-10-19: capabilities granted the webview recursive read of the whole
+      home directory and the CSP was null, while no frontend code used the filesystem plugin.
+    measurement: >-
+      capabilities and tauri.conf.json are static files a reader can enumerate, but whether a
+      permission is needed depends on what the code calls. The reviewer lists each permission
+      with the call site that uses it and flags every one with none.
+    scope:
+      - "src-tauri/capabilities/**"
+      - "src-tauri/tauri.conf.json"
+      - "src-tauri/src/lib.rs"
+      - "src-tauri/Cargo.toml"
+    judgment: true
+    why: >-
+      A permission-to-call-site matcher for Tauri capabilities does not exist yet; it would have
+      to parse invoke and plugin calls across the frontend and the Rust command list.
+
+  - id: a-test-that-cannot-fail-for-its-reason
+    seat: "Test truth"
+    model: sonnet
+    question: >-
+      Could this test fail for the reason it exists? Would it still pass with the feature
+      removed, or does it assert a default that the library already provides?
+    signature: >-
+      A test reads a setting or a fixture the author wrote and asserts the value that was there
+      anyway, so deleting the fix leaves it green.
+    precedent: >-
+      Dream Command, 2026-10-19: a test asserted PRAGMA busy_timeout was at least 3000 while
+      rusqlite already sets 5000 on open, so it passed with the fix deleted; a second reviewer
+      found it, the suite did not.
+    measurement: >-
+      Mutation testing would answer it, but no mutation runner is configured for Vitest or
+      cargo test here. The reviewer breaks or removes the code under test inside the container,
+      reruns the test, and reports every test that stays green.
+    scope:
+      - "src/**/*.test.ts"
+      - "src/**/*.test.tsx"
+      - "src-tauri/tests/**"
+    judgment: true
+    why: >-
+      No mutation runner is configured for this project, so an automatic answer is not
+      available; adding one is a separate work order.
+
+  - id: evidence-referee
+    seat: "Resolution judge"
+    model: sonnet
+    question: >-
+      A finding was resolved by a replacement test. Does that test actually exercise the defect the
+      finding named, so that reverting the fix would turn it red, or does it pass for another reason?
+    signature: >-
+      A replacement test that tells the two commits apart only because source text changed, or
+      because a name matches, without running the behaviour the finding was about.
+    precedent: >-
+      Dream Studio review round four, recorded in core/work_orders/review_answers.py: a grep of
+      churned source resolved a finding without exercising the defect, which is why a referee judges
+      every replacement resolution.
+    measurement: >-
+      Not detectable by a script: whether a test is about the defect needs a reader to compare the
+      finding with what the test runs, then break the fix in the container and see it go red.
+    judgment: true
+    why: >-
+      No tool maps a finding's described defect to the test that claims to cover it, so a reviewer
+      must read both and revert the fix in the sandbox to see the test fail.

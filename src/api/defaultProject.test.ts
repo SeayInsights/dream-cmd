@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { pickDefaultProjectId } from "./defaultProject";
+import type { DreamProject } from "./types";
+
+const project = (id: string): DreamProject => ({
+  id,
+  name: id,
+  room: "",
+  phase: "active",
+  posture: "nominal",
+  summary: "",
+  signals: [],
+  updatedAt: ""
+});
+
+describe("pickDefaultProjectId", () => {
+  it("returns null when there are no projects, so the app can show an empty state instead of crashing", () => {
+    expect(pickDefaultProjectId([])).toBeNull();
+  });
+
+  it("does not special-case a fixture id: an active project beats a non-active one named dream-command", () => {
+    const fixtureLike = { ...project("dream-command"), phase: "paused" };
+    const active = { ...project("a4befdce"), phase: "active" };
+    expect(pickDefaultProjectId([fixtureLike, active])).toBe("a4befdce");
+  });
+
+  it("prefers the active project over a merely most-recent one when there is no dream-command id", () => {
+    const paused = { ...project("a"), phase: "paused" };
+    const active = { ...project("b"), phase: "active" };
+    expect(pickDefaultProjectId([paused, active])).toBe("b");
+  });
+
+  it("falls back to the first project when none is active", () => {
+    const paused = (id: string) => ({ ...project(id), phase: "paused" });
+    expect(pickDefaultProjectId([paused("a"), paused("b")])).toBe("a");
+  });
+});

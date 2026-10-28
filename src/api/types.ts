@@ -1,10 +1,10 @@
-export type DataMode = "fixture" | "api";
+export type DataMode = "fixture" | "api" | "tauri";
 
 export type FreshnessState = "fresh" | "watch" | "stale" | "unknown";
 
-export type AttentionLevel = "nominal" | "watch" | "action" | "blocked";
+export type AttentionLevel = "nominal" | "watch" | "action" | "blocked" | "unknown";
 
-export type AdapterState = "online" | "paused" | "degraded" | "offline";
+export type AdapterState = "online" | "paused" | "degraded" | "offline" | "unknown";
 
 export type WorkOrderState = "draft" | "ready_for_review" | "blocked" | "approved_placeholder";
 
@@ -62,6 +62,8 @@ export interface FreshnessSignal {
   state: FreshnessState;
   age: string;
   source: string;
+  /** The project this signal is about, or "*" for a signal about everything. Any other value belongs to no room. */
+  projectId: string;
 }
 
 export interface DreamCommandFreshnessResponse {
@@ -74,6 +76,7 @@ export interface WorkOrder {
   title: string;
   projectId: string;
   state: WorkOrderState;
+  status: string;
   nextAction: string;
   updatedAt: string;
 }
@@ -88,7 +91,7 @@ export interface Approval {
   workOrderId: string;
   title: string;
   state: ApprovalState;
-  risk: "low" | "medium" | "high";
+  risk: "low" | "medium" | "high" | "unknown";
   note: string;
 }
 
@@ -139,6 +142,11 @@ export interface AdapterStatus {
   note: string;
 }
 
+export interface DashboardRouteError {
+  route: string;
+  message: string;
+}
+
 export interface DreamCommandDashboardData {
   status: DreamCommandStatusResponse;
   projects: DreamCommandProjectsResponse;
@@ -149,6 +157,7 @@ export interface DreamCommandDashboardData {
   evidence: DreamCommandEvidenceResponse;
   contractAtlas: DreamCommandContractAtlasResponse;
   adapters: AdapterStatus[];
+  errors: DashboardRouteError[];
 }
 
 export interface DreamCommandClient {
