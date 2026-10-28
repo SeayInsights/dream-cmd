@@ -1,4 +1,5 @@
 import type { GitDiff } from "./gitClient";
+import { Notices } from "./Notices";
 
 /** The most diff lines drawn at once; a longer diff shows its beginning and says how long it was. */
 export const MAX_RENDERED_LINES = 5000;
@@ -74,6 +75,7 @@ export function Diff({ path, diff, loading, error }: DiffProps) {
   return (
     <section className="git-diff" aria-label={`Diff of ${path}`}>
       <h3 className="git-diff-title">{path}</h3>
+      <Notices notices={diff?.notices ?? []} />
       {body}
     </section>
   );

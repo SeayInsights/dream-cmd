@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import "./GitPanel.css";
 import { Diff } from "./Diff";
 import type { DiffArea, GitClient, GitDiff, GitFile, GitStatus } from "./gitClient";
+import { Notices } from "./Notices";
 import { tauriGitClient } from "./tauriGit";
 
 type Group = "staged" | "changes" | "conflicts" | "untracked";
@@ -208,6 +209,7 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
         </button>
       </header>
 
+      {status !== null && <Notices notices={status.notices} />}
       {watchError !== null && <p className="git-note">{`Not updating automatically: ${watchError}`}</p>}
 
       {status === null && error === null && <p className="git-note">Loading changes…</p>}

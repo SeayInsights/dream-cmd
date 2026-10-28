@@ -66,6 +66,10 @@ struct Watch {
 
 struct Registry {
     watches: HashMap<u32, Watch>,
+    /// Bumped each time an owner's watchers are ended, and for every owner when all are: a watcher that was
+    /// still starting when that happened belongs to a page that is gone, and is not kept.
+    owner_generations: HashMap<String, u64>,
+    all_generation: u64,
     /// Watchers being set up right now: they count toward the cap, but setting one up (which can take a while on
     /// a big tree) happens without the registry locked.
     starting: usize,
@@ -124,7 +128,10 @@ fn real(path: PathBuf) -> PathBuf {
 
 impl Watchers {
     pub fn new() -> Self {
-        Self { registry: Mutex::new(Registry { watches: HashMap::new(), starting: 0 }), next_id: Mutex::new(1) }
+        Self {
+            registry: Mutex::new(Registry { watches: HashMap::new(), owner_generations: HashMap::new(), all_generation: 0, starting: 0 }),
+            next_id: Mutex::new(1),
+        }
     }
 
     pub fn count(&self) -> usize {
@@ -133,6 +140,13 @@ impl Watchers {
 
     /// Starts watching the repository containing `repo` for `owner`, and returns the watcher's id.
     pub fn watch(&self, owner: &str, repo: &Path, notify: Notify) -> Result<u32, WatchError> {
+        self.watch_pausing(owner, repo, notify, &|| {})
+    }
+
+    /// `watch`, calling `after_setup` once the watcher is running and before it is registered. That moment is
+    /// where a page can go away while its watcher starts; this lets a test make it happen at the right time.
+    #[doc(hidden)]
+    pub fn watch_pausing(&self, owner: &str, repo: &Path, notify: Notify, after_setup: &dyn Fn()) -> Result<u32, WatchError> {
         // Events arrive with real paths, so everything is compared as a real path.
         let root = real(toplevel(repo).map_err(WatchError::Git)?);
         let dirs = git_dirs(&root).map_err(WatchError::Git)?;
@@ -153,6 +167,10 @@ impl Watchers {
             registry.starting += 1;
         }
         let mut slot = Slot { registry: &self.registry, used: false };
+        let (all_generation, owner_generation) = {
+            let registry = self.registry.lock().unwrap();
+            (registry.all_generation, registry.owner_generations.get(owner).copied().unwrap_or(0))
+        };
 
         let (tx, rx) = mpsc::channel::<()>();
         let event_dirs = special.clone();
@@ -193,9 +211,16 @@ impl Watchers {
             *next += 1;
             id
         };
+        after_setup();
         let mut registry = self.registry.lock().unwrap();
         registry.starting -= 1;
         slot.used = true;
+        // The page that asked for this watcher went away while it was starting (its other watchers were ended
+        // then, and this one was not in the registry to be ended): it has no channel to report to.
+        if registry.all_generation != all_generation || registry.owner_generations.get(owner).copied().unwrap_or(0) != owner_generation {
+            stop.store(true, Ordering::SeqCst);
+            return Err(WatchError::Failed("the page that asked for this watcher is gone".into()));
+        }
         registry.watches.insert(id, Watch { owner: owner.to_string(), stop, _watcher: watcher });
         Ok(id)
     }
@@ -214,6 +239,7 @@ impl Watchers {
     /// Ends every watcher `owner` started: a page that reloads has lost its channels and its ids.
     pub fn stop_owned_by(&self, owner: &str) {
         let mut registry = self.registry.lock().unwrap();
+        *registry.owner_generations.entry(owner.to_string()).or_insert(0) += 1;
         registry.watches.retain(|_, watch| {
             let mine = watch.owner == owner;
             if mine {
@@ -225,6 +251,7 @@ impl Watchers {
 
     pub fn stop_all(&self) {
         let mut registry = self.registry.lock().unwrap();
+        registry.all_generation += 1;
         for watch in registry.watches.values() {
             watch.stop.store(true, Ordering::SeqCst);
         }

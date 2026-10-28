@@ -31,6 +31,7 @@ const status = (files: GitFile[], over: Partial<GitStatus> = {}): GitStatus => (
   files,
   truncated: false,
   total: files.length,
+  notices: [],
   ...over
 });
 
@@ -181,6 +182,24 @@ describe("GitPanel: what it shows", () => {
     const none = await open(new FakeGitClient(status([], { branch: branch({ oid: null }) })));
     expect(none.getByText("main")).toBeTruthy();
     expect(none.getByText("No commits yet")).toBeTruthy();
+  });
+
+  it("shows what git's reader needs to know about how the list was made, and nothing when there is nothing to say", async () => {
+    const told = "Not run, for safety: this repository's filter \"lfs\". Files it govern may be listed as modified when git itself would call them unchanged.";
+    const client = new FakeGitClient(status([modified], { notices: [told, "Changes inside submodules are not checked."] }));
+    const view = await open(client);
+    const list = view.getByRole("list", { name: "Notices" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([told, "Changes inside submodules are not checked."]);
+    cleanup();
+    const plain = await open(new FakeGitClient(status([modified])));
+    expect(plain.queryByRole("list", { name: "Notices" })).toBeNull();
+  });
+
+  it("shows a notice as text, never as markup (a filter's name comes from the repository's own configuration)", async () => {
+    const hostile = 'Not run, for safety: this repository\'s filter "<img src=x onerror=alert(1)>".';
+    const view = await open(new FakeGitClient(status([modified], { notices: [hostile] })));
+    expect(view.container.querySelector("img")).toBeNull();
+    expect(within(view.getByRole("list", { name: "Notices" })).getByText(hostile)).toBeTruthy();
   });
 
   it("says how many files are shown when the list was cut", async () => {
@@ -377,7 +396,7 @@ describe("GitPanel: the diff of a file", () => {
 
   it("opens the diff of the file that is clicked, for the side of the group it was clicked in", async () => {
     const client = new FakeGitClient(status([both, fresh, conflict]));
-    client.diffResult = { text: diffText, truncated: false, binary: false };
+    client.diffResult = { text: diffText, truncated: false, binary: false, notices: [] };
     const view = await open(client);
     fireEvent.click(within(region(view, "Staged changes")).getByRole("button", { name: /src\/c\.ts/ }));
     await settle();
@@ -397,7 +416,7 @@ describe("GitPanel: the diff of a file", () => {
 
   it("shows the diff next to the list and marks the selected row", async () => {
     const client = new FakeGitClient(status([modified]));
-    client.diffResult = { text: diffText, truncated: false, binary: false };
+    client.diffResult = { text: diffText, truncated: false, binary: false, notices: [] };
     const view = await open(client);
     const row = view.getByRole("button", { name: /src\/a\.ts/ });
     expect(row.getAttribute("aria-pressed")).toBe("false");
@@ -406,6 +425,16 @@ describe("GitPanel: the diff of a file", () => {
     expect(row.getAttribute("aria-pressed")).toBe("true");
     const pane = view.getByRole("region", { name: "Diff of src/a.ts" });
     expect(within(pane).getByText("+new")).toBeTruthy();
+  });
+
+  it("shows what a diff's reader needs to know about how it was made", async () => {
+    const client = new FakeGitClient(status([modified]));
+    client.diffResult = { text: diffText, truncated: false, binary: false, notices: ["Not run, for safety: this repository's filter \"kw\"."] };
+    const view = await open(client);
+    fireEvent.click(view.getByRole("button", { name: /src\/a\.ts/ }));
+    await settle();
+    const pane = view.getByRole("region", { name: "Diff of src/a.ts" });
+    expect(within(pane).getByRole("list", { name: "Notices" }).textContent).toContain("filter \"kw\"");
   });
 
   it("closes the diff when the selected row is clicked again", async () => {
@@ -433,10 +462,10 @@ describe("GitPanel: the diff of a file", () => {
     const client = new FakeGitClient(status([modified, staged]));
     const view = await open(client);
     const releaseFirst = client.holdDiff();
-    client.diffResult = { text: "+first\n", truncated: false, binary: false };
+    client.diffResult = { text: "+first\n", truncated: false, binary: false, notices: [] };
     fireEvent.click(view.getByRole("button", { name: /src\/a\.ts/ }));
     await settle();
-    client.diffResult = { text: "+second\n", truncated: false, binary: false };
+    client.diffResult = { text: "+second\n", truncated: false, binary: false, notices: [] };
     const releaseSecond = client.holdDiff();
     fireEvent.click(view.getByRole("button", { name: /src\/b\.ts/ }));
     await settle();
@@ -451,7 +480,7 @@ describe("GitPanel: the diff of a file", () => {
 
   it("does not leave the previous file's diff on screen while the next file's diff loads", async () => {
     const client = new FakeGitClient(status([modified, staged]));
-    client.diffResult = { text: "+from the first file\n", truncated: false, binary: false };
+    client.diffResult = { text: "+from the first file\n", truncated: false, binary: false, notices: [] };
     const view = await open(client);
     fireEvent.click(view.getByRole("button", { name: /src\/a\.ts/ }));
     await settle();
@@ -473,7 +502,7 @@ describe("GitPanel: the diff of a file", () => {
     const releaseFirst = client.holdDiff();
     fireEvent.click(view.getByRole("button", { name: /src\/a\.ts/ }));
     await settle();
-    client.diffResult = { text: "+the second file\n", truncated: false, binary: false };
+    client.diffResult = { text: "+the second file\n", truncated: false, binary: false, notices: [] };
     const releaseSecond = client.holdDiff();
     fireEvent.click(view.getByRole("button", { name: /src\/b\.ts/ }));
     await settle();
@@ -487,12 +516,12 @@ describe("GitPanel: the diff of a file", () => {
 
   it("reloads the open diff when the files change, and closes it if the file is no longer listed", async () => {
     const client = new FakeGitClient(status([modified]));
-    client.diffResult = { text: "+one\n", truncated: false, binary: false };
+    client.diffResult = { text: "+one\n", truncated: false, binary: false, notices: [] };
     const view = await open(client);
     fireEvent.click(view.getByRole("button", { name: /src\/a\.ts/ }));
     await settle();
     expect(client.diffCalls).toHaveLength(1);
-    client.diffResult = { text: "+two\n", truncated: false, binary: false };
+    client.diffResult = { text: "+two\n", truncated: false, binary: false, notices: [] };
     client.change();
     await settle();
     expect(client.diffCalls).toHaveLength(2);

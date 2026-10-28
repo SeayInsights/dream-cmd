@@ -8,7 +8,7 @@ export class FakeGitClient implements GitClient {
   readonly watchCalls: string[] = [];
   stopped = 0;
   statusResult: GitStatus | Error;
-  diffResult: GitDiff | Error = { text: "", truncated: false, binary: false };
+  diffResult: GitDiff | Error = { text: "", truncated: false, binary: false, notices: [] };
   watchError: Error | null = null;
   private statusGate: Promise<void> | null = null;
   private diffGate: Promise<void> | null = null;

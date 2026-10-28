@@ -210,3 +210,12 @@
 .git-diff-line.meta {
   color: #8d9a93;
 }
+
+.git-notices {
+  margin: 8px 12px;
+  padding: 6px 10px 6px 26px;
+  color: #ffe2a2;
+  background: #2a2412;
+  border-radius: 4px;
+  font-size: 12px;
+}

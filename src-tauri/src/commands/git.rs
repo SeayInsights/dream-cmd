@@ -15,6 +15,12 @@
 //!   compares a file with the index) is overridden with an empty command for that run. Git only runs a filter
 //!   the configuration names, so each name is read first (`git config --get-regexp`, which runs nothing) and
 //!   overridden, along with `required`, so an overridden filter can neither run nor make the command fail.
+//!   The cost is real and is reported, not hidden: a file that a content-changing filter governs (git-lfs,
+//!   keyword expansion) is compared as it is on disk, so it can be listed as modified when git itself would
+//!   call it unchanged. Both responses carry a notice that names the filters that were not run;
+//! - status and diff run with `--ignore-submodules=dirty`, because looking inside a submodule starts git there
+//!   with the submodule's own configuration, which this module cannot read in advance. A notice says so when
+//!   the repository has submodules; to see inside one, open the submodule itself.
 //!
 //! What this does not cover: git's own "dubious ownership" check is the guard for a repository another user
 //! owns, and it is shown as an error; a setting this list does not name (a new kind of program git learns to
@@ -117,6 +123,9 @@ pub struct GitStatus {
     pub truncated: bool,
     /// How many files git reported in all.
     pub total: usize,
+    /// Things the reader of this list needs to know about how it was made, in plain words: a repository's
+    /// filters that were not run, submodules that were not looked into.
+    pub notices: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -135,6 +144,8 @@ pub struct GitDiff {
     pub truncated: bool,
     /// Git reported the file as binary and printed no lines.
     pub binary: bool,
+    /// As on `GitStatus`: how this diff was made, where that changes what it shows.
+    pub notices: Vec<String>,
 }
 
 struct Output {
@@ -308,14 +319,17 @@ pub fn git_dirs(root: &Path) -> Result<GitDirs, GitError> {
 /// A repository opened for a command: its working tree root and the filter overrides to run git with.
 struct Opened {
     root: PathBuf,
+    /// The names of the filters the repository's configuration defines.
+    filters: Vec<String>,
     overrides: Vec<String>,
+    notices: Vec<String>,
 }
 
 /// The settings that stop git running a filter program the repository's configuration names: the filter's
 /// `clean` and `process` commands are emptied and `required` is turned off. Names come from the configuration
 /// itself, read with a command that runs nothing; one that cannot be passed safely refuses the repository
 /// instead of leaving that filter active.
-fn filter_overrides(root: &Path) -> Result<Vec<String>, GitError> {
+fn filter_overrides(root: &Path) -> Result<(Vec<String>, Vec<String>), GitError> {
     let out = run(root, &["config", "--get-regexp", "-z", r"^filter\..*\.(clean|process)$"], 1024 * 1024)?;
     // exit code 1 means no such setting, which is the normal case
     if out.code != Some(0) && out.code != Some(1) {
@@ -336,16 +350,58 @@ fn filter_overrides(root: &Path) -> Result<Vec<String>, GitError> {
             names.push(inner.to_string());
         }
     }
-    Ok(names
+    let overrides = names
         .iter()
         .flat_map(|name| [format!("filter.{name}.clean="), format!("filter.{name}.process="), format!("filter.{name}.required=false")])
-        .collect())
+        .collect();
+    Ok((names, overrides))
 }
 
 fn open(repo: &Path) -> Result<Opened, GitError> {
     let root = toplevel(repo)?;
-    let overrides = filter_overrides(&root)?;
-    Ok(Opened { root, overrides })
+    let (filters, overrides) = filter_overrides(&root)?;
+    // Looking inside a submodule runs git there, with the submodule's own configuration; so the panel does not.
+    let mut notices = Vec::new();
+    if root.join(".gitmodules").is_file() {
+        notices.push("Changes inside submodules are not checked: only whether a submodule's commit changed is shown.".to_string());
+    }
+    Ok(Opened { root, filters, overrides, notices })
+}
+
+/// The notice for filters that were not run, naming only those that govern one of `paths`: a filter nothing
+/// here uses (git-lfs set up globally, say) changes nothing about what is shown, so it is not mentioned. Which
+/// filter governs a path is read from the attributes (`git check-attr`), which runs nothing.
+fn filter_notice(opened: &Opened, paths: &[&str]) -> Result<Option<String>, GitError> {
+    if opened.filters.is_empty() || paths.is_empty() {
+        return Ok(None);
+    }
+    let mut used: Vec<String> = Vec::new();
+    for chunk in paths.chunks(100) {
+        let mut args = vec!["check-attr", "-z", "filter", "--"];
+        args.extend(chunk.iter().copied());
+        let out = run(&opened.root, &args, 4 * 1024 * 1024)?;
+        if out.code != Some(0) {
+            return Err(failure(&out, &opened.root));
+        }
+        // the output is NUL-separated triples: path, attribute, value
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let fields: Vec<&str> = text.split('\0').collect();
+        for triple in fields.chunks(3) {
+            if let [_, _, value] = triple {
+                if opened.filters.iter().any(|f| f == value) && !used.iter().any(|u| u == value) {
+                    used.push((*value).to_string());
+                }
+            }
+        }
+    }
+    if used.is_empty() {
+        return Ok(None);
+    }
+    let listed = used.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", ");
+    let (kind, them) = if used.len() == 1 { ("filter", "it") } else { ("filters", "they") };
+    Ok(Some(format!(
+        "Not run, for safety: this repository's {kind} {listed}. Files {them} govern may be listed as modified when git itself would call them unchanged."
+    )))
 }
 
 fn parse_branch_header(line: &str, branch: &mut GitBranch) {
@@ -428,20 +484,25 @@ fn parse_status(raw: &[u8]) -> GitStatus {
             files.push(file);
         }
     }
-    GitStatus { branch, truncated: files.len() < total, files, total }
+    GitStatus { branch, truncated: files.len() < total, files, total, notices: Vec::new() }
 }
 
 /// The changed, staged, unmerged and untracked files of the repository containing `repo`, with its branch.
 pub fn status(repo: &Path) -> Result<GitStatus, GitError> {
     let opened = open(repo)?;
-    let out = run_with(&opened.root, &opened.overrides, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], MAX_STATUS_BYTES)?;
+    let args = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--ignore-submodules=dirty"];
+    let out = run_with(&opened.root, &opened.overrides, &args, MAX_STATUS_BYTES)?;
     if out.capped {
         return Err(GitError::TooLarge);
     }
     if out.code != Some(0) {
         return Err(failure(&out, repo));
     }
-    Ok(parse_status(&out.stdout))
+    let mut status = parse_status(&out.stdout);
+    let paths: Vec<&str> = status.files.iter().map(|f| f.path.as_str()).collect();
+    let filter_notice = filter_notice(&opened, &paths)?;
+    status.notices = filter_notice.into_iter().chain(opened.notices.iter().cloned()).collect();
+    Ok(status)
 }
 
 /// A path the diff commands will hand to git: relative, inside the repository, a file name.
@@ -490,23 +551,24 @@ fn is_binary(text: &str) -> bool {
 /// outside the repository, ignored, or tracked.
 pub fn diff(repo: &Path, path: &str, area: DiffArea) -> Result<GitDiff, GitError> {
     check_path(path)?;
-    let Opened { root, overrides } = open(repo)?;
+    let opened = open(repo)?;
+    let (root, overrides) = (&opened.root, &opened.overrides);
     let common = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"];
     let out = match area {
         DiffArea::Staged => {
-            let mut args = vec!["diff", "--cached"];
+            let mut args = vec!["diff", "--cached", "--ignore-submodules=dirty"];
             args.extend(common);
             args.extend(["--", path]);
-            run_with(&root, &overrides, &args, MAX_DIFF_BYTES)?
+            run_with(root, overrides, &args, MAX_DIFF_BYTES)?
         }
         DiffArea::Unstaged => {
-            let mut args = vec!["diff"];
+            let mut args = vec!["diff", "--ignore-submodules=dirty"];
             args.extend(common);
             args.extend(["--", path]);
-            run_with(&root, &overrides, &args, MAX_DIFF_BYTES)?
+            run_with(root, overrides, &args, MAX_DIFF_BYTES)?
         }
         DiffArea::Untracked => {
-            let listed = run(&root, &["ls-files", "--others", "--exclude-standard", "-z", "--", path], 64 * 1024)?;
+            let listed = run(root, &["ls-files", "--others", "--exclude-standard", "-z", "--", path], 64 * 1024)?;
             if listed.code != Some(0) {
                 return Err(failure(&listed, repo));
             }
@@ -519,7 +581,7 @@ pub fn diff(repo: &Path, path: &str, area: DiffArea) -> Result<GitDiff, GitError
             let mut args = vec!["diff", "--no-index"];
             args.extend(common);
             args.extend(["--", null, path]);
-            run_with(&root, &overrides, &args, MAX_DIFF_BYTES)?
+            run_with(root, overrides, &args, MAX_DIFF_BYTES)?
         }
     };
     // `git diff --no-index` exits with 1 when the files differ, which is the normal case there.
@@ -529,7 +591,8 @@ pub fn diff(repo: &Path, path: &str, area: DiffArea) -> Result<GitDiff, GitError
     }
     let (text, cut) = cut_text(&out.stdout, MAX_DIFF_BYTES);
     let binary = !out.capped && is_binary(&text);
-    Ok(GitDiff { text, truncated: out.capped || cut, binary })
+    let notices = filter_notice(&opened, &[path])?.into_iter().chain(opened.notices.iter().cloned()).collect();
+    Ok(GitDiff { text, truncated: out.capped || cut, binary, notices })
 }
 
 // ---- the commands the webview calls ------------------------------------------------------------------

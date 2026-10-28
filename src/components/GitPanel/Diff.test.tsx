@@ -6,7 +6,7 @@ import type { GitDiff } from "./gitClient";
 
 afterEach(() => cleanup());
 
-const diff = (text: string, over: Partial<GitDiff> = {}): GitDiff => ({ text, truncated: false, binary: false, ...over });
+const diff = (text: string, over: Partial<GitDiff> = {}): GitDiff => ({ text, truncated: false, binary: false, notices: [], ...over });
 
 const sample = [
   "diff --git a/src/a.ts b/src/a.ts",
@@ -74,6 +74,14 @@ describe("Diff", () => {
     );
     expect(getByText("Binary file: no text to show")).toBeTruthy();
     expect(container.querySelectorAll(".git-diff-line")).toHaveLength(0);
+  });
+
+  it("shows the notices that came with a diff, in the diff's own region, and none when there are none", () => {
+    const told = diff(sample, { notices: ["Not run, for safety: this repository's filter \"kw\"."] });
+    const { getByRole, queryByRole, rerender } = render(<Diff path="src/a.ts" diff={told} loading={false} error={null} />);
+    expect(getByRole("region", { name: "Diff of src/a.ts" }).querySelector(".git-notices")?.textContent).toContain("filter \"kw\"");
+    rerender(<Diff path="src/a.ts" diff={diff(sample)} loading={false} error={null} />);
+    expect(queryByRole("list", { name: "Notices" })).toBeNull();
   });
 
   it("says when there is nothing to show, rather than showing a blank pane", () => {

@@ -319,6 +319,65 @@ fn staging_in_a_submodule_is_reported() {
     watchers.stop_all();
 }
 
+// A page that reloads while one of its watchers is still being set up has lost the channel and the id that
+// watcher would report to. It must not be left running, and it must not keep a place in the cap.
+#[test]
+fn a_watcher_still_starting_when_its_page_goes_away_is_ended() {
+    let repo = Repo::new("starting");
+    let watchers = Arc::new(Watchers::new());
+    let (count, notify) = counter();
+    let during = Arc::clone(&watchers);
+    let outcome = watchers.watch_pausing("page", &repo.dir, notify, &move || during.stop_owned_by("page"));
+    assert!(outcome.is_err(), "a watcher for a page that went away was kept: {outcome:?}");
+    assert_eq!(watchers.count(), 0);
+    repo.write("a.txt", "changed\n");
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(count.load(Ordering::SeqCst), 0, "a watcher that should have been ended spoke");
+
+    // and the place it held was given back: the cap can still be filled
+    for _ in 0..MAX_WATCHERS {
+        watchers.watch("page", &repo.dir, counter().1).expect("a freed place can be used");
+    }
+    assert_eq!(watchers.count(), MAX_WATCHERS);
+    watchers.stop_all();
+}
+
+// The window closing ends every watcher, including one that is still starting.
+#[test]
+fn a_watcher_still_starting_when_the_window_closes_is_ended() {
+    let repo = Repo::new("starting-all");
+    let watchers = Arc::new(Watchers::new());
+    let during = Arc::clone(&watchers);
+    let outcome = watchers.watch_pausing("page", &repo.dir, counter().1, &move || during.stop_all());
+    assert!(outcome.is_err(), "a watcher was kept after every watcher was ended: {outcome:?}");
+    assert_eq!(watchers.count(), 0);
+}
+
+#[test]
+fn a_watcher_for_another_page_is_kept_when_one_page_goes_away_during_its_setup() {
+    let repo = Repo::new("starting-other");
+    let watchers = Arc::new(Watchers::new());
+    let during = Arc::clone(&watchers);
+    let outcome = watchers.watch_pausing("page-2", &repo.dir, counter().1, &move || during.stop_owned_by("page-1"));
+    assert!(outcome.is_ok(), "{outcome:?}");
+    assert_eq!(watchers.count(), 1);
+    watchers.stop_all();
+}
+
+// `packed-refs` is where refs end up after `git pack-refs` or a clone; a change there alone (no loose ref moves)
+// changes what the branch points to.
+#[test]
+fn a_change_to_packed_refs_alone_is_reported() {
+    let repo = Repo::new("packed");
+    let watchers = Watchers::new();
+    let (count, notify) = counter();
+    watchers.watch("page", &repo.dir, notify).expect("watch");
+    settle(&count);
+    std::fs::write(repo.dir.join(".git").join("packed-refs"), "# pack-refs with: peeled fully-peeled sorted \n").unwrap();
+    wait_until("a message for packed-refs", WAIT, || count.load(Ordering::SeqCst) >= 1);
+    watchers.stop_all();
+}
+
 // Setting up a watcher on a big tree can take a while; the registry's lock must not be held meanwhile, or
 // everything that touches the registry (ending a page's watchers, on the thread that draws the window) waits.
 #[test]

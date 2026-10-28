@@ -35,6 +35,8 @@ export interface GitStatus {
   truncated: boolean;
   /** How many files git reported in all. */
   total: number;
+  /** How this list was made, where that changes what it shows: filters that were not run, submodules not looked into. */
+  notices: string[];
 }
 
 export type DiffArea = "staged" | "unstaged" | "untracked";
@@ -45,6 +47,8 @@ export interface GitDiff {
   truncated: boolean;
   /** Git reported the file as binary and printed no lines. */
   binary: boolean;
+  /** As on `GitStatus`: how this diff was made, where that changes what it shows. */
+  notices: string[];
 }
 
 export interface GitClient {

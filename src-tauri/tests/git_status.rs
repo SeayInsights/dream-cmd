@@ -116,6 +116,7 @@ fn a_clean_repository_has_a_branch_and_no_files() {
     assert_eq!((s.branch.ahead, s.branch.behind), (None, None), "no upstream means no count, not zero");
     assert!(s.files.is_empty());
     assert!(!s.truncated);
+    assert!(s.notices.is_empty(), "a plain repository has nothing to be told: {:?}", s.notices);
 }
 
 #[test]
@@ -376,6 +377,97 @@ fn a_filter_marked_required_does_not_make_status_fail_or_run() {
     std::fs::remove_file(&marker).ok();
     assert!(!ran);
     assert!(s.files.iter().any(|f| f.path == "a.txt" && f.worktree.as_deref() == Some("M")), "{:?}", s.files);
+}
+
+// Switching a filter off has a cost: a file that a content-changing filter (git-lfs, keyword expansion) governs
+// is compared raw, so git would call it unchanged and the panel does not. The response has to say so.
+#[test]
+fn a_filter_that_changes_content_is_not_run_and_the_response_says_so() {
+    let repo = Repo::new("filter-kw");
+    repo.write(".gitattributes", "*.txt filter=kw\n");
+    repo.git(&["config", "filter.kw.clean", "sed 's/@ID:[a-z]*@/@ID@/'"]);
+    // The working copy holds the expanded keyword; the clean filter turns it back into "@ID@" for the index.
+    repo.write("a.txt", "title @ID:abc@\n");
+    repo.commit_all("first");
+    // Same content, newer timestamp, same size: git has to hash the file, through its filter, to be sure.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    repo.write("a.txt", "title @ID:abc@\n");
+
+    // The panel first (it writes nothing), then the control: plain git refreshes the index as it goes.
+    let s = status(&repo.dir).unwrap();
+    let d = diff(&repo.dir, "a.txt", DiffArea::Unstaged).unwrap();
+    let plain = Command::new("git").current_dir(&repo.dir).args(["status", "--porcelain"]).output().unwrap();
+    assert!(plain.stdout.is_empty(), "the control: git, running the filter, must see no change: {}", String::from_utf8_lossy(&plain.stdout));
+
+    assert!(s.files.iter().any(|f| f.path == "a.txt" && f.worktree.as_deref() == Some("M")), "{:?}", s.files);
+    let told = s.notices.join(" | ");
+    assert!(told.contains("kw"), "the notice must name the filter: {told}");
+    assert!(told.contains("may be listed as modified"), "{told}");
+    assert!(d.notices.join(" | ").contains("kw"), "the diff says it too: {:?}", d.notices);
+}
+
+// A filter nothing here uses (git-lfs set up globally, for one) changes nothing about what is shown, so no
+// notice is made of it.
+#[test]
+fn a_filter_that_governs_no_listed_file_is_not_mentioned() {
+    let repo = Repo::with_one_commit("filter-unused");
+    repo.git(&["config", "filter.unused.clean", "cat"]);
+    repo.write("a.txt", "one\nTWO\nthree\n");
+    let s = status(&repo.dir).unwrap();
+    assert!(s.files.iter().any(|f| f.path == "a.txt"));
+    assert!(s.notices.is_empty(), "{:?}", s.notices);
+}
+
+#[test]
+fn the_untracked_diff_does_not_run_a_filter_program_either() {
+    let repo = Repo::with_one_commit("untracked-filter");
+    let marker = marker_in("untracked-filter");
+    std::fs::remove_file(&marker).ok();
+    repo.write(".gitattributes", "*.dat filter=spy\n");
+    repo.commit_all("attributes");
+    repo.git(&["config", "filter.spy.clean", &format!("touch '{}'; cat", slash(&marker))]);
+    repo.write("x.dat", "hello\n");
+    let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    // the control: plain `git diff --no-index` runs the clean filter on the file
+    let _ = Command::new("git").current_dir(&repo.dir).args(["diff", "--no-index", "--", null, "x.dat"]).output().unwrap();
+    assert!(marker.exists(), "the control: plain `git diff --no-index` must run the configured filter");
+    std::fs::remove_file(&marker).unwrap();
+
+    let d = diff(&repo.dir, "x.dat", DiffArea::Untracked).unwrap();
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran, "the untracked diff ran a filter program named in the repository's configuration");
+    assert!(d.text.contains("+hello"), "{}", d.text);
+}
+
+// A submodule has a configuration of its own, which git reads when it looks inside the submodule for changes.
+// The panel does not look inside submodules, says so, and so does not run what they name.
+#[test]
+fn a_filter_named_only_in_a_submodules_own_configuration_is_not_run() {
+    let origin = Repo::with_one_commit("subfilter-origin");
+    let sup = Repo::with_one_commit("subfilter-super");
+    // no line-ending conversion, so the submodule's files have exactly the sizes the test assumes
+    git_in(&sup.dir, &["-c", "core.autocrlf=false", "-c", "protocol.file.allow=always", "submodule", "add", "-q", &slash(&origin.dir), "sub"]);
+    git_in(&sup.dir, &["commit", "-q", "-m", "add the submodule"]);
+    let sub = sup.dir.join("sub");
+    let marker = marker_in("subfilter");
+    std::fs::remove_file(&marker).ok();
+    git_in(&sub, &["config", "filter.spy.clean", &format!("touch '{}'; cat", slash(&marker))]);
+    std::fs::write(sub.join(".gitattributes"), "*.txt filter=spy\n").unwrap();
+    std::fs::write(sub.join("a.txt"), "one\nTWO\nthree\n").unwrap(); // dirty, and the same size, so git has to hash it
+
+    // the control: plain git, looking inside the submodule, runs its filter
+    let _ = Command::new("git").current_dir(&sup.dir).args(["status", "--porcelain"]).output().unwrap();
+    assert!(marker.exists(), "the control: plain `git status` must run the submodule's filter");
+    std::fs::remove_file(&marker).unwrap();
+
+    let s = status(&sup.dir).unwrap();
+    let diffed = diff(&sup.dir, "sub", DiffArea::Unstaged);
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran, "a filter named in a submodule's own configuration ran");
+    assert!(diffed.is_ok(), "{diffed:?}");
+    assert!(s.notices.iter().any(|n| n.contains("submodule")), "the response must say submodules are not looked into: {:?}", s.notices);
 }
 
 // On Unix a backslash is an ordinary character in a file name; only Windows treats it as a separator, and git
