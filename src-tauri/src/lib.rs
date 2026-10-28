@@ -1,12 +1,29 @@
 pub mod commands;
+pub mod pty;
 
 use commands::intelligence::{get_capabilities, get_contract_atlas, get_evidence, get_freshness};
 use commands::projects::{get_approvals, get_projects, get_work_orders};
 use commands::status::{get_adapters, get_status};
+use pty::commands::{pty_ack, pty_kill, pty_resize, pty_spawn, pty_write, PtyState};
+use pty::session::PtyManager;
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(PtyState(PtyManager::new()))
+        .on_window_event(|window, event| {
+            // Closing the window ends every terminal; nothing is left running behind it.
+            if let tauri::WindowEvent::Destroyed = event {
+                window.state::<PtyState>().0.kill_all();
+            }
+        })
+        .on_page_load(|webview, payload| {
+            // A page that starts loading has dropped its terminals' channels and ids; end what it opened.
+            if let tauri::webview::PageLoadEvent::Started = payload.event() {
+                webview.state::<PtyState>().0.kill_owned_by(webview.label());
+            }
+        })
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -29,6 +46,11 @@ pub fn run() {
             get_freshness,
             get_evidence,
             get_contract_atlas,
+            pty_spawn,
+            pty_write,
+            pty_resize,
+            pty_ack,
+            pty_kill,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

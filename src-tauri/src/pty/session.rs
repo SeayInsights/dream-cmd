@@ -1,0 +1,471 @@
+//! The Rust-owned PTY session manager (ADR 0006).
+//!
+//! It knows nothing about Tauri or the webview: commands go in as method calls and events come out
+//! through a sink, with plain types, so the same code can later sit behind a separate process (ADR 0005)
+//! and so tests can drive it directly against the real operating system PTY (ConPTY on Windows).
+//!
+//! What it guarantees:
+//! - Output reaches the sink in order and is never decoded, so the terminal sees exactly the bytes the
+//!   program wrote.
+//! - The exit event is the last event a session emits, and it is emitted exactly once, even when a kill
+//!   races the program ending on its own.
+//! - The reader stops while the receiver is `HIGH_WATER_BYTES` behind and resumes as it acknowledges,
+//!   so a program that floods output cannot grow memory without limit.
+//! - At most `MAX_SESSIONS` sessions exist at once.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
+
+/// Most terminals open at once. Each is a process and a thread pair, and ADR 0002 keeps memory small.
+pub const MAX_SESSIONS: usize = 16;
+/// Bytes read from the program in one go, and so the largest output event.
+pub const READ_CHUNK_BYTES: usize = 16 * 1024;
+/// Output sent but not yet acknowledged at which the reader pauses.
+pub const HIGH_WATER_BYTES: usize = 1024 * 1024;
+const MAX_ROWS: u16 = 1000;
+const MAX_COLS: u16 = 1000;
+/// How long a session that has ended waits for the rest of its output to be read before it gives up.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long a killed session may take to end before it is released anyway.
+const KILL_GRACE: Duration = Duration::from_secs(3);
+
+/// A Windows Job Object that holds a session's whole process tree, so ending the session ends everything
+/// the shell started, and so nothing is left behind if the app itself dies (the job's handle closes with
+/// it). TerminateProcess on the shell alone, which is all a plain kill does, leaves its children running.
+#[cfg(windows)]
+mod job {
+    use std::mem::{size_of, zeroed};
+    use std::os::windows::io::RawHandle;
+    use std::ptr::null;
+
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    pub struct Job(HANDLE);
+
+    // A job handle is only ever used through the thread-safe Win32 calls below.
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+
+    impl Job {
+        /// A job that kills its processes when closed, with the given process in it. None if Windows refuses,
+        /// in which case the session still works and only loses the tree-kill.
+        pub fn holding(process: RawHandle) -> Option<Job> {
+            unsafe {
+                let handle = CreateJobObjectW(null(), null());
+                if handle.is_null() {
+                    return None;
+                }
+                let job = Job(handle);
+                if !job.set_kill_on_close(true) || AssignProcessToJobObject(handle, process as HANDLE) == 0 {
+                    return None;
+                }
+                Some(job)
+            }
+        }
+
+        fn set_kill_on_close(&self, on: bool) -> bool {
+            unsafe {
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = zeroed();
+                if on {
+                    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                }
+                SetInformationJobObject(
+                    self.0,
+                    JobObjectExtendedLimitInformation,
+                    &info as *const _ as *const core::ffi::c_void,
+                    size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                ) != 0
+            }
+        }
+
+        /// Ends every process in the job.
+        pub fn terminate(&self) {
+            unsafe {
+                TerminateJobObject(self.0, 1);
+            }
+        }
+
+        /// Lets the processes outlive the job: used when the shell ended on its own, so a program the user
+        /// left running on purpose is not killed behind their back.
+        pub fn disarm(&self) {
+            self.set_kill_on_close(false);
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+/// What a session reports: bytes the program wrote, then, last, that it ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PtyEvent {
+    Output(Vec<u8>),
+    Exit { code: Option<i32> },
+}
+
+pub type Sink = Arc<dyn Fn(PtyEvent) + Send + Sync + 'static>;
+
+/// What to run. The webview never supplies one of these: the Tauri commands build it for the default shell.
+#[derive(Debug, Clone)]
+pub struct SpawnSpec {
+    pub program: String,
+    pub args: Vec<String>,
+    pub cwd: Option<PathBuf>,
+    pub rows: u16,
+    pub cols: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PtyError {
+    UnknownSession(u32),
+    TooManySessions(usize),
+    InvalidSize { rows: u16, cols: u16 },
+    Spawn(String),
+    Io(String),
+}
+
+impl fmt::Display for PtyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PtyError::UnknownSession(id) => write!(f, "no such session: {id}"),
+            PtyError::TooManySessions(max) => write!(f, "too many terminals open ({max})"),
+            PtyError::InvalidSize { rows, cols } => write!(f, "invalid terminal size {rows} rows by {cols} columns"),
+            PtyError::Spawn(why) => write!(f, "could not start the terminal: {why}"),
+            PtyError::Io(why) => write!(f, "terminal error: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for PtyError {}
+
+/// Tracks output sent and not yet acknowledged, and lets the reader wait while too much is outstanding.
+struct Flow {
+    state: Mutex<FlowState>,
+    changed: Condvar,
+}
+
+struct FlowState {
+    unacked: usize,
+    closed: bool,
+}
+
+impl Flow {
+    fn new() -> Self {
+        Self { state: Mutex::new(FlowState { unacked: 0, closed: false }), changed: Condvar::new() }
+    }
+
+    /// Blocks while too much is unacknowledged. Returns false if the session was closed meanwhile.
+    fn wait_for_room(&self) -> bool {
+        let mut state = self.state.lock().unwrap();
+        while state.unacked >= HIGH_WATER_BYTES && !state.closed {
+            state = self.changed.wait(state).unwrap();
+        }
+        !state.closed
+    }
+
+    fn sent(&self, bytes: usize) {
+        let mut state = self.state.lock().unwrap();
+        state.unacked = state.unacked.saturating_add(bytes);
+    }
+
+    fn ack(&self, bytes: usize) {
+        let mut state = self.state.lock().unwrap();
+        state.unacked = state.unacked.saturating_sub(bytes);
+        self.changed.notify_all();
+    }
+
+    fn close(&self) {
+        self.state.lock().unwrap().closed = true;
+        self.changed.notify_all();
+    }
+}
+
+struct Session {
+    /// Who opened it (the label of the webview that did), so a page that goes away takes its terminals with it.
+    owner: String,
+    sink: Sink,
+    exit_sent: AtomicBool,
+    kill_requested: AtomicBool,
+    #[cfg(windows)]
+    job: Option<job::Job>,
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
+    writer: Mutex<Option<Box<dyn Write + Send>>>,
+    killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+    flow: Arc<Flow>,
+}
+
+impl Session {
+    /// Drops the master and the writer, which closes the pseudo-console and so ends the reader's read.
+    fn close_terminal(&self) {
+        self.writer.lock().unwrap().take();
+        self.master.lock().unwrap().take();
+    }
+
+    /// Reports that the program ended, once, whoever gets here first (the waiter or a kill's watchdog).
+    fn emit_exit(&self, code: Option<i32>) {
+        if !self.exit_sent.swap(true, Ordering::SeqCst) {
+            (self.sink)(PtyEvent::Exit { code });
+        }
+    }
+}
+
+type Sessions = Arc<Mutex<HashMap<u32, Arc<Session>>>>;
+
+pub struct PtyManager {
+    sessions: Sessions,
+    next_id: Mutex<u32>,
+}
+
+impl Default for PtyManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn check_size(rows: u16, cols: u16) -> Result<(), PtyError> {
+    if rows == 0 || cols == 0 || rows > MAX_ROWS || cols > MAX_COLS {
+        return Err(PtyError::InvalidSize { rows, cols });
+    }
+    Ok(())
+}
+
+impl PtyManager {
+    pub fn new() -> Self {
+        Self { sessions: Arc::new(Mutex::new(HashMap::new())), next_id: Mutex::new(1) }
+    }
+
+    pub fn count(&self) -> usize {
+        self.sessions.lock().unwrap().len()
+    }
+
+    fn session(&self, id: u32) -> Result<Arc<Session>, PtyError> {
+        self.sessions.lock().unwrap().get(&id).cloned().ok_or(PtyError::UnknownSession(id))
+    }
+
+    /// Starts a program in a new PTY and returns the session id. Nothing is left behind on failure.
+    pub fn spawn(&self, spec: SpawnSpec, sink: Sink) -> Result<u32, PtyError> {
+        self.spawn_owned("", spec, sink)
+    }
+
+    /// Like `spawn`, for a session that belongs to `owner`: `kill_owned_by` ends it.
+    pub fn spawn_owned(&self, owner: &str, spec: SpawnSpec, sink: Sink) -> Result<u32, PtyError> {
+        check_size(spec.rows, spec.cols)?;
+        if let Some(dir) = &spec.cwd {
+            if !dir.is_dir() {
+                let why = if dir.exists() { "is not a directory" } else { "does not exist" };
+                return Err(PtyError::Spawn(format!("the working directory {why}: {}", dir.display())));
+            }
+        }
+
+        // The map is locked from the cap check to the insert, so two spawns cannot both take the last slot.
+        let mut sessions = self.sessions.lock().unwrap();
+        if sessions.len() >= MAX_SESSIONS {
+            return Err(PtyError::TooManySessions(MAX_SESSIONS));
+        }
+
+        let pair = native_pty_system()
+            .openpty(PtySize { rows: spec.rows, cols: spec.cols, pixel_width: 0, pixel_height: 0 })
+            .map_err(|e| PtyError::Spawn(e.to_string()))?;
+        let mut command = CommandBuilder::new(&spec.program);
+        command.args(&spec.args);
+        if let Some(dir) = &spec.cwd {
+            command.cwd(dir);
+        }
+        #[cfg(not(windows))]
+        {
+            command.env("TERM", "xterm-256color");
+            command.env("COLORTERM", "truecolor");
+        }
+        let mut child = pair.slave.spawn_command(command).map_err(|e| PtyError::Spawn(e.to_string()))?;
+        // The program holds the slave side now; keeping ours would stop the reader from ever seeing the end.
+        drop(pair.slave);
+        let reader = pair.master.try_clone_reader().map_err(|e| PtyError::Spawn(e.to_string()))?;
+        let writer = pair.master.take_writer().map_err(|e| PtyError::Spawn(e.to_string()))?;
+
+        let flow = Arc::new(Flow::new());
+        let session = Arc::new(Session {
+            owner: owner.to_string(),
+            sink: Arc::clone(&sink),
+            exit_sent: AtomicBool::new(false),
+            kill_requested: AtomicBool::new(false),
+            #[cfg(windows)]
+            job: child.as_raw_handle().and_then(job::Job::holding),
+            master: Mutex::new(Some(pair.master)),
+            writer: Mutex::new(Some(writer)),
+            killer: Mutex::new(child.clone_killer()),
+            flow: Arc::clone(&flow),
+        });
+
+        let id = {
+            let mut next = self.next_id.lock().unwrap();
+            let id = *next;
+            *next += 1;
+            id
+        };
+        sessions.insert(id, Arc::clone(&session));
+        drop(sessions);
+
+        let (drained_tx, drained_rx) = mpsc::channel::<()>();
+        spawn_reader(id, reader, Arc::clone(&flow), Arc::clone(&sink), drained_tx);
+
+        let registry = Arc::clone(&self.sessions);
+        std::thread::Builder::new()
+            .name(format!("pty-waiter-{id}"))
+            .spawn(move || {
+                // A program ended by a signal has no exit code: portable-pty fills one in (1), which would be
+                // shown as if the program had chosen it.
+                let code = child.wait().ok().and_then(|status| match status.signal() {
+                    Some(_) => None,
+                    None => Some(status.exit_code() as i32),
+                });
+                #[cfg(windows)]
+                if !session.kill_requested.load(Ordering::SeqCst) {
+                    if let Some(job) = &session.job {
+                        job.disarm();
+                    }
+                }
+                // Out of the registry first, so a caller that sees the exit also sees the slot free.
+                registry.lock().unwrap().remove(&id);
+                session.close_terminal();
+                // Give the reader the chance to deliver what the program wrote last, then end it either way.
+                if drained_rx.recv_timeout(DRAIN_TIMEOUT).is_err() {
+                    session.flow.close();
+                }
+                session.emit_exit(code);
+            })
+            .map_err(|e| PtyError::Spawn(e.to_string()))?;
+
+        Ok(id)
+    }
+
+    pub fn write(&self, id: u32, data: &[u8]) -> Result<(), PtyError> {
+        let session = self.session(id)?;
+        let mut writer = session.writer.lock().unwrap();
+        let writer = writer.as_mut().ok_or(PtyError::UnknownSession(id))?;
+        writer.write_all(data).and_then(|_| writer.flush()).map_err(|e| PtyError::Io(e.to_string()))
+    }
+
+    pub fn resize(&self, id: u32, rows: u16, cols: u16) -> Result<(), PtyError> {
+        let session = self.session(id)?;
+        check_size(rows, cols)?;
+        let master = session.master.lock().unwrap();
+        let master = master.as_ref().ok_or(PtyError::UnknownSession(id))?;
+        master.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| PtyError::Io(e.to_string()))
+    }
+
+    /// The receiver has taken `bytes` more of the output. Over-acknowledging is harmless: it cannot go below zero.
+    pub fn ack(&self, id: u32, bytes: usize) -> Result<(), PtyError> {
+        self.session(id)?.flow.ack(bytes);
+        Ok(())
+    }
+
+    /// Ends the program. The session is removed, and its exit reported, when the program has gone.
+    ///
+    /// This is best effort and does not report whether the kill call itself worked, because it cannot
+    /// be trusted to: portable-pty 0.9.0 on Windows has the success test inverted and returns an error
+    /// (a stale OS error) when TerminateProcess succeeds. The pseudo-console is closed as well, which
+    /// ends the program's attached processes, and a watchdog releases the session and reports its exit
+    /// if the program is still there after KILL_GRACE, so a kill can never leave a session behind. On
+    /// Windows the whole process tree is ended through the session's job object; if the shell ended on its
+    /// own instead, what it started is left running.
+    pub fn kill(&self, id: u32) -> Result<(), PtyError> {
+        let session = self.session(id)?;
+        // A paused reader must not wait for an acknowledgement that will never come.
+        session.flow.close();
+        session.kill_requested.store(true, Ordering::SeqCst);
+        #[cfg(windows)]
+        if let Some(job) = &session.job {
+            job.terminate();
+        }
+        let _ = session.killer.lock().unwrap().kill();
+        session.close_terminal();
+
+        let registry = Arc::clone(&self.sessions);
+        let _ = std::thread::Builder::new().name(format!("pty-watchdog-{id}")).spawn(move || {
+            std::thread::sleep(KILL_GRACE);
+            let still_there = registry.lock().unwrap().remove(&id).is_some();
+            if still_there {
+                session.emit_exit(None);
+            }
+        });
+        Ok(())
+    }
+
+    /// Ends every session `owner` opened. A page that reloads has lost its channels and its session ids, so
+    /// what it opened could never be written to, acknowledged or closed again.
+    pub fn kill_owned_by(&self, owner: &str) {
+        let ids: Vec<u32> =
+            self.sessions.lock().unwrap().iter().filter(|(_, s)| s.owner == owner).map(|(id, _)| *id).collect();
+        for id in ids {
+            let _ = self.kill(id);
+        }
+    }
+
+    pub fn kill_all(&self) {
+        let ids: Vec<u32> = self.sessions.lock().unwrap().keys().copied().collect();
+        for id in ids {
+            let _ = self.kill(id);
+        }
+    }
+}
+
+fn spawn_reader(id: u32, mut reader: Box<dyn Read + Send>, flow: Arc<Flow>, sink: Sink, drained: mpsc::Sender<()>) {
+    let _ = std::thread::Builder::new().name(format!("pty-reader-{id}")).spawn(move || {
+        let mut buffer = vec![0u8; READ_CHUNK_BYTES];
+        loop {
+            if !flow.wait_for_room() {
+                break;
+            }
+            match reader.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => {
+                    flow.sent(n);
+                    sink(PtyEvent::Output(buffer[..n].to_vec()));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
+        let _ = drained.send(());
+    });
+}
+
+/// The user's shell, as a program name or path. Not configurable from the webview.
+pub fn default_shell() -> String {
+    #[cfg(windows)]
+    {
+        // PowerShell 7 if it is installed, else the PowerShell every supported Windows has.
+        let found = std::env::var_os("PATH").and_then(|paths| {
+            std::env::split_paths(&paths).map(|dir| dir.join("pwsh.exe")).find(|candidate| candidate.is_file())
+        });
+        found.map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "powershell.exe".to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        match std::env::var("SHELL") {
+            Ok(shell) if shell.starts_with('/') && std::path::Path::new(&shell).is_file() => shell,
+            _ => "/bin/sh".to_string(),
+        }
+    }
+}
+
+pub fn default_shell_spec(cwd: Option<PathBuf>, rows: u16, cols: u16) -> SpawnSpec {
+    SpawnSpec { program: default_shell(), args: Vec::new(), cwd, rows, cols }
+}

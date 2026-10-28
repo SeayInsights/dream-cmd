@@ -3,6 +3,9 @@ import capabilitiesRaw from "../src-tauri/capabilities/default.json?raw";
 import clientRaw from "./api/TauriDreamCommandClient.ts?raw";
 import dbRaw from "../src-tauri/src/commands/db.rs?raw";
 import libRaw from "../src-tauri/src/lib.rs?raw";
+import cargoRaw from "../src-tauri/Cargo.toml?raw";
+import ptyCommandsRaw from "../src-tauri/src/pty/commands.rs?raw";
+import tauriPtyRaw from "./components/Terminal/tauriPty.ts?raw";
 import tauriConfRaw from "../src-tauri/tauri.conf.json?raw";
 import viteConfigRaw from "../vite.config.ts?raw";
 
@@ -105,15 +108,59 @@ describe("Tauri hardening", () => {
     expect(Object.keys(capabilities)).not.toContain("remote");
   });
 
-  it("registers exactly the commands the Rust sources declare and the frontend client calls", () => {
-    const declared = Object.values(commandSources)
-      .flatMap((source) => [...source.matchAll(/#\[tauri::command\]\s*pub fn ([a-z_]+)/g)].map((m) => m[1]))
+  it("registers exactly the commands the Rust sources declare and the frontend clients call", () => {
+    const names = (source: string) => [...source.matchAll(/#\[tauri::command\]\s*pub fn ([a-z_]+)/g)].map((m) => m[1]).sort();
+    const dashboard = Object.values(commandSources).flatMap(names).sort();
+    const terminal = names(ptyCommandsRaw);
+    const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
+      .map((m) => m[1].split("::").pop() as string)
       .sort();
-    const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_]+),/g)].map((m) => m[1]).sort();
-    const called = [...clientRaw.matchAll(/this\.call\("([a-z_]+)"\)/g)].map((m) => m[1]).sort();
-    expect(declared.length).toBe(9);
-    expect(registered).toEqual(declared);
-    expect(called).toEqual(declared);
+    const calledDashboard = [...clientRaw.matchAll(/this\.call\("([a-z_]+)"\)/g)].map((m) => m[1]).sort();
+    const calledTerminal = [...tauriPtyRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect(dashboard.length).toBe(9);
+    expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
+    expect(registered).toEqual([...dashboard, ...terminal].sort());
+    expect(calledDashboard).toEqual(dashboard);
+    expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
+  });
+
+  it("lets the webview open a terminal but never choose what runs in it", () => {
+    // The default shell is already a way to run anything as the user, so a script in the webview has that
+    // authority whatever is checked here (commands.rs says so). What this test holds is narrower: there is
+    // no second way in. The webview may only ask for the user's default shell, in a directory, at a size,
+    // and be sent the output; it cannot name a program, arguments or an environment.
+    const signatures = [...ptyCommandsRaw.matchAll(/#\[tauri::command\]\s*pub fn ([a-z_]+)\(([^)]*)\)/g)];
+    expect(signatures).toHaveLength(5);
+    // Names are read by their "name:" shape, because a type such as State<'_, PtyState> has a comma in it.
+    const namesOf = (params: string) => [...params.matchAll(/\b([a-z_]+)\s*:(?!:)/g)].map((m) => m[1]);
+    for (const [, name, params] of signatures) {
+      const paramNames = namesOf(params);
+      expect(paramNames.length, `${name} must have parameters to check`).toBeGreaterThan(0);
+      for (const forbidden of ["program", "command", "cmd", "args", "argv", "shell", "exe", "executable", "env", "environment", "envs", "path"]) {
+        expect(paramNames, `${name} must not accept ${forbidden}`).not.toContain(forbidden);
+      }
+    }
+    const spawn = signatures.find(([, name]) => name === "pty_spawn");
+    // `webview` is filled in by Tauri (it is how a session knows which page opened it), not sent by the page.
+    expect(namesOf(spawn?.[2] ?? "")).toEqual(["state", "webview", "cwd", "rows", "cols", "on_event"]);
+  });
+
+  it("ends a page's terminals when the page reloads, and every terminal when the window closes", () => {
+    // Without this a reload leaves shells running with no way to reach them again.
+    expect(libRaw).toMatch(/\.on_page_load\(/);
+    expect(libRaw).toMatch(/PageLoadEvent::Started/);
+    expect(libRaw).toMatch(/kill_owned_by\(webview\.label\(\)\)/);
+    expect(libRaw).toMatch(/WindowEvent::Destroyed[\s\S]*kill_all\(\)/);
+    expect(ptyCommandsRaw).toMatch(/spawn_owned\(webview\.label\(\)/);
+  });
+
+  it("still uses no shell or process plugin and gives the webview no permission for the terminal", () => {
+    expect(cargoRaw).not.toMatch(/tauri-plugin-shell|tauri-plugin-process|tauri-plugin-pty/);
+    expect(libRaw).not.toMatch(/tauri_plugin_shell|tauri_plugin_process/);
+    expect(capabilities.permissions).toEqual([]);
+    // Output reaches the webview over a channel passed to the command, which needs no event permission.
+    expect(tauriPtyRaw).not.toMatch(/@tauri-apps\/api\/event/);
+    expect(ptyCommandsRaw).toMatch(/Channel<InvokeResponseBody>/);
   });
 
   it("opens the Dream Studio database read-only and nowhere read-write", () => {
