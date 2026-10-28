@@ -359,6 +359,35 @@ fn a_filter_named_with_a_dot_is_not_run_either() {
     assert!(!ran, "a filter whose name contains a dot ran");
 }
 
+// The filters are read from a list that is cut at a size limit. A filter defined after the cut would be missed
+// and would run, so a list that was cut means the repository is not opened.
+#[test]
+fn a_configuration_too_large_to_read_in_full_refuses_the_repository_instead_of_missing_a_filter() {
+    let repo = Repo::with_one_commit("bigconfig");
+    let marker = marker_in("bigconfig");
+    std::fs::remove_file(&marker).ok();
+    repo.write(".gitattributes", "*.txt filter=spy\n");
+    let mut config = std::fs::read_to_string(repo.dir.join(".git").join("config")).unwrap();
+    // a filter whose command alone is over the 1 MiB limit, then the one that matters
+    config.push_str(&format!("[filter \"big\"]\n\tclean = {}\n", "x".repeat(1_200_000)));
+    config.push_str(&format!("[filter \"spy\"]\n\tclean = touch '{}'; cat\n", slash(&marker)));
+    std::fs::write(repo.dir.join(".git").join("config"), config).unwrap();
+    repo.write("a.txt", "one\nTWO\nthree\n");
+
+    // the control: plain git runs the filter that comes after the long one
+    let _ = Command::new("git").current_dir(&repo.dir).args(["status", "--porcelain"]).output().unwrap();
+    assert!(marker.exists(), "the control: plain `git status` must run the filter defined after the long one");
+    std::fs::remove_file(&marker).unwrap();
+
+    let result = status(&repo.dir);
+    let diffed = diff(&repo.dir, "a.txt", DiffArea::Unstaged);
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran, "a filter defined after the size limit ran");
+    assert!(matches!(result, Err(GitError::Failed(_))), "a configuration that could not be read in full must refuse the repository: {result:?}");
+    assert!(matches!(diffed, Err(GitError::Failed(_))), "{diffed:?}");
+}
+
 #[test]
 fn a_long_running_process_filter_is_not_started() {
     let (repo, marker) = repo_with_a_spying_filter("filter-process", "spy", "process");
@@ -466,8 +495,63 @@ fn a_filter_named_only_in_a_submodules_own_configuration_is_not_run() {
     let ran = marker.exists();
     std::fs::remove_file(&marker).ok();
     assert!(!ran, "a filter named in a submodule's own configuration ran");
-    assert!(diffed.is_ok(), "{diffed:?}");
+    let d = diffed.expect("the diff of a submodule path");
     assert!(s.notices.iter().any(|n| n.contains("submodule")), "the response must say submodules are not looked into: {:?}", s.notices);
+    assert!(d.notices.iter().any(|n| n.contains("submodule")), "so must the diff: {:?}", d.notices);
+}
+
+// A repository added with `git add` is recorded as a gitlink with no .gitmodules entry; git looks inside it just
+// as it does a submodule, and the panel does not, so the same notice is due.
+#[test]
+fn a_nested_repository_that_is_not_a_registered_submodule_gets_the_same_notice() {
+    let repo = Repo::with_one_commit("nested");
+    let nested = repo.dir.join("emb");
+    std::fs::create_dir_all(&nested).unwrap();
+    git_in(&nested, &["init", "-q", "-b", "main"]);
+    std::fs::write(nested.join("f.txt"), "one\n").unwrap();
+    git_in(&nested, &["add", "-A"]);
+    git_in(&nested, &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "inner"]);
+    git_in(&repo.dir, &["add", "emb"]);
+    git_in(&repo.dir, &["commit", "-q", "-m", "embedded"]);
+    assert!(!repo.dir.join(".gitmodules").exists(), "the test needs a repository with no .gitmodules");
+    std::fs::write(nested.join("f.txt"), "two\n").unwrap();
+
+    let s = status(&repo.dir).unwrap();
+    assert!(s.notices.iter().any(|n| n.contains("submodule")), "{:?}", s.notices);
+    let d = diff(&repo.dir, "emb", DiffArea::Unstaged).unwrap();
+    assert!(d.notices.iter().any(|n| n.contains("submodule")), "{:?}", d.notices);
+}
+
+// The notice names a filter that governs ANY listed file, however many are listed and wherever in the list it is.
+#[test]
+fn the_filter_notice_looks_at_every_listed_file_not_only_the_first_few() {
+    let repo = Repo::new("notice-many");
+    repo.write(".gitattributes", "*.dat filter=kw\n");
+    repo.git(&["config", "filter.kw.clean", "cat"]);
+    repo.write("a.txt", "x\n");
+    repo.commit_all("first");
+    // 150 files nothing governs, then one that the filter governs and that sorts last: in the second chunk of 100
+    for i in 0..150 {
+        repo.write(&format!("f{i:03}.txt"), "x\n");
+    }
+    repo.write("zz.dat", "y\n");
+    let s = status(&repo.dir).unwrap();
+    assert!(s.files.len() > 100, "the test needs more than one chunk of files: {}", s.files.len());
+    assert!(s.notices.join(" | ").contains("kw"), "{:?}", s.notices);
+}
+
+#[test]
+fn the_filter_notice_is_made_even_when_the_governed_file_is_not_the_first_listed() {
+    let repo = Repo::new("notice-second");
+    repo.write(".gitattributes", "*.dat filter=kw\n");
+    repo.git(&["config", "filter.kw.clean", "cat"]);
+    repo.write("a.txt", "x\n");
+    repo.commit_all("first");
+    repo.write("b.txt", "y\n");
+    repo.write("c.dat", "z\n");
+    let s = status(&repo.dir).unwrap();
+    assert_eq!(s.files.first().map(|f| f.path.as_str()), Some("b.txt"), "{:?}", s.files);
+    assert!(s.notices.join(" | ").contains("kw"), "{:?}", s.notices);
 }
 
 // On Unix a backslash is an ordinary character in a file name; only Windows treats it as a separator, and git

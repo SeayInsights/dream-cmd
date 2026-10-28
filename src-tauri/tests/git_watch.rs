@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dream_command_lib::commands::git::{status, GitError};
-use dream_command_lib::commands::git_watch::{Notify, WatchError, Watchers, MAX_WATCHERS, MIN_GAP};
+use dream_command_lib::commands::git_watch::{Notify, WatchError, WatchStage, Watchers, MAX_WATCHERS, MIN_GAP};
 
 struct Repo {
     dir: PathBuf,
@@ -327,7 +327,11 @@ fn a_watcher_still_starting_when_its_page_goes_away_is_ended() {
     let watchers = Arc::new(Watchers::new());
     let (count, notify) = counter();
     let during = Arc::clone(&watchers);
-    let outcome = watchers.watch_pausing("page", &repo.dir, notify, &move || during.stop_owned_by("page"));
+    let outcome = watchers.watch_pausing("page", &repo.dir, notify, &move |stage| {
+        if stage == WatchStage::SetupDone {
+            during.stop_owned_by("page");
+        }
+    });
     assert!(outcome.is_err(), "a watcher for a page that went away was kept: {outcome:?}");
     assert_eq!(watchers.count(), 0);
     repo.write("a.txt", "changed\n");
@@ -342,13 +346,54 @@ fn a_watcher_still_starting_when_its_page_goes_away_is_ended() {
     watchers.stop_all();
 }
 
+// The page can go away while git is still being asked where the repository is, before any watcher exists. The
+// generation that decides whether the page is still there is read before that, not after it.
+#[test]
+fn a_watcher_whose_page_went_away_while_git_was_being_asked_is_ended() {
+    let repo = Repo::new("starting-early");
+    let watchers = Arc::new(Watchers::new());
+    let during = Arc::clone(&watchers);
+    let outcome = watchers.watch_pausing("page", &repo.dir, counter().1, &move |stage| {
+        if stage == WatchStage::GitDone {
+            during.stop_owned_by("page");
+        }
+    });
+    assert!(outcome.is_err(), "a watcher for a page that went away was kept: {outcome:?}");
+    assert_eq!(watchers.count(), 0);
+}
+
+// A watcher that panics (or is otherwise abandoned) while starting must give its place back through the
+// guard's Drop, not only on the paths that give it back by hand.
+#[test]
+fn a_setup_that_panics_gives_its_place_back() {
+    let repo = Repo::new("slot-panic");
+    let watchers = Watchers::new();
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        watchers.watch_pausing("page", &repo.dir, counter().1, &|stage| {
+            if stage == WatchStage::SetupDone {
+                panic!("the setup failed (this panic is the test)");
+            }
+        })
+    }));
+    assert!(outcome.is_err(), "the closure was meant to panic");
+    assert_eq!(watchers.count(), 0);
+    for _ in 0..MAX_WATCHERS {
+        watchers.watch("page", &repo.dir, counter().1).expect("the place the panicking setup held was given back");
+    }
+    watchers.stop_all();
+}
+
 // The window closing ends every watcher, including one that is still starting.
 #[test]
 fn a_watcher_still_starting_when_the_window_closes_is_ended() {
     let repo = Repo::new("starting-all");
     let watchers = Arc::new(Watchers::new());
     let during = Arc::clone(&watchers);
-    let outcome = watchers.watch_pausing("page", &repo.dir, counter().1, &move || during.stop_all());
+    let outcome = watchers.watch_pausing("page", &repo.dir, counter().1, &move |stage| {
+        if stage == WatchStage::SetupDone {
+            during.stop_all();
+        }
+    });
     assert!(outcome.is_err(), "a watcher was kept after every watcher was ended: {outcome:?}");
     assert_eq!(watchers.count(), 0);
 }
@@ -358,7 +403,11 @@ fn a_watcher_for_another_page_is_kept_when_one_page_goes_away_during_its_setup()
     let repo = Repo::new("starting-other");
     let watchers = Arc::new(Watchers::new());
     let during = Arc::clone(&watchers);
-    let outcome = watchers.watch_pausing("page-2", &repo.dir, counter().1, &move || during.stop_owned_by("page-1"));
+    let outcome = watchers.watch_pausing("page-2", &repo.dir, counter().1, &move |stage| {
+        if stage == WatchStage::SetupDone {
+            during.stop_owned_by("page-1");
+        }
+    });
     assert!(outcome.is_ok(), "{outcome:?}");
     assert_eq!(watchers.count(), 1);
     watchers.stop_all();

@@ -20,7 +20,8 @@
 //!   call it unchanged. Both responses carry a notice that names the filters that were not run;
 //! - status and diff run with `--ignore-submodules=dirty`, because looking inside a submodule starts git there
 //!   with the submodule's own configuration, which this module cannot read in advance. A notice says so when
-//!   the repository has submodules; to see inside one, open the submodule itself.
+//!   the index records any nested repository (a submodule, or a repository added with `git add`); to see inside
+//!   one, open it itself.
 //!
 //! What this does not cover: git's own "dubious ownership" check is the guard for a repository another user
 //! owns, and it is shown as an error; a setting this list does not name (a new kind of program git learns to
@@ -283,6 +284,9 @@ pub fn toplevel(repo: &Path) -> Result<PathBuf, GitError> {
     if out.code != Some(0) {
         return Err(failure(&out, repo));
     }
+    if out.capped {
+        return Err(GitError::Failed("the repository's path is too long to read".into()));
+    }
     let root = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if root.is_empty() {
         return Err(GitError::Failed("this directory has no working tree".into()));
@@ -305,6 +309,9 @@ pub fn git_dirs(root: &Path) -> Result<GitDirs, GitError> {
         if out.code != Some(0) {
             return Ok(None);
         }
+        if out.capped {
+            return Err(GitError::Failed("a path git reported is too long to read".into()));
+        }
         let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
         Ok((!text.is_empty()).then(|| PathBuf::from(text)))
     };
@@ -314,6 +321,20 @@ pub fn git_dirs(root: &Path) -> Result<GitDirs, GitError> {
     // true everywhere except a linked worktree.
     let common_dir = absolute(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?.unwrap_or_else(|| git_dir.clone());
     Ok(GitDirs { git_dir, common_dir })
+}
+
+/// Whether the index records any nested repository (mode 160000). The list is cut at 64 MiB, which is more than a
+/// million entries; a cut list is taken to contain one, because saying so costs a notice and not saying so costs
+/// the truth.
+fn has_gitlinks(root: &Path) -> Result<bool, GitError> {
+    let out = run(root, &["ls-files", "--stage", "-z"], 64 * 1024 * 1024)?;
+    if out.code != Some(0) {
+        return Err(failure(&out, root));
+    }
+    if out.capped {
+        return Ok(true);
+    }
+    Ok(out.stdout.split(|b| *b == 0).any(|record| record.starts_with(b"160000 ")))
 }
 
 /// A repository opened for a command: its working tree root and the filter overrides to run git with.
@@ -334,6 +355,12 @@ fn filter_overrides(root: &Path) -> Result<(Vec<String>, Vec<String>), GitError>
     // exit code 1 means no such setting, which is the normal case
     if out.code != Some(0) && out.code != Some(1) {
         return Err(failure(&out, root));
+    }
+    // A list cut short would leave the filters after the cut active, so the repository is not opened.
+    if out.capped {
+        return Err(GitError::Failed(
+            "the repository's configuration is too large to read safely, so the repository was not opened".into(),
+        ));
     }
     let mut names: Vec<String> = Vec::new();
     for record in String::from_utf8_lossy(&out.stdout).split('\0') {
@@ -360,10 +387,13 @@ fn filter_overrides(root: &Path) -> Result<(Vec<String>, Vec<String>), GitError>
 fn open(repo: &Path) -> Result<Opened, GitError> {
     let root = toplevel(repo)?;
     let (filters, overrides) = filter_overrides(&root)?;
-    // Looking inside a submodule runs git there, with the submodule's own configuration; so the panel does not.
+    // Looking inside a submodule, or any nested repository recorded in the index (a gitlink, which exists with or
+    // without a .gitmodules entry), runs git there with its own configuration; so the panel does not.
     let mut notices = Vec::new();
-    if root.join(".gitmodules").is_file() {
-        notices.push("Changes inside submodules are not checked: only whether a submodule's commit changed is shown.".to_string());
+    if has_gitlinks(&root)? {
+        notices.push(
+            "Changes inside submodules and nested repositories are not checked: only whether the recorded commit changed is shown.".to_string(),
+        );
     }
     Ok(Opened { root, filters, overrides, notices })
 }
@@ -382,6 +412,9 @@ fn filter_notice(opened: &Opened, paths: &[&str]) -> Result<Option<String>, GitE
         let out = run(&opened.root, &args, 4 * 1024 * 1024)?;
         if out.code != Some(0) {
             return Err(failure(&out, &opened.root));
+        }
+        if out.capped {
+            return Err(GitError::Failed("too many paths to check which filters govern them".into()));
         }
         // the output is NUL-separated triples: path, attribute, value
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
