@@ -1,0 +1,466 @@
+//! Git status and diff for a repository the webview names, through the git command line.
+//!
+//! Nothing heavy goes to the webview: the file list is cut at `MAX_FILES` and says how many there were in
+//! all, and a diff is cut at `MAX_DIFF_BYTES` and says so. Everything shown is what git printed; a field git
+//! did not give (no upstream, no commit yet, a detached head) is absent, not filled in.
+//!
+//! Git is run so that reading a repository neither changes it nor runs what it names:
+//! - `--no-optional-locks` stops `git status` from refreshing, and so rewriting, the index (a panel that
+//!   refreshes when files change must not cause file changes of its own);
+//! - `core.fsmonitor` is turned off, and diffs run with `--no-ext-diff` and `--no-textconv`, because a
+//!   repository's own configuration can name a program for each;
+//! - `--literal-pathspecs` and a `--` before every path make a path a file name, never an option or a
+//!   pattern.
+//!
+//! Known limit: a repository's configured clean filters (`filter.<name>.clean` with a matching
+//! `.gitattributes` entry) still run when git compares files, and there is no safe switch that turns them
+//! off. Opening a directory from a source you do not trust can therefore still run a program its
+//! configuration names; git's own "dubious ownership" check is the only guard, and it is shown as an error.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+/// The most changed files returned; the response says how many there were in all.
+pub const MAX_FILES: usize = 5000;
+/// The most diff text returned, in bytes.
+pub const MAX_DIFF_BYTES: usize = 1024 * 1024;
+/// The most `git status` output read; a change list larger than this is refused, not guessed at.
+const MAX_STATUS_BYTES: usize = 32 * 1024 * 1024;
+/// How long one git command may run.
+const GIT_TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_STDERR_BYTES: usize = 64 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitError {
+    NotADirectory(String),
+    NotARepository(String),
+    GitMissing,
+    /// Git ran and failed; the text is what it said, without its "fatal:" prefix.
+    Failed(String),
+    Timeout(u64),
+    TooLarge,
+    /// The path is not one this command will pass to git (it leaves the repository or is not a file here).
+    PathRefused(String),
+}
+
+impl std::fmt::Display for GitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GitError::NotADirectory(p) => write!(f, "not a directory: {p}"),
+            GitError::NotARepository(p) => write!(f, "not a git repository: {p}"),
+            GitError::GitMissing => write!(f, "git is not installed or is not on the PATH"),
+            GitError::Failed(why) => write!(f, "git failed: {why}"),
+            GitError::Timeout(secs) => write!(f, "git did not finish within {secs} seconds"),
+            GitError::TooLarge => write!(f, "the list of changes is too large to read"),
+            GitError::PathRefused(why) => write!(f, "that path is not allowed: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for GitError {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranch {
+    /// The branch name; absent when the head is detached.
+    pub head: Option<String>,
+    pub detached: bool,
+    /// The commit id; absent in a repository with no commit yet.
+    pub oid: Option<String>,
+    pub upstream: Option<String>,
+    /// Commits here that the upstream lacks; absent when there is no upstream to compare with.
+    pub ahead: Option<u32>,
+    pub behind: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileKind {
+    Ordinary,
+    Renamed,
+    Copied,
+    Unmerged,
+    Untracked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitFile {
+    /// Relative to the root of the repository, with forward slashes.
+    pub path: String,
+    /// The old name, for a rename or a copy.
+    pub orig_path: Option<String>,
+    /// Git's one-letter status of the staged side (M, A, D, R, C, T, U); absent when unchanged there.
+    pub index: Option<String>,
+    /// The same for the working tree side.
+    pub worktree: Option<String>,
+    pub kind: FileKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStatus {
+    pub branch: GitBranch,
+    /// At most `MAX_FILES`, in git's order.
+    pub files: Vec<GitFile>,
+    /// True when `files` is shorter than what git reported.
+    pub truncated: bool,
+    /// How many files git reported in all.
+    pub total: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiffArea {
+    Staged,
+    Unstaged,
+    Untracked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitDiff {
+    /// A unified diff, as git printed it, cut at `MAX_DIFF_BYTES`.
+    pub text: String,
+    pub truncated: bool,
+    /// Git reported the file as binary and printed no lines.
+    pub binary: bool,
+}
+
+struct Output {
+    stdout: Vec<u8>,
+    /// More output was available than the limit; the reader stopped and git was ended.
+    capped: bool,
+    stderr: String,
+    code: Option<i32>,
+}
+
+fn base_command(dir: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
+        .current_dir(dir)
+        .args(["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off"])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("LC_ALL", "C")
+        .env("LANGUAGE", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console window flashes up
+    }
+    command
+}
+
+fn read_capped(mut source: impl Read, limit: usize) -> (Vec<u8>, bool) {
+    let mut data = Vec::new();
+    let mut chunk = [0u8; 64 * 1024];
+    loop {
+        match source.read(&mut chunk) {
+            Ok(0) | Err(_) => return (data, false),
+            Ok(n) => {
+                data.extend_from_slice(&chunk[..n]);
+                if data.len() > limit {
+                    data.truncate(limit);
+                    return (data, true);
+                }
+            }
+        }
+    }
+}
+
+fn run(dir: &Path, args: &[&str], stdout_limit: usize) -> Result<Output, GitError> {
+    let mut command = base_command(dir);
+    command.args(args);
+    let mut child = command.spawn().map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => GitError::GitMissing,
+        _ => GitError::Failed(e.to_string()),
+    })?;
+    let stdout = child.stdout.take().expect("stdout is piped");
+    let stderr = child.stderr.take().expect("stderr is piped");
+
+    let capped = Arc::new(AtomicBool::new(false));
+    let (out_tx, out_rx) = mpsc::channel();
+    let flag = Arc::clone(&capped);
+    std::thread::spawn(move || {
+        let (data, hit) = read_capped(stdout, stdout_limit);
+        if hit {
+            flag.store(true, Ordering::SeqCst);
+        }
+        let _ = out_tx.send((data, hit));
+    });
+    let (err_tx, err_rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let (data, _) = read_capped(stderr, MAX_STDERR_BYTES);
+        let _ = err_tx.send(data);
+    });
+
+    let deadline = Instant::now() + GIT_TIMEOUT;
+    let code = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.code(),
+            Ok(None) => {}
+            Err(e) => return Err(GitError::Failed(e.to_string())),
+        }
+        if capped.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(GitError::Timeout(GIT_TIMEOUT.as_secs()));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let (stdout, hit) = out_rx.recv().unwrap_or_default();
+    let stderr = String::from_utf8_lossy(&err_rx.recv().unwrap_or_default()).into_owned();
+    Ok(Output { stdout, capped: hit, stderr, code })
+}
+
+fn first_line(text: &str) -> String {
+    let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    line.strip_prefix("fatal: ").unwrap_or(line).to_string()
+}
+
+fn failure(out: &Output, repo: &Path) -> GitError {
+    if out.stderr.contains("not a git repository") {
+        GitError::NotARepository(repo.display().to_string())
+    } else {
+        let why = first_line(&out.stderr);
+        GitError::Failed(if why.is_empty() { format!("exit code {:?}", out.code) } else { why })
+    }
+}
+
+fn check_dir(repo: &Path) -> Result<(), GitError> {
+    if repo.is_dir() {
+        Ok(())
+    } else {
+        Err(GitError::NotADirectory(repo.display().to_string()))
+    }
+}
+
+/// The root of the working tree that contains `repo`. Paths git prints are relative to it, so every
+/// command runs from there whatever directory inside the repository was named.
+pub fn toplevel(repo: &Path) -> Result<PathBuf, GitError> {
+    check_dir(repo)?;
+    let out = run(repo, &["rev-parse", "--show-toplevel"], 64 * 1024)?;
+    if out.code != Some(0) {
+        return Err(failure(&out, repo));
+    }
+    let root = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if root.is_empty() {
+        return Err(GitError::Failed("this directory has no working tree".into()));
+    }
+    Ok(PathBuf::from(root))
+}
+
+fn parse_branch_header(line: &str, branch: &mut GitBranch) {
+    if let Some(oid) = line.strip_prefix("# branch.oid ") {
+        branch.oid = (oid != "(initial)").then(|| oid.to_string());
+    } else if let Some(head) = line.strip_prefix("# branch.head ") {
+        if head == "(detached)" {
+            branch.detached = true;
+        } else {
+            branch.head = Some(head.to_string());
+        }
+    } else if let Some(upstream) = line.strip_prefix("# branch.upstream ") {
+        branch.upstream = Some(upstream.to_string());
+    } else if let Some(counts) = line.strip_prefix("# branch.ab ") {
+        let mut parts = counts.split(' ');
+        branch.ahead = parts.next().and_then(|a| a.strip_prefix('+')).and_then(|a| a.parse().ok());
+        branch.behind = parts.next().and_then(|b| b.strip_prefix('-')).and_then(|b| b.parse().ok());
+    }
+}
+
+fn letter(c: char) -> Option<String> {
+    (c != '.').then(|| c.to_string())
+}
+
+/// Parses `git status --porcelain=v2 --branch -z`: records end in NUL, and a rename or copy is followed by
+/// one more record holding the old name.
+fn parse_status(raw: &[u8]) -> GitStatus {
+    let text = String::from_utf8_lossy(raw);
+    let mut records = text.split('\0').peekable();
+    let mut branch = GitBranch { head: None, detached: false, oid: None, upstream: None, ahead: None, behind: None };
+    let mut files = Vec::new();
+    let mut total = 0usize;
+    while let Some(record) = records.next() {
+        if record.is_empty() {
+            continue;
+        }
+        if record.starts_with("# ") {
+            parse_branch_header(record, &mut branch);
+            continue;
+        }
+        let mut file = match record.as_bytes()[0] {
+            b'1' => {
+                let parts: Vec<&str> = record.splitn(9, ' ').collect();
+                if parts.len() < 9 {
+                    continue;
+                }
+                let mut xy = parts[1].chars();
+                let (x, y) = (xy.next().unwrap_or('.'), xy.next().unwrap_or('.'));
+                GitFile { path: parts[8].to_string(), orig_path: None, index: letter(x), worktree: letter(y), kind: FileKind::Ordinary }
+            }
+            b'2' => {
+                let parts: Vec<&str> = record.splitn(10, ' ').collect();
+                if parts.len() < 10 {
+                    continue;
+                }
+                let mut xy = parts[1].chars();
+                let (x, y) = (xy.next().unwrap_or('.'), xy.next().unwrap_or('.'));
+                let kind = if parts[8].starts_with('C') { FileKind::Copied } else { FileKind::Renamed };
+                let orig = records.next().map(str::to_string);
+                GitFile { path: parts[9].to_string(), orig_path: orig, index: letter(x), worktree: letter(y), kind }
+            }
+            b'u' => {
+                let parts: Vec<&str> = record.splitn(11, ' ').collect();
+                if parts.len() < 11 {
+                    continue;
+                }
+                let mut xy = parts[1].chars();
+                let (x, y) = (xy.next().unwrap_or('.'), xy.next().unwrap_or('.'));
+                GitFile { path: parts[10].to_string(), orig_path: None, index: letter(x), worktree: letter(y), kind: FileKind::Unmerged }
+            }
+            b'?' => match record.strip_prefix("? ") {
+                Some(path) => GitFile { path: path.to_string(), orig_path: None, index: None, worktree: None, kind: FileKind::Untracked },
+                None => continue,
+            },
+            _ => continue,
+        };
+        total += 1;
+        if files.len() < MAX_FILES {
+            file.path = file.path.replace('\\', "/");
+            files.push(file);
+        }
+    }
+    GitStatus { branch, truncated: files.len() < total, files, total }
+}
+
+/// The changed, staged, unmerged and untracked files of the repository containing `repo`, with its branch.
+pub fn status(repo: &Path) -> Result<GitStatus, GitError> {
+    let root = toplevel(repo)?;
+    let out = run(&root, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], MAX_STATUS_BYTES)?;
+    if out.capped {
+        return Err(GitError::TooLarge);
+    }
+    if out.code != Some(0) {
+        return Err(failure(&out, repo));
+    }
+    Ok(parse_status(&out.stdout))
+}
+
+/// A path the diff commands will hand to git: relative, inside the repository, a file name.
+fn check_path(path: &str) -> Result<(), GitError> {
+    let refuse = |why: &str| Err(GitError::PathRefused(why.to_string()));
+    if path.is_empty() {
+        return refuse("it is empty");
+    }
+    if path.contains('\0') {
+        return refuse("it contains a NUL character");
+    }
+    let bytes = path.as_bytes();
+    if path.starts_with('/') || path.starts_with('\\') || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':') {
+        return refuse("it is not relative to the repository");
+    }
+    if path.split(['/', '\\']).any(|part| part == "..") {
+        return refuse("it leaves the repository");
+    }
+    Ok(())
+}
+
+fn cut_text(bytes: &[u8], limit: usize) -> (String, bool) {
+    let mut text = String::from_utf8_lossy(bytes).into_owned();
+    let mut cut = false;
+    if text.len() > limit {
+        let mut end = limit;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+        cut = true;
+    }
+    (text, cut)
+}
+
+fn is_binary(text: &str) -> bool {
+    text.lines().any(|l| l.starts_with("Binary files ") && l.ends_with(" differ"))
+}
+
+/// The unified diff of one file: `Staged` is index against the last commit, `Unstaged` is the working tree
+/// against the index, and `Untracked` shows a file git does not track as a new file. An untracked path is
+/// checked against git's own list of untracked files first, so this cannot be used to read a file that is
+/// outside the repository, ignored, or tracked.
+pub fn diff(repo: &Path, path: &str, area: DiffArea) -> Result<GitDiff, GitError> {
+    check_path(path)?;
+    let root = toplevel(repo)?;
+    let common = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"];
+    let out = match area {
+        DiffArea::Staged => {
+            let mut args = vec!["diff", "--cached"];
+            args.extend(common);
+            args.extend(["--", path]);
+            run(&root, &args, MAX_DIFF_BYTES)?
+        }
+        DiffArea::Unstaged => {
+            let mut args = vec!["diff"];
+            args.extend(common);
+            args.extend(["--", path]);
+            run(&root, &args, MAX_DIFF_BYTES)?
+        }
+        DiffArea::Untracked => {
+            let listed = run(&root, &["ls-files", "--others", "--exclude-standard", "-z", "--", path], 64 * 1024)?;
+            if listed.code != Some(0) {
+                return Err(failure(&listed, repo));
+            }
+            let mut expected = path.as_bytes().to_vec();
+            expected.push(0);
+            if listed.stdout != expected {
+                return Err(GitError::PathRefused("it is not an untracked file of this repository".into()));
+            }
+            let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+            let mut args = vec!["diff", "--no-index"];
+            args.extend(common);
+            args.extend(["--", null, path]);
+            run(&root, &args, MAX_DIFF_BYTES)?
+        }
+    };
+    // `git diff --no-index` exits with 1 when the files differ, which is the normal case there.
+    let acceptable = if area == DiffArea::Untracked { matches!(out.code, Some(0) | Some(1)) } else { out.code == Some(0) };
+    if !out.capped && !acceptable {
+        return Err(failure(&out, repo));
+    }
+    let (text, cut) = cut_text(&out.stdout, MAX_DIFF_BYTES);
+    let binary = !out.capped && is_binary(&text);
+    Ok(GitDiff { text, truncated: out.capped || cut, binary })
+}
+
+// ---- the commands the webview calls ------------------------------------------------------------------
+//
+// They are `async` so that a slow git runs on a worker thread; a synchronous command would run on the main
+// thread and freeze the window while git works.
+
+#[tauri::command]
+pub async fn git_status(repo: String) -> Result<GitStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || status(Path::new(&repo)).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| format!("git status did not finish: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_diff(repo: String, path: String, area: DiffArea) -> Result<GitDiff, String> {
+    tauri::async_runtime::spawn_blocking(move || diff(Path::new(&repo), &path, area).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| format!("git diff did not finish: {e}"))?
+}

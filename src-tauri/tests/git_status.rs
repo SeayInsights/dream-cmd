@@ -1,0 +1,502 @@
+// Tests of the git status and diff commands (work order 48833317). They drive the functions the Tauri
+// commands call, against real repositories made with the git command line in a temporary directory.
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use dream_command_lib::commands::git::{
+    diff, status, DiffArea, FileKind, GitError, MAX_DIFF_BYTES, MAX_FILES,
+};
+
+/// A throwaway repository. Its own configuration is local, so the user's global git settings (signing,
+/// hooks, line endings) cannot change what a test sees.
+struct Repo {
+    dir: PathBuf,
+}
+
+fn git_in(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .current_dir(dir)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_AUTHOR_NAME", "Test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "Test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
+        .output()
+        .expect("git must be installed to run these tests");
+    assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn force_remove(dir: &Path) {
+    // Files under .git are read-only on Windows, which stops remove_dir_all.
+    fn unlock(dir: &Path) {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if let Ok(meta) = std::fs::symlink_metadata(&path) {
+                    let mut permissions = meta.permissions();
+                    #[allow(clippy::permissions_set_readonly_false)]
+                    permissions.set_readonly(false);
+                    let _ = std::fs::set_permissions(&path, permissions);
+                    if meta.is_dir() {
+                        unlock(&path);
+                    }
+                }
+            }
+        }
+    }
+    unlock(dir);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+impl Repo {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("git-test-{}-{tag}", std::process::id()));
+        force_remove(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let repo = Repo { dir };
+        repo.git(&["init", "-q", "-b", "main"]);
+        repo.git(&["config", "user.name", "Test"]);
+        repo.git(&["config", "user.email", "test@example.com"]);
+        repo.git(&["config", "commit.gpgsign", "false"]);
+        repo.git(&["config", "core.autocrlf", "false"]);
+        repo
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        git_in(&self.dir, args)
+    }
+
+    fn write(&self, relative: &str, content: &str) {
+        let path = self.dir.join(relative);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(path, content).unwrap();
+    }
+
+    fn commit_all(&self, message: &str) {
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "-q", "-m", message]);
+    }
+
+    fn with_one_commit(tag: &str) -> Self {
+        let repo = Repo::new(tag);
+        repo.write("a.txt", "one\ntwo\nthree\n");
+        repo.commit_all("first");
+        repo
+    }
+}
+
+impl Drop for Repo {
+    fn drop(&mut self) {
+        force_remove(&self.dir);
+    }
+}
+
+fn marker_in(tag: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("git-marker-{}-{tag}", std::process::id()))
+}
+
+fn slash(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+// ---- status -----------------------------------------------------------------------------------------
+
+#[test]
+fn a_clean_repository_has_a_branch_and_no_files() {
+    let repo = Repo::with_one_commit("clean");
+    let s = status(&repo.dir).expect("status");
+    assert_eq!(s.branch.head.as_deref(), Some("main"));
+    assert!(!s.branch.detached);
+    assert_eq!(s.branch.oid.as_deref().map(str::len), Some(40));
+    assert_eq!(s.branch.upstream, None);
+    assert_eq!((s.branch.ahead, s.branch.behind), (None, None), "no upstream means no count, not zero");
+    assert!(s.files.is_empty());
+    assert!(!s.truncated);
+}
+
+#[test]
+fn a_repository_with_no_commit_has_a_branch_but_no_commit_id() {
+    let repo = Repo::new("initial");
+    let s = status(&repo.dir).expect("status");
+    assert_eq!(s.branch.head.as_deref(), Some("main"));
+    assert_eq!(s.branch.oid, None, "there is no commit yet, so no id is shown");
+}
+
+#[test]
+fn an_unstaged_edit_is_a_worktree_change_only() {
+    let repo = Repo::with_one_commit("unstaged");
+    repo.write("a.txt", "one\nTWO\nthree\n");
+    let s = status(&repo.dir).unwrap();
+    assert_eq!(s.files.len(), 1);
+    let f = &s.files[0];
+    assert_eq!(f.path, "a.txt");
+    assert_eq!((f.index.as_deref(), f.worktree.as_deref()), (None, Some("M")));
+    assert_eq!(f.kind, FileKind::Ordinary);
+}
+
+#[test]
+fn a_staged_new_file_and_a_file_changed_after_staging_are_told_apart() {
+    let repo = Repo::with_one_commit("staged");
+    repo.write("new.txt", "x\n");
+    repo.git(&["add", "new.txt"]);
+    repo.write("a.txt", "one\nTWO\nthree\n");
+    repo.git(&["add", "a.txt"]);
+    repo.write("a.txt", "one\nTWO\nTHREE\n");
+    let s = status(&repo.dir).unwrap();
+    let new = s.files.iter().find(|f| f.path == "new.txt").unwrap();
+    assert_eq!((new.index.as_deref(), new.worktree.as_deref()), (Some("A"), None));
+    let a = s.files.iter().find(|f| f.path == "a.txt").unwrap();
+    assert_eq!((a.index.as_deref(), a.worktree.as_deref()), (Some("M"), Some("M")), "changed in both places");
+}
+
+#[test]
+fn a_deleted_file_is_a_worktree_deletion() {
+    let repo = Repo::with_one_commit("deleted");
+    std::fs::remove_file(repo.dir.join("a.txt")).unwrap();
+    let s = status(&repo.dir).unwrap();
+    assert_eq!((s.files[0].index.as_deref(), s.files[0].worktree.as_deref()), (None, Some("D")));
+}
+
+#[test]
+fn untracked_files_are_listed_one_by_one_even_inside_a_new_directory() {
+    let repo = Repo::with_one_commit("untracked");
+    repo.write("dir/one.txt", "1\n");
+    repo.write("dir/sub/two.txt", "2\n");
+    let s = status(&repo.dir).unwrap();
+    let mut paths: Vec<&str> = s.files.iter().map(|f| f.path.as_str()).collect();
+    paths.sort();
+    assert_eq!(paths, ["dir/one.txt", "dir/sub/two.txt"]);
+    assert!(s.files.iter().all(|f| f.kind == FileKind::Untracked && f.index.is_none() && f.worktree.is_none()));
+}
+
+#[test]
+fn an_ignored_file_is_not_listed() {
+    let repo = Repo::with_one_commit("ignored");
+    repo.write(".gitignore", "secret.txt\n");
+    repo.write("secret.txt", "s\n");
+    let s = status(&repo.dir).unwrap();
+    assert!(s.files.iter().all(|f| f.path != "secret.txt"), "{:?}", s.files);
+}
+
+#[test]
+fn a_staged_rename_carries_the_old_name() {
+    let repo = Repo::with_one_commit("rename");
+    repo.git(&["mv", "a.txt", "b.txt"]);
+    let s = status(&repo.dir).unwrap();
+    assert_eq!(s.files.len(), 1);
+    let f = &s.files[0];
+    assert_eq!(f.kind, FileKind::Renamed);
+    assert_eq!((f.path.as_str(), f.orig_path.as_deref()), ("b.txt", Some("a.txt")));
+    assert_eq!(f.index.as_deref(), Some("R"));
+}
+
+#[test]
+fn a_merge_conflict_is_reported_as_unmerged() {
+    let repo = Repo::with_one_commit("conflict");
+    repo.git(&["checkout", "-q", "-b", "other"]);
+    repo.write("a.txt", "one\nother\nthree\n");
+    repo.commit_all("other");
+    repo.git(&["checkout", "-q", "main"]);
+    repo.write("a.txt", "one\nmain\nthree\n");
+    repo.commit_all("main");
+    let merge = Command::new("git").current_dir(&repo.dir).args(["merge", "other"]).output().unwrap();
+    assert!(!merge.status.success(), "the merge must conflict for this test to mean anything");
+    let s = status(&repo.dir).unwrap();
+    let f = s.files.iter().find(|f| f.path == "a.txt").unwrap();
+    assert_eq!(f.kind, FileKind::Unmerged);
+    assert_eq!((f.index.as_deref(), f.worktree.as_deref()), (Some("U"), Some("U")));
+}
+
+#[test]
+fn names_with_spaces_and_non_ascii_characters_come_back_exactly() {
+    let repo = Repo::with_one_commit("names");
+    repo.write("with space.txt", "x\n");
+    repo.write("café ünï.txt", "y\n");
+    let s = status(&repo.dir).unwrap();
+    let mut paths: Vec<&str> = s.files.iter().map(|f| f.path.as_str()).collect();
+    paths.sort();
+    assert_eq!(paths, ["café ünï.txt", "with space.txt"]);
+}
+
+#[test]
+fn a_detached_head_has_no_branch_name() {
+    let repo = Repo::with_one_commit("detached");
+    repo.git(&["checkout", "-q", "--detach"]);
+    let s = status(&repo.dir).unwrap();
+    assert!(s.branch.detached);
+    assert_eq!(s.branch.head, None, "a detached head is not named after a branch");
+    assert_eq!(s.branch.oid.as_deref().map(str::len), Some(40));
+}
+
+#[test]
+fn ahead_and_behind_counts_come_from_the_upstream() {
+    let repo = Repo::with_one_commit("upstream");
+    let remote = std::env::temp_dir().join(format!("git-remote-{}-upstream.git", std::process::id()));
+    force_remove(&remote);
+    std::fs::create_dir_all(&remote).unwrap();
+    git_in(&remote, &["init", "-q", "--bare", "-b", "main"]);
+    repo.git(&["remote", "add", "origin", &slash(&remote)]);
+    repo.git(&["push", "-q", "-u", "origin", "main"]);
+
+    // one commit here that the remote lacks, and one on the remote that is not here
+    repo.write("local.txt", "l\n");
+    repo.commit_all("local");
+    let other = std::env::temp_dir().join(format!("git-other-{}-upstream", std::process::id()));
+    force_remove(&other);
+    git_in(&std::env::temp_dir(), &["clone", "-q", &slash(&remote), &slash(&other)]);
+    git_in(&other, &["config", "commit.gpgsign", "false"]);
+    std::fs::write(other.join("remote.txt"), "r\n").unwrap();
+    git_in(&other, &["add", "-A"]);
+    git_in(&other, &["commit", "-q", "-m", "remote"]);
+    git_in(&other, &["push", "-q", "origin", "main"]);
+    repo.git(&["fetch", "-q"]);
+
+    let s = status(&repo.dir).unwrap();
+    assert_eq!(s.branch.upstream.as_deref(), Some("origin/main"));
+    assert_eq!((s.branch.ahead, s.branch.behind), (Some(1), Some(1)));
+    force_remove(&remote);
+    force_remove(&other);
+}
+
+#[test]
+fn a_directory_that_is_not_a_repository_is_an_error_that_says_so() {
+    let dir = std::env::temp_dir().join(format!("git-plain-{}", std::process::id()));
+    force_remove(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let err = status(&dir).unwrap_err();
+    force_remove(&dir);
+    assert!(matches!(err, GitError::NotARepository(_)), "{err:?}");
+    assert!(err.to_string().contains("not a git repository"), "{err}");
+}
+
+#[test]
+fn a_path_that_is_not_a_directory_is_refused_before_git_runs() {
+    let file = std::env::temp_dir().join(format!("git-file-{}.txt", std::process::id()));
+    std::fs::write(&file, "x").unwrap();
+    let missing = std::env::temp_dir().join(format!("git-missing-{}", std::process::id()));
+    let a = status(&file).unwrap_err();
+    let b = status(&missing).unwrap_err();
+    std::fs::remove_file(&file).ok();
+    assert!(matches!(a, GitError::NotADirectory(_)), "{a:?}");
+    assert!(matches!(b, GitError::NotADirectory(_)), "{b:?}");
+}
+
+#[test]
+fn a_very_large_change_list_is_cut_and_says_how_much_was_left_out() {
+    let repo = Repo::with_one_commit("many");
+    for i in 0..(MAX_FILES + 100) {
+        repo.write(&format!("many/f{i:05}.txt"), "x");
+    }
+    let s = status(&repo.dir).unwrap();
+    assert_eq!(s.files.len(), MAX_FILES);
+    assert!(s.truncated);
+    assert_eq!(s.total, MAX_FILES + 100, "the count of everything git reported, not just what is shown");
+}
+
+// A repository can name a program in its own configuration, which git runs while computing status. Opening a
+// repository must not run it.
+#[test]
+fn status_does_not_run_a_program_named_in_the_repositorys_own_configuration() {
+    let repo = Repo::with_one_commit("fsmonitor");
+    let marker = marker_in("fsmonitor");
+    std::fs::remove_file(&marker).ok();
+    repo.git(&["config", "core.fsmonitor", &format!("touch '{}'", slash(&marker))]);
+
+    // the control: plain git does run it, so this test can fail for the reason it names
+    let _ = Command::new("git").current_dir(&repo.dir).args(["status", "--porcelain"]).output().unwrap();
+    assert!(marker.exists(), "the control: plain `git status` must run the configured program");
+    std::fs::remove_file(&marker).unwrap();
+
+    status(&repo.dir).unwrap();
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran, "status ran a program named in the repository's configuration");
+}
+
+// Plain `git status` refreshes the index when a file's timestamp changed without its content, which rewrites
+// .git/index. A panel that refreshes on file changes must not cause file changes of its own.
+#[test]
+fn status_does_not_write_to_the_repository() {
+    let repo = Repo::with_one_commit("readonly");
+    let index = repo.dir.join(".git").join("index");
+    // change the file's timestamp but not its content, so a refreshing status would rewrite the index
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    repo.write("a.txt", "one\ntwo\nthree\n");
+    let before = std::fs::read(&index).unwrap();
+    status(&repo.dir).unwrap();
+    assert_eq!(std::fs::read(&index).unwrap(), before, "status changed .git/index");
+    // the control: plain git does rewrite it, so the check above could have failed
+    let _ = Command::new("git").current_dir(&repo.dir).args(["status", "--porcelain"]).output().unwrap();
+    assert_ne!(std::fs::read(&index).unwrap(), before, "the control: plain `git status` must refresh the index");
+}
+
+// ---- diff -------------------------------------------------------------------------------------------
+
+#[test]
+fn an_unstaged_diff_shows_the_working_tree_change() {
+    let repo = Repo::with_one_commit("diff-unstaged");
+    repo.write("a.txt", "one\nTWO\nthree\n");
+    let d = diff(&repo.dir, "a.txt", DiffArea::Unstaged).unwrap();
+    assert!(d.text.starts_with("diff --git a/a.txt b/a.txt"), "{}", d.text);
+    assert!(d.text.contains("-two") && d.text.contains("+TWO"), "{}", d.text);
+    assert!(!d.truncated && !d.binary);
+}
+
+#[test]
+fn staged_and_unstaged_diffs_each_show_only_their_own_change() {
+    let repo = Repo::with_one_commit("diff-both");
+    repo.write("a.txt", "one\nTWO\nthree\n");
+    repo.git(&["add", "a.txt"]);
+    repo.write("a.txt", "one\nTWO\nTHREE\n");
+    let staged = diff(&repo.dir, "a.txt", DiffArea::Staged).unwrap();
+    let unstaged = diff(&repo.dir, "a.txt", DiffArea::Unstaged).unwrap();
+    assert!(staged.text.contains("+TWO") && !staged.text.contains("+THREE"), "{}", staged.text);
+    assert!(unstaged.text.contains("+THREE") && !unstaged.text.contains("+TWO"), "{}", unstaged.text);
+}
+
+#[test]
+fn an_untracked_file_is_shown_as_a_new_file() {
+    let repo = Repo::with_one_commit("diff-untracked");
+    repo.write("n.txt", "hello\n");
+    let d = diff(&repo.dir, "n.txt", DiffArea::Untracked).unwrap();
+    assert!(d.text.contains("new file mode"), "{}", d.text);
+    assert!(d.text.contains("+hello"), "{}", d.text);
+}
+
+#[test]
+fn the_untracked_diff_will_not_read_files_that_are_not_untracked_files_of_this_repository() {
+    let repo = Repo::with_one_commit("diff-refuse");
+    // a file next to the repository, with a secret in it
+    let outside = repo.dir.with_file_name(format!("{}-outside.txt", repo.dir.file_name().unwrap().to_string_lossy()));
+    std::fs::write(&outside, "SECRET\n").unwrap();
+    repo.write(".gitignore", "ignored.txt\n");
+    repo.write("ignored.txt", "SECRET\n");
+
+    let outside_name = format!("../{}", outside.file_name().unwrap().to_string_lossy());
+    let cases = [
+        ("a parent directory", outside_name.as_str()),
+        ("an absolute path", &slash(&outside)),
+        ("an ignored file", "ignored.txt"),
+        ("a tracked file", "a.txt"),
+        ("a file that does not exist", "nope.txt"),
+        ("an empty path", ""),
+    ];
+    for (what, path) in cases {
+        let result = diff(&repo.dir, path, DiffArea::Untracked);
+        match &result {
+            Err(GitError::PathRefused(_)) => {}
+            other => panic!("{what} must be refused, got {other:?}"),
+        }
+    }
+    std::fs::remove_file(&outside).ok();
+}
+
+#[test]
+fn every_diff_area_refuses_a_path_that_leaves_the_repository() {
+    let repo = Repo::with_one_commit("diff-escape");
+    for area in [DiffArea::Staged, DiffArea::Unstaged, DiffArea::Untracked] {
+        for path in ["../x", "a/../../x", "/etc/passwd", "C:/Windows/win.ini", "a\0b"] {
+            assert!(matches!(diff(&repo.dir, path, area), Err(GitError::PathRefused(_))), "{area:?} {path:?}");
+        }
+    }
+}
+
+#[test]
+fn a_path_is_a_file_name_not_a_pattern() {
+    let repo = Repo::with_one_commit("diff-literal");
+    repo.write("b.txt", "b\n");
+    repo.commit_all("b");
+    repo.write("a.txt", "one\nTWO\nthree\n");
+    repo.write("b.txt", "B\n");
+    let d = diff(&repo.dir, "*.txt", DiffArea::Unstaged).unwrap();
+    assert!(d.text.is_empty(), "a glob must not match files: {}", d.text);
+}
+
+#[test]
+fn a_path_that_looks_like_an_option_is_not_taken_as_one() {
+    let repo = Repo::with_one_commit("diff-option");
+    let marker = marker_in("option");
+    std::fs::remove_file(&marker).ok();
+    repo.write("a.txt", "one\nTWO\nthree\n");
+    let path = format!("--output={}", slash(&marker));
+    let d = diff(&repo.dir, &path, DiffArea::Unstaged).unwrap();
+    let wrote = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!wrote, "the path was taken as an option and git wrote a file");
+    assert!(d.text.is_empty());
+}
+
+#[test]
+fn diff_does_not_run_an_external_diff_program_named_in_the_repositorys_configuration() {
+    let repo = Repo::with_one_commit("diff-external");
+    let marker = marker_in("external");
+    std::fs::remove_file(&marker).ok();
+    repo.git(&["config", "diff.external", &format!("touch '{}'", slash(&marker))]);
+    repo.write("a.txt", "one\nTWO\nthree\n");
+
+    let _ = Command::new("git").current_dir(&repo.dir).args(["diff", "--", "a.txt"]).output().unwrap();
+    assert!(marker.exists(), "the control: plain `git diff` must run the configured program");
+    std::fs::remove_file(&marker).unwrap();
+
+    diff(&repo.dir, "a.txt", DiffArea::Unstaged).unwrap();
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran, "diff ran a program named in the repository's configuration");
+}
+
+#[test]
+fn a_huge_diff_is_cut_at_the_limit_and_says_so() {
+    let repo = Repo::with_one_commit("diff-huge");
+    let big: String = (0..60_000).map(|i| format!("line {i:06} of a very long file for the size limit\n")).collect();
+    repo.write("a.txt", &big);
+    assert!(big.len() > 3 * MAX_DIFF_BYTES / 2);
+    let d = diff(&repo.dir, "a.txt", DiffArea::Unstaged).unwrap();
+    assert!(d.truncated);
+    assert!(d.text.len() <= MAX_DIFF_BYTES, "{} bytes", d.text.len());
+    assert!(d.text.len() > MAX_DIFF_BYTES / 2, "the beginning must still be shown");
+}
+
+#[test]
+fn a_binary_change_is_marked_binary_instead_of_shown_as_text() {
+    let repo = Repo::new("diff-binary");
+    std::fs::write(repo.dir.join("img.bin"), [0u8, 1, 2, 3, 0, 255]).unwrap();
+    repo.commit_all("bin");
+    std::fs::write(repo.dir.join("img.bin"), [0u8, 9, 9, 9, 0, 254]).unwrap();
+    let d = diff(&repo.dir, "img.bin", DiffArea::Unstaged).unwrap();
+    assert!(d.binary, "{}", d.text);
+    assert!(!d.truncated);
+}
+
+// Git prints paths from the root of the repository, so naming a directory inside it must not change them,
+// and a path given to diff is from the root as well.
+#[test]
+fn naming_a_directory_inside_the_repository_gives_paths_from_its_root() {
+    let repo = Repo::with_one_commit("subdir");
+    repo.write("deep/er/inner.txt", "one\n");
+    repo.commit_all("inner");
+    repo.write("deep/er/inner.txt", "TWO\n");
+    repo.write("deep/er/new.txt", "n\n");
+    let inside = repo.dir.join("deep").join("er");
+    let s = status(&inside).unwrap();
+    let mut paths: Vec<&str> = s.files.iter().map(|f| f.path.as_str()).collect();
+    paths.sort();
+    assert_eq!(paths, ["deep/er/inner.txt", "deep/er/new.txt"]);
+    let changed = diff(&inside, "deep/er/inner.txt", DiffArea::Unstaged).unwrap();
+    assert!(changed.text.contains("+TWO"), "{}", changed.text);
+    let fresh = diff(&inside, "deep/er/new.txt", DiffArea::Untracked).unwrap();
+    assert!(fresh.text.contains("+n"), "{}", fresh.text);
+}
+
+#[test]
+fn a_diff_for_a_directory_that_is_not_a_repository_is_an_error_that_says_so() {
+    let dir = std::env::temp_dir().join(format!("git-plain-diff-{}", std::process::id()));
+    force_remove(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let err = diff(&dir, "a.txt", DiffArea::Unstaged).unwrap_err();
+    force_remove(&dir);
+    assert!(matches!(err, GitError::NotARepository(_)), "{err:?}");
+}
