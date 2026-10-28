@@ -219,3 +219,10 @@
   border-radius: 4px;
   font-size: 12px;
 }
+
+.git-diff-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8d9a93;
+}

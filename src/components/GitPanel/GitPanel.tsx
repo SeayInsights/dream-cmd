@@ -261,6 +261,11 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
               );
             })}
           </div>
+          {!selection && status.files.length > 0 && (
+            <div className="git-diff-hint">
+              <p>Select a file to see what changed.</p>
+            </div>
+          )}
           {selection && (
             <Diff
               path={selection.path}

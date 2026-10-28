@@ -394,6 +394,26 @@ describe("GitPanel: staying current", () => {
 describe("GitPanel: the diff of a file", () => {
   const diffText = "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new\n";
 
+  it("tells the reader what to do while no file is selected, instead of leaving the diff side blank", async () => {
+    const client = new FakeGitClient(status([modified]));
+    const view = await open(client);
+    expect(view.getByText("Select a file to see what changed.")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: /src\/a\.ts/ }));
+    await settle();
+    expect(view.queryByText("Select a file to see what changed.")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: /src\/a\.ts/ }));
+    await settle();
+    expect(view.getByText("Select a file to see what changed.")).toBeTruthy();
+  });
+
+  it("does not ask for a selection when there is nothing to select", async () => {
+    const view = await open(new FakeGitClient(status([])));
+    expect(view.queryByText("Select a file to see what changed.")).toBeNull();
+    cleanup();
+    const failing = await open(new FakeGitClient(new Error("not a git repository")));
+    expect(failing.queryByText("Select a file to see what changed.")).toBeNull();
+  });
+
   it("opens the diff of the file that is clicked, for the side of the group it was clicked in", async () => {
     const client = new FakeGitClient(status([both, fresh, conflict]));
     client.diffResult = { text: diffText, truncated: false, binary: false, notices: [] };
