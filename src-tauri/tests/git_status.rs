@@ -388,6 +388,41 @@ fn a_configuration_too_large_to_read_in_full_refuses_the_repository_instead_of_m
     assert!(matches!(diffed, Err(GitError::Failed(_))), "{diffed:?}");
 }
 
+// The same, with the configuration only a few bytes over the limit. Git has then written everything and exited
+// successfully by the time the reader stops, so the exit code alone does not show that the list was cut; only
+// the reader's own report does. (Far over the limit, git is still writing and is ended, which the exit code
+// shows, as in the test above.)
+#[test]
+fn a_configuration_only_just_over_the_limit_is_refused_too() {
+    let repo = Repo::with_one_commit("justoverconfig");
+    let marker = marker_in("justoverconfig");
+    std::fs::remove_file(&marker).ok();
+    repo.write(".gitattributes", "*.txt filter=spy\n");
+    // `git config --get-regexp -z` prints "filter.big.clean\n<value>\0" and then the next entry; the limit is
+    // 1 MiB. Size the first value so the limit falls inside the second entry's key: the key is cut, the second
+    // filter is not named, and the output is about a hundred bytes over the limit.
+    let limit = 1024 * 1024;
+    let header = "filter.big.clean\n".len() + 1; // the key, the newline and the NUL after the value
+    let value = limit - header - 5;
+    let mut config = std::fs::read_to_string(repo.dir.join(".git").join("config")).unwrap();
+    config.push_str(&format!("[filter \"big\"]\n\tclean = {}\n", "x".repeat(value)));
+    config.push_str(&format!("[filter \"spy\"]\n\tclean = touch '{}'; cat\n", slash(&marker)));
+    std::fs::write(repo.dir.join(".git").join("config"), config).unwrap();
+    repo.write("a.txt", "one\nTWO\nthree\n");
+
+    let _ = Command::new("git").current_dir(&repo.dir).args(["status", "--porcelain"]).output().unwrap();
+    assert!(marker.exists(), "the control: plain `git status` must run the filter defined after the long one");
+    std::fs::remove_file(&marker).unwrap();
+
+    let result = status(&repo.dir);
+    let diffed = diff(&repo.dir, "a.txt", DiffArea::Unstaged);
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran, "a filter defined after the size limit ran");
+    assert!(matches!(result, Err(GitError::Failed(_))), "{result:?}");
+    assert!(matches!(diffed, Err(GitError::Failed(_))), "{diffed:?}");
+}
+
 #[test]
 fn a_long_running_process_filter_is_not_started() {
     let (repo, marker) = repo_with_a_spying_filter("filter-process", "spy", "process");

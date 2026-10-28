@@ -45,6 +45,8 @@ pub const MAX_DIFF_BYTES: usize = 1024 * 1024;
 const MAX_STATUS_BYTES: usize = 32 * 1024 * 1024;
 /// How long one git command may run.
 const GIT_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long git is given to finish by itself once its output reached the limit, before it is ended.
+const CAP_GRACE: Duration = Duration::from_millis(150);
 const MAX_STDERR_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -238,9 +240,21 @@ fn run_with(dir: &Path, overrides: &[String], args: &[&str], stdout_limit: usize
             Err(e) => return Err(GitError::Failed(e.to_string())),
         }
         if capped.load(Ordering::SeqCst) {
-            let _ = child.kill();
-            let _ = child.wait();
-            break None;
+            // The reader stopped at the limit. Git may have written its last bytes and be about to exit (it then
+            // reports success, and the caller sees both that and `capped`); one that is still writing is blocked
+            // on a pipe nobody reads, and is ended after a short wait.
+            let grace = Instant::now() + CAP_GRACE;
+            break loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => break status.code(),
+                    Ok(None) if Instant::now() < grace => std::thread::sleep(Duration::from_millis(2)),
+                    _ => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break None;
+                    }
+                }
+            };
         }
         if Instant::now() > deadline {
             let _ = child.kill();
@@ -324,8 +338,9 @@ pub fn git_dirs(root: &Path) -> Result<GitDirs, GitError> {
 }
 
 /// Whether the index records any nested repository (mode 160000). The list is cut at 64 MiB, which is more than a
-/// million entries; a cut list is taken to contain one, because saying so costs a notice and not saying so costs
-/// the truth.
+/// million entries. If git has already finished when the cut is made, the list is taken to contain one, because
+/// saying so costs a notice and not saying so costs the truth; if git was still writing it is ended, and the
+/// exit-code check above refuses the repository instead.
 fn has_gitlinks(root: &Path) -> Result<bool, GitError> {
     let out = run(root, &["ls-files", "--stage", "-z"], 64 * 1024 * 1024)?;
     if out.code != Some(0) {
@@ -431,9 +446,9 @@ fn filter_notice(opened: &Opened, paths: &[&str]) -> Result<Option<String>, GitE
         return Ok(None);
     }
     let listed = used.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", ");
-    let (kind, them) = if used.len() == 1 { ("filter", "it") } else { ("filters", "they") };
+    let (kind, them, govern) = if used.len() == 1 { ("filter", "it", "governs") } else { ("filters", "they", "govern") };
     Ok(Some(format!(
-        "Not run, for safety: this repository's {kind} {listed}. Files {them} govern may be listed as modified when git itself would call them unchanged."
+        "Not run, for safety: this repository's {kind} {listed}. Files {them} {govern} may be listed as modified when git itself would call them unchanged."
     )))
 }
 
