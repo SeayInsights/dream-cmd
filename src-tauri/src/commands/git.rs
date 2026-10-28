@@ -10,12 +10,16 @@
 //! - `core.fsmonitor` is turned off, and diffs run with `--no-ext-diff` and `--no-textconv`, because a
 //!   repository's own configuration can name a program for each;
 //! - `--literal-pathspecs` and a `--` before every path make a path a file name, never an option or a
-//!   pattern.
+//!   pattern;
+//! - a filter a repository's configuration defines (`filter.<name>.clean` or `.process`, which git runs when it
+//!   compares a file with the index) is overridden with an empty command for that run. Git only runs a filter
+//!   the configuration names, so each name is read first (`git config --get-regexp`, which runs nothing) and
+//!   overridden, along with `required`, so an overridden filter can neither run nor make the command fail.
 //!
-//! Known limit: a repository's configured clean filters (`filter.<name>.clean` with a matching
-//! `.gitattributes` entry) still run when git compares files, and there is no safe switch that turns them
-//! off. Opening a directory from a source you do not trust can therefore still run a program its
-//! configuration names; git's own "dubious ownership" check is the only guard, and it is shown as an error.
+//! What this does not cover: git's own "dubious ownership" check is the guard for a repository another user
+//! owns, and it is shown as an error; a setting this list does not name (a new kind of program git learns to
+//! run from configuration) would need adding here. Variables such as `GIT_DIR` in the app's own environment
+//! are not cleared; the webview cannot set them.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -141,11 +145,15 @@ struct Output {
     code: Option<i32>,
 }
 
-fn base_command(dir: &Path) -> Command {
+fn base_command(dir: &Path, overrides: &[String]) -> Command {
     let mut command = Command::new("git");
     command
         .current_dir(dir)
-        .args(["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off"])
+        .args(["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off"]);
+    for setting in overrides {
+        command.args(["-c", setting]);
+    }
+    command
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("LC_ALL", "C")
@@ -178,8 +186,14 @@ fn read_capped(mut source: impl Read, limit: usize) -> (Vec<u8>, bool) {
     }
 }
 
+/// Runs git in `dir` with the standard hardening and no filter overrides: for the commands that run no filter
+/// (`rev-parse`, `config`, `ls-files`).
 fn run(dir: &Path, args: &[&str], stdout_limit: usize) -> Result<Output, GitError> {
-    let mut command = base_command(dir);
+    run_with(dir, &[], args, stdout_limit)
+}
+
+fn run_with(dir: &Path, overrides: &[String], args: &[&str], stdout_limit: usize) -> Result<Output, GitError> {
+    let mut command = base_command(dir, overrides);
     command.args(args);
     let mut child = command.spawn().map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => GitError::GitMissing,
@@ -265,6 +279,75 @@ pub fn toplevel(repo: &Path) -> Result<PathBuf, GitError> {
     Ok(PathBuf::from(root))
 }
 
+/// Where git keeps this working tree's own files (its index and HEAD) and the files it shares with other
+/// working trees of the same repository (refs, packed-refs). They are one directory, inside the working tree
+/// as `.git`, in an ordinary repository; in a linked worktree or a submodule `.git` is only a file and they
+/// are elsewhere.
+pub struct GitDirs {
+    pub git_dir: PathBuf,
+    pub common_dir: PathBuf,
+}
+
+pub fn git_dirs(root: &Path) -> Result<GitDirs, GitError> {
+    let absolute = |args: &[&str]| -> Result<Option<PathBuf>, GitError> {
+        let out = run(root, args, 64 * 1024)?;
+        if out.code != Some(0) {
+            return Ok(None);
+        }
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        Ok((!text.is_empty()).then(|| PathBuf::from(text)))
+    };
+    let git_dir = absolute(&["rev-parse", "--absolute-git-dir"])?
+        .ok_or_else(|| GitError::Failed("could not find the repository's git directory".into()))?;
+    // `--path-format` needs git 2.31; without it the common directory is taken to be the git directory, which is
+    // true everywhere except a linked worktree.
+    let common_dir = absolute(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?.unwrap_or_else(|| git_dir.clone());
+    Ok(GitDirs { git_dir, common_dir })
+}
+
+/// A repository opened for a command: its working tree root and the filter overrides to run git with.
+struct Opened {
+    root: PathBuf,
+    overrides: Vec<String>,
+}
+
+/// The settings that stop git running a filter program the repository's configuration names: the filter's
+/// `clean` and `process` commands are emptied and `required` is turned off. Names come from the configuration
+/// itself, read with a command that runs nothing; one that cannot be passed safely refuses the repository
+/// instead of leaving that filter active.
+fn filter_overrides(root: &Path) -> Result<Vec<String>, GitError> {
+    let out = run(root, &["config", "--get-regexp", "-z", r"^filter\..*\.(clean|process)$"], 1024 * 1024)?;
+    // exit code 1 means no such setting, which is the normal case
+    if out.code != Some(0) && out.code != Some(1) {
+        return Err(failure(&out, root));
+    }
+    let mut names: Vec<String> = Vec::new();
+    for record in String::from_utf8_lossy(&out.stdout).split('\0') {
+        let key = record.split('\n').next().unwrap_or("");
+        let Some(inner) = key.strip_prefix("filter.").and_then(|rest| rest.rsplit_once('.')).map(|(name, _)| name) else {
+            continue;
+        };
+        if inner.contains('=') || inner.contains('\n') {
+            return Err(GitError::Failed(
+                "a filter in this repository's configuration has a name that cannot be overridden, so the repository was not opened".into(),
+            ));
+        }
+        if !names.iter().any(|n| n == inner) {
+            names.push(inner.to_string());
+        }
+    }
+    Ok(names
+        .iter()
+        .flat_map(|name| [format!("filter.{name}.clean="), format!("filter.{name}.process="), format!("filter.{name}.required=false")])
+        .collect())
+}
+
+fn open(repo: &Path) -> Result<Opened, GitError> {
+    let root = toplevel(repo)?;
+    let overrides = filter_overrides(&root)?;
+    Ok(Opened { root, overrides })
+}
+
 fn parse_branch_header(line: &str, branch: &mut GitBranch) {
     if let Some(oid) = line.strip_prefix("# branch.oid ") {
         branch.oid = (oid != "(initial)").then(|| oid.to_string());
@@ -303,7 +386,7 @@ fn parse_status(raw: &[u8]) -> GitStatus {
             parse_branch_header(record, &mut branch);
             continue;
         }
-        let mut file = match record.as_bytes()[0] {
+        let file = match record.as_bytes()[0] {
             b'1' => {
                 let parts: Vec<&str> = record.splitn(9, ' ').collect();
                 if parts.len() < 9 {
@@ -341,7 +424,7 @@ fn parse_status(raw: &[u8]) -> GitStatus {
         };
         total += 1;
         if files.len() < MAX_FILES {
-            file.path = file.path.replace('\\', "/");
+            // Git prints forward slashes on every platform; a backslash in a name is part of the name.
             files.push(file);
         }
     }
@@ -350,8 +433,8 @@ fn parse_status(raw: &[u8]) -> GitStatus {
 
 /// The changed, staged, unmerged and untracked files of the repository containing `repo`, with its branch.
 pub fn status(repo: &Path) -> Result<GitStatus, GitError> {
-    let root = toplevel(repo)?;
-    let out = run(&root, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], MAX_STATUS_BYTES)?;
+    let opened = open(repo)?;
+    let out = run_with(&opened.root, &opened.overrides, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], MAX_STATUS_BYTES)?;
     if out.capped {
         return Err(GitError::TooLarge);
     }
@@ -370,11 +453,14 @@ fn check_path(path: &str) -> Result<(), GitError> {
     if path.contains('\0') {
         return refuse("it contains a NUL character");
     }
+    // A backslash separates directories only on Windows; elsewhere it is an ordinary character in a name. A drive
+    // prefix ("C:") is refused everywhere: it is not a path inside a repository on any platform git runs on.
+    let backslash_separates = cfg!(windows);
     let bytes = path.as_bytes();
-    if path.starts_with('/') || path.starts_with('\\') || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':') {
+    if path.starts_with('/') || (backslash_separates && path.starts_with('\\')) || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':') {
         return refuse("it is not relative to the repository");
     }
-    if path.split(['/', '\\']).any(|part| part == "..") {
+    if path.split(|c| c == '/' || (backslash_separates && c == '\\')).any(|part| part == "..") {
         return refuse("it leaves the repository");
     }
     Ok(())
@@ -404,20 +490,20 @@ fn is_binary(text: &str) -> bool {
 /// outside the repository, ignored, or tracked.
 pub fn diff(repo: &Path, path: &str, area: DiffArea) -> Result<GitDiff, GitError> {
     check_path(path)?;
-    let root = toplevel(repo)?;
+    let Opened { root, overrides } = open(repo)?;
     let common = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"];
     let out = match area {
         DiffArea::Staged => {
             let mut args = vec!["diff", "--cached"];
             args.extend(common);
             args.extend(["--", path]);
-            run(&root, &args, MAX_DIFF_BYTES)?
+            run_with(&root, &overrides, &args, MAX_DIFF_BYTES)?
         }
         DiffArea::Unstaged => {
             let mut args = vec!["diff"];
             args.extend(common);
             args.extend(["--", path]);
-            run(&root, &args, MAX_DIFF_BYTES)?
+            run_with(&root, &overrides, &args, MAX_DIFF_BYTES)?
         }
         DiffArea::Untracked => {
             let listed = run(&root, &["ls-files", "--others", "--exclude-standard", "-z", "--", path], 64 * 1024)?;
@@ -433,7 +519,7 @@ pub fn diff(repo: &Path, path: &str, area: DiffArea) -> Result<GitDiff, GitError
             let mut args = vec!["diff", "--no-index"];
             args.extend(common);
             args.extend(["--", null, path]);
-            run(&root, &args, MAX_DIFF_BYTES)?
+            run_with(&root, &overrides, &args, MAX_DIFF_BYTES)?
         }
     };
     // `git diff --no-index` exits with 1 when the files differ, which is the normal case there.

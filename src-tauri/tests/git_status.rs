@@ -317,6 +317,80 @@ fn status_does_not_run_a_program_named_in_the_repositorys_own_configuration() {
     assert!(!ran, "status ran a program named in the repository's configuration");
 }
 
+// A repository's configuration can name a filter program that git runs whenever it compares a file with the
+// index. Opening a repository in the panel must not run it, and must still show the true status.
+fn repo_with_a_spying_filter(tag: &str, driver: &str, variable: &str) -> (Repo, PathBuf) {
+    let repo = Repo::with_one_commit(tag);
+    let marker = marker_in(tag);
+    std::fs::remove_file(&marker).ok();
+    repo.write(".gitattributes", &format!("*.txt filter={driver}\n"));
+    repo.git(&["config", &format!("filter.{driver}.{variable}"), &format!("touch '{}'; cat", slash(&marker))]);
+    repo.write("a.txt", "one\nTWO\nthree\n"); // changed, so git has to read it through its filter to compare
+    // the control: plain git does run the program, so the check below can fail for the reason it names
+    let _ = Command::new("git").current_dir(&repo.dir).args(["status", "--porcelain"]).output().unwrap();
+    assert!(marker.exists(), "the control: plain `git status` must run the configured filter");
+    std::fs::remove_file(&marker).unwrap();
+    (repo, marker)
+}
+
+#[test]
+fn status_and_diff_do_not_run_a_filter_program_named_in_the_repositorys_configuration() {
+    let (repo, marker) = repo_with_a_spying_filter("filter-clean", "spy", "clean");
+    let s = status(&repo.dir).unwrap();
+    let d = diff(&repo.dir, "a.txt", DiffArea::Unstaged).unwrap();
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran, "a filter program named in the repository's configuration ran");
+    // the status is still the true one: the edited file, and the .gitattributes file the test added
+    let edited = s.files.iter().find(|f| f.path == "a.txt").expect("the edited file is listed");
+    assert_eq!(edited.worktree.as_deref(), Some("M"));
+    assert!(s.files.iter().any(|f| f.path == ".gitattributes" && f.kind == FileKind::Untracked), "{:?}", s.files);
+    assert!(d.text.contains("+TWO"), "{}", d.text);
+}
+
+#[test]
+fn a_filter_named_with_a_dot_is_not_run_either() {
+    let (repo, marker) = repo_with_a_spying_filter("filter-dotted", "my.spy", "clean");
+    status(&repo.dir).unwrap();
+    diff(&repo.dir, "a.txt", DiffArea::Unstaged).unwrap();
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran, "a filter whose name contains a dot ran");
+}
+
+#[test]
+fn a_long_running_process_filter_is_not_started() {
+    let (repo, marker) = repo_with_a_spying_filter("filter-process", "spy", "process");
+    status(&repo.dir).unwrap();
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran, "a process filter named in the repository's configuration was started");
+}
+
+#[test]
+fn a_filter_marked_required_does_not_make_status_fail_or_run() {
+    let (repo, marker) = repo_with_a_spying_filter("filter-required", "spy", "clean");
+    repo.git(&["config", "filter.spy.required", "true"]);
+    let s = status(&repo.dir).expect("a required filter that is overridden must not fail the status");
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran);
+    assert!(s.files.iter().any(|f| f.path == "a.txt" && f.worktree.as_deref() == Some("M")), "{:?}", s.files);
+}
+
+// On Unix a backslash is an ordinary character in a file name; only Windows treats it as a separator, and git
+// prints forward slashes there anyway. A name must come back as it is.
+#[cfg(unix)]
+#[test]
+fn a_file_name_with_a_backslash_comes_back_as_it_is_and_can_be_diffed() {
+    let repo = Repo::with_one_commit("backslash");
+    repo.write("a\\b.txt", "x\n");
+    let s = status(&repo.dir).unwrap();
+    assert_eq!(s.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["a\\b.txt"]);
+    let d = diff(&repo.dir, "a\\b.txt", DiffArea::Untracked).unwrap();
+    assert!(d.text.contains("+x"), "{}", d.text);
+}
+
 // Plain `git status` refreshes the index when a file's timestamp changed without its content, which rewrites
 // .git/index. A panel that refreshes on file changes must not cause file changes of its own.
 #[test]

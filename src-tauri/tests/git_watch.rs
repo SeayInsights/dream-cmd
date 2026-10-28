@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dream_command_lib::commands::git::{status, GitError};
-use dream_command_lib::commands::git_watch::{Notify, WatchError, Watchers, MAX_WATCHERS};
+use dream_command_lib::commands::git_watch::{Notify, WatchError, Watchers, MAX_WATCHERS, MIN_GAP};
 
 struct Repo {
     dir: PathBuf,
@@ -219,10 +219,132 @@ fn two_messages_are_never_closer_than_the_minimum_gap() {
     std::thread::sleep(Duration::from_millis(2000));
     let times = times.lock().unwrap();
     assert!(times.len() >= 2, "the test needs at least two messages to mean anything, got {}", times.len());
+    // The writes are 450 ms apart, so without the limit the messages would be about 450 ms apart; with it,
+    // never closer than MIN_GAP.
     for pair in times.windows(2) {
         let gap = pair[1].duration_since(pair[0]);
-        assert!(gap >= Duration::from_millis(450), "two messages {gap:?} apart; the minimum is 500 ms");
+        assert!(gap >= MIN_GAP, "two messages {gap:?} apart; the minimum is {MIN_GAP:?}");
     }
+}
+
+fn path_string(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+// In a linked worktree or a submodule `.git` is a file, and the index, HEAD and refs live in a directory
+// elsewhere. A watcher on the working tree alone never hears staging or committing there, and the panel would
+// go on showing what is no longer true with nothing to say it is out of date.
+#[test]
+fn staging_and_committing_in_a_linked_worktree_are_reported() {
+    let main = Repo::new("wt-main");
+    let linked = std::env::temp_dir().join(format!("git-watch-{}-wt-linked", std::process::id()));
+    force_remove(&linked);
+    git_in(&main.dir, &["worktree", "add", "-q", "-b", "topic", &path_string(&linked)]);
+    assert!(linked.join(".git").is_file(), "the test needs `.git` to be a file, as in a linked worktree");
+
+    let watchers = Watchers::new();
+    let (count, notify) = counter();
+    watchers.watch("page", &linked, notify).expect("watch");
+    settle(&count);
+    std::fs::write(linked.join("a.txt"), "changed in the worktree\n").unwrap();
+    wait_until("a message for the edit", WAIT, || count.load(Ordering::SeqCst) >= 1);
+    settle(&count);
+    git_in(&linked, &["add", "a.txt"]);
+    wait_until("a message for staging in the worktree", WAIT, || count.load(Ordering::SeqCst) >= 1);
+    settle(&count);
+    git_in(&linked, &["commit", "-q", "-m", "in the worktree"]);
+    wait_until("a message for the commit in the worktree", WAIT, || count.load(Ordering::SeqCst) >= 1);
+    watchers.stop_all();
+    force_remove(&linked);
+}
+
+// A new branch changes only the refs, which a linked worktree shares with the main working tree and which
+// live outside the worktree's own directory.
+#[test]
+fn a_ref_change_is_reported_in_a_linked_worktree() {
+    let main = Repo::new("wt-refs");
+    let linked = std::env::temp_dir().join(format!("git-watch-{}-wt-refs-linked", std::process::id()));
+    force_remove(&linked);
+    git_in(&main.dir, &["worktree", "add", "-q", "-b", "topic", &path_string(&linked)]);
+    let watchers = Watchers::new();
+    let (count, notify) = counter();
+    watchers.watch("page", &linked, notify).expect("watch");
+    settle(&count);
+    git_in(&linked, &["branch", "another"]);
+    wait_until("a message for the new branch", WAIT, || count.load(Ordering::SeqCst) >= 1);
+    watchers.stop_all();
+    force_remove(&linked);
+}
+
+// Several watchers starting at the same moment must not get past the cap together.
+#[test]
+fn watchers_starting_at_the_same_moment_still_respect_the_cap() {
+    let repo = Repo::new("race");
+    // a big tree, so that setting a watcher up takes long enough for the others to arrive meanwhile
+    for i in 0..3000 {
+        std::fs::create_dir_all(repo.dir.join(format!("d{:02}", i % 50)).join(format!("e{i}"))).unwrap();
+    }
+    let watchers = Arc::new(Watchers::new());
+    let threads: Vec<_> = (0..8)
+        .map(|_| {
+            let w = Arc::clone(&watchers);
+            let dir = repo.dir.clone();
+            std::thread::spawn(move || w.watch("page", &dir, counter().1).is_ok())
+        })
+        .collect();
+    let started = threads.into_iter().map(|t| t.join().unwrap()).filter(|ok| *ok).count();
+    assert_eq!(started, MAX_WATCHERS, "{started} watchers started at once; the cap is {MAX_WATCHERS}");
+    assert_eq!(watchers.count(), MAX_WATCHERS);
+    watchers.stop_all();
+}
+
+#[test]
+fn staging_in_a_submodule_is_reported() {
+    let origin = Repo::new("sub-origin");
+    let sup = Repo::new("sub-super");
+    git_in(&sup.dir, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &path_string(&origin.dir), "sub"]);
+    git_in(&sup.dir, &["commit", "-q", "-m", "add the submodule"]);
+    let inside = sup.dir.join("sub");
+    assert!(inside.join(".git").is_file(), "the test needs `.git` to be a file, as in a submodule");
+
+    let watchers = Watchers::new();
+    let (count, notify) = counter();
+    watchers.watch("page", &inside, notify).expect("watch");
+    settle(&count);
+    std::fs::write(inside.join("a.txt"), "changed in the submodule\n").unwrap();
+    wait_until("a message for the edit", WAIT, || count.load(Ordering::SeqCst) >= 1);
+    settle(&count);
+    git_in(&inside, &["add", "a.txt"]);
+    wait_until("a message for staging in the submodule", WAIT, || count.load(Ordering::SeqCst) >= 1);
+    watchers.stop_all();
+}
+
+// Setting up a watcher on a big tree can take a while; the registry's lock must not be held meanwhile, or
+// everything that touches the registry (ending a page's watchers, on the thread that draws the window) waits.
+#[test]
+fn setting_up_a_watcher_does_not_hold_up_the_rest_of_the_registry() {
+    let repo = Repo::new("bigtree");
+    // Linux watches every directory one by one, so only a very big tree makes setting up slow there (about 0.8 s
+    // for 30,000 directories); the other platforms watch a whole tree at once and set up quickly whatever its size.
+    let directories = if cfg!(target_os = "linux") { 30_000 } else { 1_000 };
+    for i in 0..directories {
+        std::fs::create_dir_all(repo.dir.join(format!("d{:03}", i % 300)).join(format!("e{i}"))).unwrap();
+    }
+    let watchers = Arc::new(Watchers::new());
+    let background = Arc::clone(&watchers);
+    let dir = repo.dir.clone();
+    let setup = std::thread::spawn(move || background.watch("page", &dir, counter().1).map(|_| ()));
+    std::thread::sleep(Duration::from_millis(2));
+    let mut slowest = Duration::ZERO;
+    while !setup.is_finished() {
+        let started = Instant::now();
+        let _ = watchers.count();
+        slowest = slowest.max(started.elapsed());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    setup.join().unwrap().expect("watch");
+    assert!(slowest < Duration::from_millis(200), "the registry was locked for {slowest:?} while a watcher was set up");
+    watchers.stop_all();
 }
 
 // Reading status must not write to the repository, or each refresh would cause the next one. The index is

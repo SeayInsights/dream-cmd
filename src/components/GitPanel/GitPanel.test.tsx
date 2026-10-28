@@ -155,6 +155,7 @@ describe("GitPanel: what it shows", () => {
     const client = new FakeGitClient(status([], { branch: branch({ upstream: "origin/main", ahead: 2, behind: 1 }) }));
     const view = await open(client);
     expect(view.getByText("main")).toBeTruthy();
+    expect(view.queryByText("No commits yet"), "a branch with a commit is not 'no commits yet'").toBeNull();
     expect(view.getByText("origin/main")).toBeTruthy();
     expect(view.getByLabelText("2 commits ahead").textContent).toBe("↑2");
     expect(view.getByLabelText("1 commit behind").textContent).toBe("↓1");
@@ -446,6 +447,42 @@ describe("GitPanel: the diff of a file", () => {
     const pane = view.getByRole("region", { name: "Diff of src/b.ts" });
     expect(within(pane).queryByText("+first")).toBeNull();
     expect(within(pane).getByText("+second")).toBeTruthy();
+  });
+
+  it("does not leave the previous file's diff on screen while the next file's diff loads", async () => {
+    const client = new FakeGitClient(status([modified, staged]));
+    client.diffResult = { text: "+from the first file\n", truncated: false, binary: false };
+    const view = await open(client);
+    fireEvent.click(view.getByRole("button", { name: /src\/a\.ts/ }));
+    await settle();
+    expect(view.getByText("+from the first file")).toBeTruthy();
+    const release = client.holdDiff();
+    fireEvent.click(view.getByRole("button", { name: /src\/b\.ts/ }));
+    await settle();
+    const pane = view.getByRole("region", { name: "Diff of src/b.ts" });
+    expect(within(pane).queryByText("+from the first file"), "another file's lines under this file's name").toBeNull();
+    expect(within(pane).getByText("Loading diff…")).toBeTruthy();
+    release();
+    await settle();
+  });
+
+  it("ignores a diff error from a file that is no longer the selected one", async () => {
+    const client = new FakeGitClient(status([modified, staged]));
+    const view = await open(client);
+    client.diffResult = new Error("the first file's error");
+    const releaseFirst = client.holdDiff();
+    fireEvent.click(view.getByRole("button", { name: /src\/a\.ts/ }));
+    await settle();
+    client.diffResult = { text: "+the second file\n", truncated: false, binary: false };
+    const releaseSecond = client.holdDiff();
+    fireEvent.click(view.getByRole("button", { name: /src\/b\.ts/ }));
+    await settle();
+    releaseSecond();
+    await settle();
+    releaseFirst();
+    await settle();
+    expect(view.queryByRole("alert"), "the first file's error replaced the second file's diff").toBeNull();
+    expect(within(view.getByRole("region", { name: "Diff of src/b.ts" })).getByText("+the second file")).toBeTruthy();
   });
 
   it("reloads the open diff when the files change, and closes it if the file is no longer listed", async () => {

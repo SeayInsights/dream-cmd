@@ -95,7 +95,7 @@ describe("Tauri hardening", () => {
   it("opens the database only through open_db, in every command, and nowhere else", () => {
     for (const [file, source] of Object.entries(databaseSources)) {
       if (!file.endsWith("/db.rs")) expect(source, file).not.toMatch(/Connection::open/);
-      for (const match of source.matchAll(/#\[tauri::command\]\s*pub fn ([a-z_]+)\([^)]*\)[^{]*\{([\s\S]*?)\n\}/g)) {
+      for (const match of source.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)\([^)]*\)[^{]*\{([\s\S]*?)\n\}/g)) {
         expect(match[2], `${file}: ${match[1]} must open the database through open_db()`).toContain("open_db()");
       }
     }
@@ -158,8 +158,14 @@ describe("Tauri hardening", () => {
         expect(namesOf(params), `${name} must not accept ${forbidden}`).not.toContain(forbidden);
       }
     }
-    const watch = signatures.find(([, name]) => name === "git_watch");
-    expect(namesOf(watch?.[2] ?? "")).toEqual(["state", "webview", "repo", "on_change"]);
+    // The exact parameters of every git command, so that nothing the webview sends can become a git option.
+    const params = Object.fromEntries(signatures.map(([, name, list]) => [name, namesOf(list)]));
+    expect(params).toEqual({
+      git_status: ["repo"],
+      git_diff: ["repo", "path", "area"],
+      git_watch: ["state", "webview", "repo", "on_change"],
+      git_unwatch: ["state", "id"]
+    });
     // and none of them reaches the Dream Studio database
     expect(`${gitRaw}${gitWatchRaw}`).not.toMatch(/open_db|Connection::open|rusqlite/);
   });

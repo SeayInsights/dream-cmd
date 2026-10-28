@@ -4,9 +4,11 @@
 //! moment (`QUIET`) before it speaks, and never speaks more often than once per `MIN_GAP`, so a build that
 //! writes thousands of files costs a handful of refreshes, not thousands.
 //!
-//! Changes inside `.git` are ignored except the index, `HEAD` and `refs`, which is where staging, committing
-//! and switching branches show up. Reading status never writes to the repository (see `git.rs`), so a refresh
-//! does not wake the watcher it came from.
+//! Changes inside git's own directory are ignored except the index, `HEAD`, `refs` and `packed-refs`, which is
+//! where staging, committing and switching branches show up. That directory is `.git` inside the working tree
+//! in an ordinary repository; in a linked worktree or a submodule `.git` is only a file and the real directory
+//! is elsewhere, so it is found with git and watched too. Reading status never writes to the repository (see
+//! `git.rs`), so a refresh does not wake the watcher it came from.
 //!
 //! Known limit: files git ignores (build output, `node_modules`) are watched like any other, so a build in
 //! such a directory causes refreshes, rate-limited as above.
@@ -25,7 +27,7 @@ use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{State, Webview};
 
-use super::git::{toplevel, GitError};
+use super::git::{git_dirs, toplevel, GitError};
 
 pub const MAX_WATCHERS: usize = 4;
 /// How long the repository must be quiet before a message is sent.
@@ -62,9 +64,30 @@ struct Watch {
     _watcher: RecommendedWatcher,
 }
 
+struct Registry {
+    watches: HashMap<u32, Watch>,
+    /// Watchers being set up right now: they count toward the cap, but setting one up (which can take a while on
+    /// a big tree) happens without the registry locked.
+    starting: usize,
+}
+
 pub struct Watchers {
-    watches: Mutex<HashMap<u32, Watch>>,
+    registry: Mutex<Registry>,
     next_id: Mutex<u32>,
+}
+
+/// A place in the registry held while a watcher is set up; it is given back if the setup fails.
+struct Slot<'a> {
+    registry: &'a Mutex<Registry>,
+    used: bool,
+}
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        if !self.used {
+            self.registry.lock().unwrap().starting -= 1;
+        }
+    }
 }
 
 impl Default for Watchers {
@@ -73,58 +96,89 @@ impl Default for Watchers {
     }
 }
 
-/// Whether a changed path should wake the panel: everything outside `.git`, and inside it only the index,
-/// `HEAD` and `refs`.
-fn relevant(root: &Path, path: &Path) -> bool {
-    let Ok(relative) = path.strip_prefix(root) else { return true };
-    let mut parts = relative.components().filter_map(|c| match c {
-        Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
-        _ => None,
-    });
-    match parts.next().as_deref() {
-        Some(".git") => matches!(parts.next().as_deref(), Some("index") | Some("HEAD") | Some("refs")),
-        _ => true,
+/// Whether a changed path should wake the panel: inside one of git's own directories only the index, `HEAD`,
+/// `refs` and `packed-refs`; anywhere else, everything.
+fn relevant(git_dirs: &[PathBuf], path: &Path) -> bool {
+    for dir in git_dirs {
+        if let Ok(relative) = path.strip_prefix(dir) {
+            let first = relative.components().find_map(|c| match c {
+                Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+                _ => None,
+            });
+            return matches!(first.as_deref(), Some("index") | Some("HEAD") | Some("refs") | Some("packed-refs"));
+        }
     }
+    true
 }
 
-fn wakes(root: &Path, event: &Event) -> bool {
+fn wakes(git_dirs: &[PathBuf], event: &Event) -> bool {
     if matches!(event.kind, EventKind::Access(_)) {
         return false;
     }
-    event.paths.is_empty() || event.paths.iter().any(|p| relevant(root, p))
+    event.paths.is_empty() || event.paths.iter().any(|p| relevant(git_dirs, p))
+}
+
+fn real(path: PathBuf) -> PathBuf {
+    path.canonicalize().unwrap_or(path)
 }
 
 impl Watchers {
     pub fn new() -> Self {
-        Self { watches: Mutex::new(HashMap::new()), next_id: Mutex::new(1) }
+        Self { registry: Mutex::new(Registry { watches: HashMap::new(), starting: 0 }), next_id: Mutex::new(1) }
     }
 
     pub fn count(&self) -> usize {
-        self.watches.lock().unwrap().len()
+        self.registry.lock().unwrap().watches.len()
     }
 
     /// Starts watching the repository containing `repo` for `owner`, and returns the watcher's id.
     pub fn watch(&self, owner: &str, repo: &Path, notify: Notify) -> Result<u32, WatchError> {
-        let root = toplevel(repo).map_err(WatchError::Git)?;
-        // Events arrive with real paths, so compare against the real root.
-        let root: PathBuf = root.canonicalize().unwrap_or(root);
-
-        let mut watches = self.watches.lock().unwrap();
-        if watches.len() >= MAX_WATCHERS {
-            return Err(WatchError::TooMany(MAX_WATCHERS));
+        // Events arrive with real paths, so everything is compared as a real path.
+        let root = real(toplevel(repo).map_err(WatchError::Git)?);
+        let dirs = git_dirs(&root).map_err(WatchError::Git)?;
+        let git_dir = real(dirs.git_dir);
+        let common_dir = real(dirs.common_dir);
+        let mut special = vec![git_dir.clone()];
+        if common_dir != git_dir {
+            special.push(common_dir.clone());
         }
 
+        // Take a place in the registry now, and set up without holding it: on a big tree setting up takes a
+        // while, and the registry is also used on the thread that draws the window.
+        {
+            let mut registry = self.registry.lock().unwrap();
+            if registry.watches.len() + registry.starting >= MAX_WATCHERS {
+                return Err(WatchError::TooMany(MAX_WATCHERS));
+            }
+            registry.starting += 1;
+        }
+        let mut slot = Slot { registry: &self.registry, used: false };
+
         let (tx, rx) = mpsc::channel::<()>();
-        let event_root = root.clone();
+        let event_dirs = special.clone();
         let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
             if let Ok(event) = event {
-                if wakes(&event_root, &event) {
+                if wakes(&event_dirs, &event) {
                     let _ = tx.send(());
                 }
             }
         })
         .map_err(|e| WatchError::Failed(e.to_string()))?;
-        watcher.watch(&root, RecursiveMode::Recursive).map_err(|e| WatchError::Failed(e.to_string()))?;
+        let failed = |e: notify::Error| WatchError::Failed(e.to_string());
+        watcher.watch(&root, RecursiveMode::Recursive).map_err(failed)?;
+        // In a linked worktree or a submodule git's own directory is outside the working tree, so it has to be
+        // watched on its own: its top level (the index and HEAD) and the shared refs.
+        for dir in &special {
+            if !dir.starts_with(&root) {
+                watcher.watch(dir, RecursiveMode::NonRecursive).map_err(failed)?;
+            }
+        }
+        if !common_dir.starts_with(&root) {
+            let refs = common_dir.join("refs");
+            if refs.is_dir() {
+                watcher.watch(&refs, RecursiveMode::Recursive).map_err(failed)?;
+            }
+        }
 
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
@@ -139,13 +193,16 @@ impl Watchers {
             *next += 1;
             id
         };
-        watches.insert(id, Watch { owner: owner.to_string(), stop, _watcher: watcher });
+        let mut registry = self.registry.lock().unwrap();
+        registry.starting -= 1;
+        slot.used = true;
+        registry.watches.insert(id, Watch { owner: owner.to_string(), stop, _watcher: watcher });
         Ok(id)
     }
 
     /// Ends one watcher. Returns false if there was none with that id.
     pub fn stop(&self, id: u32) -> bool {
-        match self.watches.lock().unwrap().remove(&id) {
+        match self.registry.lock().unwrap().watches.remove(&id) {
             Some(watch) => {
                 watch.stop.store(true, Ordering::SeqCst);
                 true
@@ -156,8 +213,8 @@ impl Watchers {
 
     /// Ends every watcher `owner` started: a page that reloads has lost its channels and its ids.
     pub fn stop_owned_by(&self, owner: &str) {
-        let mut watches = self.watches.lock().unwrap();
-        watches.retain(|_, watch| {
+        let mut registry = self.registry.lock().unwrap();
+        registry.watches.retain(|_, watch| {
             let mine = watch.owner == owner;
             if mine {
                 watch.stop.store(true, Ordering::SeqCst);
@@ -167,14 +224,13 @@ impl Watchers {
     }
 
     pub fn stop_all(&self) {
-        let mut watches = self.watches.lock().unwrap();
-        for watch in watches.values() {
+        let mut registry = self.registry.lock().unwrap();
+        for watch in registry.watches.values() {
             watch.stop.store(true, Ordering::SeqCst);
         }
-        watches.clear();
+        registry.watches.clear();
     }
 }
-
 /// Waits for events, then for a quiet moment, then speaks once; and not again within `MIN_GAP`.
 fn debounce(events: mpsc::Receiver<()>, stopped: Arc<AtomicBool>, notify: Notify) {
     let mut last_spoke: Option<Instant> = None;
