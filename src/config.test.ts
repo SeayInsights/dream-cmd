@@ -6,11 +6,16 @@ import libRaw from "../src-tauri/src/lib.rs?raw";
 import cargoRaw from "../src-tauri/Cargo.toml?raw";
 import ptyCommandsRaw from "../src-tauri/src/pty/commands.rs?raw";
 import tauriPtyRaw from "./components/Terminal/tauriPty.ts?raw";
+import gitRaw from "../src-tauri/src/commands/git.rs?raw";
+import gitWatchRaw from "../src-tauri/src/commands/git_watch.rs?raw";
+import tauriGitRaw from "./components/GitPanel/tauriGit.ts?raw";
 import tauriConfRaw from "../src-tauri/tauri.conf.json?raw";
 import viteConfigRaw from "../vite.config.ts?raw";
 
 const commandSources = import.meta.glob("../src-tauri/src/commands/*.rs", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const capabilityFiles = import.meta.glob("../src-tauri/capabilities/*.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+// The git commands are not database commands: they live beside them in commands/ and are held to their own rules below.
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/git(_watch)?\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -88,7 +93,7 @@ describe("Tauri hardening", () => {
   });
 
   it("opens the database only through open_db, in every command, and nowhere else", () => {
-    for (const [file, source] of Object.entries(commandSources)) {
+    for (const [file, source] of Object.entries(databaseSources)) {
       if (!file.endsWith("/db.rs")) expect(source, file).not.toMatch(/Connection::open/);
       for (const match of source.matchAll(/#\[tauri::command\]\s*pub fn ([a-z_]+)\([^)]*\)[^{]*\{([\s\S]*?)\n\}/g)) {
         expect(match[2], `${file}: ${match[1]} must open the database through open_db()`).toContain("open_db()");
@@ -109,19 +114,64 @@ describe("Tauri hardening", () => {
   });
 
   it("registers exactly the commands the Rust sources declare and the frontend clients call", () => {
-    const names = (source: string) => [...source.matchAll(/#\[tauri::command\]\s*pub fn ([a-z_]+)/g)].map((m) => m[1]).sort();
-    const dashboard = Object.values(commandSources).flatMap(names).sort();
+    const names = (source: string) => [...source.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)/g)].map((m) => m[1]).sort();
+    const dashboard = Object.values(databaseSources).flatMap(names).sort();
     const terminal = names(ptyCommandsRaw);
+    const git = [...names(gitRaw), ...names(gitWatchRaw)].sort();
     const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
       .map((m) => m[1].split("::").pop() as string)
       .sort();
     const calledDashboard = [...clientRaw.matchAll(/this\.call\("([a-z_]+)"\)/g)].map((m) => m[1]).sort();
     const calledTerminal = [...tauriPtyRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    const calledGit = [...tauriGitRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect(dashboard.length).toBe(9);
     expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
-    expect(registered).toEqual([...dashboard, ...terminal].sort());
+    expect(git).toEqual(["git_diff", "git_status", "git_unwatch", "git_watch"]);
+    expect(registered).toEqual([...dashboard, ...terminal, ...git].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
+    expect([...new Set(calledGit)].sort()).toEqual(git);
+  });
+
+  it("keeps the git commands to running git itself, on the repository's own terms", () => {
+    // git is the only program they start, and it is never given what the webview sent as an option or a pattern.
+    expect([...gitRaw.matchAll(/Command::new\(([^)]*)\)/g)].map((m) => m[1])).toEqual(['"git"']);
+    expect(gitWatchRaw).not.toMatch(/Command::new|std::process/);
+    for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "--no-ext-diff", "--no-textconv"]) {
+      expect(gitRaw, flag).toContain(flag);
+    }
+    // every path from the webview goes after a `--`: the staged and unstaged diffs, the untracked list and the untracked diff
+    expect(gitRaw.match(/\["--", path\]/g)?.length).toBe(2);
+    expect(gitRaw).toMatch(/"-z", "--", path\]/);
+    expect(gitRaw).toMatch(/\["--", null, path\]/);
+    // the commands are async, so a slow git runs on a worker thread and never on the thread that draws the window
+    for (const command of ["git_status", "git_diff", "git_watch"]) {
+      expect(`${gitRaw}${gitWatchRaw}`, command).toMatch(new RegExp(`#\\[tauri::command\\]\\s*pub async fn ${command}\\(`));
+    }
+    expect(gitRaw).toMatch(/spawn_blocking/);
+    // no command takes a program, arguments or an environment; `path` is allowed here (it is the file to diff)
+    const signatures = [...`${gitRaw}${gitWatchRaw}`.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)\(([^)]*)\)/g)];
+    expect(signatures).toHaveLength(4);
+    const namesOf = (params: string) => [...params.matchAll(/\b([a-z_]+)\s*:(?!:)/g)].map((m) => m[1]);
+    for (const [, name, params] of signatures) {
+      for (const forbidden of ["program", "command", "cmd", "args", "argv", "shell", "exe", "executable", "env", "environment", "envs"]) {
+        expect(namesOf(params), `${name} must not accept ${forbidden}`).not.toContain(forbidden);
+      }
+    }
+    const watch = signatures.find(([, name]) => name === "git_watch");
+    expect(namesOf(watch?.[2] ?? "")).toEqual(["state", "webview", "repo", "on_change"]);
+    // and none of them reaches the Dream Studio database
+    expect(`${gitRaw}${gitWatchRaw}`).not.toMatch(/open_db|Connection::open|rusqlite/);
+  });
+
+  it("ends a page's repository watchers when the page reloads, and every watcher when the window closes", () => {
+    expect(libRaw).toMatch(/stop_owned_by\(webview\.label\(\)\)/);
+    expect(libRaw).toMatch(/WindowEvent::Destroyed[\s\S]*stop_all\(\)/);
+    expect(gitWatchRaw).toMatch(/webview\.label\(\)/);
+    // watch messages reach the webview over a channel, which needs no event permission
+    expect(tauriGitRaw).not.toMatch(/@tauri-apps\/api\/event/);
+    expect(gitWatchRaw).toMatch(/Channel<InvokeResponseBody>/);
+    expect(capabilities.permissions).toEqual([]);
   });
 
   it("lets the webview open a terminal but never choose what runs in it", () => {
