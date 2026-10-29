@@ -253,7 +253,12 @@ fn execute(mut command: Command, stdout_limit: usize, reader_wait: Duration, tim
         match child.try_wait() {
             Ok(Some(status)) => break status.code(),
             Ok(None) => {}
-            Err(e) => return Err(GitError::Failed(e.to_string())),
+            Err(e) => {
+                // Without knowing whether git is still running it is ended, so it is not left behind.
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(GitError::Failed(e.to_string()));
+            }
         }
         if capped.load(Ordering::SeqCst) {
             // The reader stopped at the limit. Git may have written its last bytes and be about to exit (it then
@@ -373,7 +378,12 @@ fn git_dirs_using(root: &Path, path_format: &str) -> Result<GitDirs, GitError> {
 /// saying so costs a notice and not saying so costs the truth; if git was still writing it is ended, and the
 /// exit-code check above refuses the repository instead.
 fn has_gitlinks(root: &Path) -> Result<bool, GitError> {
-    let out = run(root, &["ls-files", "--stage", "-z"], 64 * 1024 * 1024)?;
+    has_gitlinks_limited(root, 64 * 1024 * 1024)
+}
+
+/// `has_gitlinks` with the size at which the scan is cut as a parameter, so a test can reach the cut with a small one.
+fn has_gitlinks_limited(root: &Path, max_bytes: usize) -> Result<bool, GitError> {
+    let out = run(root, &["ls-files", "--stage", "-z"], max_bytes)?;
     if out.code != Some(0) {
         return Err(failure(&out, root));
     }
@@ -517,13 +527,15 @@ fn letter(c: char) -> Option<String> {
 }
 
 /// Parses `git status --porcelain=v2 --branch -z`: records end in NUL, and a rename or copy is followed by
-/// one more record holding the old name.
-fn parse_status(raw: &[u8]) -> GitStatus {
+/// one more record holding the old name. The second value is how many records of a kind that lists a file could
+/// not be read and were left out, so that the caller can say the list is incomplete.
+fn parse_status(raw: &[u8]) -> (GitStatus, usize) {
     let text = String::from_utf8_lossy(raw);
     let mut records = text.split('\0').peekable();
     let mut branch = GitBranch { head: None, detached: false, oid: None, upstream: None, ahead: None, behind: None };
     let mut files = Vec::new();
     let mut total = 0usize;
+    let mut skipped = 0usize;
     while let Some(record) = records.next() {
         if record.is_empty() {
             continue;
@@ -536,6 +548,7 @@ fn parse_status(raw: &[u8]) -> GitStatus {
             b'1' => {
                 let parts: Vec<&str> = record.splitn(9, ' ').collect();
                 if parts.len() < 9 {
+                    skipped += 1;
                     continue;
                 }
                 let mut xy = parts[1].chars();
@@ -545,6 +558,7 @@ fn parse_status(raw: &[u8]) -> GitStatus {
             b'2' => {
                 let parts: Vec<&str> = record.splitn(10, ' ').collect();
                 if parts.len() < 10 {
+                    skipped += 1;
                     continue;
                 }
                 let mut xy = parts[1].chars();
@@ -556,6 +570,7 @@ fn parse_status(raw: &[u8]) -> GitStatus {
             b'u' => {
                 let parts: Vec<&str> = record.splitn(11, ' ').collect();
                 if parts.len() < 11 {
+                    skipped += 1;
                     continue;
                 }
                 let mut xy = parts[1].chars();
@@ -564,9 +579,17 @@ fn parse_status(raw: &[u8]) -> GitStatus {
             }
             b'?' => match record.strip_prefix("? ") {
                 Some(path) => GitFile { path: path.to_string(), orig_path: None, index: None, worktree: None, kind: FileKind::Untracked },
-                None => continue,
+                None => {
+                    skipped += 1;
+                    continue;
+                }
             },
-            _ => continue,
+            // an ignored file: not asked for, and not a change
+            b'!' => continue,
+            _ => {
+                skipped += 1;
+                continue;
+            }
         };
         total += 1;
         if files.len() < MAX_FILES {
@@ -574,7 +597,28 @@ fn parse_status(raw: &[u8]) -> GitStatus {
             files.push(file);
         }
     }
-    GitStatus { branch, truncated: files.len() < total, files, total, notices: Vec::new() }
+    (GitStatus { branch, truncated: files.len() < total, files, total, notices: Vec::new() }, skipped)
+}
+
+/// Puts the notices on a parsed status, in one place: the filter notice, what the repository opening found (nested
+/// repositories), records that could not be read, and file names that are not valid text.
+fn assemble_status(parsed: (GitStatus, usize), filter_notice: Option<String>, opened_notices: &[String], names_not_text: bool) -> GitStatus {
+    let (mut status, skipped) = parsed;
+    status.notices = filter_notice.into_iter().chain(opened_notices.iter().cloned()).collect();
+    status.notices.extend(unreadable_notice(skipped));
+    if names_not_text {
+        status.notices.push("Some file names are not valid text: they are listed approximately and cannot be opened.".to_string());
+    }
+    status
+}
+
+/// The notice for records git printed that could not be read, so a list that is missing files says so.
+fn unreadable_notice(skipped: usize) -> Option<String> {
+    match skipped {
+        0 => None,
+        1 => Some("1 entry git reported could not be read and is not listed.".to_string()),
+        n => Some(format!("{n} entries git reported could not be read and are not listed.")),
+    }
 }
 
 /// The changed, staged, unmerged and untracked files of the repository containing `repo`, with its branch.
@@ -594,16 +638,13 @@ fn status_limited(repo: &Path, max_bytes: usize) -> Result<GitStatus, GitError> 
     if out.code != Some(0) {
         return Err(failure(&out, repo));
     }
-    let mut status = parse_status(&out.stdout);
-    let paths: Vec<&str> = status.files.iter().map(|f| f.path.as_str()).collect();
+    let parsed = parse_status(&out.stdout);
+    let paths: Vec<&str> = parsed.0.files.iter().map(|f| f.path.as_str()).collect();
     let filter_notice = filter_notice(&opened, &paths)?;
-    status.notices = filter_notice.into_iter().chain(opened.notices.iter().cloned()).collect();
     // A name git printed that is not valid UTF-8 was turned into text with replacement characters, so it is not
     // exactly the file's name and cannot be used to ask for it.
-    if std::str::from_utf8(&out.stdout).is_err() {
-        status.notices.push("Some file names are not valid text: they are listed approximately and cannot be opened.".to_string());
-    }
-    Ok(status)
+    let names_not_text = std::str::from_utf8(&out.stdout).is_err();
+    Ok(assemble_status(parsed, filter_notice, &opened.notices, names_not_text))
 }
 
 /// A path the diff commands will hand to git: relative, inside the repository, a file name.

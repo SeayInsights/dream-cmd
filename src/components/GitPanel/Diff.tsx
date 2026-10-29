@@ -30,15 +30,15 @@ function classify(lines: string[]): Array<{ text: string; kind: LineKind }> {
 
 export interface DiffProps {
   path: string;
+  /** Null while the diff is being read. */
   diff: GitDiff | null;
-  loading: boolean;
   error: string | null;
 }
 
 const count = (n: number) => n.toLocaleString("en-US");
 
 // The text of a diff, drawn as text: every line is a child string, never markup.
-export function Diff({ path, diff, loading, error }: DiffProps) {
+export function Diff({ path, diff, error }: DiffProps) {
   let body;
   if (error !== null) {
     body = <p role="alert" className="git-note git-error">{`Could not read the diff: ${error}`}</p>;

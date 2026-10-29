@@ -437,6 +437,32 @@ fn a_configuration_only_just_over_the_limit_is_refused_too() {
     assert!(matches!(diffed, Err(GitError::Failed(_))), "{diffed:?}");
 }
 
+// A filter whose name has an `=` in it cannot be passed to git as `-c filter.<name>.clean=`, so it cannot be
+// switched off. The repository is refused rather than opened with that filter active.
+#[test]
+fn a_filter_whose_name_cannot_be_overridden_refuses_the_repository() {
+    let repo = Repo::with_one_commit("equalsname");
+    let marker = marker_in("equalsname");
+    std::fs::remove_file(&marker).ok();
+    repo.write(".gitattributes", "*.txt filter=a=b\n");
+    let mut config = std::fs::read_to_string(repo.dir.join(".git").join("config")).unwrap();
+    config.push_str(&format!("[filter \"a=b\"]\n\tclean = touch '{}'; cat\n", slash(&marker)));
+    std::fs::write(repo.dir.join(".git").join("config"), config).unwrap();
+    repo.write("a.txt", "one\nTWO\nthree\n");
+
+    let result = status(&repo.dir);
+    let diffed = diff(&repo.dir, "a.txt", DiffArea::Unstaged);
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran, "a filter that could not be overridden ran");
+    for outcome in [result.map(|s| s.total), diffed.map(|d| d.text.len())] {
+        match outcome {
+            Err(GitError::Failed(why)) => assert!(why.contains("cannot be overridden"), "{why}"),
+            other => panic!("the repository must be refused, got {other:?}"),
+        }
+    }
+}
+
 #[test]
 fn a_long_running_process_filter_is_not_started() {
     let (repo, marker) = repo_with_a_spying_filter("filter-process", "spy", "process");

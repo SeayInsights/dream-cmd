@@ -211,3 +211,58 @@ fn only_a_single_absolute_path_is_taken_for_a_directory() {
     assert_eq!(single_absolute_path(""), None);
     assert_eq!(single_absolute_path("\n"), None);
 }
+
+// A record git printed that cannot be read is counted and reported, not dropped: a list that silently lost files
+// would read as a complete one.
+#[test]
+fn a_record_git_printed_that_cannot_be_read_is_counted_and_not_hidden() {
+    // one unreadable record of every kind that lists a file, and one of a kind git does not use for files
+    let raw = b"# branch.head main\0? fine.txt\01 .M too few fields\02 R. too few fields\0u UU too few fields\0?no-space\0Z unknown\0? also-fine.txt\0";
+    let (status, skipped) = parse_status(raw);
+    assert_eq!(status.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["fine.txt", "also-fine.txt"]);
+    assert_eq!(status.total, 2);
+    assert_eq!(skipped, 5);
+}
+
+// The notices are made in one place from what was found; the unreadable-entry notice must be among them.
+#[test]
+fn the_unreadable_entry_notice_reaches_the_status_beside_the_others() {
+    let parsed = parse_status(b"# branch.head main\0? fine.txt\0Z unknown\0");
+    let status = assemble_status(parsed, Some("a filter notice".to_string()), &["a nested repository notice".to_string()], true);
+    assert_eq!(
+        status.notices,
+        [
+            "a filter notice",
+            "a nested repository notice",
+            "1 entry git reported could not be read and is not listed.",
+            "Some file names are not valid text: they are listed approximately and cannot be opened."
+        ]
+    );
+    let clean = assemble_status(parse_status(b"? fine.txt\0"), None, &[], false);
+    assert!(clean.notices.is_empty(), "{:?}", clean.notices);
+}
+
+#[test]
+fn records_that_are_not_changes_are_not_counted_as_unreadable() {
+    // `!` is an ignored file, and a header is not a record at all
+    let (status, skipped) = parse_status(b"# branch.head main\0# branch.oid (initial)\0! ignored.txt\0? new.txt\0");
+    assert_eq!((status.files.len(), skipped), (1, 0));
+}
+
+// The scan for nested repositories is cut at a size limit; a cut scan is taken to have found one, because saying so
+// costs a notice and not saying so costs the truth.
+#[test]
+fn a_gitlink_scan_that_was_cut_is_taken_to_have_found_one() {
+    let dir = temp_repo("gitlinkcap");
+    assert_eq!(has_gitlinks(&dir).unwrap(), false, "the control: this repository records no nested repository");
+    let cut = has_gitlinks_limited(&dir, 10);
+    force_remove(&dir);
+    assert_eq!(cut.unwrap(), true);
+}
+
+#[test]
+fn the_notice_about_unreadable_entries_counts_them_and_is_absent_when_there_are_none() {
+    assert_eq!(unreadable_notice(0), None);
+    assert_eq!(unreadable_notice(1).as_deref(), Some("1 entry git reported could not be read and is not listed."));
+    assert_eq!(unreadable_notice(3).as_deref(), Some("3 entries git reported could not be read and are not listed."));
+}

@@ -18,7 +18,6 @@ interface DiffState {
   key: string;
   diff: GitDiff | null;
   error: string | null;
-  loading: boolean;
 }
 
 const GROUPS: Array<{ group: Group; label: string; title: string }> = [
@@ -156,15 +155,14 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
     let alive = true;
     const area = AREA[selection.group];
     const key = `${selection.group}:${selection.path}`;
-    setDiffState((current) =>
-      current && current.key === key ? { ...current, loading: true } : { key, diff: null, error: null, loading: true }
-    );
+    // The same file keeps its diff on screen while it is read again; another file starts empty.
+    setDiffState((current) => (current && current.key === key ? current : { key, diff: null, error: null }));
     client.diff(repo, selection.path, area).then(
       (diff) => {
-        if (alive) setDiffState({ key, diff, error: null, loading: false });
+        if (alive) setDiffState({ key, diff, error: null });
       },
       (e) => {
-        if (alive) setDiffState({ key, diff: null, error: message(e), loading: false });
+        if (alive) setDiffState({ key, diff: null, error: message(e) });
       }
     );
     return () => {
@@ -270,7 +268,6 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
             <Diff
               path={selection.path}
               diff={diffState?.diff ?? null}
-              loading={diffState?.loading ?? true}
               error={diffState?.error ?? null}
             />
           )}
