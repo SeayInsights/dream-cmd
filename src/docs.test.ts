@@ -51,6 +51,13 @@ describe("ADR 0013", () => {
     expect(gitRaw).toMatch(/pub fn diff\(repo: &Path, path: &str, area: DiffArea\)[^{]*\{\s*diff_trusting\(repo, path, area, false\)/);
   });
 
+  it("says a time limit ends everything git started, as the code does", () => {
+    expect(adrRaw).toMatch(/ends everything git started too/);
+    expect(gitRaw).toMatch(/ProcessTree::adopt\(&child\)/);
+    // every way execute ends git ends its tree: the timeout, the cap and a failed wait
+    expect(gitRaw.match(/tree\.kill\(\);/g)?.length).toBe(3);
+  });
+
   it("says reading a repository runs no hook, as the code does", () => {
     expect(adrRaw).toMatch(/hooks switched off/);
     expect(adrRaw).toMatch(/post-index-change/);

@@ -262,8 +262,9 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
       {asking && (
         <div role="alertdialog" aria-label="Trust this repository" className="git-ask">
           <p>
-            Filters are programs a repository&apos;s own configuration names (git-lfs and keyword expansion are two). With
-            this on, git runs them as you whenever the panel reads this repository. Turn it on only for a repository you trust.
+            Filters are programs that git&apos;s configuration names (this repository&apos;s own, ones it includes, and your own global
+            ones, wherever the repository&apos;s attributes select them: git-lfs and keyword expansion are two). With this on,
+            git runs them as you whenever the panel reads this repository. Turn it on only for a repository you trust.
           </p>
           <button type="button" onClick={() => choose(true)}>
             Trust this repository

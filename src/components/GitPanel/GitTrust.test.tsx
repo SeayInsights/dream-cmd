@@ -114,6 +114,35 @@ describe("GitPanel: trusting a repository's filters", () => {
     expect(screen.getByRole("button", { name: /src\/a\.ts/ }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("asks for the open diff with the new trust at once, without waiting for the status read to finish", async () => {
+    const client = new FakeGitClient(status());
+    await open(client);
+    fireEvent.click(screen.getByRole("button", { name: /src\/a\.ts/ }));
+    await settle();
+    // The status read that the change starts is held, so the only thing that can re-read the diff now is the choice.
+    const release = client.holdStatus();
+    fireEvent.click(trustSwitch());
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: /trust this repository/i }));
+    await settle();
+    expect(client.diffTrusts.at(-1)).toBe(true);
+    release();
+    await settle();
+    expect(client.diffTrusts.at(-1)).toBe(true);
+  });
+
+  it("forgets a question that was asked for another repository, so a click cannot trust the wrong one", async () => {
+    const client = new FakeGitClient(status());
+    const view = render(<GitPanel repo="C:/work/one" client={client} />);
+    await settle();
+    fireEvent.click(trustSwitch());
+    expect(screen.queryByRole("alertdialog")).not.toBeNull();
+    view.rerender(<GitPanel repo="C:/work/two" client={client} />);
+    await settle();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(trustSwitch().checked).toBe(false);
+    expect(storage.length).toBe(0);
+  });
+
   it("turns trust off at once, with no question, and reads again with the filters off", async () => {
     storage.setItem("dream-command.git-trust:C:/work/repo", "1");
     const client = new FakeGitClient(status());

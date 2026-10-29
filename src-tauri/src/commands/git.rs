@@ -10,6 +10,9 @@
 //!   refreshes when files change must not cause file changes of its own);
 //! - `core.fsmonitor` is turned off, and diffs run with `--no-ext-diff` and `--no-textconv`, because a
 //!   repository's own configuration can name a program for each;
+//! - a run that passes its time limit, or whose output passes its cap, ends git and every program git started
+//!   (`ProcessTree`): a trusted repository's filters are programs git starts, and ending git alone would leave a
+//!   hung one running, one more for every refresh;
 //! - `core.hooksPath` points at the null device, so no hook runs: `git diff` can refresh the index and write it
 //!   back even under `--no-optional-locks`, and that write runs the repository's `post-index-change` hook, a
 //!   program the repository names. (The write itself happens at most once for stale file times, and `status`
@@ -40,6 +43,8 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+use crate::process_tree::ProcessTree;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -236,10 +241,14 @@ fn run_with(dir: &Path, overrides: &[String], args: &[&str], stdout_limit: usize
 /// complete.
 fn execute(mut command: Command, stdout_limit: usize, reader_wait: Duration, timeout: Duration) -> Result<Output, GitError> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    ProcessTree::prepare(&mut command);
     let mut child = command.spawn().map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => GitError::GitMissing,
         _ => GitError::Failed(e.to_string()),
     })?;
+    // Git can start programs of its own (the filters of a repository the owner trusts), and ending git alone would
+    // leave them running: every way this function ends git ends them too.
+    let tree = ProcessTree::adopt(&child);
     let stdout = child.stdout.take().expect("stdout is piped");
     let stderr = child.stderr.take().expect("stderr is piped");
 
@@ -267,6 +276,7 @@ fn execute(mut command: Command, stdout_limit: usize, reader_wait: Duration, tim
             Ok(None) => {}
             Err(e) => {
                 // Without knowing whether git is still running it is ended, so it is not left behind.
+                tree.kill();
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(GitError::Failed(e.to_string()));
@@ -282,6 +292,7 @@ fn execute(mut command: Command, stdout_limit: usize, reader_wait: Duration, tim
                     Ok(Some(status)) => break status.code(),
                     Ok(None) if Instant::now() < grace => std::thread::sleep(Duration::from_millis(2)),
                     _ => {
+                        tree.kill();
                         let _ = child.kill();
                         let _ = child.wait();
                         break None;
@@ -290,6 +301,7 @@ fn execute(mut command: Command, stdout_limit: usize, reader_wait: Duration, tim
             };
         }
         if Instant::now() > deadline {
+            tree.kill();
             let _ = child.kill();
             let _ = child.wait();
             return Err(GitError::Timeout(timeout.as_secs()));

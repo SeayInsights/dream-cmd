@@ -1039,6 +1039,100 @@ fn a_filter_name_that_cannot_be_overridden_does_not_stop_a_trusted_repository_fr
 }
 
 #[test]
+fn a_trusted_repository_runs_no_hook_even_when_reading_refreshes_its_index() {
+    // The earlier check changes a file, so git never refreshes the index and a hook has no reason to run. Here the
+    // same text is written again with a newer time: git must look at the file, and plain git refreshes the index and
+    // runs the hook; a trusted read must not.
+    let repo = Repo::with_one_commit("stale-index-hook");
+    let marker = marker_in("stale-index-hook");
+    std::fs::remove_file(&marker).ok();
+    let hook = repo.dir.join(".git").join("hooks").join("post-index-change");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", slash(&marker))).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let make_stale = || {
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        repo.write("a.txt", "one\ntwo\nthree\n");
+    };
+
+    make_stale();
+    plain_git(&repo, &["diff", "--", "a.txt"]);
+    assert!(marker.exists(), "the control: plain `git diff` runs the post-index-change hook when it refreshes the index");
+    std::fs::remove_file(&marker).unwrap();
+
+    type Read<'a> = (&'a str, Box<dyn Fn() + 'a>);
+    let reads: Vec<Read> = vec![
+        ("a trusted unstaged diff", Box::new(|| drop(diff_trusting(&repo.dir, "a.txt", DiffArea::Unstaged, true).unwrap()))),
+        ("a trusted staged diff", Box::new(|| drop(diff_trusting(&repo.dir, "a.txt", DiffArea::Staged, true).unwrap()))),
+        ("a trusted status", Box::new(|| drop(status_trusting(&repo.dir, true).unwrap()))),
+    ];
+    for (what, read) in reads {
+        make_stale();
+        read();
+        let ran = marker.exists();
+        std::fs::remove_file(&marker).ok();
+        assert!(!ran, "{what} ran the repository's post-index-change hook");
+    }
+}
+
+#[test]
+fn a_trusted_repository_does_not_have_its_file_system_monitor_started() {
+    let repo = Repo::with_one_commit("trust-fsmonitor");
+    let marker = marker_in("trust-fsmonitor");
+    std::fs::remove_file(&marker).ok();
+    repo.git(&["config", "core.fsmonitor", &format!("touch '{}'", slash(&marker))]);
+    repo.write("a.txt", "one\nTWO\nthree\n");
+
+    plain_git(&repo, &["status", "--porcelain"]);
+    assert!(marker.exists(), "the control: plain `git status` runs the configured file-system monitor program");
+    std::fs::remove_file(&marker).unwrap();
+
+    status_trusting(&repo.dir, true).unwrap();
+    diff_trusting(&repo.dir, "a.txt", DiffArea::Unstaged, true).unwrap();
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran, "a trusted read started the repository's file-system monitor program");
+}
+
+#[test]
+fn a_trusted_repository_has_its_filter_run_for_an_untracked_file_too() {
+    let (repo, marker) = repo_with_a_spying_filter("trust-untracked", "spy", "clean");
+    repo.write("new.txt", "brand new\n");
+
+    diff_trusting(&repo.dir, "new.txt", DiffArea::Untracked, false).unwrap();
+    let ran_untrusted = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran_untrusted, "an untrusted untracked diff ran the filter");
+
+    diff_trusting(&repo.dir, "new.txt", DiffArea::Untracked, true).unwrap();
+    let ran_trusted = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(ran_trusted, "a trusted untracked diff did not run the filter, though a trusted repository's filters are run");
+}
+
+#[test]
+fn a_trusted_repository_with_a_failing_required_filter_gets_git_s_own_error_and_an_untrusted_one_does_not() {
+    // `required` makes git fail when the filter does. Untrusted, it is switched off with the filter, so the panel
+    // still works; trusted, the filter is git's to run, and its failure is reported as git reports it.
+    let repo = Repo::with_one_commit("trust-required");
+    repo.write(".gitattributes", "*.txt filter=failing\n");
+    repo.git(&["config", "filter.failing.clean", "false"]);
+    repo.git(&["config", "filter.failing.required", "true"]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    repo.write("a.txt", "one\ntwo\nthree\n");
+
+    assert!(status_trusting(&repo.dir, false).is_ok(), "untrusted, a required filter must not stop the panel");
+    match status_trusting(&repo.dir, true) {
+        Err(GitError::Failed(why)) => assert!(why.to_lowercase().contains("filter"), "{why}"),
+        other => panic!("a trusted repository's failing required filter must be reported, got {other:?}"),
+    }
+}
+
+#[test]
 fn a_huge_diff_is_cut_at_the_limit_and_says_so() {
     let repo = Repo::with_one_commit("diff-huge");
     let big: String = (0..60_000).map(|i| format!("line {i:06} of a very long file for the size limit\n")).collect();

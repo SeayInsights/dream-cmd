@@ -272,3 +272,70 @@ fn the_notice_about_unreadable_entries_counts_them_and_is_absent_when_there_are_
     assert_eq!(unreadable_notice(1).as_deref(), Some("1 entry git reported could not be read and is not listed."));
     assert_eq!(unreadable_notice(3).as_deref(), Some("3 entries git reported could not be read and are not listed."));
 }
+
+
+// ---- what git starts is ended with it ----------------------------------------------------------------------
+//
+// A repository the owner trusts can name filter programs that git starts. A time limit that ends only git would
+// leave one that hangs running, and every refresh would add another.
+
+/// How long the stand-in's child waits before it writes the marker, and how long the test waits to be sure.
+#[cfg(unix)]
+const CHILD_DELAY_SECONDS: u64 = 3;
+#[cfg(windows)]
+const CHILD_DELAY_SECONDS: u64 = 7;
+
+/// A program that starts a program of its own, which writes `marker` after a delay if it is left running, and then
+/// waits for a long time itself.
+fn a_program_with_a_child_that_writes_later(marker: &Path) -> Command {
+    let marker = marker.to_string_lossy().replace('\\', "/");
+    #[cfg(unix)]
+    {
+        let mut command = Command::new("sh");
+        command.args(["-c", &format!("(sleep {CHILD_DELAY_SECONDS}; touch '{marker}') & sleep 60")]);
+        command
+    }
+    #[cfg(windows)]
+    {
+        let inner = format!("Start-Sleep {CHILD_DELAY_SECONDS}; Set-Content -Path \"{marker}\" -Value x");
+        let mut command = Command::new("powershell");
+        command.args([
+            "-NoProfile",
+            "-Command",
+            &format!("Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','{inner}'; Start-Sleep 60"),
+        ]);
+        command
+    }
+}
+
+fn marker_for(tag: &str) -> PathBuf {
+    let marker = std::env::temp_dir().join(format!("git-tree-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    marker
+}
+
+#[test]
+fn the_control_ending_only_the_program_leaves_its_child_running() {
+    let marker = marker_for("control");
+    let mut child = piped(a_program_with_a_child_that_writes_later(&marker)).spawn().unwrap();
+    // let the child start, then end the program alone, as a plain kill does
+    std::thread::sleep(Duration::from_millis(if cfg!(windows) { 2500 } else { 500 }));
+    child.kill().unwrap();
+    let _ = child.wait();
+    std::thread::sleep(Duration::from_secs(CHILD_DELAY_SECONDS + 2));
+    let survived = marker.exists();
+    let _ = std::fs::remove_file(&marker);
+    assert!(survived, "the control: a program ended on its own leaves what it started, or this test proves nothing");
+}
+
+#[test]
+fn a_command_that_runs_past_its_time_limit_is_ended_with_everything_it_started() {
+    let marker = marker_for("tree");
+    let limit = Duration::from_millis(if cfg!(windows) { 2500 } else { 500 });
+    let result = execute(piped(a_program_with_a_child_that_writes_later(&marker)), 1024, Duration::from_secs(5), limit);
+    assert!(matches!(result, Err(GitError::Timeout(_))), "{:?}", result.map(|o| o.stdout));
+    std::thread::sleep(Duration::from_secs(CHILD_DELAY_SECONDS + 2));
+    let survived = marker.exists();
+    let _ = std::fs::remove_file(&marker);
+    assert!(!survived, "git was ended but a program it had started kept running and did its work");
+}
