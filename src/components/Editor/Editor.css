@@ -23,6 +23,12 @@
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: thin;
+  /* nothing drawn beside the tabs at rest; the thumb appears when the strip is hovered or has focus in it */
+  scrollbar-color: transparent transparent;
+}
+
+.ed-tabs:hover,
+.ed-tabs:focus-within {
   scrollbar-color: #2b3034 transparent;
 }
 
