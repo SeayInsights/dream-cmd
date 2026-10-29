@@ -4,6 +4,12 @@
 use super::*;
 use std::io::{Error, ErrorKind};
 
+/// `status` for an untrusted repository, with the size above which the change list is refused as a parameter, so a
+/// test can reach the refusal with a small one.
+fn status_limited(repo: &Path, max_bytes: usize) -> Result<GitStatus, GitError> {
+    status_with(repo, false, max_bytes)
+}
+
 /// Yields `first`, then fails with `error`.
 struct FailsAfter {
     first: Vec<u8>,

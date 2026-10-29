@@ -40,6 +40,17 @@ describe("ADR 0013", () => {
     expect(decision).toMatch(/only git is started/i);
   });
 
+  it("says the owner can trust a repository's filters, and what that changes, as the code does", () => {
+    expect(adrRaw).toMatch(/`trust_filters`/);
+    expect(adrRaw).toMatch(/off by default/);
+    expect(adrRaw).toMatch(/stay off/);
+    expect(gitRaw).toMatch(/pub fn status_trusting\(repo: &Path, trust_filters: bool\)/);
+    expect(gitRaw).toMatch(/pub fn diff_trusting\(repo: &Path, path: &str, area: DiffArea, trust_filters: bool\)/);
+    // the plain functions the rest of the code and the tests use are the untrusted ones
+    expect(gitRaw).toMatch(/pub fn status\(repo: &Path\)[^{]*\{\s*status_trusting\(repo, false\)/);
+    expect(gitRaw).toMatch(/pub fn diff\(repo: &Path, path: &str, area: DiffArea\)[^{]*\{\s*diff_trusting\(repo, path, area, false\)/);
+  });
+
   it("says reading a repository runs no hook, as the code does", () => {
     expect(adrRaw).toMatch(/hooks switched off/);
     expect(adrRaw).toMatch(/post-index-change/);

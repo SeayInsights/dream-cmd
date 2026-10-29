@@ -66,6 +66,28 @@ function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+// Whether the owner trusts this repository's filters (see GitClient.status) is remembered in the browser's storage, one
+// entry per repository path as it was given to the panel. Storage can be unavailable (a private window, blocked site
+// data): then nothing is remembered, and the choice lasts for the session.
+const TRUST_KEY = "dream-command.git-trust:";
+
+function readTrust(repo: string): boolean {
+  try {
+    return localStorage.getItem(`${TRUST_KEY}${repo}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeTrust(repo: string, trusted: boolean): void {
+  try {
+    if (trusted) localStorage.setItem(`${TRUST_KEY}${repo}`, "1");
+    else localStorage.removeItem(`${TRUST_KEY}${repo}`);
+  } catch {
+    // the choice then lasts only as long as the panel
+  }
+}
+
 export interface GitPanelProps {
   /** The repository, or any directory inside it. */
   repo: string;
@@ -86,6 +108,13 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
   const selection = chosen !== null && chosen.repo === repo ? chosen : null;
   const [diffState, setDiffState] = useState<DiffState | null>(null);
   const refresh = useRef<() => void>(() => {});
+  // The owner's trust of this repository's filters. Like the selection, it belongs to one repository: a choice made
+  // for another is not this one's, even in the moment between the repository changing and the state being reset.
+  const [trust, setTrust] = useState<{ repo: string; value: boolean }>(() => ({ repo, value: readTrust(repo) }));
+  const trusted = trust.repo === repo ? trust.value : readTrust(repo);
+  const trustedNow = useRef(trusted);
+  trustedNow.current = trusted;
+  const [asking, setAsking] = useState(false);
 
   // Reads the status now and again whenever the files change. Changes that arrive while a read is under way
   // cost one more read, not one each.
@@ -107,7 +136,7 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
       do {
         again = false;
         try {
-          const next = await client.status(repo);
+          const next = await client.status(repo, trustedNow.current);
           if (!alive) return;
           setStatus(next);
           setVersion((v) => v + 1);
@@ -157,7 +186,7 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
     const key = `${selection.group}:${selection.path}`;
     // The same file keeps its diff on screen while it is read again; another file starts empty.
     setDiffState((current) => (current && current.key === key ? current : { key, diff: null, error: null }));
-    client.diff(repo, selection.path, area).then(
+    client.diff(repo, selection.path, area, trusted).then(
       (diff) => {
         if (alive) setDiffState({ key, diff, error: null });
       },
@@ -168,7 +197,19 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
     return () => {
       alive = false;
     };
-  }, [repo, client, selection, version]);
+  }, [repo, client, selection, version, trusted]);
+
+  // Changing the choice reads the status again (the diff effect above follows `trusted` itself), and closes a question
+  // that was about another repository.
+  const choose = (value: boolean) => {
+    writeTrust(repo, value);
+    setTrust({ repo, value });
+    setAsking(false);
+    trustedNow.current = value;
+    refresh.current();
+  };
+
+  useEffect(() => setAsking(false), [repo]);
 
   const toggle = useCallback(
     (group: Group, path: string) => {
@@ -206,6 +247,32 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
           Refresh
         </button>
       </header>
+
+      <div className="git-trust">
+        <label>
+          <input
+            type="checkbox"
+            checked={trusted}
+            onChange={(event) => (event.target.checked ? setAsking(true) : choose(false))}
+          />
+          Run this repository&apos;s filters
+        </label>
+        <span className="git-note-inline">{trusted ? "On: git runs the programs its configuration names." : "Off (the default): none of them run."}</span>
+      </div>
+      {asking && (
+        <div role="alertdialog" aria-label="Trust this repository" className="git-ask">
+          <p>
+            Filters are programs a repository&apos;s own configuration names (git-lfs and keyword expansion are two). With
+            this on, git runs them as you whenever the panel reads this repository. Turn it on only for a repository you trust.
+          </p>
+          <button type="button" onClick={() => choose(true)}>
+            Trust this repository
+          </button>
+          <button type="button" onClick={() => setAsking(false)}>
+            Cancel
+          </button>
+        </div>
+      )}
 
       {status !== null && <Notices notices={status.notices} />}
       {watchError !== null && <p className="git-note">{`Not updating automatically: ${watchError}`}</p>}
