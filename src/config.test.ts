@@ -267,8 +267,8 @@ describe("Tauri hardening", () => {
     // The exact parameters of every git command, so that nothing the webview sends can become a git option.
     const params = Object.fromEntries(signatures.map(([, name, list]) => [name, namesOf(list)]));
     expect(params).toEqual({
-      git_status: ["repo"],
-      git_diff: ["repo", "path", "area"],
+      git_status: ["repo", "trust_filters"],
+      git_diff: ["repo", "path", "area", "trust_filters"],
       git_watch: ["state", "webview", "repo", "on_change"],
       git_unwatch: ["state", "id"]
     });

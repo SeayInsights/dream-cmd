@@ -16,17 +16,25 @@ describe("tauriGitClient", () => {
   it("asks git_status for the repository and passes the answer on unchanged", async () => {
     const answer = { branch: {}, files: [], truncated: false, total: 0 };
     invoke.mockResolvedValueOnce(answer);
-    await expect(tauriGitClient.status("C:/work/repo")).resolves.toBe(answer);
-    expect(invoke).toHaveBeenCalledWith("git_status", { repo: "C:/work/repo" });
+    await expect(tauriGitClient.status("C:/work/repo", false)).resolves.toBe(answer);
+    expect(invoke).toHaveBeenCalledWith("git_status", { repo: "C:/work/repo", trustFilters: false });
   });
 
   it("asks git_diff with the repository, the path and the side, and nothing else", async () => {
     invoke.mockResolvedValueOnce({ text: "", truncated: false, binary: false });
-    await tauriGitClient.diff("C:/work/repo", "src/a.ts", "staged");
+    await tauriGitClient.diff("C:/work/repo", "src/a.ts", "staged", false);
     const [command, args] = invoke.mock.calls[0];
     expect(command).toBe("git_diff");
-    expect(Object.keys(args).sort()).toEqual(["area", "path", "repo"]);
-    expect(args).toEqual({ repo: "C:/work/repo", path: "src/a.ts", area: "staged" });
+    expect(Object.keys(args).sort()).toEqual(["area", "path", "repo", "trustFilters"]);
+    expect(args).toEqual({ repo: "C:/work/repo", path: "src/a.ts", area: "staged", trustFilters: false });
+  });
+
+  it("passes the owner's trust of the repository's filters to both commands as given", async () => {
+    invoke.mockResolvedValueOnce({ branch: {}, files: [], truncated: false, total: 0 }).mockResolvedValueOnce({ text: "", truncated: false, binary: false });
+    await tauriGitClient.status("r", true);
+    await tauriGitClient.diff("r", "a", "unstaged", true);
+    expect(invoke.mock.calls[0][1]).toEqual({ repo: "r", trustFilters: true });
+    expect(invoke.mock.calls[1][1]).toEqual({ repo: "r", path: "a", area: "unstaged", trustFilters: true });
   });
 
   it("starts watching through git_watch with a channel, and calls back for each message on it", async () => {
@@ -52,9 +60,9 @@ describe("tauriGitClient", () => {
 
   it("turns the string errors Rust sends into errors that carry the message", async () => {
     invoke.mockRejectedValueOnce("not a git repository: C:/x");
-    await expect(tauriGitClient.status("C:/x")).rejects.toThrow("not a git repository: C:/x");
+    await expect(tauriGitClient.status("C:/x", false)).rejects.toThrow("not a git repository: C:/x");
     invoke.mockRejectedValueOnce("that path is not allowed: it leaves the repository");
-    await expect(tauriGitClient.diff("C:/x", "../y", "untracked")).rejects.toBeInstanceOf(Error);
+    await expect(tauriGitClient.diff("C:/x", "../y", "untracked", false)).rejects.toBeInstanceOf(Error);
     invoke.mockRejectedValueOnce("too many repositories are being watched (4)");
     await expect(tauriGitClient.watch("C:/x", () => {})).rejects.toThrow("too many repositories are being watched (4)");
   });

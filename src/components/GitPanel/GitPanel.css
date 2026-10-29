@@ -226,3 +226,57 @@
   justify-content: center;
   color: #8d9a93;
 }
+
+.git-trust {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 12px;
+  background: #101113;
+  color: #a8b4ad;
+  font-size: 12px;
+}
+
+.git-trust label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #eef3ee;
+  cursor: pointer;
+}
+
+.git-trust input {
+  accent-color: #95f5d0;
+}
+
+.git-trust input:focus-visible,
+.git-ask button:focus-visible {
+  outline: 2px solid #95f5d0;
+  outline-offset: 2px;
+}
+
+.git-ask {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #5b4b1e;
+  color: #ffe2a2;
+}
+
+.git-ask p {
+  margin: 0;
+  flex: 1 1 320px;
+}
+
+.git-ask button {
+  padding: 3px 12px;
+  background: #101113;
+  color: #eef3ee;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+  font: inherit;
+  cursor: pointer;
+}

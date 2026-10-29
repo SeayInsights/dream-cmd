@@ -4,6 +4,12 @@
 use super::*;
 use std::io::{Error, ErrorKind};
 
+/// `status` for an untrusted repository, with the size above which the change list is refused as a parameter, so a
+/// test can reach the refusal with a small one.
+fn status_limited(repo: &Path, max_bytes: usize) -> Result<GitStatus, GitError> {
+    status_with(repo, false, max_bytes)
+}
+
 /// Yields `first`, then fails with `error`.
 struct FailsAfter {
     first: Vec<u8>,
@@ -265,4 +271,122 @@ fn the_notice_about_unreadable_entries_counts_them_and_is_absent_when_there_are_
     assert_eq!(unreadable_notice(0), None);
     assert_eq!(unreadable_notice(1).as_deref(), Some("1 entry git reported could not be read and is not listed."));
     assert_eq!(unreadable_notice(3).as_deref(), Some("3 entries git reported could not be read and are not listed."));
+}
+
+
+// ---- what git starts is ended with it ----------------------------------------------------------------------
+//
+// A repository the owner trusts can name filter programs that git starts. A time limit that ends only git would
+// leave one that hangs running, and every refresh would add another.
+
+/// How long the stand-in's child waits before it writes the marker, and how long the test waits to be sure.
+#[cfg(unix)]
+const CHILD_DELAY_SECONDS: u64 = 3;
+#[cfg(windows)]
+const CHILD_DELAY_SECONDS: u64 = 7;
+
+/// A program that starts a program of its own, which writes `marker` after a delay if it is left running, and then
+/// waits for a long time itself.
+fn a_program_with_a_child_that_writes_later(marker: &Path) -> Command {
+    let marker = marker.to_string_lossy().replace('\\', "/");
+    #[cfg(unix)]
+    {
+        let mut command = Command::new("sh");
+        command.args(["-c", &format!("(sleep {CHILD_DELAY_SECONDS}; touch '{marker}') & sleep 60")]);
+        command
+    }
+    #[cfg(windows)]
+    {
+        let inner = format!("Start-Sleep {CHILD_DELAY_SECONDS}; Set-Content -Path \"{marker}\" -Value x");
+        let mut command = Command::new("powershell");
+        command.args([
+            "-NoProfile",
+            "-Command",
+            &format!("Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','{inner}'; Start-Sleep 60"),
+        ]);
+        command
+    }
+}
+
+fn marker_for(tag: &str) -> PathBuf {
+    let marker = std::env::temp_dir().join(format!("git-tree-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    marker
+}
+
+#[test]
+fn the_control_ending_only_the_program_leaves_its_child_running() {
+    let marker = marker_for("control");
+    let mut child = piped(a_program_with_a_child_that_writes_later(&marker)).spawn().unwrap();
+    // let the child start, then end the program alone, as a plain kill does
+    std::thread::sleep(Duration::from_millis(if cfg!(windows) { 2500 } else { 500 }));
+    child.kill().unwrap();
+    let _ = child.wait();
+    std::thread::sleep(Duration::from_secs(CHILD_DELAY_SECONDS + 2));
+    let survived = marker.exists();
+    let _ = std::fs::remove_file(&marker);
+    assert!(survived, "the control: a program ended on its own leaves what it started, or this test proves nothing");
+}
+
+#[test]
+fn a_command_that_runs_past_its_time_limit_is_ended_with_everything_it_started() {
+    let marker = marker_for("tree");
+    let limit = Duration::from_millis(if cfg!(windows) { 2500 } else { 500 });
+    let result = execute(piped(a_program_with_a_child_that_writes_later(&marker)), 1024, Duration::from_secs(5), limit);
+    assert!(matches!(result, Err(GitError::Timeout(_))), "{:?}", result.map(|o| o.stdout));
+    std::thread::sleep(Duration::from_secs(CHILD_DELAY_SECONDS + 2));
+    let survived = marker.exists();
+    let _ = std::fs::remove_file(&marker);
+    assert!(!survived, "git was ended but a program it had started kept running and did its work");
+}
+
+/// Like `a_program_with_a_child_that_writes_later`, but the program also writes a great deal to its output, which
+/// passes any small cap, before it waits.
+fn a_program_that_floods_its_output_and_has_a_child_that_writes_later(marker: &Path) -> Command {
+    let marker = marker.to_string_lossy().replace('\\', "/");
+    #[cfg(unix)]
+    {
+        let mut command = Command::new("sh");
+        command.args(["-c", &format!("(sleep {CHILD_DELAY_SECONDS}; touch '{marker}') & head -c 300000 /dev/zero | tr '\\0' x; sleep 60")]);
+        command
+    }
+    #[cfg(windows)]
+    {
+        let inner = format!("Start-Sleep {CHILD_DELAY_SECONDS}; Set-Content -Path \"{marker}\" -Value x");
+        let mut command = Command::new("powershell");
+        command.args([
+            "-NoProfile",
+            "-Command",
+            &format!("Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','{inner}'; 1..4000 | ForEach-Object {{ 'x' * 100 }}; Start-Sleep 60"),
+        ]);
+        command
+    }
+}
+
+#[test]
+fn a_command_whose_output_passes_the_cap_is_ended_with_everything_it_started() {
+    let marker = marker_for("cap");
+    let result = execute(piped(a_program_that_floods_its_output_and_has_a_child_that_writes_later(&marker)), 1024, Duration::from_secs(5), Duration::from_secs(30)).expect("a flood past the cap is a capped result, not an error");
+    assert!(result.capped, "the control: the output passed the cap");
+    std::thread::sleep(Duration::from_secs(CHILD_DELAY_SECONDS + 2));
+    let survived = marker.exists();
+    let _ = std::fs::remove_file(&marker);
+    assert!(!survived, "git was ended at the output cap but a program it had started kept running and did its work");
+}
+
+// The tree is ended with a signal that cannot be ignored. A program that ignores the polite one (and a filter is a
+// program like any other) would otherwise carry on.
+#[cfg(unix)]
+#[test]
+fn a_child_that_ignores_the_polite_signal_is_ended_too() {
+    let marker = marker_for("sigterm");
+    let marker_text = marker.to_string_lossy().replace('\\', "/");
+    let mut command = Command::new("sh");
+    command.args(["-c", &format!("(trap '' TERM; sleep {CHILD_DELAY_SECONDS}; touch '{marker_text}') & sleep 60")]);
+    let result = execute(piped(command), 1024, Duration::from_secs(5), Duration::from_millis(500));
+    assert!(matches!(result, Err(GitError::Timeout(_))), "{:?}", result.map(|o| o.stdout));
+    std::thread::sleep(Duration::from_secs(CHILD_DELAY_SECONDS + 2));
+    let survived = marker.exists();
+    let _ = std::fs::remove_file(&marker);
+    assert!(!survived, "a child that ignores SIGTERM kept running: the tree must be ended with SIGKILL");
 }

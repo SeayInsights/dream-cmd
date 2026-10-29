@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod process_tree;
 pub mod pty;
 
 use commands::fs::{fs_list, fs_read, fs_write};

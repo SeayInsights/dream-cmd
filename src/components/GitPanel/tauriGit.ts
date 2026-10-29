@@ -15,8 +15,8 @@ async function rethrow<T>(call: Promise<T>): Promise<T> {
 }
 
 export const tauriGitClient: GitClient = {
-  status: (repo) => rethrow(invoke("git_status", { repo })),
-  diff: (repo, path, area) => rethrow(invoke("git_diff", { repo, path, area })),
+  status: (repo, trustFilters) => rethrow(invoke("git_status", { repo, trustFilters })),
+  diff: (repo, path, area, trustFilters) => rethrow(invoke("git_diff", { repo, path, area, trustFilters })),
   async watch(repo, onChange) {
     const channel = new Channel<ChangeMessage>();
     channel.onmessage = () => onChange();

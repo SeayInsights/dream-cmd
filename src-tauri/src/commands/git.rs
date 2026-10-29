@@ -10,6 +10,9 @@
 //!   refreshes when files change must not cause file changes of its own);
 //! - `core.fsmonitor` is turned off, and diffs run with `--no-ext-diff` and `--no-textconv`, because a
 //!   repository's own configuration can name a program for each;
+//! - a run that passes its time limit, or whose output passes its cap, ends git and every program git started
+//!   (`ProcessTree`): a trusted repository's filters are programs git starts, and ending git alone would leave a
+//!   hung one running, one more for every refresh;
 //! - `core.hooksPath` points at the null device, so no hook runs: `git diff` can refresh the index and write it
 //!   back even under `--no-optional-locks`, and that write runs the repository's `post-index-change` hook, a
 //!   program the repository names. (The write itself happens at most once for stale file times, and `status`
@@ -28,6 +31,10 @@
 //!   the index records any nested repository (a submodule, or a repository added with `git add`); to see inside
 //!   one, open it itself.
 //!
+//! The one thing the owner can turn back on is the filters, per repository (`trust_filters`): a repository the owner
+//! has chosen to trust has its filters run as git runs them, which is what makes a git-lfs or keyword-expansion file
+//! show as git itself shows it. Every other protection above stays on for a trusted repository.
+//!
 //! What this does not cover: git's own "dubious ownership" check is the guard for a repository another user
 //! owns, and it is shown as an error; a setting this list does not name (a new kind of program git learns to
 //! run from configuration) would need adding here. Variables such as `GIT_DIR` in the app's own environment
@@ -36,6 +43,8 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+use crate::process_tree::ProcessTree;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -232,10 +241,14 @@ fn run_with(dir: &Path, overrides: &[String], args: &[&str], stdout_limit: usize
 /// complete.
 fn execute(mut command: Command, stdout_limit: usize, reader_wait: Duration, timeout: Duration) -> Result<Output, GitError> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    ProcessTree::prepare(&mut command);
     let mut child = command.spawn().map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => GitError::GitMissing,
         _ => GitError::Failed(e.to_string()),
     })?;
+    // Git can start programs of its own (the filters of a repository the owner trusts), and ending git alone would
+    // leave them running: every way this function ends git ends them too.
+    let tree = ProcessTree::adopt(&child);
     let stdout = child.stdout.take().expect("stdout is piped");
     let stderr = child.stderr.take().expect("stderr is piped");
 
@@ -263,6 +276,7 @@ fn execute(mut command: Command, stdout_limit: usize, reader_wait: Duration, tim
             Ok(None) => {}
             Err(e) => {
                 // Without knowing whether git is still running it is ended, so it is not left behind.
+                tree.kill();
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(GitError::Failed(e.to_string()));
@@ -278,6 +292,7 @@ fn execute(mut command: Command, stdout_limit: usize, reader_wait: Duration, tim
                     Ok(Some(status)) => break status.code(),
                     Ok(None) if Instant::now() < grace => std::thread::sleep(Duration::from_millis(2)),
                     _ => {
+                        tree.kill();
                         let _ = child.kill();
                         let _ = child.wait();
                         break None;
@@ -286,6 +301,7 @@ fn execute(mut command: Command, stdout_limit: usize, reader_wait: Duration, tim
             };
         }
         if Instant::now() > deadline {
+            tree.kill();
             let _ = child.kill();
             let _ = child.wait();
             return Err(GitError::Timeout(timeout.as_secs()));
@@ -459,9 +475,12 @@ fn filter_overrides(root: &Path) -> Result<(Vec<String>, Vec<String>), GitError>
     Ok((names, overrides))
 }
 
-fn open(repo: &Path) -> Result<Opened, GitError> {
+/// Opens the repository for a command. A repository the owner has chosen to trust (`trust_filters`) has nothing
+/// overridden, so git runs the filters its configuration names; every other protection stays. Nothing is read from
+/// its configuration to be overridden either, so a filter whose name could not be overridden does not refuse it.
+fn open(repo: &Path, trust_filters: bool) -> Result<Opened, GitError> {
     let root = toplevel(repo)?;
-    let (filters, overrides) = filter_overrides(&root)?;
+    let (filters, overrides) = if trust_filters { (Vec::new(), Vec::new()) } else { filter_overrides(&root)? };
     // Looking inside a submodule, or any nested repository recorded in the index (a gitlink, which exists with or
     // without a .gitmodules entry), runs git there with its own configuration; so the panel does not.
     let mut notices = Vec::new();
@@ -508,7 +527,7 @@ fn filter_notice(opened: &Opened, paths: &[&str]) -> Result<Option<String>, GitE
     let listed = used.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", ");
     let (kind, them, govern) = if used.len() == 1 { ("filter", "it", "governs") } else { ("filters", "they", "govern") };
     Ok(Some(format!(
-        "Not run, for safety: this repository's {kind} {listed}. Files {them} {govern} may be listed as modified when git itself would call them unchanged."
+        "Not run, for safety: this repository's {kind} {listed}. Files {them} {govern} may be listed as modified when git itself would call them unchanged. To run {them}, trust this repository (the switch above)."
     )))
 }
 
@@ -631,13 +650,19 @@ fn unreadable_notice(skipped: usize) -> Option<String> {
 
 /// The changed, staged, unmerged and untracked files of the repository containing `repo`, with its branch.
 pub fn status(repo: &Path) -> Result<GitStatus, GitError> {
-    status_limited(repo, MAX_STATUS_BYTES)
+    status_trusting(repo, false)
+}
+
+/// `status`, for a repository the owner may have chosen to trust: when `trust_filters` is true its filters are run,
+/// as git itself would run them, and nothing else about how git is started changes.
+pub fn status_trusting(repo: &Path, trust_filters: bool) -> Result<GitStatus, GitError> {
+    status_with(repo, trust_filters, MAX_STATUS_BYTES)
 }
 
 /// `status` with the size above which the change list is refused as a parameter, so a test can reach the refusal
 /// with a small one.
-fn status_limited(repo: &Path, max_bytes: usize) -> Result<GitStatus, GitError> {
-    let opened = open(repo)?;
+fn status_with(repo: &Path, trust_filters: bool, max_bytes: usize) -> Result<GitStatus, GitError> {
+    let opened = open(repo, trust_filters)?;
     let args = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--ignore-submodules=dirty"];
     let out = run_with(&opened.root, &opened.overrides, &args, max_bytes)?;
     if out.capped {
@@ -700,8 +725,13 @@ fn is_binary(text: &str) -> bool {
 /// checked against git's own list of untracked files first, so this cannot be used to read a file that is
 /// outside the repository, ignored, or tracked.
 pub fn diff(repo: &Path, path: &str, area: DiffArea) -> Result<GitDiff, GitError> {
+    diff_trusting(repo, path, area, false)
+}
+
+/// `diff`, for a repository the owner may have chosen to trust (see `status_trusting`).
+pub fn diff_trusting(repo: &Path, path: &str, area: DiffArea, trust_filters: bool) -> Result<GitDiff, GitError> {
     check_path(path)?;
-    let opened = open(repo)?;
+    let opened = open(repo, trust_filters)?;
     let (root, overrides) = (&opened.root, &opened.overrides);
     let common = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"];
     let out = match area {
@@ -751,15 +781,15 @@ pub fn diff(repo: &Path, path: &str, area: DiffArea) -> Result<GitDiff, GitError
 // thread and freeze the window while git works.
 
 #[tauri::command]
-pub async fn git_status(repo: String) -> Result<GitStatus, String> {
-    tauri::async_runtime::spawn_blocking(move || status(Path::new(&repo)).map_err(|e| e.to_string()))
+pub async fn git_status(repo: String, trust_filters: bool) -> Result<GitStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || status_trusting(Path::new(&repo), trust_filters).map_err(|e| e.to_string()))
         .await
         .map_err(|e| format!("git status did not finish: {e}"))?
 }
 
 #[tauri::command]
-pub async fn git_diff(repo: String, path: String, area: DiffArea) -> Result<GitDiff, String> {
-    tauri::async_runtime::spawn_blocking(move || diff(Path::new(&repo), &path, area).map_err(|e| e.to_string()))
+pub async fn git_diff(repo: String, path: String, area: DiffArea, trust_filters: bool) -> Result<GitDiff, String> {
+    tauri::async_runtime::spawn_blocking(move || diff_trusting(Path::new(&repo), &path, area, trust_filters).map_err(|e| e.to_string()))
         .await
         .map_err(|e| format!("git diff did not finish: {e}"))?
 }

@@ -52,8 +52,12 @@ export interface GitDiff {
 }
 
 export interface GitClient {
-  status(repo: string): Promise<GitStatus>;
-  diff(repo: string, path: string, area: DiffArea): Promise<GitDiff>;
+  /**
+   * `trustFilters` is the owner's choice for this repository: true has git run the filter programs the repository's
+   * configuration names (as the owner), false (the default) never does. Nothing else about how git is run changes.
+   */
+  status(repo: string, trustFilters: boolean): Promise<GitStatus>;
+  diff(repo: string, path: string, area: DiffArea, trustFilters: boolean): Promise<GitDiff>;
   /**
    * Calls `onChange` whenever the repository's files change (a message carries no data: ask for the status
    * again). Resolves to a function that stops watching.

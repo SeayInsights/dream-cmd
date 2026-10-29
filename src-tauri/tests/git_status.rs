@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use dream_command_lib::commands::git::{
-    diff, status, DiffArea, FileKind, GitError, MAX_DIFF_BYTES, MAX_FILES,
+    diff, diff_trusting, status, status_trusting, DiffArea, FileKind, GitError, MAX_DIFF_BYTES, MAX_FILES,
 };
 
 /// A throwaway repository. Its own configuration is local, so the user's global git settings (signing,
@@ -927,6 +927,209 @@ fn reading_a_repository_never_runs_its_hooks_and_status_does_not_rewrite_its_ind
     let before = std::fs::read(&index).unwrap();
     status(&repo.dir).unwrap();
     assert_eq!(before, std::fs::read(&index).unwrap(), "a status rewrote the index");
+}
+
+// ---- trusting a repository's filters ------------------------------------------------------------------
+//
+// Filters are off by default. An owner who trusts a repository can ask for its filters to run, which is what makes
+// a file that git-lfs or keyword expansion governs show as git itself shows it. That is the one thing trust changes.
+
+#[test]
+fn a_trusted_repository_has_its_filters_run_and_an_untrusted_one_does_not() {
+    let (repo, marker) = repo_with_a_spying_filter("trust-spy", "spy", "clean");
+
+    status_trusting(&repo.dir, false).unwrap();
+    diff_trusting(&repo.dir, "a.txt", DiffArea::Unstaged, false).unwrap();
+    let ran_untrusted = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran_untrusted, "an untrusted repository's filter ran");
+
+    status_trusting(&repo.dir, true).unwrap();
+    let ran_for_status = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(ran_for_status, "a trusted repository's filter was not run by status");
+
+    diff_trusting(&repo.dir, "a.txt", DiffArea::Unstaged, true).unwrap();
+    let ran_for_diff = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(ran_for_diff, "a trusted repository's filter was not run by diff");
+}
+
+#[test]
+fn trusting_a_repository_shows_a_content_changing_filter_the_way_git_does_and_says_nothing_about_it() {
+    let repo = Repo::new("trust-kw");
+    repo.write(".gitattributes", "*.txt filter=kw\n");
+    repo.git(&["config", "filter.kw.clean", "sed 's/@ID:[a-z]*@/@ID@/'"]);
+    repo.write("a.txt", "title @ID:abc@\n");
+    repo.commit_all("first");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    repo.write("a.txt", "title @ID:abc@\n");
+
+    // untrusted: listed as modified, and told so
+    let off = status_trusting(&repo.dir, false).unwrap();
+    assert!(off.files.iter().any(|f| f.path == "a.txt" && f.worktree.as_deref() == Some("M")), "{:?}", off.files);
+    assert!(off.notices.join(" | ").contains("kw"), "{:?}", off.notices);
+
+    // trusted: as git itself shows it (unchanged), with no notice about filters that were not run
+    let on = status_trusting(&repo.dir, true).unwrap();
+    assert!(!on.files.iter().any(|f| f.path == "a.txt"), "the filter ran, so the file is unchanged: {:?}", on.files);
+    assert!(on.notices.iter().all(|n| !n.contains("kw") && !n.contains("filter")), "nothing was left unrun, so nothing to say: {:?}", on.notices);
+    let on_diff = diff_trusting(&repo.dir, "a.txt", DiffArea::Unstaged, true).unwrap();
+    assert!(on_diff.text.is_empty(), "{}", on_diff.text);
+    assert!(on_diff.notices.iter().all(|n| !n.contains("kw")), "{:?}", on_diff.notices);
+}
+
+#[test]
+fn trusting_a_repository_turns_none_of_the_other_protections_off() {
+    // Trust is for filters only: textconv, an external diff, a hook and the other program-naming keys stay off.
+    let repo = Repo::with_one_commit("trust-others");
+    let spy = |name: &str| {
+        let marker = marker_in(&format!("trust-{name}"));
+        std::fs::remove_file(&marker).ok();
+        marker
+    };
+    let (filter, textconv, external, hook) = (spy("filter"), spy("textconv"), spy("external"), spy("hook"));
+    let touch = |marker: &Path| format!("touch '{}'", slash(marker));
+    repo.write(".gitattributes", "*.txt filter=spy diff=x\n");
+    repo.git(&["config", "filter.spy.clean", &format!("{}; cat", touch(&filter))]);
+    repo.git(&["config", "diff.x.textconv", &format!("{}; cat", touch(&textconv))]);
+    repo.git(&["config", "diff.external", &touch(&external)]);
+    let hook_path = repo.dir.join(".git").join("hooks").join("post-index-change");
+    std::fs::create_dir_all(hook_path.parent().unwrap()).unwrap();
+    std::fs::write(&hook_path, format!("#!/bin/sh\n{}\n", touch(&hook))).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    repo.commit_all("attributes");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    repo.write("a.txt", "one\nTWO\nthree\n");
+    for marker in [&filter, &textconv, &external, &hook] {
+        std::fs::remove_file(marker).ok();
+    }
+
+    status_trusting(&repo.dir, true).unwrap();
+    diff_trusting(&repo.dir, "a.txt", DiffArea::Unstaged, true).unwrap();
+    diff_trusting(&repo.dir, "a.txt", DiffArea::Staged, true).unwrap();
+    let ran: Vec<&str> = [("filter", &filter), ("textconv", &textconv), ("external diff", &external), ("hook", &hook)]
+        .into_iter()
+        .filter(|(_, marker)| marker.exists())
+        .map(|(name, _)| name)
+        .collect();
+    for marker in [&filter, &textconv, &external, &hook] {
+        std::fs::remove_file(marker).ok();
+    }
+    assert_eq!(ran, ["filter"], "a trusted repository runs its filters and nothing else it names: {ran:?}");
+}
+
+#[test]
+fn a_filter_name_that_cannot_be_overridden_does_not_stop_a_trusted_repository_from_opening() {
+    // Untrusted, such a repository is refused (above); trusted, nothing is overridden, so there is nothing to refuse.
+    let repo = Repo::with_one_commit("trust-equals");
+    repo.write(".gitattributes", "*.txt filter=a=b\n");
+    let mut config = std::fs::read_to_string(repo.dir.join(".git").join("config")).unwrap();
+    config.push_str("[filter \"a=b\"]\n\tclean = cat\n");
+    std::fs::write(repo.dir.join(".git").join("config"), config).unwrap();
+    repo.write("a.txt", "one\nTWO\nthree\n");
+
+    assert!(matches!(status_trusting(&repo.dir, false), Err(GitError::Failed(_))), "the control: untrusted, it is refused");
+    let on = status_trusting(&repo.dir, true).expect("a trusted repository opens");
+    assert!(on.files.iter().any(|f| f.path == "a.txt"));
+}
+
+#[test]
+fn a_trusted_repository_runs_no_hook_even_when_reading_refreshes_its_index() {
+    // The earlier check changes a file, so git never refreshes the index and a hook has no reason to run. Here the
+    // same text is written again with a newer time: git must look at the file, and plain git refreshes the index and
+    // runs the hook; a trusted read must not.
+    let repo = Repo::with_one_commit("stale-index-hook");
+    let marker = marker_in("stale-index-hook");
+    std::fs::remove_file(&marker).ok();
+    let hook = repo.dir.join(".git").join("hooks").join("post-index-change");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", slash(&marker))).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let make_stale = || {
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        repo.write("a.txt", "one\ntwo\nthree\n");
+    };
+
+    make_stale();
+    plain_git(&repo, &["diff", "--", "a.txt"]);
+    assert!(marker.exists(), "the control: plain `git diff` runs the post-index-change hook when it refreshes the index");
+    std::fs::remove_file(&marker).unwrap();
+
+    type Read<'a> = (&'a str, Box<dyn Fn() + 'a>);
+    let reads: Vec<Read> = vec![
+        ("a trusted unstaged diff", Box::new(|| drop(diff_trusting(&repo.dir, "a.txt", DiffArea::Unstaged, true).unwrap()))),
+        ("a trusted staged diff", Box::new(|| drop(diff_trusting(&repo.dir, "a.txt", DiffArea::Staged, true).unwrap()))),
+        ("a trusted status", Box::new(|| drop(status_trusting(&repo.dir, true).unwrap()))),
+    ];
+    for (what, read) in reads {
+        make_stale();
+        read();
+        let ran = marker.exists();
+        std::fs::remove_file(&marker).ok();
+        assert!(!ran, "{what} ran the repository's post-index-change hook");
+    }
+}
+
+#[test]
+fn a_trusted_repository_does_not_have_its_file_system_monitor_started() {
+    let repo = Repo::with_one_commit("trust-fsmonitor");
+    let marker = marker_in("trust-fsmonitor");
+    std::fs::remove_file(&marker).ok();
+    repo.git(&["config", "core.fsmonitor", &format!("touch '{}'", slash(&marker))]);
+    repo.write("a.txt", "one\nTWO\nthree\n");
+
+    plain_git(&repo, &["status", "--porcelain"]);
+    assert!(marker.exists(), "the control: plain `git status` runs the configured file-system monitor program");
+    std::fs::remove_file(&marker).unwrap();
+
+    status_trusting(&repo.dir, true).unwrap();
+    diff_trusting(&repo.dir, "a.txt", DiffArea::Unstaged, true).unwrap();
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran, "a trusted read started the repository's file-system monitor program");
+}
+
+#[test]
+fn a_trusted_repository_has_its_filter_run_for_an_untracked_file_too() {
+    let (repo, marker) = repo_with_a_spying_filter("trust-untracked", "spy", "clean");
+    repo.write("new.txt", "brand new\n");
+
+    diff_trusting(&repo.dir, "new.txt", DiffArea::Untracked, false).unwrap();
+    let ran_untrusted = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(!ran_untrusted, "an untrusted untracked diff ran the filter");
+
+    diff_trusting(&repo.dir, "new.txt", DiffArea::Untracked, true).unwrap();
+    let ran_trusted = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    assert!(ran_trusted, "a trusted untracked diff did not run the filter, though a trusted repository's filters are run");
+}
+
+#[test]
+fn a_trusted_repository_with_a_failing_required_filter_gets_git_s_own_error_and_an_untrusted_one_does_not() {
+    // `required` makes git fail when the filter does. Untrusted, it is switched off with the filter, so the panel
+    // still works; trusted, the filter is git's to run, and its failure is reported as git reports it.
+    let repo = Repo::with_one_commit("trust-required");
+    repo.write(".gitattributes", "*.txt filter=failing\n");
+    repo.git(&["config", "filter.failing.clean", "false"]);
+    repo.git(&["config", "filter.failing.required", "true"]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    repo.write("a.txt", "one\ntwo\nthree\n");
+
+    assert!(status_trusting(&repo.dir, false).is_ok(), "untrusted, a required filter must not stop the panel");
+    match status_trusting(&repo.dir, true) {
+        Err(GitError::Failed(why)) => assert!(why.to_lowercase().contains("filter"), "{why}"),
+        other => panic!("a trusted repository's failing required filter must be reported, got {other:?}"),
+    }
 }
 
 #[test]

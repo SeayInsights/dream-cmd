@@ -6,6 +6,9 @@ export class FakeGitClient implements GitClient {
   readonly statusCalls: string[] = [];
   readonly diffCalls: Array<{ repo: string; path: string; area: DiffArea }> = [];
   readonly watchCalls: string[] = [];
+  /** Whether each status and each diff was asked for with the repository's filters trusted, in order. */
+  readonly statusTrusts: boolean[] = [];
+  readonly diffTrusts: boolean[] = [];
   stopped = 0;
   statusResult: GitStatus | Error;
   diffResult: GitDiff | Error = { text: "", truncated: false, binary: false, notices: [] };
@@ -47,16 +50,18 @@ export class FakeGitClient implements GitClient {
     };
   }
 
-  async status(repo: string): Promise<GitStatus> {
+  async status(repo: string, trustFilters = false): Promise<GitStatus> {
     this.statusCalls.push(repo);
+    this.statusTrusts.push(trustFilters);
     const result = this.statusResult;
     if (this.statusGate) await this.statusGate;
     if (result instanceof Error) throw result;
     return result;
   }
 
-  async diff(repo: string, path: string, area: DiffArea): Promise<GitDiff> {
+  async diff(repo: string, path: string, area: DiffArea, trustFilters = false): Promise<GitDiff> {
     this.diffCalls.push({ repo, path, area });
+    this.diffTrusts.push(trustFilters);
     const result = this.diffResult;
     if (this.diffGate) await this.diffGate;
     if (result instanceof Error) throw result;
