@@ -299,6 +299,7 @@ export function FileTree({ root, client, onOpen, selectedPath = null, viewportHe
                   className={`ft-row${selected ? " ft-selected" : ""}`}
                   data-name={row.name}
                   data-path={row.path}
+                  title={row.path}
                   aria-level={row.depth + 1}
                   aria-posinset={row.posInSet}
                   aria-setsize={row.setSize}

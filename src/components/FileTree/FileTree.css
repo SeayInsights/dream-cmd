@@ -92,11 +92,18 @@
 .ft-row.ft-selected:hover {
   background: #1f5f49;
   color: #bfffe7;
+  /* an edge as well as the fill: the selected row is not told by colour alone */
+  box-shadow: inset 2px 0 0 #95f5d0;
 }
 
 .ft-tree:focus-visible .ft-selected {
   outline: 1px solid #95f5d0;
   outline-offset: -1px;
+}
+
+/* A flex row shrinks what it can; without this a long name crushes the icon and the chevron to a dot. */
+.ft-row svg {
+  flex: none;
 }
 
 .ft-chevron-gap {

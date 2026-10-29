@@ -186,8 +186,9 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
   useEffect(() => {
     if (state.active === null) return;
     const element = tabElements.current.get(state.active);
-    // With more tabs than fit, a tab that was just opened or chosen can be out of view in the strip.
-    element?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    // With more tabs than fit, a tab that was just opened or chosen can be out of view in the strip. The whole tab is
+    // scrolled to, its close button included: scrolling only the button leaves the close button behind the edge.
+    (element?.parentElement ?? element)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     if (!focusTab.current) return;
     focusTab.current = false;
     element?.focus();

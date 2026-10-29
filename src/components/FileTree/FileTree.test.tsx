@@ -79,6 +79,18 @@ describe("FileTree", () => {
     expect(onOpen).toHaveBeenLastCalledWith("README.md");
   });
 
+  it("gives every row its full path as a tooltip, so a name that is cut short can be read", async () => {
+    const client = project();
+    await open(client);
+    fireEvent.click(item("src"));
+    await settle();
+    fireEvent.click(item("util"));
+    await settle();
+    expect(item("math.ts").getAttribute("title")).toBe("src/util/math.ts");
+    expect(item("README.md").getAttribute("title")).toBe("README.md");
+    expect(item("src").getAttribute("title")).toBe("src");
+  });
+
   it("marks the selected path", async () => {
     const client = project();
     await open(client, { selectedPath: "package.json" });

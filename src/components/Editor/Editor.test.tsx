@@ -397,10 +397,12 @@ describe("Editor", () => {
       const { open } = await mount({ "a.txt": "A", "b.txt": "B" });
       await open("a.txt");
       await open("b.txt");
-      expect(scrolled.at(-1)).toBe(tab("b.txt"));
+      // the whole tab, its close button included: scrolling only the button leaves the close button out of view
+      expect(scrolled.at(-1)).toBe(tab("b.txt").parentElement);
+      expect(scrolled.at(-1)?.contains(screen.getByRole("button", { name: "Close b.txt" }))).toBe(true);
       fireEvent.click(tab("a.txt"));
       await settle();
-      expect(scrolled.at(-1)).toBe(tab("a.txt"));
+      expect(scrolled.at(-1)).toBe(tab("a.txt").parentElement);
     } finally {
       Element.prototype.scrollIntoView = original;
     }

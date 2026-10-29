@@ -1,0 +1,71 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+// Read from disk: Vitest turns an imported stylesheet into nothing, even with `?raw`.
+const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8");
+const treeCss = read("./FileTree/FileTree.css");
+const editorCss = read("./Editor/Editor.css");
+
+// What the files panel's stylesheets promise that a screenshot showed was missing (work order 2f71a929). jsdom does no
+// layout and applies no cascade, so these read the rules themselves. A rule's text can pass while a later rule undoes
+// it, so each promise is held two ways: the declaration is exact, and every rule that sets that property is listed, so
+// a new rule that sets it (to cancel it on hover, say) is a failure until it is looked at. The real window is where
+// the result is seen. What this cannot see: a later rule that removes the effect through a different property
+// (`scrollbar-width: none`, `flex-shrink: 1`, `all: initial`) or a different selector for the same element.
+
+interface Block {
+  selectors: string[];
+  body: string;
+}
+
+/** The rules of a stylesheet, comments out. Nested blocks are refused below, so there are no at-rules to confuse this. */
+function blocks(css: string): Block[] {
+  return [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selectors, body]) => ({
+    selectors: selectors.split(",").map((s) => s.trim()),
+    body
+  }));
+}
+
+/** The value a rule gives a property, exactly as written (no trailing semicolon), or null if it does not set it. */
+function value(block: Block, property: string): string | null {
+  const found = block.body.match(new RegExp(`(?:^|[;\\s])${property}\\s*:\\s*([^;]*?)\\s*(?:;|$)`));
+  return found ? found[1] : null;
+}
+
+/** Every rule that sets `property`, as [selectors, value], in the order they are written. */
+function setting(css: string, property: string): Array<[string[], string]> {
+  return blocks(css).flatMap((block) => {
+    const v = value(block, property);
+    return v === null ? [] : [[block.selectors, v] as [string[], string]];
+  });
+}
+
+describe("the files panel's stylesheets", () => {
+  it("have no at-rules that could move a rule out of effect, which this reading could not see", () => {
+    for (const css of [treeCss, editorCss]) expect(css).not.toMatch(/@media|@supports|@layer|@container|@import/);
+  });
+
+  it("mark the selected row with an accent edge as well as its fill, and no other rule sets a shadow on a row", () => {
+    // The one rule that sets box-shadow in the tree is the selected row's, hovered or not. A later rule that cancelled
+    // the edge on hover (`.ft-row:hover { box-shadow: none }`) would add a second entry and fail here.
+    expect(setting(treeCss, "box-shadow")).toEqual([[[".ft-selected", ".ft-row.ft-selected:hover"], "inset 2px 0 0 #95f5d0"]]);
+  });
+
+  it("keep a row's icon at its size when the name beside it is long", () => {
+    // a flex row shrinks what it can: without this a long name crushes the icon to a dot (seen in the real window)
+    expect(setting(treeCss, "flex").filter(([selectors]) => selectors.includes(".ft-row svg"))).toEqual([[[".ft-row svg"], "none"]]);
+  });
+
+  it("draw the tab strip's scrollbar only while the strip is hovered or has focus inside it, and no other rule changes that", () => {
+    // at rest the thumb is transparent: nothing is drawn beside the tabs; hovered or focused it is the panel's border colour
+    const tabStrip = setting(editorCss, "scrollbar-color").filter(([selectors]) => selectors.some((s) => s.startsWith(".ed-tabs")));
+    // exactly these two, in either order
+    const byFirstSelector = (a: [string[], string], b: [string[], string]) => a[0][0].localeCompare(b[0][0]);
+    const expected: Array<[string[], string]> = [
+      [[".ed-tabs"], "transparent transparent"],
+      [[".ed-tabs:hover", ".ed-tabs:focus-within"], "#2b3034 transparent"]
+    ];
+    expect([...tabStrip].sort(byFirstSelector)).toEqual(expected.sort(byFirstSelector));
+    // (The order of the two rules does not matter: `:hover` and `:focus-within` outrank the plain class by specificity.)
+  });
+});
