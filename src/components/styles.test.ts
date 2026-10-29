@@ -7,43 +7,63 @@ const treeCss = read("./FileTree/FileTree.css");
 const editorCss = read("./Editor/Editor.css");
 
 // What the files panel's stylesheets promise that a screenshot showed was missing (work order 2f71a929). jsdom does no
-// layout, so these read the rules themselves: they hold a rule to its declaration, and the real window is where it is
-// seen to work.
+// layout and applies no cascade, so these read the rules themselves. A rule's text can pass while a later rule undoes
+// it, so each promise is held two ways: the declaration is exact, and every rule that sets that property is listed, so
+// a new rule that sets it (to cancel it on hover, say) is a failure until it is looked at. The real window is where
+// the result is seen.
 
-/** The declarations of the first rule whose selector list contains `selector` exactly. */
-function rule(css: string, selector: string): string {
-  // comments out first: one above a rule would otherwise be read as part of its selector
-  const blocks = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)];
-  const found = blocks.find(([, selectors]) =>
-    selectors
-      .split(",")
-      .map((s) => s.trim())
-      .includes(selector)
-  );
-  expect(found, `a rule for ${selector}`).toBeTruthy();
-  return (found as RegExpMatchArray)[2];
+interface Block {
+  selectors: string[];
+  body: string;
+}
+
+/** The rules of a stylesheet, comments out. Nested blocks are refused below, so there are no at-rules to confuse this. */
+function blocks(css: string): Block[] {
+  return [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selectors, body]) => ({
+    selectors: selectors.split(",").map((s) => s.trim()),
+    body
+  }));
+}
+
+/** The value a rule gives a property, exactly as written (no trailing semicolon), or null if it does not set it. */
+function value(block: Block, property: string): string | null {
+  const found = block.body.match(new RegExp(`(?:^|[;\\s])${property}\\s*:\\s*([^;]*?)\\s*(?:;|$)`));
+  return found ? found[1] : null;
+}
+
+/** Every rule that sets `property`, as [selectors, value], in the order they are written. */
+function setting(css: string, property: string): Array<[string[], string]> {
+  return blocks(css).flatMap((block) => {
+    const v = value(block, property);
+    return v === null ? [] : [[block.selectors, v] as [string[], string]];
+  });
 }
 
 describe("the files panel's stylesheets", () => {
-  it("mark the selected row with an accent edge as well as its fill, so it is not told by colour alone", () => {
-    expect(rule(treeCss, ".ft-selected")).toMatch(/box-shadow:\s*inset\s+2px\s+0\s+0\s+#95f5d0/);
+  it("have no at-rules that could move a rule out of effect, which this reading could not see", () => {
+    for (const css of [treeCss, editorCss]) expect(css).not.toMatch(/@media|@supports|@layer|@container|@import/);
+  });
+
+  it("mark the selected row with an accent edge as well as its fill, and no other rule sets a shadow on a row", () => {
+    // The one rule that sets box-shadow in the tree is the selected row's, hovered or not. A later rule that cancelled
+    // the edge on hover (`.ft-row:hover { box-shadow: none }`) would add a second entry and fail here.
+    expect(setting(treeCss, "box-shadow")).toEqual([[[".ft-selected", ".ft-row.ft-selected:hover"], "inset 2px 0 0 #95f5d0"]]);
   });
 
   it("keep a row's icon at its size when the name beside it is long", () => {
     // a flex row shrinks what it can: without this a long name crushes the icon to a dot (seen in the real window)
-    expect(rule(treeCss, ".ft-row svg")).toMatch(/flex:\s*none/);
+    expect(setting(treeCss, "flex").filter(([selectors]) => selectors.includes(".ft-row svg"))).toEqual([[[".ft-row svg"], "none"]]);
   });
 
-  it("keep the selected row's edge when it is hovered", () => {
-    expect(rule(treeCss, ".ft-row.ft-selected:hover")).toMatch(/box-shadow:\s*inset\s+2px\s+0\s+0\s+#95f5d0/);
-  });
-
-  it("draw the tab strip's scrollbar only while the strip is hovered or has focus inside it", () => {
-    // at rest the thumb is transparent: nothing is drawn beside the tabs
-    expect(rule(editorCss, ".ed-tabs")).toMatch(/scrollbar-color:\s*transparent\s+transparent/);
-    // and it appears when the strip is hovered or something inside it has focus
-    const shown = rule(editorCss, ".ed-tabs:hover");
-    expect(shown).toMatch(/scrollbar-color:\s*#2b3034\s+transparent/);
-    expect(rule(editorCss, ".ed-tabs:focus-within")).toMatch(/scrollbar-color:\s*#2b3034\s+transparent/);
+  it("draw the tab strip's scrollbar only while the strip is hovered or has focus inside it, and no other rule changes that", () => {
+    // at rest the thumb is transparent: nothing is drawn beside the tabs; hovered or focused it is the panel's border colour
+    const tabStrip = setting(editorCss, "scrollbar-color").filter(([selectors]) => selectors.some((s) => s.startsWith(".ed-tabs")));
+    expect(tabStrip).toEqual([
+      [[".ed-tabs"], "transparent transparent"],
+      [[".ed-tabs:hover", ".ed-tabs:focus-within"], "#2b3034 transparent"]
+    ]);
+    // the order is the cascade: the at-rest rule comes first and the hover rule after it, so the hover rule wins
+    const order = blocks(editorCss).map((block) => block.selectors.join(","));
+    expect(order.indexOf(".ed-tabs")).toBeLessThan(order.indexOf(".ed-tabs:hover,.ed-tabs:focus-within"));
   });
 });
