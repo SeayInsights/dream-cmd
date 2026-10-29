@@ -559,17 +559,45 @@ mod tests {
         assert!(!closed(&flow));
     }
 
+    /// Runs the wait on another thread and fails the test, instead of hanging the suite, if it does not end in time: a
+    /// wait that never gives up is the very mistake these tests exist to catch. Returns how long the wait took.
+    fn wait_within(limit: Duration, drained: mpsc::Receiver<()>, flow: Arc<Flow>, stall: Duration) -> Duration {
+        let (finished, result) = mpsc::channel();
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            wait_for_drain(&drained, &flow, stall);
+            let _ = finished.send(started.elapsed());
+        });
+        result.recv_timeout(limit).unwrap_or_else(|_| panic!("the wait for the reader to drain did not end within {limit:?}: it never gives up on a receiver that has gone quiet"))
+    }
+
     #[test]
     fn a_receiver_that_goes_quiet_is_given_up_on_and_the_flow_is_closed_so_the_reader_ends() {
-        let flow = Flow::new();
+        let flow = Arc::new(Flow::new());
         flow.sent(10_000);
         let (_keep_open, drained) = mpsc::channel::<()>();
-        let started = Instant::now();
-        wait_for_drain(&drained, &flow, STALL);
-        let waited = started.elapsed();
+        let waited = wait_within(Duration::from_secs(5), drained, Arc::clone(&flow), STALL);
         assert!(waited >= STALL && waited < STALL * 8, "waited {waited:?}");
         assert!(closed(&flow), "a quiet receiver was given up on but the flow stayed open, so a paused reader would wait for ever");
         assert!(!flow.wait_for_room(), "a reader waiting for room must be told the session is over");
+    }
+
+    #[test]
+    fn a_receiver_that_acknowledges_for_a_while_and_then_goes_quiet_is_given_up_on_too() {
+        // Movement resets the clock; it does not switch the limit off. Two acknowledgements, then nothing.
+        let flow = Arc::new(Flow::new());
+        flow.sent(10_000);
+        let (_keep_open, drained) = mpsc::channel::<()>();
+        let helper = Arc::clone(&flow);
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                std::thread::sleep(Duration::from_millis(100));
+                helper.ack(1);
+            }
+        });
+        let waited = wait_within(Duration::from_secs(5), drained, Arc::clone(&flow), STALL);
+        assert!(waited >= STALL + Duration::from_millis(150), "gave up after {waited:?}, before the receiver had been quiet for the limit");
+        assert!(closed(&flow), "a receiver that stopped after moving was never given up on");
     }
 
     #[test]
