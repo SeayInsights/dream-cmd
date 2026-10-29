@@ -15,29 +15,6 @@ import viteConfigRaw from "../vite.config.ts?raw";
 const commandSources = import.meta.glob("../src-tauri/src/commands/*.rs", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const capabilityFiles = import.meta.glob("../src-tauri/capabilities/*.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 // The git commands are not database commands: they live beside them in commands/ and are held to their own rules below.
-// The Rust source without its `#[cfg(test)]` items (a unit test module may start programs of its own); everything
-// else in the file, before or after, is production code. An item is cut from its attribute to its closing brace.
-export function productionRust(source: string): string {
-  let kept = "";
-  let from = 0;
-  for (;;) {
-    const at = source.indexOf("#[cfg(test)]", from);
-    if (at === -1) return kept + source.slice(from);
-    kept += source.slice(from, at);
-    let depth = 0;
-    let end = source.indexOf("{", at);
-    if (end === -1) return kept; // an attribute with no body: nothing after it can be told apart
-    for (; end < source.length; end++) {
-      if (source[end] === "{") depth++;
-      else if (source[end] === "}" && --depth === 0) {
-        end++;
-        break;
-      }
-    }
-    from = end;
-  }
-}
-
 const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/git(_watch)?\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
@@ -158,12 +135,13 @@ describe("Tauri hardening", () => {
 
   it("keeps the git commands to running git itself, on the repository's own terms", () => {
     // git is the only program they start, and it is never given what the webview sent as an option or a pattern.
-    // Only the production code counts: unit tests (`#[cfg(test)]` items) start small programs of their own.
-    const gitProduction = productionRust(gitRaw);
-    const watchProduction = productionRust(gitWatchRaw);
-    expect(gitRaw.includes("#[cfg(test)]") && gitProduction.length < gitRaw.length, "the unit tests are cut away").toBe(true);
-    expect([...gitProduction.matchAll(/Command::new\(([^)]*)\)/g)].map((m) => m[1])).toEqual(['"git"']);
-    expect(watchProduction).not.toMatch(/Command::new|std::process/);
+    // The whole of both files is read, with nothing cut out: git.rs's unit tests start programs of their own, so
+    // they live in git/tests.rs, and git.rs only declares that module. Any other test code written inline would
+    // show up here as a program that is not git.
+    expect(gitRaw.match(/#\[cfg\(test\)\]/g)?.length, "git.rs has one test item: the declaration of its tests module").toBe(1);
+    expect(gitRaw).toMatch(/#\[cfg\(test\)\]\s*mod tests;/);
+    expect([...gitRaw.matchAll(/Command::new\(([^)]*)\)/g)].map((m) => m[1])).toEqual(['"git"']);
+    expect(gitWatchRaw).not.toMatch(/Command::new|std::process/);
     for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "--no-ext-diff", "--no-textconv"]) {
       expect(gitRaw, flag).toContain(flag);
     }
@@ -249,42 +227,6 @@ describe("Tauri hardening", () => {
   it("opens the Dream Studio database read-only and nowhere read-write", () => {
     expect(dbRaw).toContain("SQLITE_OPEN_READ_ONLY");
     expect(dbRaw).not.toMatch(/READ_WRITE|SQLITE_OPEN_CREATE/);
-  });
-});
-
-describe("productionRust", () => {
-  const fixture = (before: string, test: string, after: string) => `${before}\n#[cfg(test)]\n${test}\n${after}`;
-
-  it("removes a test module and keeps the code on both sides of it", () => {
-    const out = productionRust(fixture("fn before() {}", "mod tests { fn t() { let x = Command::new(\"sh\"); } }", "fn after() { Command::new(\"git\"); }"));
-    expect(out).toContain("fn before()");
-    expect(out).toContain("fn after()");
-    expect(out).not.toContain("sh");
-  });
-
-  it("keeps production code that comes after the test module, so that a program started there is seen", () => {
-    const out = productionRust(fixture("", "mod tests { fn t() {} }", "fn sneaky() { Command::new(\"sh\"); }"));
-    expect(out).toMatch(/Command::new\("sh"\)/);
-  });
-
-  it("removes every test item, not only the first, and keeps what lies between them", () => {
-    const source = "fn a() {}\n#[cfg(test)]\nfn helper() { Command::new(\"cmd\"); }\nfn middle() { Command::new(\"sh\"); }\n#[cfg(test)]\nmod tests { fn t() {} }\nfn z() {}";
-    const out = productionRust(source);
-    expect(out).toContain("fn middle()");
-    expect(out).toMatch(/Command::new\("sh"\)/);
-    expect(out).not.toMatch(/Command::new\("cmd"\)/);
-    expect(out).toContain("fn z()");
-  });
-
-  it("copes with braces nested inside the test module", () => {
-    const out = productionRust(fixture("fn a() {}", "mod tests { fn t() { if true { let v = vec![1]; } } }", "fn b() {}"));
-    expect(out).toContain("fn a()");
-    expect(out).toContain("fn b()");
-    expect(out).not.toContain("vec!");
-  });
-
-  it("returns the whole source when there is no test item", () => {
-    expect(productionRust("fn only() {}")).toBe("fn only() {}");
   });
 });
 

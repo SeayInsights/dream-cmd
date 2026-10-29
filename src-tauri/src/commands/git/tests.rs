@@ -1,0 +1,104 @@
+// Unit tests of the private reading and running code in git.rs. They start small programs of their own (a shell, to
+// stand in for git), which is why they live in a file of their own: the checks that git.rs starts nothing but git
+// can then read the whole of git.rs, with no need to tell test code from production code.
+use super::*;
+use std::io::{Error, ErrorKind};
+
+/// Yields `first`, then fails with `error`.
+struct FailsAfter {
+    first: Vec<u8>,
+    error: Option<Error>,
+}
+
+impl Read for FailsAfter {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if !self.first.is_empty() {
+            let n = self.first.len().min(buf.len());
+            buf[..n].copy_from_slice(&self.first[..n]);
+            self.first.drain(..n);
+            return Ok(n);
+        }
+        match self.error.take() {
+            Some(e) => Err(e),
+            None => Ok(0),
+        }
+    }
+}
+
+// A read that fails halfway is not the end of the output. Treating it as one would hand a partial list to a
+// caller that takes it for the whole list (no filters named, no changes, no gitlinks).
+#[test]
+fn a_read_error_is_an_error_and_not_the_end_of_the_output() {
+    let source = FailsAfter { first: b"partial".to_vec(), error: Some(Error::new(ErrorKind::Other, "the pipe broke")) };
+    let result = read_capped(source, 1024);
+    assert!(result.is_err(), "a failed read was taken for the end of the output: {result:?}");
+}
+
+/// Plays back a script of reads: bytes, or an error of the given kind.
+struct Script(std::collections::VecDeque<Result<Vec<u8>, ErrorKind>>);
+
+impl Read for Script {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self.0.pop_front() {
+            Some(Ok(bytes)) => {
+                buf[..bytes.len()].copy_from_slice(&bytes);
+                Ok(bytes.len())
+            }
+            Some(Err(kind)) => Err(Error::new(kind, "scripted")),
+            None => Ok(0),
+        }
+    }
+}
+
+// A read that was only interrupted by a signal has not ended the output: what follows it is part of it. The
+// test puts data after the interruption, so a reader that stopped there would return "ab" and fail.
+#[test]
+fn an_interrupted_read_is_tried_again_and_the_output_after_it_is_kept() {
+    let source = Script([Ok(b"ab".to_vec()), Err(ErrorKind::Interrupted), Ok(b"cd".to_vec())].into());
+    assert_eq!(read_capped(source, 1024).unwrap(), (b"abcd".to_vec(), false));
+}
+
+#[test]
+fn a_clean_end_is_the_end() {
+    let source = Script([Ok(b"whole".to_vec())].into());
+    assert_eq!(read_capped(source, 1024).unwrap(), (b"whole".to_vec(), false));
+}
+
+#[test]
+fn output_over_the_limit_is_cut_and_says_so() {
+    let source = FailsAfter { first: vec![b'x'; 100], error: None };
+    let (data, cut) = read_capped(source, 10).unwrap();
+    assert_eq!((data.len(), cut), (10, true));
+}
+
+fn piped(mut command: Command) -> Command {
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+}
+
+// git can exit while something it started still holds the output pipe open. Waiting for the end of the
+// output then never finishes; the command has to fail instead of hanging a worker thread for good.
+#[cfg(unix)]
+#[test]
+fn a_helper_that_keeps_the_pipe_open_after_git_exits_fails_the_command_instead_of_hanging() {
+    let mut command = Command::new("sh");
+    command.args(["-c", "sleep 20 & echo hello"]);
+    let started = Instant::now();
+    let result = execute(piped(command), 1024, Duration::from_millis(300));
+    assert!(started.elapsed() < Duration::from_secs(10), "it waited {:?}", started.elapsed());
+    assert!(matches!(result, Err(GitError::Failed(_))), "{:?}", result.map(|o| o.stdout));
+}
+
+#[test]
+fn a_program_that_finishes_normally_reports_its_output_and_code() {
+    let mut command = if cfg!(windows) { Command::new("cmd") } else { Command::new("sh") };
+    if cfg!(windows) {
+        command.args(["/c", "echo hello"]);
+    } else {
+        command.args(["-c", "echo hello"]);
+    }
+    let out = execute(piped(command), 1024, Duration::from_secs(5)).unwrap();
+    assert_eq!(out.code, Some(0));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("hello"));
+    assert!(!out.capped);
+}
