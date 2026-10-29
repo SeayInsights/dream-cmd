@@ -6,11 +6,38 @@ import libRaw from "../src-tauri/src/lib.rs?raw";
 import cargoRaw from "../src-tauri/Cargo.toml?raw";
 import ptyCommandsRaw from "../src-tauri/src/pty/commands.rs?raw";
 import tauriPtyRaw from "./components/Terminal/tauriPty.ts?raw";
+import gitRaw from "../src-tauri/src/commands/git.rs?raw";
+import gitWatchRaw from "../src-tauri/src/commands/git_watch.rs?raw";
+import tauriGitRaw from "./components/GitPanel/tauriGit.ts?raw";
 import tauriConfRaw from "../src-tauri/tauri.conf.json?raw";
 import viteConfigRaw from "../vite.config.ts?raw";
 
 const commandSources = import.meta.glob("../src-tauri/src/commands/*.rs", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const capabilityFiles = import.meta.glob("../src-tauri/capabilities/*.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+// The git commands are not database commands: they live beside them in commands/ and are held to their own rules below.
+const gitModuleFiles = Object.keys(import.meta.glob("../src-tauri/src/commands/git/*.rs", { query: "?raw", import: "default", eager: true }));
+
+// What a Rust source may mention of starting programs and of other files. Whitespace is folded first, so a call
+// split across lines is read as one; the only spans allowed are the ones that start git; anything left that names
+// `Command`, a `process` path, an included file, a `#[path]` or a module other than `tests` is reported. Aliases
+// (`use ... as`, `type`), full paths and extra module files all leave something behind.
+const fold = (source: string) => source.replace(/\s+/g, " ").replace(/ ?:: ?/g, "::");
+const GIT_ONLY_SPANS = [
+  "use std::process::{Command, Stdio};",
+  "use std::os::windows::process::CommandExt;",
+  "-> Command",
+  "mut command: Command",
+  'Command::new("git")'
+];
+function otherProgramsOrFiles(source: string): string[] {
+  let rest = fold(source);
+  for (const span of GIT_ONLY_SPANS) rest = rest.split(fold(span)).join(" ");
+  const found = [...rest.matchAll(/\bCommand\b|process::|::process\b|\binclude!|\binclude_str!|\binclude_bytes!|#\[path|\bextern crate\b/g)].map((m) => m[0]);
+  const modules = [...rest.matchAll(/\bmod\s+(\w+)/g)].map((m) => m[1]).filter((name) => name !== "tests");
+  return [...found, ...modules.map((name) => `mod ${name}`)];
+}
+
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/git(_watch)?\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -88,9 +115,9 @@ describe("Tauri hardening", () => {
   });
 
   it("opens the database only through open_db, in every command, and nowhere else", () => {
-    for (const [file, source] of Object.entries(commandSources)) {
+    for (const [file, source] of Object.entries(databaseSources)) {
       if (!file.endsWith("/db.rs")) expect(source, file).not.toMatch(/Connection::open/);
-      for (const match of source.matchAll(/#\[tauri::command\]\s*pub fn ([a-z_]+)\([^)]*\)[^{]*\{([\s\S]*?)\n\}/g)) {
+      for (const match of source.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)\([^)]*\)[^{]*\{([\s\S]*?)\n\}/g)) {
         expect(match[2], `${file}: ${match[1]} must open the database through open_db()`).toContain("open_db()");
       }
     }
@@ -109,19 +136,80 @@ describe("Tauri hardening", () => {
   });
 
   it("registers exactly the commands the Rust sources declare and the frontend clients call", () => {
-    const names = (source: string) => [...source.matchAll(/#\[tauri::command\]\s*pub fn ([a-z_]+)/g)].map((m) => m[1]).sort();
-    const dashboard = Object.values(commandSources).flatMap(names).sort();
+    const names = (source: string) => [...source.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)/g)].map((m) => m[1]).sort();
+    const dashboard = Object.values(databaseSources).flatMap(names).sort();
     const terminal = names(ptyCommandsRaw);
+    const git = [...names(gitRaw), ...names(gitWatchRaw)].sort();
     const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
       .map((m) => m[1].split("::").pop() as string)
       .sort();
     const calledDashboard = [...clientRaw.matchAll(/this\.call\("([a-z_]+)"\)/g)].map((m) => m[1]).sort();
     const calledTerminal = [...tauriPtyRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    const calledGit = [...tauriGitRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect(dashboard.length).toBe(9);
     expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
-    expect(registered).toEqual([...dashboard, ...terminal].sort());
+    expect(git).toEqual(["git_diff", "git_status", "git_unwatch", "git_watch"]);
+    expect(registered).toEqual([...dashboard, ...terminal, ...git].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
+    expect([...new Set(calledGit)].sort()).toEqual(git);
+  });
+
+  it("keeps the git commands to running git itself, on the repository's own terms", () => {
+    // git is the only program they start, and it is never given what the webview sent as an option or a pattern.
+    // The whole of both files is read, with nothing cut out: git.rs's unit tests start programs of their own, so
+    // they live in git/tests.rs, and git.rs only declares that module. Any other test code written inline would
+    // show up here as a program that is not git.
+    expect(gitRaw.match(/#\[cfg\(test\)\]/g)?.length, "git.rs has one test item: the declaration of its tests module").toBe(1);
+    expect(gitRaw).toMatch(/#\[cfg\(test\)\]\s*mod tests;/);
+    // What starts a program is named on a few exact lines; anything else that mentions `Command` or a process path,
+    // however it is spelled, and any module or included file besides the tests, is reported.
+    expect(otherProgramsOrFiles(gitRaw)).toEqual([]);
+    expect(otherProgramsOrFiles(gitWatchRaw)).toEqual([]);
+    expect(gitRaw).toContain('Command::new("git")');
+    // and the only file under commands/git/ is the tests module
+    expect(gitModuleFiles.map((file) => file.split("/").pop())).toEqual(["tests.rs"]);
+    for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "--no-ext-diff", "--no-textconv"]) {
+      expect(gitRaw, flag).toContain(flag);
+    }
+    // every path from the webview goes after a `--`: the staged and unstaged diffs, the untracked list and the untracked diff
+    expect(gitRaw.match(/\["--", path\]/g)?.length).toBe(2);
+    expect(gitRaw).toMatch(/"-z", "--", path\]/);
+    expect(gitRaw).toMatch(/\["--", null, path\]/);
+    // the commands are async, so a slow git runs on a worker thread and never on the thread that draws the window
+    for (const command of ["git_status", "git_diff", "git_watch"]) {
+      expect(`${gitRaw}${gitWatchRaw}`, command).toMatch(new RegExp(`#\\[tauri::command\\]\\s*pub async fn ${command}\\(`));
+    }
+    expect(gitRaw).toMatch(/spawn_blocking/);
+    // no command takes a program, arguments or an environment; `path` is allowed here (it is the file to diff)
+    const signatures = [...`${gitRaw}${gitWatchRaw}`.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)\(([^)]*)\)/g)];
+    expect(signatures).toHaveLength(4);
+    const namesOf = (params: string) => [...params.matchAll(/\b([a-z_]+)\s*:(?!:)/g)].map((m) => m[1]);
+    for (const [, name, params] of signatures) {
+      for (const forbidden of ["program", "command", "cmd", "args", "argv", "shell", "exe", "executable", "env", "environment", "envs"]) {
+        expect(namesOf(params), `${name} must not accept ${forbidden}`).not.toContain(forbidden);
+      }
+    }
+    // The exact parameters of every git command, so that nothing the webview sends can become a git option.
+    const params = Object.fromEntries(signatures.map(([, name, list]) => [name, namesOf(list)]));
+    expect(params).toEqual({
+      git_status: ["repo"],
+      git_diff: ["repo", "path", "area"],
+      git_watch: ["state", "webview", "repo", "on_change"],
+      git_unwatch: ["state", "id"]
+    });
+    // and none of them reaches the Dream Studio database
+    expect(`${gitRaw}${gitWatchRaw}`).not.toMatch(/open_db|Connection::open|rusqlite/);
+  });
+
+  it("ends a page's repository watchers when the page reloads, and every watcher when the window closes", () => {
+    expect(libRaw).toMatch(/stop_owned_by\(webview\.label\(\)\)/);
+    expect(libRaw).toMatch(/WindowEvent::Destroyed[\s\S]*stop_all\(\)/);
+    expect(gitWatchRaw).toMatch(/webview\.label\(\)/);
+    // watch messages reach the webview over a channel, which needs no event permission
+    expect(tauriGitRaw).not.toMatch(/@tauri-apps\/api\/event/);
+    expect(gitWatchRaw).toMatch(/Channel<InvokeResponseBody>/);
+    expect(capabilities.permissions).toEqual([]);
   });
 
   it("lets the webview open a terminal but never choose what runs in it", () => {
@@ -166,6 +254,33 @@ describe("Tauri hardening", () => {
   it("opens the Dream Studio database read-only and nowhere read-write", () => {
     expect(dbRaw).toContain("SQLITE_OPEN_READ_ONLY");
     expect(dbRaw).not.toMatch(/READ_WRITE|SQLITE_OPEN_CREATE/);
+  });
+});
+
+describe("otherProgramsOrFiles (the guard that git.rs starts only git)", () => {
+  const clean = 'use std::process::{Command, Stdio};\nfn base() -> Command {\n    let mut command = Command::new("git");\n    command\n}\nfn run(mut command: Command) {}\n#[cfg(test)]\nmod tests;';
+
+  it("finds nothing in code that starts only git", () => {
+    expect(otherProgramsOrFiles(clean)).toEqual([]);
+  });
+
+  it.each([
+    ["a plain call to another program", 'fn a() { let _ = Command::new("sh"); }'],
+    ["a full path", 'fn a() { let _ = std::process::Command::new("sh"); }'],
+    ["an alias with use", "use std::process::Command as Prog;\nfn a() { let _ = Prog::new(\"sh\"); }"],
+    ["a type alias", 'type Prog = Command;\nfn a() { let _ = Prog::new("sh"); }'],
+    ["a call split across lines", 'fn a() { let _ = Command::\n        new("sh"); }'],
+    ["a call with the program on its own line", 'fn a() { let _ = Command::new(\n        "sh"); }'],
+    ["an extra module file", "pub mod helper;"],
+    ["an included file", 'include!("helper.rs");'],
+    ["a module at another path", '#[path = "elsewhere.rs"]\nmod sneaky;'],
+    ["a process path under another prefix", "use std::os::windows::process::ExitStatusExt;"]
+  ])("reports %s", (_what, extra) => {
+    expect(otherProgramsOrFiles(`${clean}\n${extra}`).length).toBeGreaterThan(0);
+  });
+
+  it("does not mind how the allowed lines are spaced", () => {
+    expect(otherProgramsOrFiles('use std::process::{Command, Stdio};\nfn base()\n    -> Command\n{\n    Command ::new("git")\n}')).toEqual([]);
   });
 });
 

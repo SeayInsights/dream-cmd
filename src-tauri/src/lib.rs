@@ -1,6 +1,8 @@
 pub mod commands;
 pub mod pty;
 
+use commands::git::{git_diff, git_status};
+use commands::git_watch::{git_unwatch, git_watch, GitWatchState, Watchers};
 use commands::intelligence::{get_capabilities, get_contract_atlas, get_evidence, get_freshness};
 use commands::projects::{get_approvals, get_projects, get_work_orders};
 use commands::status::{get_adapters, get_status};
@@ -12,16 +14,19 @@ use tauri::Manager;
 pub fn run() {
     tauri::Builder::default()
         .manage(PtyState(PtyManager::new()))
+        .manage(GitWatchState(std::sync::Arc::new(Watchers::new())))
         .on_window_event(|window, event| {
-            // Closing the window ends every terminal; nothing is left running behind it.
+            // Closing the window ends every terminal and every repository watcher; nothing is left running behind it.
             if let tauri::WindowEvent::Destroyed = event {
                 window.state::<PtyState>().0.kill_all();
+                window.state::<GitWatchState>().0.stop_all();
             }
         })
         .on_page_load(|webview, payload| {
-            // A page that starts loading has dropped its terminals' channels and ids; end what it opened.
+            // A page that starts loading has dropped its terminals' and watchers' channels and ids; end what it opened.
             if let tauri::webview::PageLoadEvent::Started = payload.event() {
                 webview.state::<PtyState>().0.kill_owned_by(webview.label());
+                webview.state::<GitWatchState>().0.stop_owned_by(webview.label());
             }
         })
         .setup(|app| {
@@ -51,6 +56,10 @@ pub fn run() {
             pty_resize,
             pty_ack,
             pty_kill,
+            git_status,
+            git_diff,
+            git_watch,
+            git_unwatch,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
