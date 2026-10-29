@@ -15,6 +15,28 @@ import viteConfigRaw from "../vite.config.ts?raw";
 const commandSources = import.meta.glob("../src-tauri/src/commands/*.rs", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const capabilityFiles = import.meta.glob("../src-tauri/capabilities/*.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 // The git commands are not database commands: they live beside them in commands/ and are held to their own rules below.
+const gitModuleFiles = Object.keys(import.meta.glob("../src-tauri/src/commands/git/*.rs", { query: "?raw", import: "default", eager: true }));
+
+// What a Rust source may mention of starting programs and of other files. Whitespace is folded first, so a call
+// split across lines is read as one; the only spans allowed are the ones that start git; anything left that names
+// `Command`, a `process` path, an included file, a `#[path]` or a module other than `tests` is reported. Aliases
+// (`use ... as`, `type`), full paths and extra module files all leave something behind.
+const fold = (source: string) => source.replace(/\s+/g, " ").replace(/ ?:: ?/g, "::");
+const GIT_ONLY_SPANS = [
+  "use std::process::{Command, Stdio};",
+  "use std::os::windows::process::CommandExt;",
+  "-> Command",
+  "mut command: Command",
+  'Command::new("git")'
+];
+function otherProgramsOrFiles(source: string): string[] {
+  let rest = fold(source);
+  for (const span of GIT_ONLY_SPANS) rest = rest.split(fold(span)).join(" ");
+  const found = [...rest.matchAll(/\bCommand\b|process::|::process\b|\binclude!|\binclude_str!|\binclude_bytes!|#\[path|\bextern crate\b/g)].map((m) => m[0]);
+  const modules = [...rest.matchAll(/\bmod\s+(\w+)/g)].map((m) => m[1]).filter((name) => name !== "tests");
+  return [...found, ...modules.map((name) => `mod ${name}`)];
+}
+
 const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/git(_watch)?\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
@@ -140,8 +162,13 @@ describe("Tauri hardening", () => {
     // show up here as a program that is not git.
     expect(gitRaw.match(/#\[cfg\(test\)\]/g)?.length, "git.rs has one test item: the declaration of its tests module").toBe(1);
     expect(gitRaw).toMatch(/#\[cfg\(test\)\]\s*mod tests;/);
-    expect([...gitRaw.matchAll(/Command::new\(([^)]*)\)/g)].map((m) => m[1])).toEqual(['"git"']);
-    expect(gitWatchRaw).not.toMatch(/Command::new|std::process/);
+    // What starts a program is named on a few exact lines; anything else that mentions `Command` or a process path,
+    // however it is spelled, and any module or included file besides the tests, is reported.
+    expect(otherProgramsOrFiles(gitRaw)).toEqual([]);
+    expect(otherProgramsOrFiles(gitWatchRaw)).toEqual([]);
+    expect(gitRaw).toContain('Command::new("git")');
+    // and the only file under commands/git/ is the tests module
+    expect(gitModuleFiles.map((file) => file.split("/").pop())).toEqual(["tests.rs"]);
     for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "--no-ext-diff", "--no-textconv"]) {
       expect(gitRaw, flag).toContain(flag);
     }
@@ -227,6 +254,33 @@ describe("Tauri hardening", () => {
   it("opens the Dream Studio database read-only and nowhere read-write", () => {
     expect(dbRaw).toContain("SQLITE_OPEN_READ_ONLY");
     expect(dbRaw).not.toMatch(/READ_WRITE|SQLITE_OPEN_CREATE/);
+  });
+});
+
+describe("otherProgramsOrFiles (the guard that git.rs starts only git)", () => {
+  const clean = 'use std::process::{Command, Stdio};\nfn base() -> Command {\n    let mut command = Command::new("git");\n    command\n}\nfn run(mut command: Command) {}\n#[cfg(test)]\nmod tests;';
+
+  it("finds nothing in code that starts only git", () => {
+    expect(otherProgramsOrFiles(clean)).toEqual([]);
+  });
+
+  it.each([
+    ["a plain call to another program", 'fn a() { let _ = Command::new("sh"); }'],
+    ["a full path", 'fn a() { let _ = std::process::Command::new("sh"); }'],
+    ["an alias with use", "use std::process::Command as Prog;\nfn a() { let _ = Prog::new(\"sh\"); }"],
+    ["a type alias", 'type Prog = Command;\nfn a() { let _ = Prog::new("sh"); }'],
+    ["a call split across lines", 'fn a() { let _ = Command::\n        new("sh"); }'],
+    ["a call with the program on its own line", 'fn a() { let _ = Command::new(\n        "sh"); }'],
+    ["an extra module file", "pub mod helper;"],
+    ["an included file", 'include!("helper.rs");'],
+    ["a module at another path", '#[path = "elsewhere.rs"]\nmod sneaky;'],
+    ["a process path under another prefix", "use std::os::windows::process::ExitStatusExt;"]
+  ])("reports %s", (_what, extra) => {
+    expect(otherProgramsOrFiles(`${clean}\n${extra}`).length).toBeGreaterThan(0);
+  });
+
+  it("does not mind how the allowed lines are spaced", () => {
+    expect(otherProgramsOrFiles('use std::process::{Command, Stdio};\nfn base()\n    -> Command\n{\n    Command ::new("git")\n}')).toEqual([]);
   });
 });
 
