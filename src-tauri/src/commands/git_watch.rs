@@ -328,7 +328,11 @@ pub struct GitWatchState(pub Arc<Watchers>);
 
 fn channel_notify(channel: Channel<InvokeResponseBody>) -> Notify {
     Arc::new(move || {
-        let _ = channel.send(InvokeResponseBody::Json(serde_json::json!({ "changed": true }).to_string()));
+        // A page that was reloaded or closed has no channel any more, and its watchers are ended with it; a message
+        // that cannot be delivered is expected then, so it is noted at debug level and not treated as an error.
+        if let Err(e) = channel.send(InvokeResponseBody::Json(serde_json::json!({ "changed": true }).to_string())) {
+            log::debug!("a repository change message was not delivered: {e}");
+        }
     })
 }
 

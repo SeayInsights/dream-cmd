@@ -216,13 +216,13 @@ fn run(dir: &Path, args: &[&str], stdout_limit: usize) -> Result<Output, GitErro
 fn run_with(dir: &Path, overrides: &[String], args: &[&str], stdout_limit: usize) -> Result<Output, GitError> {
     let mut command = base_command(dir, overrides);
     command.args(args);
-    execute(command, stdout_limit, READER_WAIT)
+    execute(command, stdout_limit, READER_WAIT, GIT_TIMEOUT)
 }
 
 /// Starts `command` (stdin closed, stdout and stderr piped), reads its output with a cap, and ends it if it runs
 /// too long. An output that could not be read to its end, or never ends, is an error, never a result that looks
 /// complete.
-fn execute(mut command: Command, stdout_limit: usize, reader_wait: Duration) -> Result<Output, GitError> {
+fn execute(mut command: Command, stdout_limit: usize, reader_wait: Duration, timeout: Duration) -> Result<Output, GitError> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => GitError::GitMissing,
@@ -248,7 +248,7 @@ fn execute(mut command: Command, stdout_limit: usize, reader_wait: Duration) -> 
         let _ = err_tx.send(data);
     });
 
-    let deadline = Instant::now() + GIT_TIMEOUT;
+    let deadline = Instant::now() + timeout;
     let code = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status.code(),
@@ -275,7 +275,7 @@ fn execute(mut command: Command, stdout_limit: usize, reader_wait: Duration) -> 
         if Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(GitError::Timeout(GIT_TIMEOUT.as_secs()));
+            return Err(GitError::Timeout(timeout.as_secs()));
         }
         std::thread::sleep(Duration::from_millis(5));
     };
@@ -342,6 +342,12 @@ pub struct GitDirs {
 }
 
 pub fn git_dirs(root: &Path) -> Result<GitDirs, GitError> {
+    git_dirs_using(root, "--path-format=absolute")
+}
+
+/// `git_dirs` with the option that asks for absolute paths as a parameter, so a test can stand in for a git that
+/// does not understand it.
+fn git_dirs_using(root: &Path, path_format: &str) -> Result<GitDirs, GitError> {
     let absolute = |args: &[&str]| -> Result<Option<PathBuf>, GitError> {
         let out = run(root, args, 64 * 1024)?;
         if out.code != Some(0) {
@@ -357,7 +363,7 @@ pub fn git_dirs(root: &Path) -> Result<GitDirs, GitError> {
         .ok_or_else(|| GitError::Failed("could not find the repository's git directory".into()))?;
     // `--path-format` needs git 2.31; without it the common directory is taken to be the git directory, which is
     // true everywhere except a linked worktree.
-    let common_dir = absolute(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?.unwrap_or_else(|| git_dir.clone());
+    let common_dir = absolute(&["rev-parse", path_format, "--git-common-dir"])?.unwrap_or_else(|| git_dir.clone());
     Ok(GitDirs { git_dir, common_dir })
 }
 
@@ -561,9 +567,15 @@ fn parse_status(raw: &[u8]) -> GitStatus {
 
 /// The changed, staged, unmerged and untracked files of the repository containing `repo`, with its branch.
 pub fn status(repo: &Path) -> Result<GitStatus, GitError> {
+    status_limited(repo, MAX_STATUS_BYTES)
+}
+
+/// `status` with the size above which the change list is refused as a parameter, so a test can reach the refusal
+/// with a small one.
+fn status_limited(repo: &Path, max_bytes: usize) -> Result<GitStatus, GitError> {
     let opened = open(repo)?;
     let args = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--ignore-submodules=dirty"];
-    let out = run_with(&opened.root, &opened.overrides, &args, MAX_STATUS_BYTES)?;
+    let out = run_with(&opened.root, &opened.overrides, &args, max_bytes)?;
     if out.capped {
         return Err(GitError::TooLarge);
     }

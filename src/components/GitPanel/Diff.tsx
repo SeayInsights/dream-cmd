@@ -42,7 +42,7 @@ export function Diff({ path, diff, loading, error }: DiffProps) {
   let body;
   if (error !== null) {
     body = <p role="alert" className="git-note git-error">{`Could not read the diff: ${error}`}</p>;
-  } else if (diff === null || (loading && diff === null)) {
+  } else if (diff === null) {
     body = <p className="git-note">Loading diff…</p>;
   } else if (diff.binary) {
     body = <p className="git-note">Binary file: no text to show</p>;

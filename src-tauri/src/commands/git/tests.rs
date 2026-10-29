@@ -84,7 +84,7 @@ fn a_helper_that_keeps_the_pipe_open_after_git_exits_fails_the_command_instead_o
     let mut command = Command::new("sh");
     command.args(["-c", "sleep 20 & echo hello"]);
     let started = Instant::now();
-    let result = execute(piped(command), 1024, Duration::from_millis(300));
+    let result = execute(piped(command), 1024, Duration::from_millis(300), Duration::from_secs(20));
     assert!(started.elapsed() < Duration::from_secs(10), "it waited {:?}", started.elapsed());
     assert!(matches!(result, Err(GitError::Failed(_))), "{:?}", result.map(|o| o.stdout));
 }
@@ -97,8 +97,97 @@ fn a_program_that_finishes_normally_reports_its_output_and_code() {
     } else {
         command.args(["-c", "echo hello"]);
     }
-    let out = execute(piped(command), 1024, Duration::from_secs(5)).unwrap();
+    let out = execute(piped(command), 1024, Duration::from_secs(5), Duration::from_secs(20)).unwrap();
     assert_eq!(out.code, Some(0));
     assert!(String::from_utf8_lossy(&out.stdout).contains("hello"));
     assert!(!out.capped);
+}
+
+// ---- the limits the commands enforce, reached with small ones ------------------------------------------------
+
+fn temp_repo(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("git-unit-{}-{tag}", std::process::id()));
+    force_remove(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    git_here(&dir, &["init", "-q", "-b", "main"]);
+    git_here(&dir, &["config", "commit.gpgsign", "false"]);
+    git_here(&dir, &["config", "core.autocrlf", "false"]);
+    std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+    git_here(&dir, &["add", "-A"]);
+    git_here(&dir, &["-c", "user.name=T", "-c", "user.email=t@e.com", "commit", "-q", "-m", "first"]);
+    dir
+}
+
+fn git_here(dir: &Path, args: &[&str]) {
+    let out = std::process::Command::new("git").current_dir(dir).args(args).output().expect("git must be installed to run these tests");
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+fn force_remove(dir: &Path) {
+    fn unlock(dir: &Path) {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if let Ok(meta) = std::fs::symlink_metadata(&path) {
+                    let mut permissions = meta.permissions();
+                    #[allow(clippy::permissions_set_readonly_false)]
+                    permissions.set_readonly(false);
+                    let _ = std::fs::set_permissions(&path, permissions);
+                    if meta.is_dir() {
+                        unlock(&path);
+                    }
+                }
+            }
+        }
+    }
+    unlock(dir);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// A git that runs too long is ended and reported, not waited for. The limit is a parameter so the test can use a
+// short one; production passes GIT_TIMEOUT.
+#[test]
+fn a_command_that_runs_past_its_time_limit_is_ended_and_reported() {
+    let mut command = if cfg!(windows) { Command::new("ping") } else { Command::new("sleep") };
+    if cfg!(windows) {
+        command.args(["-n", "30", "127.0.0.1"]);
+    } else {
+        command.arg("30");
+    }
+    let started = Instant::now();
+    let result = execute(piped(command), 1024, Duration::from_secs(5), Duration::from_millis(400));
+    assert!(started.elapsed() < Duration::from_secs(10), "it waited {:?}", started.elapsed());
+    assert!(matches!(result, Err(GitError::Timeout(_))), "{:?}", result.map(|o| o.stdout));
+}
+
+// A change list larger than the limit is refused, not cut and shown as if it were whole.
+#[test]
+fn a_status_larger_than_the_limit_is_refused_instead_of_cut() {
+    let dir = temp_repo("toolarge");
+    for i in 0..20 {
+        std::fs::write(dir.join(format!("new-file-number-{i:02}.txt")), "x").unwrap();
+    }
+    assert!(status(&dir).is_ok(), "the control: the same repository is fine with the real limit");
+    let result = status_limited(&dir, 100);
+    force_remove(&dir);
+    assert_eq!(result.map(|s| s.total), Err(GitError::TooLarge));
+}
+
+// `--path-format=absolute` needs git 2.31. Without it the common directory is taken to be the git directory, which
+// is true everywhere except a linked worktree; the lookup must still answer, not fail.
+#[test]
+fn the_git_directories_are_found_even_when_the_path_format_option_is_not_understood() {
+    let main = temp_repo("dirs-main");
+    let linked = std::env::temp_dir().join(format!("git-unit-{}-dirs-linked", std::process::id()));
+    force_remove(&linked);
+    git_here(&main, &["worktree", "add", "-q", "-b", "topic", &linked.to_string_lossy().replace('\\', "/")]);
+
+    let real = git_dirs(&linked).unwrap();
+    assert_ne!(real.git_dir, real.common_dir, "in a linked worktree the shared directory is not the worktree's own");
+
+    let degraded = git_dirs_using(&linked, "--path-format=an-option-this-git-does-not-have").unwrap();
+    assert_eq!(degraded.git_dir, real.git_dir, "the worktree's own directory is still found");
+    assert_eq!(degraded.common_dir, degraded.git_dir, "without the option the shared directory falls back to the git directory");
+    force_remove(&linked);
+    force_remove(&main);
 }
