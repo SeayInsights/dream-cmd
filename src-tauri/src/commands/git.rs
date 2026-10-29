@@ -4,7 +4,8 @@
 //! all, and a diff is cut at `MAX_DIFF_BYTES` and says so. Everything shown is what git printed; a field git
 //! did not give (no upstream, no commit yet, a detached head) is absent, not filled in.
 //!
-//! Git is run so that reading a repository neither changes it nor runs what it names:
+//! Git is run so that reading a repository runs nothing it names, and changes it as little as git allows (`status`
+//! does not write; `git diff` can refresh a stale index once, see below):
 //! - `--no-optional-locks` stops `git status` from refreshing, and so rewriting, the index (a panel that
 //!   refreshes when files change must not cause file changes of its own);
 //! - `core.fsmonitor` is turned off, and diffs run with `--no-ext-diff` and `--no-textconv`, because a

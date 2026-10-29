@@ -429,7 +429,7 @@ fn output_pauses_when_the_receiver_falls_behind_and_resumes_when_it_catches_up()
     });
     m.kill(id).ok();
     // A killed session that is paused must still end: the reader may not wait forever for an ack.
-    // Promptly: the drain timeout (2 s) would end it too, so a kill that does not release the reader is caught.
+    // Promptly: the drain limit (5 s) would end it too, so a kill that does not release the reader is caught.
     c.wait_for_within(Duration::from_millis(1500), "the paused session to exit promptly after kill", has_exit);
 }
 
@@ -494,8 +494,17 @@ fn natural_exit_with_a_receiver_that_never_acknowledges_still_ends_the_session()
     wait_until_paused(&c);
     // Nothing is acknowledged, so nothing moves: the session gives up on the rest after the drain limit (5 s), ends,
     // and is released, instead of waiting for a receiver that is not there.
-    c.wait_for_within(Duration::from_secs(30), "a session whose receiver never acknowledges to end", has_exit);
+    c.wait_for("a session whose receiver never acknowledges to end", has_exit);
     wait_until_no_sessions(&m);
+    // The reader that was paused waiting for the receiver is ended too, not left waiting: it holds a clone of the
+    // sink, which holds the collector, so while it lives the collector cannot be freed.
+    let weak = Arc::downgrade(&c);
+    drop(c);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while weak.upgrade().is_some() {
+        assert!(Instant::now() < deadline, "the reader thread of a given-up session is still alive, waiting for room");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]
@@ -741,7 +750,7 @@ fn a_session_paused_by_flow_control_ends_promptly_when_killed() {
     let id = spawn_with_terminal(&m, flood.print(), &c).expect("spawn");
     wait_until_paused(&c);
     m.kill(id).expect("kill");
-    // Promptly: the drain timeout (2 s) would end it too, so a kill that leaves the reader waiting is caught.
+    // Promptly: the drain limit (5 s) would end it too, so a kill that leaves the reader waiting is caught.
     c.wait_for_within(Duration::from_millis(1500), "the paused session to exit promptly after kill", has_exit);
 }
 

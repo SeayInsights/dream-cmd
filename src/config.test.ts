@@ -162,7 +162,7 @@ describe("Tauri hardening", () => {
     expect(production["default-src"]).toEqual(["'self'"]);
     expect(JSON.stringify(production)).not.toMatch(/unsafe-eval|https?:\/\/(?!ipc\.localhost)|\*/);
     // And the app's own code never turns text into markup: what an agent, a file or a diff says is shown as text.
-    const sinks = /dangerouslySetInnerHTML|\.innerHTML\s*[+]?=|\.outerHTML\s*[+]?=|insertAdjacentHTML|document\.write\s*\(|\beval\s*\(|new Function\s*\(|srcdoc/;
+    const sinks = /dangerouslySetInnerHTML|\.innerHTML\s*[+]?=|\[\s*["'`](?:inner|outer)HTML["'`]\s*\]|\.outerHTML\s*[+]?=|insertAdjacentHTML|createContextualFragment|document\.write\s*\(|\beval\s*\(|(?<![\w.$])Function\s*\(|set(?:Timeout|Interval)\s*\(\s*["'`]|srcdoc/i;
     const offenders = Object.entries(appSources).filter(([, source]) => sinks.test(source)).map(([file]) => file);
     expect(Object.keys(appSources).length, "the source scan found the app's files").toBeGreaterThan(20);
     expect(offenders, "source that turns text into markup or code").toEqual([]);

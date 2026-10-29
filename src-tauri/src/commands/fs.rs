@@ -16,7 +16,7 @@
 //! - A file is opened with a version (its size, its modified time and a hash of its bytes). A save names the
 //!   version it was opened at and is refused if the file is different on disk now, so a build, an agent or another
 //!   editor writing the file is never overwritten unseen. The hash is what catches a rewrite that keeps the size and
-//!   puts the old modified time back (`git checkout`, `rsync -t` and `cp -p` can); a save reads the file again to
+//!   puts the old modified time back (`rsync -t`, `cp -p` and `touch -r` can); a save reads the file again to
 //!   check it. There is a short gap between that check and the replacement in which a write can still be lost; the
 //!   check is made again just before.
 //! - A save writes a new file beside the old one and renames it over: a failure leaves the old file whole, and
