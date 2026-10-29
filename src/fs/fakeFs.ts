@@ -1,0 +1,147 @@
+import { FsError, type FsClient, type FsEntry, type FsFile, type FsListing, type FsWritten } from "./fsClient";
+
+interface StoredFile {
+  text: string;
+  bom: boolean;
+  /** Counts up with every change, so "changed since it was read" is exact, as the real size-and-time version is. */
+  revision: number;
+}
+
+// A stand-in for the Rust file commands, used by the components' tests. It keeps files in memory, applies the same
+// rules for what it lists (folders skipped by default) and for saving (a save names the version it read and is
+// refused when the file has changed), records what was asked for, and lets a test hold a request open, make a file
+// change behind the editor's back, or fail a call.
+export class FakeFsClient implements FsClient {
+  readonly listCalls: Array<{ root: string; dir: string; all: boolean }> = [];
+  readonly readCalls: Array<{ root: string; path: string }> = [];
+  readonly writeCalls: Array<{ root: string; path: string; text: string; bom: boolean; expectedVersion: string }> = [];
+  private files = new Map<string, StoredFile>();
+  private dirs = new Set<string>([""]);
+  private failures = new Map<string, FsError>();
+  private gates = new Map<string, Promise<void>>();
+  /** Folders this fake skips unless asked for everything, as the real listing does. */
+  private static SKIPPED = new Set([".git", "node_modules", "target"]);
+  /** The cut the real listing makes; tests may lower it. */
+  maxEntries = 5000;
+
+  constructor(files: Record<string, string> = {}) {
+    for (const [path, text] of Object.entries(files)) this.put(path, text);
+  }
+
+  put(path: string, text: string, bom = false): void {
+    const parts = path.split("/");
+    for (let i = 1; i < parts.length; i++) this.dirs.add(parts.slice(0, i).join("/"));
+    const existing = this.files.get(path);
+    this.files.set(path, { text, bom, revision: (existing?.revision ?? 0) + 1 });
+  }
+
+  mkdir(path: string): void {
+    const parts = path.split("/");
+    for (let i = 1; i <= parts.length; i++) this.dirs.add(parts.slice(0, i).join("/"));
+  }
+
+  /** Changes a file as another program would, without the editor having asked. */
+  changeBehindBack(path: string, text: string): void {
+    if (!this.files.has(path)) throw new Error(`no such file in the fake: ${path}`);
+    this.put(path, text);
+  }
+
+  textOf(path: string): string {
+    const file = this.files.get(path);
+    if (!file) throw new Error(`no such file in the fake: ${path}`);
+    return file.text;
+  }
+
+  bomOf(path: string): boolean {
+    const file = this.files.get(path);
+    if (!file) throw new Error(`no such file in the fake: ${path}`);
+    return file.bom;
+  }
+
+  /** Makes the next call named `call` ("list:dir", "read:path" or "write:path") fail once with this error. */
+  failNext(call: string, error: FsError): void {
+    this.failures.set(call, error);
+  }
+
+  /** Makes every call named `call` wait until the returned function is called. */
+  hold(call: string): () => void {
+    let release: () => void = () => {};
+    this.gates.set(call, new Promise<void>((resolve) => (release = resolve)));
+    return () => {
+      this.gates.delete(call);
+      release();
+    };
+  }
+
+  private async enter(call: string): Promise<void> {
+    const gate = this.gates.get(call);
+    if (gate) await gate;
+    const failure = this.failures.get(call);
+    if (failure) {
+      this.failures.delete(call);
+      throw failure;
+    }
+  }
+
+  private version(file: StoredFile): string {
+    return `${file.text.length}-${file.revision}`;
+  }
+
+  async list(root: string, dir: string, all: boolean): Promise<FsListing> {
+    this.listCalls.push({ root, dir, all });
+    await this.enter(`list:${dir}`);
+    if (!this.dirs.has(dir)) throw new FsError(this.files.has(dir) ? "notADirectory" : "notFound", `"${dir}" is not a directory`);
+    const prefix = dir === "" ? "" : `${dir}/`;
+    const found = new Map<string, FsEntry>();
+    for (const [path, file] of this.files) {
+      if (!path.startsWith(prefix)) continue;
+      const rest = path.slice(prefix.length);
+      const slash = rest.indexOf("/");
+      if (slash < 0) found.set(rest, { name: rest, kind: "file", size: file.text.length });
+      else found.set(rest.slice(0, slash), { name: rest.slice(0, slash), kind: "directory", size: null });
+    }
+    for (const d of this.dirs) {
+      if (d !== "" && d.startsWith(prefix) && !d.slice(prefix.length).includes("/")) {
+        found.set(d.slice(prefix.length), { name: d.slice(prefix.length), kind: "directory", size: null });
+      }
+    }
+    const hidden: string[] = [];
+    let entries = [...found.values()].filter((entry) => {
+      if (!all && entry.kind === "directory" && FakeFsClient.SKIPPED.has(entry.name)) {
+        hidden.push(entry.name);
+        return false;
+      }
+      return true;
+    });
+    entries.sort(
+      (a, b) =>
+        Number(b.kind === "directory") - Number(a.kind === "directory") ||
+        a.name.toLowerCase().localeCompare(b.name.toLowerCase()) ||
+        (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+    );
+    const total = entries.length;
+    entries = entries.slice(0, this.maxEntries);
+    hidden.sort();
+    const notices = hidden.length > 0 ? [`Left out: ${hidden.join(", ")} (folders skipped by default).`] : [];
+    return { entries, truncated: total > this.maxEntries, total, hidden, notices };
+  }
+
+  async read(root: string, path: string): Promise<FsFile> {
+    this.readCalls.push({ root, path });
+    await this.enter(`read:${path}`);
+    if (this.dirs.has(path)) throw new FsError("isADirectory", `"${path}" is a directory`);
+    const file = this.files.get(path);
+    if (!file) throw new FsError("notFound", `"${path}" was not found`);
+    return { text: file.text, bom: file.bom, size: file.text.length + (file.bom ? 3 : 0), version: this.version(file) };
+  }
+
+  async write(root: string, path: string, text: string, bom: boolean, expectedVersion: string): Promise<FsWritten> {
+    this.writeCalls.push({ root, path, text, bom, expectedVersion });
+    await this.enter(`write:${path}`);
+    const file = this.files.get(path);
+    if (!file) throw new FsError("notFound", `"${path}" was not found`);
+    if (this.version(file) !== expectedVersion) throw new FsError("conflict", `"${path}" changed on disk since it was opened; nothing was saved`);
+    this.put(path, text, bom);
+    return { version: this.version(this.files.get(path)!) };
+  }
+}

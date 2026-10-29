@@ -3,6 +3,9 @@ import adrRaw from "../docs/adr/0013-terminal-gives-the-webview-a-shell.md?raw";
 import ptyCommandsRaw from "../src-tauri/src/pty/commands.rs?raw";
 import gitRaw from "../src-tauri/src/commands/git.rs?raw";
 import gitWatchRaw from "../src-tauri/src/commands/git_watch.rs?raw";
+import fsRaw from "../src-tauri/src/commands/fs.rs?raw";
+import adrIndexRaw from "../docs/adr/README.md?raw";
+import adr14Raw from "../docs/adr/0014-file-access-for-the-tree-and-the-editor.md?raw";
 
 // ADR 0013 is the one place that says what a script in the webview can reach through the app's own commands, so it
 // has to name every command that gives it something. config.test.ts holds the list of commands to what the sources
@@ -43,5 +46,35 @@ describe("ADR 0013", () => {
     // An untracked file is served only if git lists it as untracked and not ignored (see the Untracked arm of diff).
     expect(gitRaw).toMatch(/ls-files[\s\S]{0,200}--others[\s\S]{0,200}--exclude-standard/);
     expect(adrRaw).toMatch(/--others --exclude-standard/);
+  });
+});
+
+describe("ADR 0014", () => {
+  const decision = (() => {
+    const start = adr14Raw.indexOf("## Decision");
+    return adr14Raw.slice(start, adr14Raw.indexOf("\n## ", start + 1));
+  })();
+
+  it("describes every file command in its Decision, written with its parameters", () => {
+    const files = commandNames(fsRaw);
+    expect(files.length).toBe(3);
+    expect(files.filter((name) => !decision.includes(`\`${name}(`))).toEqual([]);
+  });
+
+  it("states the limits and the skipped folders the code has", () => {
+    const constant = (name: string) => fsRaw.match(new RegExp(`const ${name}: [a-z0-9]+ = ([^;]+);`))?.[1];
+    expect(constant("MAX_ENTRIES")).toBe("5000");
+    expect(decision).toContain("5000 entries");
+    expect(constant("MAX_SCAN")).toBe("100_000");
+    expect(decision).toContain("100,000 entries");
+    expect(constant("MAX_FILE_BYTES")).toBe("10 * 1024 * 1024");
+    expect(decision).toContain("10 MiB");
+    const skipped = [...(fsRaw.match(/const SKIPPED: \[&str; \d+\] = \[([^\]]*)\]/)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect(skipped).toEqual([".git", "node_modules", "target"]);
+    expect(skipped.filter((name) => !decision.includes(`\`${name}\``))).toEqual([]);
+  });
+
+  it("is listed in the index of decisions", () => {
+    expect(adrIndexRaw).toContain("(0014-file-access-for-the-tree-and-the-editor.md)");
   });
 });

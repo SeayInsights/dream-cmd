@@ -1,0 +1,161 @@
+/* Tokens from the approved workspace UI spec (docstore specs/workspace-ui/spec.md, section 10). */
+.file-tree {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: #101113;
+  color: #eef3ee;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 13px;
+}
+
+.ft-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  background: #141618;
+}
+
+.ft-title {
+  font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  color: #95f5d0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ft-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  color: #a8b4ad;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.ft-icon-button:hover {
+  color: #eef3ee;
+  background: #191c1e;
+}
+
+.ft-icon-button:focus-visible,
+.ft-tree:focus-visible {
+  outline: 2px solid #95f5d0;
+  outline-offset: -2px;
+}
+
+.ft-scroller {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #2b3034 transparent;
+}
+
+.ft-tree {
+  position: relative;
+  min-width: max-content;
+  outline: none;
+}
+
+.ft-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+
+.ft-row[role="treeitem"] {
+  cursor: pointer;
+}
+
+.ft-row[role="treeitem"]:hover {
+  background: #141618;
+}
+
+.ft-selected,
+.ft-row.ft-selected:hover {
+  background: #1f5f49;
+  color: #bfffe7;
+}
+
+.ft-tree:focus-visible .ft-selected {
+  outline: 1px solid #95f5d0;
+  outline-offset: -1px;
+}
+
+.ft-chevron-gap {
+  display: inline-block;
+  width: 12px;
+  flex: none;
+}
+
+/* A line taller than the text: `overflow: hidden` (for the ellipsis) would otherwise cut off descenders. */
+.ft-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 20px;
+}
+
+.ft-quiet {
+  color: #a8b4ad;
+  font-style: italic;
+}
+
+.ft-badge {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #191c1e;
+  color: #a8b4ad;
+  font-size: 11px;
+}
+
+.ft-error {
+  background: #612d35;
+  color: #ffc0ca;
+}
+
+.ft-error button {
+  background: #101113;
+  color: #eef3ee;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.ft-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px;
+  background: #141618;
+  color: #a8b4ad;
+  font-size: 12px;
+}
+
+.ft-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.ft-notice {
+  color: #ffe2a2;
+}

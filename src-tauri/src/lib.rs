@@ -1,6 +1,7 @@
 pub mod commands;
 pub mod pty;
 
+use commands::fs::{fs_list, fs_read, fs_write};
 use commands::git::{git_diff, git_status};
 use commands::git_watch::{git_unwatch, git_watch, GitWatchState, Watchers};
 use commands::intelligence::{get_capabilities, get_contract_atlas, get_evidence, get_freshness};
@@ -60,6 +61,9 @@ pub fn run() {
             git_diff,
             git_watch,
             git_unwatch,
+            fs_list,
+            fs_read,
+            fs_write,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
