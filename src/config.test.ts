@@ -19,6 +19,8 @@ const capabilityFiles = import.meta.glob("../src-tauri/capabilities/*.json", { q
 // The git commands are not database commands: they live beside them in commands/ and are held to their own rules below.
 const gitModuleFiles = Object.keys(import.meta.glob("../src-tauri/src/commands/git/*.rs", { query: "?raw", import: "default", eager: true }));
 const fsModuleFiles = Object.keys(import.meta.glob("../src-tauri/src/commands/fs/*.rs", { query: "?raw", import: "default", eager: true }));
+// The app's own source (not its tests, the editor benchmark spike or the test setup): what could put markup in the page.
+const appSources = import.meta.glob(["./**/*.ts", "./**/*.tsx", "!./**/*.test.ts", "!./**/*.test.tsx", "!./spikes/**", "!./test/**"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
 // What a Rust source may mention of starting programs and of other files. Whitespace is folded first, so a call
 // split across lines is read as one; the only spans allowed are the ones that start git; anything left that names
@@ -138,6 +140,34 @@ describe("Tauri hardening", () => {
     expect(Object.keys(capabilities)).not.toContain("remote");
   });
 
+  it("keeps remote origins and injected markup out of the webview, which the terminal and file commands rest on", () => {
+    // ADR 0013 and 0014 accept that a script in the webview can run commands and read and write files as the user,
+    // and make the webview's own content the boundary. This holds that boundary to the real configuration and source.
+    // No setting anywhere in the Tauri config opens the app's commands to a remote origin.
+    expect(tauriConfRaw).not.toMatch(/dangerousRemoteDomainIpcAccess|dangerous_remote_domain_ipc_access/);
+    const keysOf = (value: unknown): string[] =>
+      typeof value === "object" && value !== null ? Object.entries(value).flatMap(([key, inner]) => [key, ...keysOf(inner)]) : [];
+    expect(keysOf(JSON.parse(tauriConfRaw)).filter((key) => /^remote/i.test(key))).toEqual([]);
+    for (const [file, raw] of Object.entries(capabilityFiles)) {
+      expect(keysOf(JSON.parse(raw)).filter((key) => /^remote/i.test(key)), file).toEqual([]);
+      expect((JSON.parse(raw) as { windows?: string[] }).windows, file).toEqual(["main"]);
+    }
+    // The one window loads the app itself, not a page from somewhere else.
+    for (const window of (tauriConf.app as unknown as { windows: Array<{ url?: string }> }).windows) {
+      expect(window.url === undefined || !/^[a-z][a-z0-9+.-]*:/i.test(window.url), `window url ${window.url}`).toBe(true);
+    }
+    // Scripts come from the app only: nothing inline, no eval, no other origin, in the policy that ships.
+    const production = directives(tauriConf.app.security.csp ?? "");
+    expect(production["script-src"]).toEqual(["'self'"]);
+    expect(production["default-src"]).toEqual(["'self'"]);
+    expect(JSON.stringify(production)).not.toMatch(/unsafe-eval|https?:\/\/(?!ipc\.localhost)|\*/);
+    // And the app's own code never turns text into markup: what an agent, a file or a diff says is shown as text.
+    const sinks = /dangerouslySetInnerHTML|\.innerHTML\s*[+]?=|\[\s*["'`](?:inner|outer)HTML["'`]\s*\]|\.outerHTML\s*[+]?=|insertAdjacentHTML|createContextualFragment|document\.write\s*\(|\beval\s*\(|(?<![\w.$])Function\s*\(|set(?:Timeout|Interval)\s*\(\s*["'`]|srcdoc/i;
+    const offenders = Object.entries(appSources).filter(([, source]) => sinks.test(source)).map(([file]) => file);
+    expect(Object.keys(appSources).length, "the source scan found the app's files").toBeGreaterThan(20);
+    expect(offenders, "source that turns text into markup or code").toEqual([]);
+  });
+
   it("registers exactly the commands the Rust sources declare and the frontend clients call", () => {
     const names = (source: string) => [...source.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)/g)].map((m) => m[1]).sort();
     const dashboard = Object.values(databaseSources).flatMap(names).sort();
@@ -213,7 +243,7 @@ describe("Tauri hardening", () => {
     expect(gitRaw).toContain('Command::new("git")');
     // and the only file under commands/git/ is the tests module
     expect(gitModuleFiles.map((file) => file.split("/").pop())).toEqual(["tests.rs"]);
-    for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "--no-ext-diff", "--no-textconv"]) {
+    for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "core.hooksPath=/dev/null", "--no-ext-diff", "--no-textconv"]) {
       expect(gitRaw, flag).toContain(flag);
     }
     // every path from the webview goes after a `--`: the staged and unstaged diffs, the untracked list and the untracked diff

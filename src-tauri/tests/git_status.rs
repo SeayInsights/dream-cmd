@@ -773,6 +773,162 @@ fn diff_does_not_run_an_external_diff_program_named_in_the_repositorys_configura
     assert!(!ran, "diff ran a program named in the repository's configuration");
 }
 
+/// Runs plain `git` (no protections) in the repository, as the control that git would have run the program.
+fn plain_git(repo: &Repo, args: &[&str]) {
+    let _ = Command::new("git").current_dir(&repo.dir).args(args).env("GIT_TERMINAL_PROMPT", "0").output().unwrap();
+}
+
+#[test]
+fn diff_does_not_run_a_textconv_program_named_in_the_repositorys_configuration() {
+    let repo = Repo::with_one_commit("diff-textconv");
+    let marker = marker_in("textconv");
+    std::fs::remove_file(&marker).ok();
+    repo.git(&["config", "diff.x.textconv", &format!("touch '{}'; cat", slash(&marker))]);
+    repo.write(".gitattributes", "*.txt diff=x\n");
+    repo.commit_all("attributes");
+    // one change staged and a further one in the working tree, so that both sides of the diff have something to convert
+    repo.write("a.txt", "one\nTWO\nthree\n");
+    repo.git(&["add", "a.txt"]);
+    repo.write("a.txt", "one\nTWO\nTHREE\n");
+
+    plain_git(&repo, &["diff", "--", "a.txt"]);
+    assert!(marker.exists(), "the control: plain `git diff` must run the configured textconv program");
+    std::fs::remove_file(&marker).unwrap();
+
+    for area in [DiffArea::Unstaged, DiffArea::Staged] {
+        diff(&repo.dir, "a.txt", area).unwrap();
+        let ran = marker.exists();
+        std::fs::remove_file(&marker).ok();
+        assert!(!ran, "{area:?} diff ran a textconv program named in the repository's configuration");
+    }
+}
+
+#[test]
+fn status_and_diff_run_nothing_for_a_configuration_key_that_names_a_program() {
+    // Each key below makes git run a program the repository names, in some command. The ones git runs for `status` and
+    // `diff` are checked with a control that plain git runs them; the others are checked as well, for the day a change
+    // to how git is started makes them reachable (a pager needs a terminal, a network helper needs a remote).
+    let repo = Repo::with_one_commit("unlisted-keys");
+    let marker_for = |name: &str| {
+        let marker = marker_in(&format!("key-{name}"));
+        std::fs::remove_file(&marker).ok();
+        marker
+    };
+    let spy = |marker: &Path| format!("touch '{}'", slash(marker));
+
+    let driver = marker_for("driver");
+    let pager = marker_for("pager");
+    let ssh = marker_for("ssh");
+    let editor = marker_for("editor");
+    let smudge = marker_for("smudge");
+    let included = marker_for("included");
+    repo.git(&["config", "diff.drv.command", &spy(&driver)]);
+    repo.git(&["config", "core.pager", &spy(&pager)]);
+    repo.git(&["config", "core.sshCommand", &spy(&ssh)]);
+    repo.git(&["config", "core.editor", &spy(&editor)]);
+    repo.git(&["config", "filter.sm.smudge", &format!("{}; cat", spy(&smudge))]);
+    // a filter that arrives through an included file, where a search of the repository's own config would not look
+    let included_config = repo.dir.join(".git").join("extra-config");
+    std::fs::write(&included_config, format!("[filter \"inc\"]\n\tclean = {} ; cat\n", spy(&included))).unwrap();
+    repo.git(&["config", "include.path", &slash(&included_config)]);
+    repo.write(".gitattributes", "a.txt diff=drv filter=sm\nb.txt filter=inc\n");
+    repo.write("b.txt", "bbbb\n");
+    repo.commit_all("attributes");
+    repo.write("a.txt", "one\nTWO\nthree\n");
+    repo.git(&["add", "a.txt"]);
+    repo.write("a.txt", "one\nTWO\nTHREE\n");
+    // a same-size edit, which makes git look at the content and so run a clean filter
+    repo.write("b.txt", "cccc\n");
+    repo.write("new.txt", "new\n");
+
+    plain_git(&repo, &["diff", "--", "a.txt"]);
+    assert!(driver.exists(), "the control: plain `git diff` must run diff.<driver>.command");
+    plain_git(&repo, &["checkout", "--", "a.txt"]);
+    assert!(smudge.exists(), "the control: git must run a smudge filter when it writes a file");
+    repo.write("a.txt", "one\nTWO\nTHREE\n");
+    plain_git(&repo, &["status", "--porcelain"]);
+    assert!(included.exists(), "the control: plain `git status` must run a clean filter that comes from an included file");
+    for marker in [&driver, &smudge, &included] {
+        std::fs::remove_file(marker).unwrap();
+    }
+
+    status(&repo.dir).unwrap();
+    for (path, area) in [("a.txt", DiffArea::Unstaged), ("a.txt", DiffArea::Staged), ("b.txt", DiffArea::Unstaged), ("new.txt", DiffArea::Untracked)] {
+        diff(&repo.dir, path, area).unwrap();
+    }
+    let named = [("diff driver", &driver), ("pager", &pager), ("ssh command", &ssh), ("editor", &editor), ("smudge filter", &smudge), ("included clean filter", &included)];
+    let ran: Vec<&str> = named.iter().filter(|(_, marker)| marker.exists()).map(|(name, _)| *name).collect();
+    for (_, marker) in named {
+        std::fs::remove_file(marker).ok();
+    }
+    assert!(ran.is_empty(), "status or diff ran a program the repository's configuration names: {ran:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_untracked_link_to_a_file_outside_the_repository_is_shown_as_a_link_and_not_followed() {
+    let repo = Repo::with_one_commit("untracked-link");
+    let outside = repo.dir.with_file_name(format!("{}-linktarget.txt", repo.dir.file_name().unwrap().to_string_lossy()));
+    std::fs::write(&outside, "SECRET-CONTENT-OF-THE-TARGET\n").unwrap();
+    std::os::unix::fs::symlink(&outside, repo.dir.join("peek.txt")).unwrap();
+
+    let s = status(&repo.dir).unwrap();
+    assert!(s.files.iter().any(|f| f.path == "peek.txt"), "the control: the link is listed as an untracked file: {:?}", s.files);
+    let d = diff(&repo.dir, "peek.txt", DiffArea::Untracked);
+    std::fs::remove_file(&outside).ok();
+    let d = d.expect("an untracked link can be shown");
+    assert!(!d.text.contains("SECRET-CONTENT"), "the diff followed the link and showed the file it points at: {}", d.text);
+    assert!(d.text.contains("120000") || d.text.contains("linktarget"), "git shows a link as a link: {}", d.text);
+}
+
+#[test]
+fn reading_a_repository_never_runs_its_hooks_and_status_does_not_rewrite_its_index() {
+    let repo = Repo::with_one_commit("no-index-hook");
+    let marker = marker_in("index-hook");
+    std::fs::remove_file(&marker).ok();
+    let hook = repo.dir.join(".git").join("hooks").join("post-index-change");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", slash(&marker))).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let index = repo.dir.join(".git").join("index");
+    // Stale stat information: the same text written again, so git must look at the file to know it is unchanged,
+    // and may then write the refreshed index back.
+    let make_stale = || {
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        repo.write("a.txt", "one\ntwo\nthree\n");
+    };
+
+    make_stale();
+    plain_git(&repo, &["diff", "--", "a.txt"]);
+    assert!(marker.exists(), "the control: plain `git diff` runs the post-index-change hook when it refreshes the index");
+    std::fs::remove_file(&marker).unwrap();
+
+    type Read<'a> = (&'a str, Box<dyn Fn() + 'a>);
+    let reads: Vec<Read> = vec![
+        ("an unstaged diff", Box::new(|| drop(diff(&repo.dir, "a.txt", DiffArea::Unstaged).unwrap()))),
+        ("a staged diff", Box::new(|| drop(diff(&repo.dir, "a.txt", DiffArea::Staged).unwrap()))),
+        ("a status", Box::new(|| drop(status(&repo.dir).unwrap()))),
+    ];
+    for (what, read) in reads {
+        make_stale();
+        read();
+        let ran = marker.exists();
+        std::fs::remove_file(&marker).ok();
+        assert!(!ran, "{what} ran the repository's post-index-change hook");
+    }
+
+    // `status` honours the request not to take optional locks, so it leaves the index as it found it. (`git diff` does
+    // not: it can refresh the index and write it back once, after which the files' times are current and it stops.)
+    make_stale();
+    let before = std::fs::read(&index).unwrap();
+    status(&repo.dir).unwrap();
+    assert_eq!(before, std::fs::read(&index).unwrap(), "a status rewrote the index");
+}
+
 #[test]
 fn a_huge_diff_is_cut_at_the_limit_and_says_so() {
     let repo = Repo::with_one_commit("diff-huge");

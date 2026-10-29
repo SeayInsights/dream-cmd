@@ -32,8 +32,11 @@ pub const READ_CHUNK_BYTES: usize = 16 * 1024;
 pub const HIGH_WATER_BYTES: usize = 1024 * 1024;
 const MAX_ROWS: u16 = 1000;
 const MAX_COLS: u16 = 1000;
-/// How long a session that has ended waits for the rest of its output to be read before it gives up.
-const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long a session that has ended waits, with no output moving in either direction, before it gives up on the
+/// rest of its output being read. A receiver that keeps acknowledging is waited for as long as it takes. A receiver
+/// that has gone for good is not what this is for (a page that reloads or a window that closes ends its sessions);
+/// it is for one that is alive but stuck, and a webview busy rendering a megabyte can be silent for a couple of seconds.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a killed session may take to end before it is released anyway.
 const KILL_GRACE: Duration = Duration::from_secs(3);
 
@@ -164,11 +167,13 @@ struct Flow {
 struct FlowState {
     unacked: usize,
     closed: bool,
+    /// Bytes sent plus bytes acknowledged, ever: it only goes up, so a change means the output is still moving.
+    moved: u64,
 }
 
 impl Flow {
     fn new() -> Self {
-        Self { state: Mutex::new(FlowState { unacked: 0, closed: false }), changed: Condvar::new() }
+        Self { state: Mutex::new(FlowState { unacked: 0, closed: false, moved: 0 }), changed: Condvar::new() }
     }
 
     /// Blocks while too much is unacknowledged. Returns false if the session was closed meanwhile.
@@ -183,12 +188,21 @@ impl Flow {
     fn sent(&self, bytes: usize) {
         let mut state = self.state.lock().unwrap();
         state.unacked = state.unacked.saturating_add(bytes);
+        state.moved = state.moved.saturating_add(bytes as u64);
     }
 
     fn ack(&self, bytes: usize) {
         let mut state = self.state.lock().unwrap();
+        let before = state.unacked;
         state.unacked = state.unacked.saturating_sub(bytes);
+        state.moved = state.moved.saturating_add((before - state.unacked) as u64);
         self.changed.notify_all();
+    }
+
+    /// How much output has moved, in either direction, since the start. Compared with an earlier reading, it says
+    /// whether anything has happened in between.
+    fn moved(&self) -> u64 {
+        self.state.lock().unwrap().moved
     }
 
     fn close(&self) {
@@ -341,13 +355,16 @@ impl PtyManager {
                         job.disarm();
                     }
                 }
-                // Out of the registry first, so a caller that sees the exit also sees the slot free.
-                registry.lock().unwrap().remove(&id);
                 session.close_terminal();
-                // Give the reader the chance to deliver what the program wrote last, then end it either way.
-                if drained_rx.recv_timeout(DRAIN_TIMEOUT).is_err() {
-                    session.flow.close();
-                }
+                // Give the reader the chance to deliver what the program wrote last. The session stays in the
+                // registry meanwhile, because a receiver that is behind catches up by acknowledging, and an
+                // acknowledgement to a session that is gone would leave the reader paused until the tail was
+                // dropped. The wait is for a stall, not for a total time: it ends when nothing has moved for
+                // DRAIN_TIMEOUT, so a receiver that is slow but alive gets all of its output.
+                wait_for_drain(&drained_rx, &session.flow, DRAIN_TIMEOUT);
+                // Out of the registry before the exit is reported, so a caller that sees the exit also sees the
+                // slot free.
+                registry.lock().unwrap().remove(&id);
                 session.emit_exit(code);
             })
             .map_err(|e| PtyError::Spawn(e.to_string()))?;
@@ -426,6 +443,26 @@ impl PtyManager {
     }
 }
 
+/// Waits until the reader has delivered everything (`drained`), or until the receiver has been silent for `stall`: no
+/// output sent and none acknowledged in that time. A receiver that keeps acknowledging, however slowly, is waited for as
+/// long as it takes. When it goes quiet the flow is closed, which ends a reader that is paused waiting for it.
+fn wait_for_drain(drained: &mpsc::Receiver<()>, flow: &Flow, stall: Duration) {
+    let mut seen = flow.moved();
+    loop {
+        match drained.recv_timeout(stall) {
+            Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let now = flow.moved();
+                if now == seen {
+                    flow.close();
+                    return;
+                }
+                seen = now;
+            }
+        }
+    }
+}
+
 fn spawn_reader(id: u32, mut reader: Box<dyn Read + Send>, flow: Arc<Flow>, sink: Sink, drained: mpsc::Sender<()>) {
     let _ = std::thread::Builder::new().name(format!("pty-reader-{id}")).spawn(move || {
         let mut buffer = vec![0u8; READ_CHUNK_BYTES];
@@ -469,4 +506,108 @@ pub fn default_shell() -> String {
 
 pub fn default_shell_spec(cwd: Option<PathBuf>, rows: u16, cols: u16) -> SpawnSpec {
     SpawnSpec { program: default_shell(), args: Vec::new(), cwd, rows, cols }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    const STALL: Duration = Duration::from_millis(250);
+
+    /// Whether the flow has been closed, without waiting: a closed flow answers `false` at once.
+    fn closed(flow: &Flow) -> bool {
+        flow.state.lock().unwrap().closed
+    }
+
+    #[test]
+    fn a_receiver_that_keeps_acknowledging_is_waited_for_past_the_stall_limit() {
+        let flow = Arc::new(Flow::new());
+        flow.sent(10_000);
+        let (done, drained) = mpsc::channel();
+        let helper = Arc::clone(&flow);
+        // Acknowledges a little every 100 ms for over a second: four times the stall limit in all, never silent for it.
+        let thread = std::thread::spawn(move || {
+            for _ in 0..12 {
+                std::thread::sleep(Duration::from_millis(100));
+                helper.ack(1);
+            }
+            done.send(()).unwrap();
+        });
+        let started = Instant::now();
+        wait_for_drain(&drained, &flow, STALL);
+        thread.join().unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(1100), "gave up after {:?}, with the receiver still acknowledging", started.elapsed());
+        assert!(!closed(&flow), "the flow was closed under a receiver that was still acknowledging");
+    }
+
+    #[test]
+    fn a_receiver_that_keeps_receiving_counts_as_moving_too() {
+        // Output still being sent to it is movement even when nothing has been acknowledged yet.
+        let flow = Arc::new(Flow::new());
+        let (done, drained) = mpsc::channel();
+        let helper = Arc::clone(&flow);
+        let thread = std::thread::spawn(move || {
+            for _ in 0..12 {
+                std::thread::sleep(Duration::from_millis(100));
+                helper.sent(1);
+            }
+            done.send(()).unwrap();
+        });
+        wait_for_drain(&drained, &flow, STALL);
+        thread.join().unwrap();
+        assert!(!closed(&flow));
+    }
+
+    /// Runs the wait on another thread and fails the test, instead of hanging the suite, if it does not end in time: a
+    /// wait that never gives up is the very mistake these tests exist to catch. Returns how long the wait took.
+    fn wait_within(limit: Duration, drained: mpsc::Receiver<()>, flow: Arc<Flow>, stall: Duration) -> Duration {
+        let (finished, result) = mpsc::channel();
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            wait_for_drain(&drained, &flow, stall);
+            let _ = finished.send(started.elapsed());
+        });
+        result.recv_timeout(limit).unwrap_or_else(|_| panic!("the wait for the reader to drain did not end within {limit:?}: it never gives up on a receiver that has gone quiet"))
+    }
+
+    #[test]
+    fn a_receiver_that_goes_quiet_is_given_up_on_and_the_flow_is_closed_so_the_reader_ends() {
+        let flow = Arc::new(Flow::new());
+        flow.sent(10_000);
+        let (_keep_open, drained) = mpsc::channel::<()>();
+        let waited = wait_within(Duration::from_secs(5), drained, Arc::clone(&flow), STALL);
+        assert!(waited >= STALL && waited < STALL * 8, "waited {waited:?}");
+        assert!(closed(&flow), "a quiet receiver was given up on but the flow stayed open, so a paused reader would wait for ever");
+        assert!(!flow.wait_for_room(), "a reader waiting for room must be told the session is over");
+    }
+
+    #[test]
+    fn a_receiver_that_acknowledges_for_a_while_and_then_goes_quiet_is_given_up_on_too() {
+        // Movement resets the clock; it does not switch the limit off. Two acknowledgements, then nothing.
+        let flow = Arc::new(Flow::new());
+        flow.sent(10_000);
+        let (_keep_open, drained) = mpsc::channel::<()>();
+        let helper = Arc::clone(&flow);
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                std::thread::sleep(Duration::from_millis(100));
+                helper.ack(1);
+            }
+        });
+        let waited = wait_within(Duration::from_secs(5), drained, Arc::clone(&flow), STALL);
+        assert!(waited >= STALL + Duration::from_millis(150), "gave up after {waited:?}, before the receiver had been quiet for the limit");
+        assert!(closed(&flow), "a receiver that stopped after moving was never given up on");
+    }
+
+    #[test]
+    fn a_reader_that_has_finished_ends_the_wait_at_once_and_leaves_the_flow_open() {
+        let flow = Flow::new();
+        let (done, drained) = mpsc::channel();
+        done.send(()).unwrap();
+        let started = Instant::now();
+        wait_for_drain(&drained, &flow, Duration::from_secs(30));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(!closed(&flow));
+    }
 }

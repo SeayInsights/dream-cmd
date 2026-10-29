@@ -166,17 +166,29 @@ impl FloodFile {
     /// Past it, but quick to deliver at ConPTY's speed.
     const SMALL: usize = 3 * 512 * 1024;
 
+    /// One line of the flood, with its line feed.
+    const LINE: &'static str = "flood-line-of-text-to-fill-the-pipe-0123456789
+";
+
     fn new(tag: &str, bytes: usize) -> Self {
         let path = std::env::temp_dir().join(format!("pty-flood-{}-{tag}.txt", std::process::id()));
-        let line = "flood-line-of-text-to-fill-the-pipe-0123456789
-";
-        std::fs::write(&path, line.repeat(bytes / line.len())).unwrap();
+        std::fs::write(&path, Self::LINE.repeat(bytes / Self::LINE.len())).unwrap();
         Self(path)
     }
 
     fn print(&self) -> SpawnSpec {
         let path = self.0.to_string_lossy().into_owned();
         if cfg!(windows) { spec("cmd.exe", &["/c", "type", &path]) } else { spec("/bin/cat", &[&path]) }
+    }
+}
+
+impl FloodFile {
+    /// Prints the file in writes of 4 KiB, so that whatever the reader has not taken yet is a few small writes that the
+    /// pseudo-terminal's buffer can hold: the program can finish, and exit, while the reader is paused. (`cat` writes
+    /// 128 KiB at a time, and its last block stays blocked until the reader takes most of it.)
+    fn print_in_small_writes(&self) -> SpawnSpec {
+        let path = self.0.to_string_lossy().into_owned();
+        if cfg!(windows) { spec("cmd.exe", &["/c", "type", &path]) } else { spec("/bin/sh", &["-c", &format!("dd if='{path}' bs=4096 2>/dev/null")]) }
     }
 }
 
@@ -417,8 +429,82 @@ fn output_pauses_when_the_receiver_falls_behind_and_resumes_when_it_catches_up()
     });
     m.kill(id).ok();
     // A killed session that is paused must still end: the reader may not wait forever for an ack.
-    // Promptly: the drain timeout (2 s) would end it too, so a kill that does not release the reader is caught.
+    // Promptly: the drain limit (5 s) would end it too, so a kill that does not release the reader is caught.
     c.wait_for_within(Duration::from_millis(1500), "the paused session to exit promptly after kill", has_exit);
+}
+
+/// A flood that is a few kilobytes more than the high-water mark once the terminal has turned each line feed into a
+/// carriage return and a line feed, followed by one short last line a test can look for. The reader pauses a read or
+/// two past the mark, so what is left unread is a few kilobytes: small enough for the pseudo-terminal's own buffer
+/// (about 16 KiB on Linux), so a program that prints it in small writes can finish, and exit, while the reader is
+/// paused. A flood of exactly the mark leaves 20 KB or more, which the buffer cannot hold.
+fn flood_with_a_short_last_line(tag: &str, last_line: &str) -> FloodFile {
+    use std::io::Write;
+    let printed_line = FloodFile::LINE.len() + 1; // the line and the carriage return the terminal adds
+    let lines = (HIGH_WATER_BYTES + 8 * 1024) / printed_line;
+    let flood = FloodFile::new(tag, lines * FloodFile::LINE.len());
+    let mut file = std::fs::OpenOptions::new().append(true).open(&flood.0).unwrap();
+    file.write_all(format!("{last_line}
+").as_bytes()).unwrap();
+    drop(file);
+    flood
+}
+
+#[test]
+fn natural_exit_while_paused_still_delivers_the_whole_output() {
+    // A program that ends on its own while the receiver is a megabyte behind: its last lines are still in the
+    // pseudo-terminal's buffer and the reader is paused. The receiver that then catches up must get them, and
+    // then the exit; the session may not be taken out of reach of the acknowledgements, which would leave the
+    // reader paused until the drain timeout dropped the tail.
+    let m = Arc::new(PtyManager::new());
+    let c = Collector::new();
+    let _turn = heavy();
+    let flood = flood_with_a_short_last_line("naturalexit", "the-very-last-line-end-of-flood");
+    let id = spawn_with_terminal(&m, flood.print_in_small_writes(), &c).expect("spawn");
+    let stalled = wait_until_paused(&c);
+    assert!(!c.output().contains("end-of-flood"), "the last line arrived before the pause: the test would prove nothing");
+    // Time for the program to finish and its end to be noticed, with the reader still paused and nothing acknowledged.
+    std::thread::sleep(Duration::from_millis(1500));
+    let mut acked = 0;
+    let deadline = Instant::now() + Duration::from_secs(240);
+    while c.exit().is_none() {
+        let have = c.output_len();
+        if have > acked {
+            // The session may already be gone from the manager; what matters is that the output arrives.
+            m.ack(id, have - acked).ok();
+            acked = have;
+        }
+        assert!(Instant::now() < deadline, "no exit: {acked} bytes acknowledged, {stalled} at the pause");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(c.output().contains("the-very-last-line-end-of-flood"), "the tail was dropped: {} bytes arrived, the pause was at {stalled}", c.output_len());
+    assert_eq!(c.exit(), Some(Some(0)));
+}
+
+// Unix only: a program that ends on its own while the reader is paused needs the pseudo-terminal to hold its last
+// output, which ConPTY does not promise (there the program stays blocked on its write until the receiver reads).
+#[cfg(unix)]
+#[test]
+fn natural_exit_with_a_receiver_that_never_acknowledges_still_ends_the_session() {
+    let m = Arc::new(PtyManager::new());
+    let c = Collector::new();
+    let _turn = heavy();
+    let flood = flood_with_a_short_last_line("neverack", "the-very-last-line-end-of-flood");
+    spawn_with_terminal(&m, flood.print_in_small_writes(), &c).expect("spawn");
+    wait_until_paused(&c);
+    // Nothing is acknowledged, so nothing moves: the session gives up on the rest after the drain limit (5 s), ends,
+    // and is released, instead of waiting for a receiver that is not there.
+    c.wait_for("a session whose receiver never acknowledges to end", has_exit);
+    wait_until_no_sessions(&m);
+    // The reader that was paused waiting for the receiver is ended too, not left waiting: it holds a clone of the
+    // sink, which holds the collector, so while it lives the collector cannot be freed.
+    let weak = Arc::downgrade(&c);
+    drop(c);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while weak.upgrade().is_some() {
+        assert!(Instant::now() < deadline, "the reader thread of a given-up session is still alive, waiting for room");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]
@@ -664,7 +750,7 @@ fn a_session_paused_by_flow_control_ends_promptly_when_killed() {
     let id = spawn_with_terminal(&m, flood.print(), &c).expect("spawn");
     wait_until_paused(&c);
     m.kill(id).expect("kill");
-    // Promptly: the drain timeout (2 s) would end it too, so a kill that leaves the reader waiting is caught.
+    // Promptly: the drain limit (5 s) would end it too, so a kill that leaves the reader waiting is caught.
     c.wait_for_within(Duration::from_millis(1500), "the paused session to exit promptly after kill", has_exit);
 }
 

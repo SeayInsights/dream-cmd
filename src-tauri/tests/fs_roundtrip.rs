@@ -122,6 +122,46 @@ fn a_change_that_keeps_the_size_is_still_a_conflict() {
 }
 
 #[test]
+fn a_same_size_rewrite_with_the_old_modified_time_restored_is_still_a_conflict() {
+    // Another program changes the file and puts its old modified time back, as `rsync -t`, `cp -p` and `touch -r`
+    // can: the size and the time are as they were, and only the content says the file is not the one that was read.
+    let dir = Dir::new("samemtime");
+    dir.file("a.txt", b"abcd");
+    let target = dir.path.join("a.txt");
+    let opened = read(&dir.path, "a.txt").unwrap();
+    let original_time = fs::metadata(&target).unwrap().modified().unwrap();
+    fs::write(&target, b"wxyz").unwrap();
+    let file = fs::OpenOptions::new().write(true).open(&target).unwrap();
+    file.set_modified(original_time).unwrap();
+    drop(file);
+    assert_eq!(fs::metadata(&target).unwrap().modified().unwrap(), original_time, "the control: the time was put back");
+    assert_eq!(fs::metadata(&target).unwrap().len(), 4, "the control: the size is the same");
+
+    let result = write(&dir.path, "a.txt", "mine", false, &opened.version);
+    assert!(matches!(result, Err(FsError::Conflict(_))), "{result:?}");
+    assert_eq!(fs::read(&target).unwrap(), b"wxyz", "the other program's text was overwritten");
+    assert_eq!(dir.names(), ["a.txt"]);
+}
+
+#[test]
+fn the_version_changes_with_the_content_and_not_with_a_read() {
+    let dir = Dir::new("versions");
+    dir.file("a.txt", b"abcd");
+    let first = read(&dir.path, "a.txt").unwrap().version;
+    assert_eq!(read(&dir.path, "a.txt").unwrap().version, first, "reading does not change the version");
+    // the same size and the same time, different content
+    let target = dir.path.join("a.txt");
+    let time = fs::metadata(&target).unwrap().modified().unwrap();
+    fs::write(&target, b"abce").unwrap();
+    fs::OpenOptions::new().write(true).open(&target).unwrap().set_modified(time).unwrap();
+    assert_ne!(read(&dir.path, "a.txt").unwrap().version, first);
+    // and back again: the same bytes give the same version, which is what lets a save be told from a change
+    fs::write(&target, b"abcd").unwrap();
+    fs::OpenOptions::new().write(true).open(&target).unwrap().set_modified(time).unwrap();
+    assert_eq!(read(&dir.path, "a.txt").unwrap().version, first);
+}
+
+#[test]
 fn a_file_deleted_since_it_was_read_is_not_made_again() {
     let dir = Dir::new("deleted");
     dir.file("a.txt", b"x");
@@ -260,4 +300,35 @@ fn a_file_with_a_long_name_can_be_saved() {
     write(&dir.path, &name, "after", false, &opened.version).unwrap();
     assert_eq!(fs::read_to_string(dir.path.join(&name)).unwrap(), "after");
     assert_eq!(dir.names(), [name]);
+}
+
+#[test]
+fn a_same_size_rewrite_that_differs_only_late_in_the_file_is_still_a_conflict() {
+    // The whole content is hashed, not its start: a change at byte 150 of a 300-byte file, same size, same time.
+    let dir = Dir::new("latebyte");
+    let original: Vec<u8> = (0..300u32).map(|i| b'a' + (i % 26) as u8).collect();
+    dir.file("a.txt", &original);
+    let target = dir.path.join("a.txt");
+    let opened = read(&dir.path, "a.txt").unwrap();
+    let time = fs::metadata(&target).unwrap().modified().unwrap();
+    let mut changed = original.clone();
+    changed[150] = b'#';
+    fs::write(&target, &changed).unwrap();
+    fs::OpenOptions::new().write(true).open(&target).unwrap().set_modified(time).unwrap();
+    let result = write(&dir.path, "a.txt", "mine", false, &opened.version);
+    assert!(matches!(result, Err(FsError::Conflict(_))), "{result:?}");
+    assert_eq!(fs::read(&target).unwrap(), changed);
+}
+
+#[test]
+fn a_file_with_a_byte_order_mark_can_be_saved_twice_in_a_row() {
+    // The version a save returns is of the bytes it wrote, mark included, so the next save is not a conflict.
+    let dir = Dir::new("bomtwice");
+    dir.file("bom.txt", b"\xEF\xBB\xBFfirst");
+    let opened = read(&dir.path, "bom.txt").unwrap();
+    assert!(opened.bom);
+    let one = write(&dir.path, "bom.txt", "second", true, &opened.version).unwrap();
+    assert_eq!(one.version, read(&dir.path, "bom.txt").unwrap().version, "what save returns is what a read gives, mark included");
+    write(&dir.path, "bom.txt", "third", true, &one.version).expect("a second save with the version the first gave back");
+    assert_eq!(fs::read(dir.path.join("bom.txt")).unwrap(), b"\xEF\xBB\xBFthird");
 }

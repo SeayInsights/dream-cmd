@@ -13,10 +13,12 @@
 //! - Only text is read: a file that is not valid UTF-8, or has a NUL byte, is refused, not shown with its bytes
 //!   changed, because saving that would write the change back. A UTF-8 byte order mark is taken off the text and
 //!   reported, so a save can put it back. Line endings are not touched here.
-//! - A file is opened with a version (its size and modified time). A save names the version it was opened at and
-//!   is refused if the file is different on disk now, so a build, an agent or another editor writing the file is
-//!   never overwritten unseen. There is a short gap between that check and the replacement in which a write can
-//!   still be lost; the check is made again just before.
+//! - A file is opened with a version (its size, its modified time and a hash of its bytes). A save names the
+//!   version it was opened at and is refused if the file is different on disk now, so a build, an agent or another
+//!   editor writing the file is never overwritten unseen. The hash is what catches a rewrite that keeps the size and
+//!   puts the old modified time back (`rsync -t`, `cp -p` and `touch -r` can); a save reads the file again to
+//!   check it. There is a short gap between that check and the replacement in which a write can still be lost; the
+//!   check is made again just before.
 //! - A save writes a new file beside the old one and renames it over: a failure leaves the old file whole, and
 //!   a temporary file is removed. The price is that the file is a new one: other hard links to the old file, its
 //!   alternate streams, owner and access list are not kept; its permissions are. A file that is itself a link is
@@ -234,10 +236,35 @@ fn resolve(root: &Path, rel: &str, allow_empty: bool) -> Result<(PathBuf, PathBu
     Ok((joined, full))
 }
 
-/// The version of a file: its size and modified time, which a save compares to see whether it changed.
-fn version_of(meta: &fs::Metadata) -> String {
+/// FNV-1a over the bytes: fast enough for a file of ten megabytes, the same on every run (unlike the standard
+/// library's hasher), and not meant to resist anyone: it tells a changed file from an unchanged one.
+fn content_hash(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// The version of a file: its size, its modified time and a hash of its bytes, which a save compares to see whether
+/// it changed. The time alone is not enough (a program can put the old time back, and some file systems keep only
+/// whole seconds), and the size alone is not either.
+fn version_of(meta: &fs::Metadata, hash: u64) -> String {
     let nanos = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
-    format!("{}-{}", meta.len(), nanos)
+    format!("{}-{}-{:016x}", meta.len(), nanos, hash)
+}
+
+/// The version of the file as it is on disk now. A file over the size limit cannot be one that was opened, so it is
+/// given a version that no read produced, without reading it.
+fn version_on_disk(path: &Path) -> std::io::Result<String> {
+    let meta = fs::metadata(path)?;
+    if meta.len() > MAX_FILE_BYTES {
+        return Ok(format!("{}-too-large", meta.len()));
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    File::open(path)?.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+    Ok(version_of(&meta, content_hash(&bytes)))
 }
 
 pub fn list(root: &Path, dir: &str, all: bool) -> Result<FsListing, FsError> {
@@ -325,7 +352,6 @@ pub fn read(root: &Path, path: &str) -> Result<FsFile, FsError> {
     if meta.len() > MAX_FILE_BYTES {
         return Err(FsError::TooLarge(format!("{label} is {} bytes; the limit is {MAX_FILE_BYTES}", meta.len())));
     }
-    let version = version_of(&meta);
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     // One byte more than the limit is read, so a file that grew since the size was taken is caught, not cut.
     (&mut file).take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).map_err(|e| io_error(&label, e))?;
@@ -336,6 +362,9 @@ pub fn read(root: &Path, path: &str) -> Result<FsFile, FsError> {
         return Err(FsError::NotText(format!("{label} has NUL bytes, so it is not text")));
     }
     let size = bytes.len() as u64;
+    // The hash is of the bytes read, and the time and size are from the same open file, so the version describes
+    // what the text came from; if the file changed between the two, a later save is refused, which is the safe way.
+    let version = version_of(&meta, content_hash(&bytes));
     let bom = bytes.starts_with(b"\xEF\xBB\xBF");
     let body = if bom { bytes.split_off(3) } else { bytes };
     let text = String::from_utf8(body).map_err(|_| FsError::NotText(format!("{label} is not valid UTF-8 text")))?;
@@ -372,7 +401,7 @@ fn write_with(root: &Path, path: &str, text: &str, bom: bool, expected_version: 
         return Err(FsError::ReadOnly(format!("{label} is read-only")));
     }
     let changed = || FsError::Conflict(format!("{label} changed on disk since it was opened; nothing was saved"));
-    if version_of(&meta) != expected_version {
+    if version_on_disk(&full).map_err(|e| io_error(&label, e))? != expected_version {
         return Err(changed());
     }
 
@@ -393,8 +422,7 @@ fn write_with(root: &Path, path: &str, text: &str, bom: bool, expected_version: 
         fs::set_permissions(&temp, meta.permissions()).map_err(|e| io_error(&label, e))?;
         before_replace();
         // Look again just before replacing: this narrows, and does not close, the gap in which another write can be lost.
-        let now = fs::metadata(&full).map_err(|e| io_error(&label, e))?;
-        if version_of(&now) != expected_version {
+        if version_on_disk(&full).map_err(|e| io_error(&label, e))? != expected_version {
             return Err(changed());
         }
         fs::rename(&temp, &full).map_err(|e| io_error(&label, e))
@@ -404,7 +432,12 @@ fn write_with(root: &Path, path: &str, text: &str, bom: bool, expected_version: 
         return Err(error);
     }
     let after = fs::metadata(&full).map_err(|e| io_error(&label, e))?;
-    Ok(FsWritten { version: version_of(&after) })
+    let mut written = Vec::with_capacity(text.len() + 3);
+    if bom {
+        written.extend_from_slice(b"\xEF\xBB\xBF");
+    }
+    written.extend_from_slice(text.as_bytes());
+    Ok(FsWritten { version: version_of(&after, content_hash(&written)) })
 }
 
 #[tauri::command]

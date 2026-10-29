@@ -4,11 +4,16 @@
 //! all, and a diff is cut at `MAX_DIFF_BYTES` and says so. Everything shown is what git printed; a field git
 //! did not give (no upstream, no commit yet, a detached head) is absent, not filled in.
 //!
-//! Git is run so that reading a repository neither changes it nor runs what it names:
+//! Git is run so that reading a repository runs nothing it names, and changes it as little as git allows (`status`
+//! does not write; `git diff` can refresh a stale index once, see below):
 //! - `--no-optional-locks` stops `git status` from refreshing, and so rewriting, the index (a panel that
 //!   refreshes when files change must not cause file changes of its own);
 //! - `core.fsmonitor` is turned off, and diffs run with `--no-ext-diff` and `--no-textconv`, because a
 //!   repository's own configuration can name a program for each;
+//! - `core.hooksPath` points at the null device, so no hook runs: `git diff` can refresh the index and write it
+//!   back even under `--no-optional-locks`, and that write runs the repository's `post-index-change` hook, a
+//!   program the repository names. (The write itself happens at most once for stale file times, and `status`
+//!   does not write at all.);
 //! - `--literal-pathspecs` and a `--` before every path make a path a file name, never an option or a
 //!   pattern;
 //! - a filter a repository's configuration defines (`filter.<name>.clean` or `.process`, which git runs when it
@@ -165,7 +170,10 @@ fn base_command(dir: &Path, overrides: &[String]) -> Command {
     let mut command = Command::new("git");
     command
         .current_dir(dir)
-        .args(["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off"]);
+        .args(["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off"])
+        // Reading never needs a hook, and `git diff` can refresh the index even with the flag above, which runs the
+        // repository's `post-index-change` hook: a program the repository names. The null device holds no hooks.
+        .args(["-c", "core.hooksPath=/dev/null"]);
     for setting in overrides {
         command.args(["-c", setting]);
     }
