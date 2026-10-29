@@ -726,9 +726,33 @@ mod tests {
         assert!(result.is_err(), "a failed read was taken for the end of the output: {result:?}");
     }
 
+    /// Plays back a script of reads: bytes, or an error of the given kind.
+    struct Script(std::collections::VecDeque<Result<Vec<u8>, ErrorKind>>);
+
+    impl Read for Script {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            match self.0.pop_front() {
+                Some(Ok(bytes)) => {
+                    buf[..bytes.len()].copy_from_slice(&bytes);
+                    Ok(bytes.len())
+                }
+                Some(Err(kind)) => Err(Error::new(kind, "scripted")),
+                None => Ok(0),
+            }
+        }
+    }
+
+    // A read that was only interrupted by a signal has not ended the output: what follows it is part of it. The
+    // test puts data after the interruption, so a reader that stopped there would return "ab" and fail.
     #[test]
-    fn an_interrupted_read_is_tried_again_and_a_clean_end_is_the_end() {
-        let source = FailsAfter { first: b"whole".to_vec(), error: Some(Error::new(ErrorKind::Interrupted, "signal")) };
+    fn an_interrupted_read_is_tried_again_and_the_output_after_it_is_kept() {
+        let source = Script([Ok(b"ab".to_vec()), Err(ErrorKind::Interrupted), Ok(b"cd".to_vec())].into());
+        assert_eq!(read_capped(source, 1024).unwrap(), (b"abcd".to_vec(), false));
+    }
+
+    #[test]
+    fn a_clean_end_is_the_end() {
+        let source = Script([Ok(b"whole".to_vec())].into());
         assert_eq!(read_capped(source, 1024).unwrap(), (b"whole".to_vec(), false));
     }
 
