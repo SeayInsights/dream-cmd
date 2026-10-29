@@ -4,8 +4,10 @@
 //! them (in the user's home or any directory it names), type anything into them, and close them, so any
 //! script in the webview has the user's full authority on this machine. A terminal is that by nature; the
 //! Tauri capability (`permissions: []`) does not and cannot limit it, because these commands are the app's
-//! own. What the commands do not do is take a program, a command line, arguments or an environment from the
-//! webview: only the default shell can be started, so there is no second way in beside the shell itself.
+//! //! own. What the commands do not do is take a program, a command line, arguments or an environment from the
+//! webview: only the shell the app picks can be started (`pwsh.exe` if it is on the PATH, else `powershell.exe`,
+//! on Windows; `$SHELL` if it is an absolute path to a file, else `/bin/sh`, elsewhere), so there is no second way
+//! in beside the shell itself.
 //! The webview's own content is therefore the boundary to keep clean: nothing remote and no untrusted
 //! HTML may be rendered in it.
 //!

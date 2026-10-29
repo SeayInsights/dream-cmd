@@ -122,7 +122,7 @@ pub enum PtyEvent {
 
 pub type Sink = Arc<dyn Fn(PtyEvent) + Send + Sync + 'static>;
 
-/// What to run. The webview never supplies one of these: the Tauri commands build it for the default shell.
+/// What to run. The webview never supplies one of these: the Tauri commands build it for the shell the app picks (see `default_shell`).
 #[derive(Debug, Clone)]
 pub struct SpawnSpec {
     pub program: String,
@@ -447,7 +447,8 @@ fn spawn_reader(id: u32, mut reader: Box<dyn Read + Send>, flow: Arc<Flow>, sink
     });
 }
 
-/// The user's shell, as a program name or path. Not configurable from the webview.
+/// The shell the app starts, as a program name or path: PowerShell on Windows, `$SHELL` or `/bin/sh` elsewhere.
+/// Not configurable from the webview.
 pub fn default_shell() -> String {
     #[cfg(windows)]
     {

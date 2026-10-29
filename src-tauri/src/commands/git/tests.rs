@@ -29,7 +29,7 @@ impl Read for FailsAfter {
 // caller that takes it for the whole list (no filters named, no changes, no gitlinks).
 #[test]
 fn a_read_error_is_an_error_and_not_the_end_of_the_output() {
-    let source = FailsAfter { first: b"partial".to_vec(), error: Some(Error::new(ErrorKind::Other, "the pipe broke")) };
+    let source = FailsAfter { first: b"partial".to_vec(), error: Some(Error::other("the pipe broke")) };
     let result = read_capped(source, 1024);
     assert!(result.is_err(), "a failed read was taken for the end of the output: {result:?}");
 }
@@ -217,7 +217,7 @@ fn only_a_single_absolute_path_is_taken_for_a_directory() {
 #[test]
 fn a_record_git_printed_that_cannot_be_read_is_counted_and_not_hidden() {
     // one unreadable record of every kind that lists a file, and one of a kind git does not use for files
-    let raw = b"# branch.head main\0? fine.txt\01 .M too few fields\02 R. too few fields\0u UU too few fields\0?no-space\0Z unknown\0? also-fine.txt\0";
+    let raw = b"# branch.head main\0? fine.txt\x001 .M too few fields\x002 R. too few fields\0u UU too few fields\0?no-space\0Z unknown\0? also-fine.txt\0";
     let (status, skipped) = parse_status(raw);
     assert_eq!(status.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["fine.txt", "also-fine.txt"]);
     assert_eq!(status.total, 2);
@@ -254,10 +254,10 @@ fn records_that_are_not_changes_are_not_counted_as_unreadable() {
 #[test]
 fn a_gitlink_scan_that_was_cut_is_taken_to_have_found_one() {
     let dir = temp_repo("gitlinkcap");
-    assert_eq!(has_gitlinks(&dir).unwrap(), false, "the control: this repository records no nested repository");
+    assert!(!has_gitlinks(&dir).unwrap(), "the control: this repository records no nested repository");
     let cut = has_gitlinks_limited(&dir, 10);
     force_remove(&dir);
-    assert_eq!(cut.unwrap(), true);
+    assert!(cut.unwrap());
 }
 
 #[test]
