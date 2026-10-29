@@ -356,8 +356,9 @@ fn git_dirs_using(root: &Path, path_format: &str) -> Result<GitDirs, GitError> {
         if out.capped {
             return Err(GitError::Failed("a path git reported is too long to read".into()));
         }
-        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        Ok((!text.is_empty()).then(|| PathBuf::from(text)))
+        // A git that does not know an option may print it back on standard output and still exit successfully, so
+        // what came out is a path only if it is exactly one line holding an absolute path.
+        Ok(single_absolute_path(&String::from_utf8_lossy(&out.stdout)))
     };
     let git_dir = absolute(&["rev-parse", "--absolute-git-dir"])?
         .ok_or_else(|| GitError::Failed("could not find the repository's git directory".into()))?;
@@ -380,6 +381,17 @@ fn has_gitlinks(root: &Path) -> Result<bool, GitError> {
         return Ok(true);
     }
     Ok(out.stdout.split(|b| *b == 0).any(|record| record.starts_with(b"160000 ")))
+}
+
+/// What `git rev-parse` printed, if it is exactly one line holding an absolute path.
+fn single_absolute_path(printed: &str) -> Option<PathBuf> {
+    let mut lines = printed.lines();
+    let first = lines.next()?.trim();
+    if first.is_empty() || lines.any(|rest| !rest.trim().is_empty()) {
+        return None;
+    }
+    let path = PathBuf::from(first);
+    path.is_absolute().then_some(path)
 }
 
 /// A repository opened for a command: its working tree root and the filter overrides to run git with.

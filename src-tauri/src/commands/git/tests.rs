@@ -185,9 +185,29 @@ fn the_git_directories_are_found_even_when_the_path_format_option_is_not_underst
     let real = git_dirs(&linked).unwrap();
     assert_ne!(real.git_dir, real.common_dir, "in a linked worktree the shared directory is not the worktree's own");
 
-    let degraded = git_dirs_using(&linked, "--path-format=an-option-this-git-does-not-have").unwrap();
-    assert_eq!(degraded.git_dir, real.git_dir, "the worktree's own directory is still found");
-    assert_eq!(degraded.common_dir, degraded.git_dir, "without the option the shared directory falls back to the git directory");
+    // Two ways a git can fail to understand the option. One that knows `--path-format` and rejects the value exits
+    // with an error. One that does not know it at all (before 2.31) prints the unknown option back on standard
+    // output and exits successfully, so that text must not be taken for a path. Any current git does the second
+    // with an option it has never heard of, so the old behaviour can be reproduced without an old git.
+    for option in ["--path-format=a-value-this-git-rejects", "--an-option-this-git-has-never-heard-of=absolute"] {
+        let degraded = git_dirs_using(&linked, option).unwrap();
+        assert_eq!(degraded.git_dir, real.git_dir, "{option}: the worktree's own directory is still found");
+        assert_eq!(degraded.common_dir, degraded.git_dir, "{option}: the shared directory falls back to the git directory, not to what git printed");
+    }
     force_remove(&linked);
     force_remove(&main);
+}
+
+// What `git rev-parse` prints is a directory only when it is one line holding an absolute path.
+#[test]
+fn only_a_single_absolute_path_is_taken_for_a_directory() {
+    let absolute = if cfg!(windows) { "C:/repo/.git" } else { "/repo/.git" };
+    assert_eq!(single_absolute_path(&format!("{absolute}\n")), Some(PathBuf::from(absolute)));
+    assert_eq!(single_absolute_path(absolute), Some(PathBuf::from(absolute)));
+    assert_eq!(single_absolute_path(&format!("--path-format=absolute\n{absolute}\n")), None, "an echoed option before the path");
+    assert_eq!(single_absolute_path(&format!("{absolute}\n{absolute}\n")), None, "two lines");
+    assert_eq!(single_absolute_path("--not-a-flag-git-knows=absolute\n"), None);
+    assert_eq!(single_absolute_path(".git\n"), None, "a relative path");
+    assert_eq!(single_absolute_path(""), None);
+    assert_eq!(single_absolute_path("\n"), None);
 }
