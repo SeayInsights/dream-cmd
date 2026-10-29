@@ -339,3 +339,54 @@ fn a_command_that_runs_past_its_time_limit_is_ended_with_everything_it_started()
     let _ = std::fs::remove_file(&marker);
     assert!(!survived, "git was ended but a program it had started kept running and did its work");
 }
+
+/// Like `a_program_with_a_child_that_writes_later`, but the program also writes a great deal to its output, which
+/// passes any small cap, before it waits.
+fn a_program_that_floods_its_output_and_has_a_child_that_writes_later(marker: &Path) -> Command {
+    let marker = marker.to_string_lossy().replace('\\', "/");
+    #[cfg(unix)]
+    {
+        let mut command = Command::new("sh");
+        command.args(["-c", &format!("(sleep {CHILD_DELAY_SECONDS}; touch '{marker}') & head -c 300000 /dev/zero | tr '\\0' x; sleep 60")]);
+        command
+    }
+    #[cfg(windows)]
+    {
+        let inner = format!("Start-Sleep {CHILD_DELAY_SECONDS}; Set-Content -Path \"{marker}\" -Value x");
+        let mut command = Command::new("powershell");
+        command.args([
+            "-NoProfile",
+            "-Command",
+            &format!("Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','{inner}'; 1..4000 | ForEach-Object {{ 'x' * 100 }}; Start-Sleep 60"),
+        ]);
+        command
+    }
+}
+
+#[test]
+fn a_command_whose_output_passes_the_cap_is_ended_with_everything_it_started() {
+    let marker = marker_for("cap");
+    let result = execute(piped(a_program_that_floods_its_output_and_has_a_child_that_writes_later(&marker)), 1024, Duration::from_secs(5), Duration::from_secs(30)).expect("a flood past the cap is a capped result, not an error");
+    assert!(result.capped, "the control: the output passed the cap");
+    std::thread::sleep(Duration::from_secs(CHILD_DELAY_SECONDS + 2));
+    let survived = marker.exists();
+    let _ = std::fs::remove_file(&marker);
+    assert!(!survived, "git was ended at the output cap but a program it had started kept running and did its work");
+}
+
+// The tree is ended with a signal that cannot be ignored. A program that ignores the polite one (and a filter is a
+// program like any other) would otherwise carry on.
+#[cfg(unix)]
+#[test]
+fn a_child_that_ignores_the_polite_signal_is_ended_too() {
+    let marker = marker_for("sigterm");
+    let marker_text = marker.to_string_lossy().replace('\\', "/");
+    let mut command = Command::new("sh");
+    command.args(["-c", &format!("(trap '' TERM; sleep {CHILD_DELAY_SECONDS}; touch '{marker_text}') & sleep 60")]);
+    let result = execute(piped(command), 1024, Duration::from_secs(5), Duration::from_millis(500));
+    assert!(matches!(result, Err(GitError::Timeout(_))), "{:?}", result.map(|o| o.stdout));
+    std::thread::sleep(Duration::from_secs(CHILD_DELAY_SECONDS + 2));
+    let survived = marker.exists();
+    let _ = std::fs::remove_file(&marker);
+    assert!(!survived, "a child that ignores SIGTERM kept running: the tree must be ended with SIGKILL");
+}

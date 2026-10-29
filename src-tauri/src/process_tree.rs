@@ -3,6 +3,11 @@
 //! Ending only the program leaves what it started running: a terminal's shell leaves its children, and git leaves
 //! the filter programs a trusted repository names. `ProcessTree` is the way to end the lot, on each platform: a Job
 //! Object on Windows, a process group on Unix.
+//!
+//! What it does not do: a program that deliberately leaves its group (`setsid`) escapes on Unix; on Windows a
+//! descendant started in the moment between the spawn and the assignment to the job escapes, and if the system
+//! refuses the job nothing but the program itself is ended. And on Windows the job also ends whatever a program
+//! left behind when it exits normally (the job is closed when the `ProcessTree` is dropped); on Unix that is left.
 
 use std::process::{Child, Command};
 
@@ -119,7 +124,8 @@ impl ProcessTree {
         }
     }
 
-    /// Ends the program and everything it started. Safe to call when they have already gone.
+    /// Ends the program and everything it started. To be called before the program has been waited for: the group
+    /// id is the program's pid, which belongs to it only until it has been reaped.
     pub fn kill(&self) {
         #[cfg(windows)]
         if let Some(job) = &self.job {
