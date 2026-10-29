@@ -1,0 +1,60 @@
+// What the file tree and the editor need from the file system, in plain types. The Rust commands (through Tauri)
+// implement it for the app; tests implement it with a stand-in. The components never see Tauri.
+
+export type FsKind = "directory" | "file" | "link" | "other";
+
+export interface FsEntry {
+  name: string;
+  kind: FsKind;
+  /** Bytes, for a file; null for anything else or when the system would not say. */
+  size: number | null;
+}
+
+export interface FsListing {
+  /** Directories first, then the rest, each by name ignoring case; at most a few thousand (see `truncated`). */
+  entries: FsEntry[];
+  /** True when `entries` is shorter than what was found. */
+  truncated: boolean;
+  /** How many entries were found in all (not counting the folders left out by default). */
+  total: number;
+  /** Folders left out because they are skipped by default (`.git`, `node_modules`, `target`). */
+  hidden: string[];
+  /** How this listing was made, where that changes what it shows. */
+  notices: string[];
+}
+
+export interface FsFile {
+  /** The text exactly as on disk, without a byte order mark. Line endings are as they are on disk. */
+  text: string;
+  /** The file began with a UTF-8 byte order mark, which a save must write back. */
+  bom: boolean;
+  size: number;
+  /** An opaque token for the file as it was read; a save must name it. */
+  version: string;
+}
+
+export interface FsWritten {
+  /** The version of the file as it is on disk after the save. */
+  version: string;
+}
+
+/** Why a file system call failed, as Rust names it; the message is for people, the kind is for code. */
+export type FsErrorKind = "notADirectory" | "notFound" | "isADirectory" | "pathRefused" | "tooLarge" | "notText" | "conflict" | "readOnly" | "io";
+
+export class FsError extends Error {
+  readonly kind: FsErrorKind;
+
+  constructor(kind: FsErrorKind, message: string) {
+    super(message);
+    this.name = "FsError";
+    this.kind = kind;
+  }
+}
+
+export interface FsClient {
+  /** One directory of the folder `root`; `dir` is relative to it, "" for the folder itself. */
+  list(root: string, dir: string, all: boolean): Promise<FsListing>;
+  read(root: string, path: string): Promise<FsFile>;
+  /** Replaces the file's text; refused with kind "conflict" when the file is no longer at `expectedVersion`. */
+  write(root: string, path: string, text: string, bom: boolean, expectedVersion: string): Promise<FsWritten>;
+}

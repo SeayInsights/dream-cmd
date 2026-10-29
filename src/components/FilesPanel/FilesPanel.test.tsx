@@ -1,0 +1,144 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { EditorView } from "@codemirror/view";
+import { afterEach, describe, expect, it } from "vitest";
+import { FakeFsClient } from "../../fs/fakeFs";
+import { FsError } from "../../fs/fsClient";
+import { FilesPanel } from "./FilesPanel";
+
+afterEach(() => cleanup());
+
+const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
+
+const live = () => EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement) as EditorView;
+const typeInEditor = (insert: string) =>
+  act(() => {
+    live().dispatch({ changes: { from: 0, insert } });
+  });
+const treeItem = (name: string) => screen.queryAllByRole("treeitem").find((el) => el.getAttribute("data-name") === name) as HTMLElement;
+const folderInput = () => screen.getByRole("textbox", { name: /folder/i }) as HTMLInputElement;
+const openFolder = (path: string) => {
+  fireEvent.change(folderInput(), { target: { value: path } });
+  fireEvent.click(screen.getByRole("button", { name: /^open$/i }));
+};
+
+const files = () => new FakeFsClient({ "README.md": "# one\n", "src/main.ts": "let a = 1;\n" });
+
+describe("FilesPanel", () => {
+  it("asks for a folder when none is open, and shows nothing of the tree or editor until one is", async () => {
+    render(<FilesPanel client={files()} />);
+    await settle();
+    expect(screen.getByText(/enter the path of a folder/i)).toBeTruthy();
+    expect(screen.queryByRole("tree")).toBeNull();
+    expect(screen.queryByRole("tablist")).toBeNull();
+  });
+
+  it("opens the folder it is given at the start", async () => {
+    render(<FilesPanel client={files()} initialRoot="C:/work" />);
+    await settle();
+    expect(treeItem("README.md")).toBeTruthy();
+    expect(folderInput().value).toBe("C:/work");
+  });
+
+  it("opens a typed folder, then a file from its tree in the editor, and saves it back", async () => {
+    const client = files();
+    render(<FilesPanel client={client} />);
+    openFolder("  C:/work  ");
+    await settle();
+    expect(client.listCalls[0].root).toBe("C:/work");
+
+    fireEvent.click(treeItem("src"));
+    await settle();
+    fireEvent.click(treeItem("main.ts"));
+    await settle();
+    expect(screen.getByRole("tab", { name: /main\.ts/ })).toBeTruthy();
+    expect(treeItem("main.ts").getAttribute("aria-selected")).toBe("true");
+    expect(live().state.doc.toString()).toBe("let a = 1;\n");
+
+    typeInEditor("// edited\n");
+    fireEvent.click(screen.getByRole("button", { name: /^save/i }));
+    await settle();
+    expect(client.textOf("src/main.ts")).toBe("// edited\nlet a = 1;\n");
+    expect(client.writeCalls[0].root).toBe("C:/work");
+  });
+
+  it("shows the tab again when the same file is chosen again in the tree", async () => {
+    render(<FilesPanel client={files()} initialRoot="C:/work" />);
+    await settle();
+    fireEvent.click(treeItem("README.md"));
+    fireEvent.click(treeItem("src"));
+    await settle();
+    fireEvent.click(treeItem("main.ts"));
+    await settle();
+    expect(screen.getByRole("tab", { name: /main\.ts/ }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(treeItem("README.md"));
+    await settle();
+    expect(screen.getByRole("tab", { name: /README\.md/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+  });
+
+  it("changes folder at once when nothing is unsaved", async () => {
+    const client = files();
+    client.put("other.txt", "o");
+    render(<FilesPanel client={client} initialRoot="C:/one" />);
+    await settle();
+    fireEvent.click(treeItem("README.md"));
+    await settle();
+    openFolder("C:/two");
+    await settle();
+    expect(client.listCalls.at(-1)?.root).toBe("C:/two");
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("asks before changing folder while a file has unsaved changes, and keeps everything if told to keep editing", async () => {
+    const client = files();
+    render(<FilesPanel client={client} initialRoot="C:/one" />);
+    await settle();
+    fireEvent.click(treeItem("README.md"));
+    await settle();
+    typeInEditor("x");
+    const calls = client.listCalls.length;
+    openFolder("C:/two");
+    const confirm = screen.getByRole("alertdialog");
+    expect(confirm.textContent).toMatch(/unsaved/i);
+    expect(client.listCalls).toHaveLength(calls);
+    fireEvent.click(within(confirm).getByRole("button", { name: /keep editing/i }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(folderInput().value).toBe("C:/one");
+    expect(live().state.doc.toString()).toBe("x# one\n");
+  });
+
+  it("changes folder and drops the unsaved changes when told to discard them", async () => {
+    const client = files();
+    render(<FilesPanel client={client} initialRoot="C:/one" />);
+    await settle();
+    fireEvent.click(treeItem("README.md"));
+    await settle();
+    typeInEditor("x");
+    openFolder("C:/two");
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: /discard changes/i }));
+    await settle();
+    expect(client.listCalls.at(-1)?.root).toBe("C:/two");
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(client.textOf("README.md")).toBe("# one\n");
+  });
+
+  it("shows why a folder could not be opened", async () => {
+    const client = files();
+    client.failNext("list:", new FsError("notADirectory", "the folder does not exist"));
+    render(<FilesPanel client={client} />);
+    openFolder("C:/nowhere");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toMatch(/the folder does not exist/);
+  });
+
+  it("does not open an empty path", async () => {
+    const client = files();
+    render(<FilesPanel client={client} />);
+    openFolder("   ");
+    await settle();
+    expect(client.listCalls).toHaveLength(0);
+    expect(screen.getByText(/enter the path of a folder/i)).toBeTruthy();
+  });
+});

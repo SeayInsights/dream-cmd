@@ -6,6 +6,8 @@ import libRaw from "../src-tauri/src/lib.rs?raw";
 import cargoRaw from "../src-tauri/Cargo.toml?raw";
 import ptyCommandsRaw from "../src-tauri/src/pty/commands.rs?raw";
 import tauriPtyRaw from "./components/Terminal/tauriPty.ts?raw";
+import fsRaw from "../src-tauri/src/commands/fs.rs?raw";
+import tauriFsRaw from "./fs/tauriFs.ts?raw";
 import gitRaw from "../src-tauri/src/commands/git.rs?raw";
 import gitWatchRaw from "../src-tauri/src/commands/git_watch.rs?raw";
 import tauriGitRaw from "./components/GitPanel/tauriGit.ts?raw";
@@ -16,6 +18,7 @@ const commandSources = import.meta.glob("../src-tauri/src/commands/*.rs", { quer
 const capabilityFiles = import.meta.glob("../src-tauri/capabilities/*.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 // The git commands are not database commands: they live beside them in commands/ and are held to their own rules below.
 const gitModuleFiles = Object.keys(import.meta.glob("../src-tauri/src/commands/git/*.rs", { query: "?raw", import: "default", eager: true }));
+const fsModuleFiles = Object.keys(import.meta.glob("../src-tauri/src/commands/fs/*.rs", { query: "?raw", import: "default", eager: true }));
 
 // What a Rust source may mention of starting programs and of other files. Whitespace is folded first, so a call
 // split across lines is read as one; the only spans allowed are the ones that start git; anything left that names
@@ -37,7 +40,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/git(_watch)?\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(git(_watch)?|fs)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -140,19 +143,60 @@ describe("Tauri hardening", () => {
     const dashboard = Object.values(databaseSources).flatMap(names).sort();
     const terminal = names(ptyCommandsRaw);
     const git = [...names(gitRaw), ...names(gitWatchRaw)].sort();
+    const files = names(fsRaw);
     const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
       .map((m) => m[1].split("::").pop() as string)
       .sort();
     const calledDashboard = [...clientRaw.matchAll(/this\.call\("([a-z_]+)"\)/g)].map((m) => m[1]).sort();
     const calledTerminal = [...tauriPtyRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledGit = [...tauriGitRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    const calledFiles = [...tauriFsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect(dashboard.length).toBe(9);
     expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
     expect(git).toEqual(["git_diff", "git_status", "git_unwatch", "git_watch"]);
-    expect(registered).toEqual([...dashboard, ...terminal, ...git].sort());
+    expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);
+    expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
     expect([...new Set(calledGit)].sort()).toEqual(git);
+    expect([...new Set(calledFiles)].sort()).toEqual(files);
+  });
+
+  it("keeps the file commands to reading and writing files, on the folder's terms", () => {
+    // A script in the webview can read and write any file the user can, through these commands or through a
+    // terminal (ADR 0014); what is held here is narrower. They start no program and reach no database, the
+    // webview sends no option or command line, and the path checks that keep a mistake inside the folder are there.
+    expect(fsRaw.match(/#\[cfg\(test\)\]/g)?.length, "fs.rs has one test item: the declaration of its tests module").toBe(1);
+    expect(fsRaw).toMatch(/#\[cfg\(test\)\]\s*mod tests;/);
+    expect(otherProgramsOrFiles(fsRaw)).toEqual([]);
+    expect(fsModuleFiles.map((file) => file.split("/").pop())).toEqual(["tests.rs"]);
+    expect(fsRaw).not.toMatch(/open_db|Connection::open|rusqlite/);
+    // the commands are async, so a slow disk runs on a worker thread and never on the thread that draws the window
+    for (const command of ["fs_list", "fs_read", "fs_write"]) {
+      expect(fsRaw, command).toMatch(new RegExp(`#\\[tauri::command\\]\\s*pub async fn ${command}\\(`));
+    }
+    expect(fsRaw).toMatch(/spawn_blocking/);
+    const signatures = [...fsRaw.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)\(([^)]*)\)/g)];
+    expect(signatures).toHaveLength(3);
+    const namesOf = (params: string) => [...params.matchAll(/\b([a-z_]+)\s*:(?!:)/g)].map((m) => m[1]);
+    for (const [, name, list] of signatures) {
+      for (const forbidden of ["program", "command", "cmd", "args", "argv", "shell", "exe", "executable", "env", "environment", "envs"]) {
+        expect(namesOf(list), `${name} must not accept ${forbidden}`).not.toContain(forbidden);
+      }
+    }
+    expect(Object.fromEntries(signatures.map(([, name, list]) => [name, namesOf(list)]))).toEqual({
+      fs_list: ["root", "dir", "all"],
+      fs_read: ["root", "path"],
+      fs_write: ["root", "path", "text", "bom", "expected_version"]
+    });
+    // the checks that keep a path inside the folder, and the save that cannot lose a file
+    for (const part of ["canonicalize()", "starts_with(&root)", '"it leaves the folder"', "is_windows_device(part)", "create_new(true)", "fs::rename(&temp, &full)", "FsError::Conflict"]) {
+      expect(fsRaw, part).toContain(part);
+    }
+    // the webview learns why a call failed from a kind it can match on
+    expect(fsRaw).toMatch(/impl Serialize for FsError/);
+    // and the frontend client reaches the commands only by name
+    expect(tauriFsRaw).not.toMatch(/@tauri-apps\/api\/event/);
   });
 
   it("keeps the git commands to running git itself, on the repository's own terms", () => {

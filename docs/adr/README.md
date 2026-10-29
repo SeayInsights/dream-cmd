@@ -24,5 +24,6 @@ Each ADR records one decision: the context, what we chose, what we rejected and 
 | [0011](0011-workspace-layout-and-navigation.md) | Workspace layout and navigation: thread tree, members, agent panel | accepted |
 | [0012](0012-writes-to-dream-studio-policy-and-context.md) | Writes to Dream Studio; tool policy and Context storage | accepted |
 | [0013](0013-terminal-gives-the-webview-a-shell.md) | The terminal gives the webview a shell; the webview's own content is the boundary | proposed |
+| [0014](0014-file-access-for-the-tree-and-the-editor.md) | File access for the tree and the editor: the webview reads and writes files in a folder it names | proposed |
 
 Decided 2026-10-19. Source plan: Dream Studio docstore `workstreams/ide-direction/plan.md`.
