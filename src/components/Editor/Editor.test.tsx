@@ -453,6 +453,124 @@ describe("Editor", () => {
     expect(text()).toBe("");
   });
 
+  it("does not fill a tab in the new folder with a read that was started for the old one", async () => {
+    const client = new FakeFsClient({ "a.txt": "OLD" });
+    const release = client.holdNext("read:a.txt");
+    const view = render(<Editor root="C:/old" client={client} openRequest={null} />);
+    view.rerender(<Editor root="C:/old" client={client} openRequest={request("a.txt")} />);
+    await settle();
+    // The folder changes and the same path is opened in the new one, whose file says something else.
+    view.rerender(<Editor root="C:/new" client={client} openRequest={null} />);
+    await settle();
+    client.put("a.txt", "NEW");
+    view.rerender(<Editor root="C:/new" client={client} openRequest={request("a.txt")} />);
+    await settle();
+    expect(text()).toBe("NEW");
+    release();
+    await settle();
+    expect(text()).toBe("NEW");
+    expect(tabs()).toHaveLength(1);
+  });
+
+  it("does not mark a tab in the new folder failed because of a read that failed for the old one", async () => {
+    const client = new FakeFsClient({ "a.txt": "OLD" });
+    const release = client.holdNext("read:a.txt");
+    const view = render(<Editor root="C:/old" client={client} openRequest={null} />);
+    view.rerender(<Editor root="C:/old" client={client} openRequest={request("a.txt")} />);
+    await settle();
+    view.rerender(<Editor root="C:/new" client={client} openRequest={null} />);
+    await settle();
+    client.put("a.txt", "NEW");
+    view.rerender(<Editor root="C:/new" client={client} openRequest={request("a.txt")} />);
+    await settle();
+    // Only now does the old folder's read fail: the one still waiting is the next to reach the failure.
+    client.failNext("read:a.txt", new FsError("io", "the old folder's disk went away"));
+    release();
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(text()).toBe("NEW");
+  });
+
+  async function conflictThenChangeFolder() {
+    const client = new FakeFsClient({ "a.txt": "original" });
+    const view = render(<Editor root="C:/old" client={client} openRequest={null} />);
+    view.rerender(<Editor root="C:/old" client={client} openRequest={request("a.txt")} />);
+    await settle();
+    type("mine ", 0);
+    client.changeBehindBack("a.txt", "theirs of the old folder");
+    pressSave();
+    await settle();
+    const release = client.holdNext("read:a.txt");
+    fireEvent.click(screen.getByRole("button", { name: /reload from disk/i }));
+    await settle();
+    view.rerender(<Editor root="C:/new" client={client} openRequest={null} />);
+    await settle();
+    client.put("a.txt", "NEW");
+    view.rerender(<Editor root="C:/new" client={client} openRequest={request("a.txt")} />);
+    await settle();
+    return { client, release };
+  }
+
+  it("does not replace a tab in the new folder with a reload that was started for the old one", async () => {
+    const { release } = await conflictThenChangeFolder();
+    expect(text()).toBe("NEW");
+    release();
+    await settle();
+    expect(text()).toBe("NEW");
+  });
+
+  it("does not show a failed reload from the old folder in the new one", async () => {
+    const { client, release } = await conflictThenChangeFolder();
+    client.failNext("read:a.txt", new FsError("io", "the old folder's reload failed"));
+    release();
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(text()).toBe("NEW");
+  });
+
+  it("does not show a failed save from the old folder in the new one", async () => {
+    const client = new FakeFsClient({ "a.txt": "A" });
+    const view = render(<Editor root="C:/old" client={client} openRequest={null} />);
+    view.rerender(<Editor root="C:/old" client={client} openRequest={request("a.txt")} />);
+    await settle();
+    type("x");
+    client.failNext("write:a.txt", new FsError("io", "the old folder's disk is full"));
+    const release = client.holdNext("write:a.txt");
+    pressSave();
+    await settle();
+    view.rerender(<Editor root="C:/new" client={client} openRequest={null} />);
+    await settle();
+    view.rerender(<Editor root="C:/new" client={client} openRequest={request("a.txt")} />);
+    await settle();
+    release();
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/disk is full/)).toBeNull();
+  });
+
+  it("does not take the old folder's saved version for the new folder's file", async () => {
+    const client = new FakeFsClient({ "a.txt": "A" });
+    const view = render(<Editor root="C:/old" client={client} openRequest={null} />);
+    view.rerender(<Editor root="C:/old" client={client} openRequest={request("a.txt")} />);
+    await settle();
+    type("x");
+    const release = client.holdNext("write:a.txt");
+    pressSave();
+    await settle();
+    view.rerender(<Editor root="C:/new" client={client} openRequest={null} />);
+    await settle();
+    view.rerender(<Editor root="C:/new" client={client} openRequest={request("a.txt")} />);
+    await settle();
+    const versionRead = (await client.read("C:/new", "a.txt")).version;
+    type("y");
+    release();
+    await settle();
+    // The old folder's save finishes, and changes what is on disk; what the new tab saves against is still what it read.
+    pressSave();
+    await settle();
+    expect(client.writeCalls.at(-1)?.expectedVersion).toBe(versionRead);
+  });
+
   it("uses the folder it was given for every call", async () => {
     const { client, open } = await mount({ "a.txt": "A" }, "D:/other");
     await open("a.txt");

@@ -74,6 +74,13 @@ describe("ADR 0014", () => {
     expect(skipped.filter((name) => !decision.includes(`\`${name}\``))).toEqual([]);
   });
 
+  it("says what is refused beyond a path that leaves the folder: a pipe or device, and a save over a changed file", () => {
+    expect(decision).toMatch(/not a regular file or a directory/);
+    expect(decision).toMatch(/named pipe/);
+    expect(decision).toMatch(/`conflict`/);
+    expect(fsRaw).toMatch(/it is not a regular file/);
+  });
+
   it("is listed in the index of decisions", () => {
     expect(adrIndexRaw).toContain("(0014-file-access-for-the-tree-and-the-editor.md)");
   });

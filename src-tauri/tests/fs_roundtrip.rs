@@ -249,3 +249,15 @@ fn a_save_to_a_name_with_spaces_and_unicode_works() {
     write(&dir.path, "my notes \u{e9}.md", "b", false, &opened.version).unwrap();
     assert_eq!(fs::read_to_string(dir.path.join("my notes \u{e9}.md")).unwrap(), "b");
 }
+
+#[test]
+fn a_file_with_a_long_name_can_be_saved() {
+    let dir = Dir::new("longname");
+    // Long enough that a temporary name built from it would pass the 255-byte limit of a name on most file systems.
+    let name = format!("{}.txt", "n".repeat(230));
+    dir.file(&name, b"before");
+    let opened = read(&dir.path, &name).unwrap();
+    write(&dir.path, &name, "after", false, &opened.version).unwrap();
+    assert_eq!(fs::read_to_string(dir.path.join(&name)).unwrap(), "after");
+    assert_eq!(dir.names(), [name]);
+}

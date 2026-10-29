@@ -46,13 +46,14 @@ fn names(listing: &dream_command_lib::commands::fs::FsListing) -> Vec<&str> {
 #[test]
 fn a_listing_puts_directories_first_then_names_in_order_ignoring_case() {
     let dir = Dir::new("order");
-    dir.file("b.txt", b"b").file("A.txt", b"a").file("c.txt", b"c").dir("src").dir("Docs");
+    // "Zed" sorts before "alpha" by bytes and after it by name ignoring case; "Docs" before "src" likewise.
+    dir.file("b.txt", b"b").file("A.txt", b"a").file("c.txt", b"c").file("Zed.txt", b"z").file("alpha.txt", b"a").dir("src").dir("Docs");
     let listing = list(&dir.path, "", false).unwrap();
-    assert_eq!(names(&listing), ["Docs", "src", "A.txt", "b.txt", "c.txt"]);
+    assert_eq!(names(&listing), ["Docs", "src", "A.txt", "alpha.txt", "b.txt", "c.txt", "Zed.txt"]);
     assert_eq!(listing.entries[0].kind, FsKind::Directory);
     assert_eq!(listing.entries[2].kind, FsKind::File);
     assert!(!listing.truncated);
-    assert_eq!(listing.total, 5);
+    assert_eq!(listing.total, 7);
 }
 
 #[test]
@@ -323,4 +324,37 @@ fn a_name_that_is_not_text_is_counted_and_reported_not_dropped_silently() {
     let listing = list(&dir.path, "", false).unwrap();
     assert_eq!(names(&listing), ["ok.txt"]);
     assert!(listing.notices.iter().any(|n| n.contains("1") && n.contains("name")), "{:?}", listing.notices);
+}
+
+#[cfg(unix)]
+fn make_fifo(path: &Path) {
+    let status = std::process::Command::new("mkfifo").arg(path).status().expect("mkfifo must be installed to run this test");
+    assert!(status.success());
+}
+
+/// Runs `call` on another thread and fails the test, instead of hanging it, if it does not return in time.
+#[cfg(unix)]
+fn within_five_seconds<T: Send + 'static>(what: &str, call: impl FnOnce() -> T + Send + 'static) -> T {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(call());
+    });
+    receiver.recv_timeout(std::time::Duration::from_secs(5)).unwrap_or_else(|_| panic!("{what} did not return: it is waiting on a pipe"))
+}
+
+#[cfg(unix)]
+#[test]
+fn a_named_pipe_is_refused_at_once_not_waited_on_and_is_listed_as_something_else() {
+    let dir = Dir::new("fifo");
+    make_fifo(&dir.path.join("pipe"));
+    dir.file("ok.txt", b"o");
+    let root = dir.path.clone();
+    let read_result = within_five_seconds("reading the pipe", move || read(&root, "pipe"));
+    assert!(matches!(read_result, Err(FsError::PathRefused(_))), "{read_result:?}");
+    let root = dir.path.clone();
+    let write_result = within_five_seconds("saving to the pipe", move || dream_command_lib::commands::fs::write(&root, "pipe", "x", false, "0-0"));
+    assert!(matches!(write_result, Err(FsError::PathRefused(_))), "{write_result:?}");
+    let listing = list(&dir.path, "", false).unwrap();
+    let pipe = listing.entries.iter().find(|e| e.name == "pipe").unwrap();
+    assert_eq!(pipe.kind, FsKind::Other);
 }

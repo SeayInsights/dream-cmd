@@ -175,15 +175,22 @@ fn open_root(root: &Path) -> Result<PathBuf, FsError> {
     Ok(resolved)
 }
 
-const WINDOWS_DEVICES: [&str; 6] = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"];
+const WINDOWS_DEVICES: [&str; 7] = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"];
 
-/// A Windows device name: `NUL`, `con.txt`, `COM1`, `lpt9.log`. Opening one reaches the device, not a file.
+/// A Windows device name: `NUL`, `con.txt`, `COM1`, `lpt9.log`. Opening one reaches the device, not a file. The
+/// numbered ones are refused with any digit, 0 and the superscripts included: Windows documents `COM¹` as reserved,
+/// and a name that only might be one costs a refused file name, which is cheaper than a hung read.
 fn is_windows_device(part: &str) -> bool {
-    let stem = part.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
+    let stem = part.split('.').next().unwrap_or("").trim_end_matches(' ').to_uppercase();
     if WINDOWS_DEVICES.contains(&stem.as_str()) {
         return true;
     }
-    let numbered = |prefix: &str| stem.strip_prefix(prefix).is_some_and(|n| n.len() == 1 && matches!(n.as_bytes()[0], b'1'..=b'9'));
+    let numbered = |prefix: &str| {
+        stem.strip_prefix(prefix).is_some_and(|n| {
+            let mut chars = n.chars();
+            matches!((chars.next(), chars.next()), (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None))
+        })
+    };
     numbered("COM") || numbered("LPT")
 }
 
@@ -304,9 +311,14 @@ fn list_limited(root: &Path, dir: &str, all: bool, max_scan: usize) -> Result<Fs
 pub fn read(root: &Path, path: &str) -> Result<FsFile, FsError> {
     let (_, full) = resolve(root, path, false)?;
     let label = format!("\"{path}\"");
-    // Asked before opening: on Windows opening a directory as a file fails with "access denied", which says nothing.
-    if full.is_dir() {
+    // Asked before opening, from the metadata, which does not block: on Windows opening a directory as a file fails
+    // with "access denied", which says nothing, and opening a named pipe waits for a writer for as long as it takes.
+    let kind = fs::metadata(&full).map_err(|e| io_error(&label, e))?;
+    if kind.is_dir() {
         return Err(FsError::IsADirectory(format!("{label} is a directory")));
+    }
+    if !kind.is_file() {
+        return Err(FsError::PathRefused("it is not a regular file (a pipe, a device or a socket)".into()));
     }
     let mut file = File::open(&full).map_err(|e| io_error(&label, e))?;
     let meta = file.metadata().map_err(|e| io_error(&label, e))?;
@@ -333,6 +345,12 @@ pub fn read(root: &Path, path: &str) -> Result<FsFile, FsError> {
 static TEMP_COUNTER: AtomicU32 = AtomicU32::new(0);
 
 pub fn write(root: &Path, path: &str, text: &str, bom: bool, expected_version: &str) -> Result<FsWritten, FsError> {
+    write_with(root, path, text, bom, expected_version, &|| {})
+}
+
+/// `write` with a function that runs after the new file is written and before it replaces the old one, so a test can
+/// make a save fail at the point where a temporary file exists, and look at where it is.
+fn write_with(root: &Path, path: &str, text: &str, bom: bool, expected_version: &str, before_replace: &dyn Fn()) -> Result<FsWritten, FsError> {
     let (joined, full) = resolve(root, path, false)?;
     let label = format!("\"{path}\"");
     let link = fs::symlink_metadata(&joined).map_err(|e| io_error(&label, e))?;
@@ -342,6 +360,9 @@ pub fn write(root: &Path, path: &str, text: &str, bom: bool, expected_version: &
     let meta = fs::metadata(&full).map_err(|e| io_error(&label, e))?;
     if meta.is_dir() {
         return Err(FsError::IsADirectory(format!("{label} is a directory")));
+    }
+    if !meta.is_file() {
+        return Err(FsError::PathRefused("it is not a regular file (a pipe, a device or a socket)".into()));
     }
     let size = text.len() as u64 + if bom { 3 } else { 0 };
     if size > MAX_FILE_BYTES {
@@ -356,10 +377,10 @@ pub fn write(root: &Path, path: &str, text: &str, bom: bool, expected_version: &
     }
 
     let directory = full.parent().ok_or_else(|| FsError::Io(format!("{label} has no folder")))?;
-    let name = full.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    // Unique by the time and a counter; `create_new` below refuses a name that is somehow already taken.
+    // Unique by the time and a counter; `create_new` below refuses a name that is somehow already taken. The name is
+    // short and does not contain the file's own, so a file with a long name can be saved too.
     let stamp = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let temp = directory.join(format!(".{name}.dcmd-{stamp}-{}.tmp", TEMP_COUNTER.fetch_add(1, Ordering::SeqCst)));
+    let temp = directory.join(format!(".dcmd-{stamp}-{}.tmp", TEMP_COUNTER.fetch_add(1, Ordering::SeqCst)));
 
     let outcome = (|| -> Result<(), FsError> {
         let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(|e| io_error(&label, e))?;
@@ -370,6 +391,7 @@ pub fn write(root: &Path, path: &str, text: &str, bom: bool, expected_version: &
         out.sync_all().map_err(|e| io_error(&label, e))?;
         drop(out);
         fs::set_permissions(&temp, meta.permissions()).map_err(|e| io_error(&label, e))?;
+        before_replace();
         // Look again just before replacing: this narrows, and does not close, the gap in which another write can be lost.
         let now = fs::metadata(&full).map_err(|e| io_error(&label, e))?;
         if version_of(&now) != expected_version {

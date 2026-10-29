@@ -19,6 +19,8 @@ export class FakeFsClient implements FsClient {
   private dirs = new Set<string>([""]);
   private failures = new Map<string, FsError>();
   private gates = new Map<string, Promise<void>>();
+  /** Calls whose gate lets only the first caller wait; later callers go straight through. */
+  private once = new Set<string>();
   /** Folders this fake skips unless asked for everything, as the real listing does. */
   private static SKIPPED = new Set([".git", "node_modules", "target"]);
   /** The cut the real listing makes; tests may lower it. */
@@ -73,8 +75,15 @@ export class FakeFsClient implements FsClient {
     };
   }
 
+  /** Like `hold`, but only the next call waits: calls made after it are answered at once. */
+  holdNext(call: string): () => void {
+    this.once.add(call);
+    return this.hold(call);
+  }
+
   private async enter(call: string): Promise<void> {
     const gate = this.gates.get(call);
+    if (gate && this.once.delete(call)) this.gates.delete(call);
     if (gate) await gate;
     const failure = this.failures.get(call);
     if (failure) {
@@ -128,11 +137,14 @@ export class FakeFsClient implements FsClient {
 
   async read(root: string, path: string): Promise<FsFile> {
     this.readCalls.push({ root, path });
+    // The file is read when the call is made and the answer is held back after that, as a slow disk does: a change
+    // made while the answer is waiting is not in it.
+    const file = this.files.get(path);
+    const answer = file && !this.dirs.has(path) ? { text: file.text, bom: file.bom, size: file.text.length + (file.bom ? 3 : 0), version: this.version(file) } : null;
     await this.enter(`read:${path}`);
     if (this.dirs.has(path)) throw new FsError("isADirectory", `"${path}" is a directory`);
-    const file = this.files.get(path);
-    if (!file) throw new FsError("notFound", `"${path}" was not found`);
-    return { text: file.text, bom: file.bom, size: file.text.length + (file.bom ? 3 : 0), version: this.version(file) };
+    if (!answer) throw new FsError("notFound", `"${path}" was not found`);
+    return answer;
   }
 
   async write(root: string, path: string, text: string, bom: boolean, expectedVersion: string): Promise<FsWritten> {
