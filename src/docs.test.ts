@@ -26,7 +26,8 @@ describe("ADR 0013", () => {
     const decision = section("Decision");
     expect(terminal.filter((name) => !adrRaw.includes(`\`${name}\``))).toEqual([]);
     // The introduction also lists them, which is why this reads the Decision alone.
-    expect(git.filter((name) => !decision.includes(`\`${name}`))).toEqual([]);
+    // A command is described where it is written with its parameters, `name(`; `git_watch.rs` and the like do not count.
+    expect(git.filter((name) => !decision.includes(`\`${name}(`))).toEqual([]);
   });
 
   it("says what the git commands let the webview read, and what they never run", () => {
