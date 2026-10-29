@@ -40,6 +40,12 @@ describe("ADR 0013", () => {
     expect(decision).toMatch(/only git is started/i);
   });
 
+  it("says reading a repository runs no hook, as the code does", () => {
+    expect(adrRaw).toMatch(/hooks switched off/);
+    expect(adrRaw).toMatch(/post-index-change/);
+    expect(gitRaw).toContain('"core.hooksPath=/dev/null"');
+  });
+
   it("does not claim more than the code does", () => {
     // A response names the filters it did not run only when one governs a file it lists (see filter_notice).
     expect(adrRaw).not.toMatch(/every response carries a notice/i);
@@ -79,6 +85,12 @@ describe("ADR 0014", () => {
     expect(decision).toMatch(/named pipe/);
     expect(decision).toMatch(/`conflict`/);
     expect(fsRaw).toMatch(/it is not a regular file/);
+  });
+
+  it("says how a save tells a changed file from an unchanged one, as the code does", () => {
+    expect(decision).toMatch(/hash of its bytes/);
+    expect(fsRaw).toMatch(/fn content_hash/);
+    expect(fsRaw).toMatch(/fn version_on_disk/);
   });
 
   it("is listed in the index of decisions", () => {

@@ -32,8 +32,11 @@ pub const READ_CHUNK_BYTES: usize = 16 * 1024;
 pub const HIGH_WATER_BYTES: usize = 1024 * 1024;
 const MAX_ROWS: u16 = 1000;
 const MAX_COLS: u16 = 1000;
-/// How long a session that has ended waits for the rest of its output to be read before it gives up.
-const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long a session that has ended waits, with no output moving in either direction, before it gives up on the
+/// rest of its output being read. A receiver that keeps acknowledging is waited for as long as it takes. A receiver
+/// that has gone for good is not what this is for (a page that reloads or a window that closes ends its sessions);
+/// it is for one that is alive but stuck, and a webview busy rendering a megabyte can be silent for a couple of seconds.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a killed session may take to end before it is released anyway.
 const KILL_GRACE: Duration = Duration::from_secs(3);
 
@@ -164,11 +167,13 @@ struct Flow {
 struct FlowState {
     unacked: usize,
     closed: bool,
+    /// Bytes sent plus bytes acknowledged, ever: it only goes up, so a change means the output is still moving.
+    moved: u64,
 }
 
 impl Flow {
     fn new() -> Self {
-        Self { state: Mutex::new(FlowState { unacked: 0, closed: false }), changed: Condvar::new() }
+        Self { state: Mutex::new(FlowState { unacked: 0, closed: false, moved: 0 }), changed: Condvar::new() }
     }
 
     /// Blocks while too much is unacknowledged. Returns false if the session was closed meanwhile.
@@ -183,12 +188,21 @@ impl Flow {
     fn sent(&self, bytes: usize) {
         let mut state = self.state.lock().unwrap();
         state.unacked = state.unacked.saturating_add(bytes);
+        state.moved = state.moved.saturating_add(bytes as u64);
     }
 
     fn ack(&self, bytes: usize) {
         let mut state = self.state.lock().unwrap();
+        let before = state.unacked;
         state.unacked = state.unacked.saturating_sub(bytes);
+        state.moved = state.moved.saturating_add((before - state.unacked) as u64);
         self.changed.notify_all();
+    }
+
+    /// How much output has moved, in either direction, since the start. Compared with an earlier reading, it says
+    /// whether anything has happened in between.
+    fn moved(&self) -> u64 {
+        self.state.lock().unwrap().moved
     }
 
     fn close(&self) {
@@ -341,13 +355,29 @@ impl PtyManager {
                         job.disarm();
                     }
                 }
-                // Out of the registry first, so a caller that sees the exit also sees the slot free.
-                registry.lock().unwrap().remove(&id);
                 session.close_terminal();
-                // Give the reader the chance to deliver what the program wrote last, then end it either way.
-                if drained_rx.recv_timeout(DRAIN_TIMEOUT).is_err() {
-                    session.flow.close();
+                // Give the reader the chance to deliver what the program wrote last. The session stays in the
+                // registry meanwhile, because a receiver that is behind catches up by acknowledging, and an
+                // acknowledgement to a session that is gone would leave the reader paused until the tail was
+                // dropped. The wait is for a stall, not for a total time: it ends when nothing has moved for
+                // DRAIN_TIMEOUT, so a receiver that is slow but alive gets all of its output.
+                let mut seen = session.flow.moved();
+                loop {
+                    match drained_rx.recv_timeout(DRAIN_TIMEOUT) {
+                        Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            let now = session.flow.moved();
+                            if now == seen {
+                                session.flow.close();
+                                break;
+                            }
+                            seen = now;
+                        }
+                    }
                 }
+                // Out of the registry before the exit is reported, so a caller that sees the exit also sees the
+                // slot free.
+                registry.lock().unwrap().remove(&id);
                 session.emit_exit(code);
             })
             .map_err(|e| PtyError::Spawn(e.to_string()))?;
