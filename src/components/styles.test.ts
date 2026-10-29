@@ -10,7 +10,8 @@ const editorCss = read("./Editor/Editor.css");
 // layout and applies no cascade, so these read the rules themselves. A rule's text can pass while a later rule undoes
 // it, so each promise is held two ways: the declaration is exact, and every rule that sets that property is listed, so
 // a new rule that sets it (to cancel it on hover, say) is a failure until it is looked at. The real window is where
-// the result is seen.
+// the result is seen. What this cannot see: a later rule that removes the effect through a different property
+// (`scrollbar-width: none`, `flex-shrink: 1`, `all: initial`) or a different selector for the same element.
 
 interface Block {
   selectors: string[];
@@ -58,12 +59,13 @@ describe("the files panel's stylesheets", () => {
   it("draw the tab strip's scrollbar only while the strip is hovered or has focus inside it, and no other rule changes that", () => {
     // at rest the thumb is transparent: nothing is drawn beside the tabs; hovered or focused it is the panel's border colour
     const tabStrip = setting(editorCss, "scrollbar-color").filter(([selectors]) => selectors.some((s) => s.startsWith(".ed-tabs")));
-    expect(tabStrip).toEqual([
+    // exactly these two, in either order
+    const byFirstSelector = (a: [string[], string], b: [string[], string]) => a[0][0].localeCompare(b[0][0]);
+    const expected: Array<[string[], string]> = [
       [[".ed-tabs"], "transparent transparent"],
       [[".ed-tabs:hover", ".ed-tabs:focus-within"], "#2b3034 transparent"]
-    ]);
-    // the order is the cascade: the at-rest rule comes first and the hover rule after it, so the hover rule wins
-    const order = blocks(editorCss).map((block) => block.selectors.join(","));
-    expect(order.indexOf(".ed-tabs")).toBeLessThan(order.indexOf(".ed-tabs:hover,.ed-tabs:focus-within"));
+    ];
+    expect([...tabStrip].sort(byFirstSelector)).toEqual(expected.sort(byFirstSelector));
+    // (The order of the two rules does not matter: `:hover` and `:focus-within` outrank the plain class by specificity.)
   });
 });
