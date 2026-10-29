@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import adrRaw from "../docs/adr/0013-terminal-gives-the-webview-a-shell.md?raw";
+import ptyCommandsRaw from "../src-tauri/src/pty/commands.rs?raw";
+import gitRaw from "../src-tauri/src/commands/git.rs?raw";
+import gitWatchRaw from "../src-tauri/src/commands/git_watch.rs?raw";
+
+// ADR 0013 is the one place that says what a script in the webview can reach through the app's own commands, so it
+// has to name every command that gives it something. config.test.ts holds the list of commands to what the sources
+// declare; this holds the ADR to the same sources.
+const commandNames = (source: string) => [...source.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)/g)].map((m) => m[1]);
+
+// The ADR's own sections, by heading, so a name has to be in the section that is meant to describe it.
+const section = (heading: string) => {
+  const start = adrRaw.indexOf(`## ${heading}`);
+  expect(start, `no "## ${heading}" section`).toBeGreaterThanOrEqual(0);
+  const next = adrRaw.indexOf("\n## ", start + 1);
+  return adrRaw.slice(start, next < 0 ? undefined : next);
+};
+
+describe("ADR 0013", () => {
+  it("names every terminal command somewhere, and describes every git command in its Decision", () => {
+    const terminal = commandNames(ptyCommandsRaw);
+    const git = [...commandNames(gitRaw), ...commandNames(gitWatchRaw)];
+    expect(terminal.length).toBe(5);
+    expect(git.length).toBe(4);
+    const decision = section("Decision");
+    expect(terminal.filter((name) => !adrRaw.includes(`\`${name}\``))).toEqual([]);
+    // The introduction also lists them, which is why this reads the Decision alone.
+    // A command is described where it is written with its parameters, `name(`; `git_watch.rs` and the like do not count.
+    expect(git.filter((name) => !decision.includes(`\`${name}(`))).toEqual([]);
+  });
+
+  it("says what the git commands let the webview read, and what they never run", () => {
+    const decision = section("Decision");
+    expect(decision).toMatch(/file contents?/i);
+    expect(decision).toMatch(/filter\.<name>\.clean/);
+    expect(decision).toMatch(/only git is started/i);
+  });
+
+  it("does not claim more than the code does", () => {
+    // A response names the filters it did not run only when one governs a file it lists (see filter_notice).
+    expect(adrRaw).not.toMatch(/every response carries a notice/i);
+    // An untracked file is served only if git lists it as untracked and not ignored (see the Untracked arm of diff).
+    expect(gitRaw).toMatch(/ls-files[\s\S]{0,200}--others[\s\S]{0,200}--exclude-standard/);
+    expect(adrRaw).toMatch(/--others --exclude-standard/);
+  });
+});
