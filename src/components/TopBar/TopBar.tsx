@@ -1,0 +1,32 @@
+import { Files, Plug } from "lucide-react";
+import "./TopBar.css";
+
+export type PanelId = "files" | "connectors";
+
+export interface TopBarProps {
+  /** The panel that is open on the right, if any. */
+  panel: PanelId | null;
+  /** The owner pressed the button of this panel. Whether that opens or closes it is the caller's to say. */
+  onToggle: (panel: PanelId) => void;
+}
+
+/** Where the owner is, and the two panels that open beside it. */
+export function TopBar({ panel, onToggle }: TopBarProps) {
+  return (
+    <header className="top-bar">
+      <nav aria-label="Breadcrumb">
+        <span aria-current="page">Main</span>
+      </nav>
+      <div className="tb-buttons">
+        <button type="button" aria-pressed={panel === "files"} onClick={() => onToggle("files")}>
+          <Files size={15} aria-hidden="true" />
+          Files
+        </button>
+        <button type="button" aria-pressed={panel === "connectors"} onClick={() => onToggle("connectors")}>
+          <Plug size={15} aria-hidden="true" />
+          Connectors
+        </button>
+      </div>
+    </header>
+  );
+}

@@ -13,6 +13,13 @@ describe("README", () => {
     expect(readme).toMatch(/studio\.db/);
   });
 
+  it("does not list as unbuilt the panels the shell now opens, and says what is still missing", () => {
+    const unbuilt = readme.match(/Not yet built:([^.]*)\./)?.[1] ?? "";
+    for (const built of ["terminal", "editor", "git"]) expect(unbuilt.toLowerCase()).not.toContain(built);
+    for (const missing of ["agent sessions", "threads", "approvals", "credential handling"]) expect(unbuilt).toContain(missing);
+    for (const built of ["file tree", "terminal", "Connectors"]) expect(readme).toContain(built);
+  });
+
   it("points at the ADRs", () => {
     expect(readme).toContain("docs/adr");
   });

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeFsClient } from "../../fs/fakeFs";
 import { FsError } from "../../fs/fsClient";
 import { FilesPanel } from "./FilesPanel";
@@ -89,6 +89,24 @@ describe("FilesPanel", () => {
     expect(client.listCalls.at(-1)?.root).toBe("C:/two");
     expect(screen.queryAllByRole("tab")).toHaveLength(0);
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("reports the folder that is open, and not one it is still asking about", async () => {
+    const onRootChange = vi.fn();
+    render(<FilesPanel client={files()} initialRoot="C:/one" onRootChange={onRootChange} />);
+    await settle();
+    expect(onRootChange).toHaveBeenLastCalledWith("C:/one");
+    fireEvent.click(treeItem("README.md"));
+    await settle();
+    typeInEditor("x");
+    openFolder("C:/two");
+    expect(onRootChange).toHaveBeenLastCalledWith("C:/one");
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: /keep editing/i }));
+    expect(onRootChange).toHaveBeenLastCalledWith("C:/one");
+    openFolder("C:/two");
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: /discard changes/i }));
+    await settle();
+    expect(onRootChange).toHaveBeenLastCalledWith("C:/two");
   });
 
   it("asks before changing folder while a file has unsaved changes, and keeps everything if told to keep editing", async () => {

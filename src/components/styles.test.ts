@@ -5,6 +5,9 @@ import { describe, expect, it } from "vitest";
 const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8");
 const treeCss = read("./FileTree/FileTree.css");
 const editorCss = read("./Editor/Editor.css");
+// The shell's own stylesheet has media queries for narrow windows; only what comes before the first is read here.
+const shellFull = read("../styles.css");
+const shellCss = shellFull.slice(0, shellFull.indexOf("@media"));
 
 // What the files panel's stylesheets promise that a screenshot showed was missing (work order 2f71a929). jsdom does no
 // layout and applies no cascade, so these read the rules themselves. A rule's text can pass while a later rule undoes
@@ -39,6 +42,30 @@ function setting(css: string, property: string): Array<[string[], string]> {
     return v === null ? [] : [[block.selectors, v] as [string[], string]];
   });
 }
+
+describe("the shell's stylesheet, for a window of normal width", () => {
+  // jsdom does no layout, so these read the rules. Seen in the real window (work order 1edabe29): with only a minimum
+  // height the page grew to 5203px under a body that cannot scroll, so the sidebar sat below the window and a panel
+  // was as tall as the page. What this cannot see is a later rule, or a rule for a narrower window, undoing these.
+  it("makes the shell exactly as tall as the window, not at least as tall", () => {
+    const on = (property: string) => setting(shellCss, property).filter(([selectors]) => selectors.includes(".app-shell"));
+    expect(on("height")).toEqual([[[".app-shell"], "100vh"]]);
+    expect(on("min-height")).toEqual([]);
+  });
+
+  it("draws the scrollbars of the three scrolling columns in the panel's border colour, thin, not the bright default", () => {
+    // the columns scroll now that the shell is the window's height; one rule sets it for all three
+    expect(setting(shellCss, "scrollbar-color")).toEqual([[[".left-rail .rooms", ".command-surface", ".right-rail"], "#2b3034 transparent"]]);
+    expect(setting(shellCss, "scrollbar-width")).toEqual([[[".left-rail .rooms", ".command-surface", ".right-rail"], "thin"]]);
+  });
+
+  it("lets the room list take what the sidebar and modes leave, and scroll inside it, so the sidebar is always in view", () => {
+    const rooms = (property: string) => setting(shellCss, property).filter(([selectors]) => selectors.includes(".left-rail .rooms"));
+    expect(rooms("flex")).toEqual([[[".left-rail .rooms"], "1 1 0"]]);
+    expect(rooms("overflow-y")).toEqual([[[".left-rail .rooms"], "auto"]]);
+    expect(setting(shellCss, "overflow").filter(([selectors]) => selectors.includes(".left-rail"))).toEqual([[[".left-rail"], "hidden"]]);
+  });
+});
 
 describe("the files panel's stylesheets", () => {
   it("have no at-rules that could move a rule out of effect, which this reading could not see", () => {

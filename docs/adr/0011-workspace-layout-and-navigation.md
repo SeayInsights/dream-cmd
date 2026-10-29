@@ -27,5 +27,16 @@ The owner reviewed layout mockups over several rounds. The first three options d
 - Threads and messages need the event log (ADR 0006) and a thread store. No work in this ADR can ship before those exist.
 - Policy and Context need Dream Studio tables, and the interface now writes (ADR 0012).
 
+## Built so far (work order 1edabe29)
+The shell opens the two right-hand panels from the top bar and puts the three workspace tools in one of them.
+- **Top bar:** the breadcrumb (always Main today) and the Files and Connectors buttons. Search is not built: it searches thread titles and messages, and there are none yet.
+- **Sidebar:** Main, a Threads section and a Members section. Threads and Members list nothing and say what they wait for (the conversation store and the session supervisor, ADR 0005), because the interface does not make presence up.
+- **Files panel:** Files, Changes and Terminal tabs sharing one folder. Files stays mounted (its open files hold unsaved text), Changes is dropped while hidden (it holds a git watcher), Terminal starts when first shown and is kept; it starts in the folder open at that moment and does not follow a later change, because a changed folder would end the shell session.
+- **Connectors panel:** the adapters Dream Studio reports, each in its reported state; a failed read says so and is not shown as an empty list.
+- **The folder belongs to the window, not to a project.** Dream Studio's project read carries no folder, and a panel keyed to the selected project would lose unsaved text when another project was clicked. The last folder is remembered for the next launch.
+- **Closing a panel keeps it.** The workspace is built the first time it is opened and then only hidden, so closing it neither ends the shell nor drops unsaved text.
+- **The old dashboard is still the centre.** Main's chat does not exist yet, so the centre shows the project screen it showed before; the right-hand rail it had returns whenever no panel is open.
+- **Not built:** the agent panel, Up/Previous/Next navigation, the tree's filter and unread ordering, resizing the panel, and Search.
+
 ## Evidence
 The layout comes from the owner's choices across the mockup rounds. The project rail, the breadcrumb and the toggling of the Files and Connectors panels are taken from the approved "A2 refined" mockup; the spec describes only the toggling of the agent panel. The mockups use sample content and are a design reference, not a tested prototype. Nothing here has been usability-tested. Slack and Discord behavior is taken from the secondary sources cited in ADR 0010.

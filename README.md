@@ -30,8 +30,11 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust tests
 
 ## Scope today
 
-Read-only operator shell. Not yet built: terminal, editor, git panel, agent sessions, approvals, credential
-handling. They are planned in the milestone "Workspace Core" and the ADRs.
+An operator dashboard over Dream Studio (read-only), with a workspace beside it: the Files button opens a folder's
+file tree and editor, its changed files with their diffs, and a terminal; the Connectors button lists the adapters Dream
+Studio reports. The sidebar's threads and members are empty until the conversation store and the session supervisor
+exist. Not yet built: agent sessions, threads, approvals, credential handling. They are planned in the ADRs and the
+milestone "Workspace Core".
 
 ## Decisions
 

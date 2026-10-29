@@ -1,0 +1,34 @@
+/* Tokens from the approved workspace UI spec (docstore specs/workspace-ui/spec.md, section 10). */
+.connectors-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+  background: #141618;
+  color: #eef3ee;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 13px;
+}
+
+.connectors-panel h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #a8b4ad;
+}
+
+.cp-error {
+  margin: 0;
+  padding: 8px 12px;
+  background: #612d35;
+  color: #ffc0ca;
+  border-radius: 4px;
+}
+
+.cp-note {
+  margin: 0;
+  color: #8d9a93;
+}

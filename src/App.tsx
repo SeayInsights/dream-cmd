@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Activity,
   Archive,
@@ -30,6 +30,10 @@ import { bootstrap } from "./api/bootstrap";
 import { latestOpenWork } from "./api/nextAction";
 import { roomQueue } from "./api/roomQueue";
 import { AdapterList } from "./components/AdapterList";
+import { ConnectorsPanel } from "./components/ConnectorsPanel";
+import { Sidebar } from "./components/Sidebar";
+import { TopBar, type PanelId } from "./components/TopBar";
+import { WorkspacePanel, type WorkspacePanelProps } from "./components/WorkspacePanel";
 
 const client = createDreamCommandClient();
 
@@ -62,7 +66,7 @@ export function ProjectSelector({
         </div>
       </div>
 
-      <div className="rail-section">
+      <div className="rail-section rooms">
         <div className="section-label">Dream Rooms</div>
         <div className="room-list">
           {projects.map((project) => (
@@ -83,6 +87,10 @@ export function ProjectSelector({
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="rail-section">
+        <Sidebar />
       </div>
 
       <div className="rail-section compact">
@@ -336,10 +344,41 @@ function CommandBar({ data }: { data: DreamCommandDashboardData }) {
   );
 }
 
-export function App() {
+// The folder the workspace opened last, kept so the next launch opens it again. It belongs to the window, not to a
+// project: Dream Studio's project read carries no folder, and a panel keyed to the project would lose unsaved text
+// when the owner clicked another room.
+const ROOT_KEY = "dream-command.workspace-root";
+
+function readRoot(): string {
+  try {
+    return window.localStorage.getItem(ROOT_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeRoot(root: string): void {
+  try {
+    window.localStorage.setItem(ROOT_KEY, root);
+  } catch {
+    // the folder is then remembered only until the window closes
+  }
+}
+
+export interface AppProps {
+  /** Where the workspace's files, git and shell come from. Each defaults to the Rust commands; tests pass stand-ins. */
+  workspace?: Pick<WorkspacePanelProps, "fs" | "git" | "pty">;
+}
+
+export function App({ workspace }: AppProps = {}) {
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [panel, setPanel] = useState<PanelId | null>(null);
+  // The workspace is built the first time it is opened and kept after, shown or not: closing the panel must not end
+  // the shell session or drop a file's unsaved text. Until then it costs nothing: no folder is read, nothing runs.
+  const [workspaceBuilt, setWorkspaceBuilt] = useState(false);
+  const [initialRoot] = useState(readRoot);
 
   useEffect(() => {
     let active = true;
@@ -377,17 +416,50 @@ export function App() {
     );
   }
 
-  return <AppView data={data} selectedId={selectedId} onSelect={setSelectedId} />;
+  const toggle = (next: PanelId) => {
+    if (next === "files") setWorkspaceBuilt(true);
+    setPanel((current) => (current === next ? null : next));
+  };
+  const adaptersError = data.errors.find((routeError) => routeError.route === "adapters")?.message ?? null;
+
+  return (
+    <AppView
+      data={data}
+      selectedId={selectedId}
+      onSelect={setSelectedId}
+      topBar={<TopBar panel={panel} onToggle={toggle} />}
+      panel={
+        workspaceBuilt || panel === "connectors" ? (
+          <>
+            <div className="workspace-slot" hidden={panel !== "files"}>
+              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} onRootChange={writeRoot} /> : null}
+            </div>
+            {panel === "connectors" ? <ConnectorsPanel adapters={data.adapters} error={adaptersError} /> : null}
+          </>
+        ) : undefined
+      }
+      panelOpen={panel !== null}
+    />
+  );
 }
 
 export function AppView({
   data,
   selectedId,
-  onSelect
+  onSelect,
+  topBar,
+  panel,
+  panelOpen = panel !== undefined
 }: {
   data: DreamCommandDashboardData;
   selectedId: string;
   onSelect: (id: string) => void;
+  /** A bar across the top of the screen. Without one there is none. */
+  topBar?: ReactNode;
+  /** What fills the right side while it is open, in place of the operational rail. Keep it the same element to keep its state. */
+  panel?: ReactNode;
+  /** Whether the panel is shown. A panel that is not shown is kept, hidden. */
+  panelOpen?: boolean;
 }) {
   const selectedProject =
     data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
@@ -406,10 +478,16 @@ export function AppView({
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${topBar ? " has-top-bar" : ""}${panel !== undefined && panelOpen ? " has-panel" : ""}`}>
+      {topBar}
       <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
       <CommandSurface data={data} selectedProject={selectedProject} />
-      <RightRail data={data} selectedProject={selectedProject} />
+      {panel !== undefined ? (
+        <aside className="panel-slot" aria-label="Panel" hidden={!panelOpen}>
+          {panel}
+        </aside>
+      ) : null}
+      {panel !== undefined && panelOpen ? null : <RightRail data={data} selectedProject={selectedProject} />}
       <CommandBar data={data} />
     </div>
   );
