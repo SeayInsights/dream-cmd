@@ -91,7 +91,8 @@ describe("the shell's stylesheet, for medium and narrow windows", () => {
   // changed. It does not see a later rule, a different selector, or the same selector with its classes in another
   // order undoing them, and it does not see rules it does not name. Reverting most of these breaks the layout in the
   // browser, but not all: a few repeat another rule's value and are pinned only so that removing them is noticed
-  // (the narrow no-project rows repeat the base rule's; the narrow no-project height; the flex: none on the bars).
+  // (the narrow no-project rows repeat the base rule's; the narrow no-project height; the flex: none on the bars; the
+  // 821 to 1180px no-project rows with a panel open, which repeat the rows the 1180px block already gives).
   const medium = mediaBody(shellFull, "@media (max-width: 1180px)");
   const middle = mediaBody(shellFull, "@media (min-width: 821px) and (max-width: 1180px)");
   const narrow = mediaBody(shellFull, "@media (max-width: 820px)");
