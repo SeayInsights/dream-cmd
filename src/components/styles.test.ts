@@ -86,10 +86,14 @@ describe("the shell's stylesheet, for a window of normal width", () => {
 
 describe("the shell's stylesheet, for medium and narrow windows", () => {
   // The rules that keep the no-project screen and the open panel usable below 1181px. They were found wrong by review
-  // and measured in a browser (shell/layout-sweep-2.txt); a test here cannot lay anything out, so it holds the rules
-  // themselves, and a later rule or a different selector can still undo them. Every one of these, reverted, broke the
-  // layout in the browser.
+  // and measured in a browser (shell/layout-sweep-2.txt, run by hand, not by this suite). A test here cannot lay
+  // anything out: it holds each declaration as written, under its exact selector, and fails when that one is removed or
+  // changed. It does not see a later rule, a different selector, or the same selector with its classes in another
+  // order undoing them, and it does not see rules it does not name. Reverting most of these breaks the layout in the
+  // browser, but not all: a few repeat another rule's value and are pinned only so that removing them is noticed
+  // (the narrow no-project rows repeat the base rule's; the narrow no-project height; the flex: none on the bars).
   const medium = mediaBody(shellFull, "@media (max-width: 1180px)");
+  const middle = mediaBody(shellFull, "@media (min-width: 821px) and (max-width: 1180px)");
   const narrow = mediaBody(shellFull, "@media (max-width: 820px)");
   const only = (css: string, property: string, selector: string) =>
     setting(css, property).filter(([selectors]) => selectors.includes(selector)).map(([, value]) => value);
@@ -97,6 +101,15 @@ describe("the shell's stylesheet, for medium and narrow windows", () => {
   it("keeps the no-project shell to two rows in a window of up to 1180px, so the top bar is not stretched", () => {
     expect(only(medium, "grid-template-rows", ".app-shell.no-project.has-top-bar")).toEqual(["auto minmax(0, 1fr)"]);
     expect(only(medium, "height", ".app-shell.no-project.has-top-bar")).toEqual(["100vh"]);
+  });
+
+  it("takes the rail and the centre out of the way when a panel is open: between 821 and 1180px the centre, below 821px the rail too", () => {
+    expect(only(middle, "display", ".app-shell.has-panel .command-surface")).toEqual(["none"]);
+    expect(only(middle, "display", ".app-shell.has-panel .empty-centre")).toEqual(["none"]);
+    expect(only(middle, "grid-template-rows", ".app-shell.no-project.has-top-bar.has-panel")).toEqual(["auto minmax(0, 1fr)"]);
+    for (const hidden of [".app-shell.has-panel .left-rail", ".app-shell.has-panel .command-surface", ".app-shell.has-panel .empty-centre"]) {
+      expect(only(narrow, "display", hidden)).toEqual(["none"]);
+    }
   });
 
   it("keeps the no-project shell a two-row grid as tall as the window below 821px, where the shell is otherwise a block", () => {
