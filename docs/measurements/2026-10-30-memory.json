@@ -1,0 +1,470 @@
+{
+  "measuredOn": "2026-10-30",
+  "workOrder": "c419f691-54e2-4837-b11b-45381f40939d",
+  "budgetMiB": 600,
+  "metric": "private working set, summed over dream-command.exe and every process below it (Win32_PerfFormattedData_PerfProc_Process.WorkingSetPrivate); MiB is 1,048,576 bytes",
+  "app": {
+    "build": "release profile (Cargo default, no custom profile), `npx tauri build --no-bundle`",
+    "executableBytes": 11481088,
+    "viteBundleJsBytes": 1287340,
+    "codeMeasured": "main at 6d98cd4 (the app's code is unchanged by the measurement tooling, which no app file imports)"
+  },
+  "machine": {
+    "os": "Windows 11 Home 10.0.26300",
+    "ramMiB": 32373,
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core",
+    "cpuLoadPercentAtStart": 41,
+    "webview2Runtime": "156.0.4314.50"
+  },
+  "method": {
+    "driver": "scripts/measure-workspace-memory.mjs",
+    "project": "this repository (the dream-cmd checkout)",
+    "filesOpened": [
+      "package.json",
+      "README.md",
+      "src/App.tsx"
+    ],
+    "settleSecondsBeforeEachState": 15,
+    "samplesPerState": 5,
+    "secondsBetweenSamples": 5,
+    "agentsRunning": 0
+  },
+  "runs": [
+    {
+      "run": 1,
+      "states": [
+        {
+          "state": "launched",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            117780480,
+            117800960,
+            117788672,
+            116998144,
+            116883456
+          ],
+          "workingSetBytesLastSample": 433811456,
+          "privateBytesLastSample": 263012352,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4542464
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 33427456
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 2195456
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 31232000
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 10252288
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 35233792
+            }
+          },
+          "incomplete": [],
+          "strays": 0
+        },
+        {
+          "state": "project-open",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            129073152,
+            120496128,
+            120070144,
+            119820288,
+            119750656
+          ],
+          "workingSetBytesLastSample": 439681024,
+          "privateBytesLastSample": 211107840,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4243456
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 31301632
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1929216
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 29483008
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9908224
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 42885120
+            }
+          },
+          "incomplete": [],
+          "strays": 0
+        },
+        {
+          "state": "changes",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            122236928,
+            122236928,
+            122236928,
+            122236928,
+            122163200
+          ],
+          "workingSetBytesLastSample": 442376192,
+          "privateBytesLastSample": 273235968,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4538368
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 31227904
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1929216
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 30908416
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9863168
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 43696128
+            }
+          },
+          "incomplete": [],
+          "strays": 0
+        },
+        {
+          "state": "terminal",
+          "processes": 9,
+          "privateWorkingSetBytes": [
+            153772032,
+            150777856,
+            151121920,
+            150503424,
+            150401024
+          ],
+          "workingSetBytesLastSample": 555847680,
+          "privateBytesLastSample": 246353920,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4857856
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 31141888
+            },
+            "child": {
+              "count": 2,
+              "privateWorkingSet": 25214976
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1867776
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 30113792
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9826304
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 47378432
+            }
+          },
+          "incomplete": [],
+          "strays": 0
+        },
+        {
+          "state": "panel-closed",
+          "processes": 9,
+          "privateWorkingSetBytes": [
+            152780800,
+            152690688,
+            152662016,
+            152662016,
+            152657920
+          ],
+          "workingSetBytesLastSample": 558202880,
+          "privateBytesLastSample": 300462080,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4857856
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 31121408
+            },
+            "child": {
+              "count": 2,
+              "privateWorkingSet": 25161728
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1867776
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 32354304
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9846784
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 47448064
+            }
+          },
+          "incomplete": [],
+          "strays": 0
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "states": [
+        {
+          "state": "launched",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            113520640,
+            113520640,
+            113082368,
+            111812608,
+            111824896
+          ],
+          "workingSetBytesLastSample": 416325632,
+          "privateBytesLastSample": 259780608,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4521984
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 32890880
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 2191360
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 29642752
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9965568
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 32612352
+            }
+          },
+          "incomplete": [],
+          "strays": 0
+        },
+        {
+          "state": "project-open",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            123932672,
+            117133312,
+            117207040,
+            117084160,
+            119627776
+          ],
+          "workingSetBytesLastSample": 431603712,
+          "privateBytesLastSample": 277327872,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4284416
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 31313920
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1933312
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 32247808
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9736192
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 40112128
+            }
+          },
+          "incomplete": [],
+          "strays": 0
+        },
+        {
+          "state": "changes",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            119144448,
+            119144448,
+            119144448,
+            119144448,
+            119037952
+          ],
+          "workingSetBytesLastSample": 431415296,
+          "privateBytesLastSample": 226783232,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4575232
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 31055872
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1933312
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 30789632
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9711616
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 40972288
+            }
+          },
+          "incomplete": [],
+          "strays": 0
+        },
+        {
+          "state": "terminal",
+          "processes": 9,
+          "privateWorkingSetBytes": [
+            153882624,
+            150216704,
+            151052288,
+            147365888,
+            147415040
+          ],
+          "workingSetBytesLastSample": 544960512,
+          "privateBytesLastSample": 244584448,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4718592
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 30945280
+            },
+            "child": {
+              "count": 2,
+              "privateWorkingSet": 25231360
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1859584
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 30859264
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9666560
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 44134400
+            }
+          },
+          "incomplete": [],
+          "strays": 0
+        },
+        {
+          "state": "panel-closed",
+          "processes": 9,
+          "privateWorkingSetBytes": [
+            151494656,
+            151371776,
+            151384064,
+            150855680,
+            150790144
+          ],
+          "workingSetBytesLastSample": 548397056,
+          "privateBytesLastSample": 301088768,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4718592
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 30973952
+            },
+            "child": {
+              "count": 2,
+              "privateWorkingSet": 25161728
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1859584
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 33124352
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9695232
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 45256704
+            }
+          },
+          "incomplete": [],
+          "strays": 0
+        }
+      ]
+    }
+  ]
+}

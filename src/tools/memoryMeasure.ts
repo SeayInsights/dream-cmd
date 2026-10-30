@@ -1,0 +1,221 @@
+// Measures the memory of one running app and everything it started, for the ADR 0002 budget. These are the pure
+// parts: turning two Windows process listings into rows, choosing the app's tree, adding it up and writing the
+// report. Reading the listings is `collectProcesses.ts`; the command line is `scripts/measure-memory.mjs`.
+//
+// The figure is the PRIVATE WORKING SET: the pages a process holds that no other process shares (what Task
+// Manager shows as "Memory (active private working set)"). Adding it across processes does not count a shared
+// page twice. The working set and the private bytes are reported beside it, never added in its place.
+// Erasable TypeScript only (no enums, no parameter properties): Node runs this file directly.
+
+export interface ProcessInfo {
+  pid: number;
+  ppid: number;
+  name: string;
+  commandLine: string;
+  /** Bytes, or null when the counters could not be read for this process. Null is not zero. */
+  privateWorkingSet: number | null;
+  workingSet: number | null;
+  privateBytes: number | null;
+}
+
+export type Role =
+  | "app"
+  | "webview-browser"
+  | "webview-gpu"
+  | "webview-renderer"
+  | "webview-utility"
+  | "webview-crashpad"
+  | "webview-other"
+  | "child";
+
+const MIB = 1024 * 1024;
+const mib = (bytes: number) => (bytes / MIB).toFixed(1);
+
+function numberOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * One row per process in the process table, with its counters. A process the counters have no row for keeps its row
+ * with no figures (it is still part of the tree). A counter row with no process, or no pid, is dropped.
+ */
+export function joinProcessData(perf: unknown[], procs: unknown[]): ProcessInfo[] {
+  const counters = new Map<number, Record<string, unknown>>();
+  for (const row of perf as Array<Record<string, unknown>>) {
+    const pid = numberOrNull(row.IDProcess);
+    if (pid !== null) counters.set(pid, row);
+  }
+  const rows: ProcessInfo[] = [];
+  for (const row of procs as Array<Record<string, unknown>>) {
+    const pid = numberOrNull(row.ProcessId);
+    if (pid === null) continue;
+    const c = counters.get(pid);
+    rows.push({
+      pid,
+      ppid: numberOrNull(row.ParentProcessId) ?? 0,
+      name: typeof row.Name === "string" ? row.Name : "",
+      commandLine: typeof row.CommandLine === "string" ? row.CommandLine : "",
+      privateWorkingSet: c ? numberOrNull(c.WorkingSetPrivate) : null,
+      workingSet: c ? numberOrNull(c.WorkingSet) : null,
+      privateBytes: c ? numberOrNull(c.PrivateBytes) : null
+    });
+  }
+  return rows;
+}
+
+export interface RootQuery {
+  pid?: number;
+  exeName?: string;
+}
+
+/** The process to measure from. A name that two processes share is refused, not guessed: it would measure the wrong app. */
+export function resolveRoot(all: ProcessInfo[], query: RootQuery): ProcessInfo {
+  if (query.pid !== undefined) {
+    const found = all.find((p) => p.pid === query.pid);
+    if (!found) throw new Error(`no process with pid ${query.pid} is running`);
+    return found;
+  }
+  if (query.exeName !== undefined) {
+    const wanted = query.exeName.toLowerCase();
+    const matches = all.filter((p) => p.name.toLowerCase() === wanted);
+    if (matches.length === 0) throw new Error(`no process named ${query.exeName} is running`);
+    if (matches.length > 1) {
+      throw new Error(`${matches.length} processes are named ${query.exeName} (pids ${matches.map((p) => p.pid).join(", ")}): pass the pid of the one to measure`);
+    }
+    return matches[0];
+  }
+  throw new Error("give a pid or a program name to measure");
+}
+
+const hostFlag = (root: ProcessInfo) => `--webview-exe-name=${root.name}`.toLowerCase();
+
+/**
+ * The root and every process below it, by parent links, plus the strays: WebView2 processes that name the root's
+ * program as their host but are not below it. A stray is not counted; it is reported, because "all the app's
+ * processes" is a claim and an orphan would make it false without anyone seeing.
+ */
+export function selectTree(all: ProcessInfo[], rootPid: number): { members: ProcessInfo[]; strays: ProcessInfo[] } {
+  const root = all.find((p) => p.pid === rootPid);
+  if (!root) throw new Error(`no process with pid ${rootPid} is running`);
+  const children = new Map<number, ProcessInfo[]>();
+  for (const p of all) {
+    if (p.pid === p.ppid) continue;
+    const list = children.get(p.ppid) ?? [];
+    list.push(p);
+    children.set(p.ppid, list);
+  }
+  const members: ProcessInfo[] = [];
+  const seen = new Set<number>();
+  const queue = [root];
+  while (queue.length > 0) {
+    const next = queue.shift()!;
+    if (seen.has(next.pid)) continue;
+    seen.add(next.pid);
+    members.push(next);
+    for (const child of children.get(next.pid) ?? []) queue.push(child);
+  }
+  const flag = hostFlag(root);
+  const strays = all.filter((p) => !seen.has(p.pid) && p.name.toLowerCase() === "msedgewebview2.exe" && p.commandLine.toLowerCase().includes(flag));
+  return { members, strays };
+}
+
+export function roleOf(p: ProcessInfo, root: ProcessInfo): Role {
+  if (p.pid === root.pid) return "app";
+  if (p.name.toLowerCase() !== "msedgewebview2.exe") return "child";
+  const type = /--type=([\w-]+)/.exec(p.commandLine)?.[1];
+  if (type === undefined) return "webview-browser";
+  if (type === "gpu-process") return "webview-gpu";
+  if (type === "renderer") return "webview-renderer";
+  if (type === "utility") return "webview-utility";
+  if (type === "crashpad-handler") return "webview-crashpad";
+  return "webview-other";
+}
+
+export interface Summary {
+  count: number;
+  privateWorkingSet: number;
+  workingSet: number;
+  privateBytes: number;
+  byRole: Record<string, { count: number; privateWorkingSet: number }>;
+  /** Pids of members with no private working set figure. The totals then leave them out: they are a lower bound. */
+  incomplete: number[];
+}
+
+export function summarize(members: ProcessInfo[], rootPid: number): Summary {
+  const root = members.find((p) => p.pid === rootPid);
+  if (!root) throw new Error(`pid ${rootPid} is not among the members`);
+  const summary: Summary = { count: members.length, privateWorkingSet: 0, workingSet: 0, privateBytes: 0, byRole: {}, incomplete: [] };
+  for (const p of members) {
+    const role = roleOf(p, root);
+    const entry = (summary.byRole[role] ??= { count: 0, privateWorkingSet: 0 });
+    entry.count += 1;
+    if (p.privateWorkingSet === null) summary.incomplete.push(p.pid);
+    else {
+      summary.privateWorkingSet += p.privateWorkingSet;
+      entry.privateWorkingSet += p.privateWorkingSet;
+    }
+    summary.workingSet += p.workingSet ?? 0;
+    summary.privateBytes += p.privateBytes ?? 0;
+  }
+  return summary;
+}
+
+export interface SampleSummary {
+  samples: number;
+  min: number;
+  median: number;
+  max: number;
+}
+
+export function summarizeSamples(totals: number[]): SampleSummary {
+  if (totals.length === 0) throw new Error("no samples: that is not zero bytes");
+  const sorted = [...totals].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const median = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return { samples: sorted.length, min: sorted[0], median, max: sorted[sorted.length - 1] };
+}
+
+export function compareToBudget(bytes: number, budgetMiB: number) {
+  const totalMiB = bytes / MIB;
+  return { budgetMiB, totalMiB, within: totalMiB < budgetMiB, marginMiB: budgetMiB - totalMiB };
+}
+
+export interface ReportInput {
+  label: string;
+  rootPid: number;
+  summary: Summary;
+  samples: SampleSummary;
+  strays: ProcessInfo[];
+  budgetMiB: number;
+}
+
+export function formatReport(input: ReportInput): string {
+  const { label, rootPid, summary, samples, strays, budgetMiB } = input;
+  const verdict = compareToBudget(samples.median, budgetMiB);
+  const lines: string[] = [];
+  lines.push(`Memory: ${label}`);
+  lines.push(`Root pid ${rootPid}, ${summary.count} processes, ${samples.samples} sample${samples.samples === 1 ? "" : "s"}.`);
+  lines.push(`Private working set across the tree (median): ${mib(samples.median)} MiB (lowest ${mib(samples.min)}, highest ${mib(samples.max)}).`);
+  lines.push(
+    verdict.within
+      ? `That is under the ${budgetMiB} MiB target by ${verdict.marginMiB.toFixed(1)} MiB.`
+      : `That is OVER the ${budgetMiB} MiB target by ${(-verdict.marginMiB).toFixed(1)} MiB.`
+  );
+  lines.push(`(MiB is 1,048,576 bytes, the unit Task Manager calls MB. Beside it, for the last sample: working set ${mib(summary.workingSet)} MiB, private bytes ${mib(summary.privateBytes)} MiB; they are not summed into the figure above.)`);
+  lines.push("");
+  lines.push("role                 processes   private working set");
+  for (const [role, entry] of Object.entries(summary.byRole).sort((a, b) => b[1].privateWorkingSet - a[1].privateWorkingSet)) {
+    lines.push(`${role.padEnd(20)} ${String(entry.count).padStart(5)}   ${mib(entry.privateWorkingSet).padStart(12)} MiB`);
+  }
+  if (summary.incomplete.length > 0) {
+    lines.push("");
+    lines.push(`WARNING: no figure for pid ${summary.incomplete.join(", ")}: the total is a lower bound, not a total.`);
+  }
+  if (strays.length > 0) {
+    lines.push("");
+    lines.push(`WARNING: ${strays.length} stray WebView2 process${strays.length === 1 ? "" : "es"} name this app as their host but are not under pid ${rootPid} (pid ${strays.map((p) => p.pid).join(", ")}). They are not counted.`);
+  }
+  return lines.join("\n");
+}
