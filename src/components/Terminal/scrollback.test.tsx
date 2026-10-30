@@ -167,7 +167,20 @@ describe("Terminal resize", () => {
     expect(client.handles[0].resizes).toEqual([[33, 120]]);
   });
 
+  // jsdom lays nothing out, so every element is 0 by 0, and a terminal is not fitted to a host with no size
+  // (Terminal.test.tsx). These give the terminal's host a size, as a shown one has.
+  const showHost = () => {
+    const isHost = (el: HTMLElement) => el.classList.contains("terminal-host");
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return isHost(this) ? 400 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return isHost(this) ? 300 : 0;
+    });
+  };
+
   it("fits the terminal to its container once when it appears and again whenever the container is resized", async () => {
+    showHost();
     const fit = vi.spyOn(FitAddon.prototype, "fit").mockImplementation(() => {});
     render(<Terminal client={new FakePtyClient()} />);
     await settle();
@@ -180,9 +193,11 @@ describe("Terminal resize", () => {
   });
 
   it("stops watching the container, and stops fitting, once it is gone", async () => {
+    showHost();
     const fit = vi.spyOn(FitAddon.prototype, "fit").mockImplementation(() => {});
     const { unmount } = render(<Terminal client={new FakePtyClient()} />);
     await settle();
+    expect(fit.mock.calls.length).toBeGreaterThanOrEqual(1);
     unmount();
     const before = fit.mock.calls.length;
     act(() => observers[0]?.());

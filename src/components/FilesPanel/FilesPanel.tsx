@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import "./FilesPanel.css";
 import { Editor } from "../Editor";
 import { FileTree } from "../FileTree";
@@ -10,14 +10,21 @@ export interface FilesPanelProps {
   client?: FsClient;
   /** A folder to open at the start; without one the panel asks for a path. */
   initialRoot?: string;
+  /** Told the folder that is open, each time it changes. A folder the panel is still asking about is not open. */
+  onRootChange?: (root: string) => void;
 }
 
 /**
  * A folder's files: the tree on the left, the open files in tabs on the right. The folder is named by a path
  * typed in, which is all the app has until it has a window to choose one from.
  */
-export function FilesPanel({ client = tauriFsClient, initialRoot = "" }: FilesPanelProps) {
+export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootChange }: FilesPanelProps) {
   const [root, setRoot] = useState(initialRoot.trim());
+  const report = useRef(onRootChange);
+  report.current = onRootChange;
+  useEffect(() => {
+    if (root !== "") report.current?.(root);
+  }, [root]);
   const [typed, setTyped] = useState(initialRoot);
   const [openRequest, setOpenRequest] = useState<{ path: string; nonce: number } | null>(null);
   const [activePath, setActivePath] = useState<string | null>(null);

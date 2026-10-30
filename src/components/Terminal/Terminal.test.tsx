@@ -2,7 +2,8 @@
 import { StrictMode } from "react";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { Terminal as XTerm } from "@xterm/xterm";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { FitAddon } from "@xterm/addon-fit";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakePtyClient } from "./fakePty";
 import { Terminal } from "./Terminal";
 
@@ -26,7 +27,11 @@ beforeAll(() => {
   } as unknown as typeof ResizeObserver;
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
 const bytes = (s: string) => new TextEncoder().encode(s);
@@ -136,5 +141,46 @@ describe("Terminal", () => {
     render(<Terminal client={client} cwd="C:/work/project" />);
     await settle();
     expect(client.spawns[0].options.cwd).toBe("C:/work/project");
+  });
+
+  it("does not fit the terminal to a host that has no size, as one inside a hidden panel has, and fits it when it has one", async () => {
+    // A hidden element reports its declared size ("100%") rather than none, so fitting it would shrink the terminal,
+    // and the shell behind it, to a few columns and reflow what it had printed. Seen in the real window.
+    const callbacks: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          callbacks.push(callback);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    let size = { width: 0, height: 0 };
+    const isHost = (el: HTMLElement) => el.classList.contains("terminal-host");
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return isHost(this) ? size.width : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return isHost(this) ? size.height : 0;
+    });
+    const fit = vi.spyOn(FitAddon.prototype, "fit").mockImplementation(() => {});
+
+    render(<Terminal client={new FakePtyClient()} />);
+    await settle();
+    callbacks.forEach((callback) => callback());
+    expect(fit).not.toHaveBeenCalled();
+
+    size = { width: 400, height: 300 };
+    callbacks.forEach((callback) => callback());
+    expect(fit).toHaveBeenCalledTimes(1);
+
+    size = { width: 0, height: 300 };
+    callbacks.forEach((callback) => callback());
+    size = { width: 400, height: 0 };
+    callbacks.forEach((callback) => callback());
+    expect(fit).toHaveBeenCalledTimes(1);
   });
 });

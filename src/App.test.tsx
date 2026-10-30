@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { EditorView } from "@codemirror/view";
+import { FakeFsClient } from "./fs/fakeFs";
+import { FakeGitClient } from "./components/GitPanel/fakeGit";
+import { FakePtyClient } from "./components/Terminal/fakePty";
 import { FixtureDreamCommandClient } from "./api/FixtureDreamCommandClient";
 import { pickDefaultProjectId } from "./api/defaultProject";
 import type { DreamCommandClient } from "./api/types";
@@ -25,7 +29,10 @@ vi.mock("./api/client", async (importOriginal) => {
 
 import { App } from "./App";
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("App load wiring", () => {
   it("shows the loaded dashboard with the default project selected", async () => {
@@ -91,5 +98,232 @@ describe("App load wiring", () => {
     fireEvent.click(roomButton as HTMLButtonElement);
 
     await waitFor(() => expect(container.querySelector("main h2")?.textContent).toBe(target.name));
+  });
+});
+
+// The test environment has no usable localStorage; a stand-in lets a test see what the shell stored and fail it on demand.
+class MemoryStorage {
+  private items = new Map<string, string>();
+  failing = false;
+  getItem(key: string): string | null {
+    if (this.failing) throw new Error("storage is blocked");
+    return this.items.get(key) ?? null;
+  }
+  setItem(key: string, value: string): void {
+    if (this.failing) throw new Error("storage is blocked");
+    this.items.set(key, String(value));
+  }
+  removeItem(key: string): void {
+    this.items.delete(key);
+  }
+  get keys(): string[] {
+    return [...this.items.keys()];
+  }
+}
+
+describe("App shell", () => {
+  // xterm asks the page for facts jsdom does not have (see Terminal.test.tsx): these answer "none".
+  beforeAll(() => {
+    window.matchMedia ??= ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false
+    })) as unknown as typeof window.matchMedia;
+    globalThis.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+  });
+
+  let storage: MemoryStorage;
+  beforeEach(() => {
+    storage = new MemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    current.client = new FixtureDreamCommandClient();
+  });
+
+  const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
+  const stands = () => ({
+    fs: new FakeFsClient({ "README.md": "# one\n" }),
+    git: new FakeGitClient({ branch: { head: "main", detached: false, oid: "a".repeat(40), upstream: null, ahead: null, behind: null }, files: [], truncated: false, total: 0, notices: [] }),
+    pty: new FakePtyClient()
+  });
+  const loaded = async (workspace = stands()) => {
+    const view = render(<App workspace={workspace} />);
+    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    return { ...view, workspace };
+  };
+  const press = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+  const open = () => screen.queryByRole("tablist", { name: /workspace/i });
+
+  it("starts with no panel open, and the operational rail where it was", async () => {
+    await loaded();
+    expect(open()).toBeNull();
+    expect(screen.queryByRole("region", { name: /connectors/i })).toBeNull();
+    expect(screen.getByText("Latest open work")).toBeTruthy();
+  });
+
+  it("opens the workspace from the Files button and closes it from the same button, in place of the rail", async () => {
+    await loaded();
+    press(/^files$/i);
+    expect(open()).not.toBeNull();
+    expect(screen.queryByText("Latest open work")).toBeNull();
+    expect(screen.getByRole("button", { name: /^files$/i }).getAttribute("aria-pressed")).toBe("true");
+    press(/^files$/i);
+    expect(screen.getByRole("button", { name: /^files$/i }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByText("Latest open work")).toBeTruthy();
+  });
+
+  it("shows the adapters the authority returned under Connectors, and switches between the two panels", async () => {
+    const adapters = await new FixtureDreamCommandClient().getAdapterStatuses();
+    await loaded();
+    press(/^connectors$/i);
+    const connectors = screen.getByRole("region", { name: /connectors/i });
+    for (const adapter of adapters) expect(within(connectors).getByText(adapter.name)).toBeTruthy();
+    press(/^files$/i);
+    expect(screen.queryByRole("region", { name: /connectors/i })).toBeNull();
+    expect(open()).not.toBeNull();
+  });
+
+  it("says the adapters could not be read, instead of an empty list, when that route failed", async () => {
+    current.client = Object.assign(Object.create(new FixtureDreamCommandClient()), {
+      getAdapterStatuses: () => Promise.reject(new Error("no such table: adapter_authority_profiles"))
+    }) as DreamCommandClient;
+    await loaded();
+    press(/^connectors$/i);
+    const connectors = screen.getByRole("region", { name: /connectors/i });
+    expect(within(connectors).getByRole("alert").textContent).toContain("no such table: adapter_authority_profiles");
+    expect(within(connectors).queryByText(/no adapters registered/i)).toBeNull();
+  });
+
+  it("keeps the workspace as it was when its panel is closed and opened again: the shell session survives", async () => {
+    const { workspace } = await loaded();
+    press(/^files$/i);
+    fireEvent.click(screen.getByRole("tab", { name: /^terminal$/i }));
+    await settle();
+    expect(workspace.pty.spawns).toHaveLength(1);
+    press(/^files$/i);
+    press(/^connectors$/i);
+    press(/^files$/i);
+    await settle();
+    expect(workspace.pty.spawns).toHaveLength(1);
+    expect(workspace.pty.handles[0].kills).toBe(0);
+    expect(screen.getByRole("tab", { name: /^terminal$/i }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("does not start a terminal, or read a folder it remembered, until the owner opens the workspace", async () => {
+    storage.setItem("dream-command.workspace-root", "C:/last");
+    const { workspace } = await loaded();
+    await settle();
+    expect(workspace.pty.spawns).toHaveLength(0);
+    expect(workspace.fs.listCalls).toHaveLength(0);
+    expect(workspace.git.statusCalls).toHaveLength(0);
+  });
+
+  it("keeps the folder under one key that names no project", async () => {
+    const { workspace } = await loaded();
+    press(/^files$/i);
+    fireEvent.change(screen.getByRole("textbox", { name: /folder/i }), { target: { value: "C:/next" } });
+    fireEvent.click(screen.getByRole("button", { name: /^open$/i }));
+    await settle();
+    expect(storage.keys).toEqual(["dream-command.workspace-root"]);
+    expect(workspace.fs.listCalls.at(-1)?.root).toBe("C:/next");
+  });
+
+  it("keeps the open file and its unsaved text when another room is clicked, because the workspace is not tied to a project", async () => {
+    storage.setItem("dream-command.workspace-root", "C:/last");
+    await loaded();
+    press(/^files$/i);
+    await settle();
+    fireEvent.click(screen.getAllByRole("treeitem").find((el) => el.getAttribute("data-name") === "README.md")!);
+    await settle();
+    const live = () => EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement) as EditorView;
+    const editor = document.querySelector(".cm-editor");
+    act(() => {
+      live().dispatch({ changes: { from: 0, insert: "UNSAVED " } });
+    });
+    const rooms = [...document.querySelectorAll(".room-button")] as HTMLButtonElement[];
+    const other = rooms.find((room) => !room.classList.contains("is-active"))!;
+    fireEvent.click(other);
+    await settle();
+    expect(document.querySelector(".cm-editor")).toBe(editor);
+    expect(live().state.doc.toString()).toBe("UNSAVED # one\n");
+  });
+
+  it("opens the folder it remembered, and remembers the one opened next", async () => {
+    storage.setItem("dream-command.workspace-root", "C:/last");
+    const { workspace } = await loaded();
+    press(/^files$/i);
+    await settle();
+    expect(workspace.fs.listCalls[0].root).toBe("C:/last");
+    fireEvent.change(screen.getByRole("textbox", { name: /folder/i }), { target: { value: "C:/next" } });
+    fireEvent.click(screen.getByRole("button", { name: /^open$/i }));
+    await settle();
+    expect(storage.getItem("dream-command.workspace-root")).toBe("C:/next");
+  });
+
+  it("works when the browser will not let it store anything", async () => {
+    storage.failing = true;
+    await loaded();
+    press(/^files$/i);
+    fireEvent.change(screen.getByRole("textbox", { name: /folder/i }), { target: { value: "C:/next" } });
+    fireEvent.click(screen.getByRole("button", { name: /^open$/i }));
+    await settle();
+    expect(open()).not.toBeNull();
+  });
+
+  it("hides the panel and its workspace when closed, and shows the rail and no panel class", async () => {
+    await loaded();
+    const shell = () => document.querySelector(".app-shell") as HTMLElement;
+    expect(shell().classList.contains("has-top-bar")).toBe(true);
+    expect(shell().classList.contains("has-panel")).toBe(false);
+    press(/^files$/i);
+    expect(shell().classList.contains("has-panel")).toBe(true);
+    expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(false);
+    expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
+    press(/^files$/i);
+    expect(shell().classList.contains("has-panel")).toBe(false);
+    expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(true);
+    expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
+    press(/^connectors$/i);
+    expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(false);
+    expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
+  });
+
+  it("stops watching git when the whole panel is closed or Connectors is opened, on the Changes tab too", async () => {
+    storage.setItem("dream-command.workspace-root", "C:/last");
+    const { workspace } = await loaded();
+    press(/^files$/i);
+    fireEvent.click(screen.getByRole("tab", { name: /^changes$/i }));
+    await settle();
+    expect(workspace.git.watching).toBe(1);
+    press(/^files$/i);
+    await settle();
+    expect(workspace.git.watching).toBe(0);
+    press(/^files$/i);
+    await settle();
+    expect(workspace.git.watching).toBe(1);
+    press(/^connectors$/i);
+    await settle();
+    expect(workspace.git.watching).toBe(0);
+  });
+
+  it("still has its top bar, and opens its panel, when Dream Studio has no project to show", async () => {
+    current.client = Object.assign(Object.create(new FixtureDreamCommandClient()), {
+      getProjects: async () => ({ route: "/api/dream-command/projects", projects: [] })
+    }) as DreamCommandClient;
+    render(<App workspace={stands()} />);
+    await screen.findByText(/no projects found in dream studio/i);
+    press(/^files$/i);
+    expect(open()).not.toBeNull();
+    press(/^connectors$/i);
+    expect(screen.getByRole("region", { name: /connectors/i })).toBeTruthy();
+    expect(screen.getByText(/no projects found in dream studio/i)).toBeTruthy();
   });
 });

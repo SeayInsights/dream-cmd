@@ -5,6 +5,21 @@ import { describe, expect, it } from "vitest";
 const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8");
 const treeCss = read("./FileTree/FileTree.css");
 const editorCss = read("./Editor/Editor.css");
+// The shell's own stylesheet has media queries for narrow windows; only what comes before the first is read here.
+const shellFull = read("../styles.css");
+const shellCss = shellFull.slice(0, shellFull.indexOf("@media"));
+
+/** The text inside the braces of the media query that starts with `header`, found by matching braces. */
+function mediaBody(css: string, header: string): string {
+  const start = css.indexOf(header);
+  if (start < 0) throw new Error(`no media query ${header}`);
+  let depth = 0;
+  for (let i = css.indexOf("{", start); i < css.length; i++) {
+    if (css[i] === "{") depth++;
+    if (css[i] === "}" && --depth === 0) return css.slice(css.indexOf("{", start) + 1, i);
+  }
+  throw new Error(`unterminated media query ${header}`);
+}
 
 // What the files panel's stylesheets promise that a screenshot showed was missing (work order 2f71a929). jsdom does no
 // layout and applies no cascade, so these read the rules themselves. A rule's text can pass while a later rule undoes
@@ -39,6 +54,81 @@ function setting(css: string, property: string): Array<[string[], string]> {
     return v === null ? [] : [[block.selectors, v] as [string[], string]];
   });
 }
+
+describe("the shell's stylesheet, for a window of normal width", () => {
+  // jsdom does no layout, so these read the rules. Seen in the real window (work order 1edabe29): with only a minimum
+  // height the page grew to 5203px under a body that cannot scroll, so the sidebar sat below the window and a panel
+  // was as tall as the page. What this cannot see is a later rule, or a rule for a narrower window, undoing these.
+  it("makes the shell exactly as tall as the window, not at least as tall", () => {
+    const on = (property: string) => setting(shellCss, property).filter(([selectors]) => selectors.includes(".app-shell"));
+    expect(on("height")).toEqual([[[".app-shell"], "100vh"]]);
+    expect(on("min-height")).toEqual([]);
+  });
+
+  it("gives a shell with no project and a top bar two rows, the bar and the notice, since it has no command bar", () => {
+    const rows = setting(shellCss, "grid-template-rows").filter(([selectors]) => selectors.some((s) => s.includes("no-project")));
+    expect(rows).toEqual([[[".app-shell.no-project.has-top-bar"], "auto minmax(0, 1fr)"]]);
+  });
+
+  it("draws the scrollbars of the three scrolling columns in the panel's border colour, thin, not the bright default", () => {
+    // the columns scroll now that the shell is the window's height; one rule sets it for all three
+    expect(setting(shellCss, "scrollbar-color")).toEqual([[[".left-rail .rooms", ".command-surface", ".right-rail"], "#2b3034 transparent"]]);
+    expect(setting(shellCss, "scrollbar-width")).toEqual([[[".left-rail .rooms", ".command-surface", ".right-rail"], "thin"]]);
+  });
+
+  it("lets the room list take what the sidebar and modes leave, and scroll inside it, so the sidebar is always in view", () => {
+    const rooms = (property: string) => setting(shellCss, property).filter(([selectors]) => selectors.includes(".left-rail .rooms"));
+    expect(rooms("flex")).toEqual([[[".left-rail .rooms"], "1 1 0"]]);
+    expect(rooms("overflow-y")).toEqual([[[".left-rail .rooms"], "auto"]]);
+    expect(setting(shellCss, "overflow").filter(([selectors]) => selectors.includes(".left-rail"))).toEqual([[[".left-rail"], "hidden"]]);
+  });
+});
+
+describe("the shell's stylesheet, for medium and narrow windows", () => {
+  // The rules that keep the no-project screen and the open panel usable below 1181px. They were found wrong by review
+  // and measured in a browser (shell/layout-sweep-2.txt, run by hand, not by this suite). A test here cannot lay
+  // anything out: it holds each declaration as written, under its exact selector, and fails when that one is removed or
+  // changed. It does not see a later rule, a different selector, or the same selector with its classes in another
+  // order undoing them, and it does not see rules it does not name. Reverting most of these breaks the layout in the
+  // browser, but not all: a few repeat another rule's value and are pinned only so that removing them is noticed
+  // (the narrow no-project rows repeat the base rule's; the narrow no-project height; the flex: none on the bars; the
+  // 821 to 1180px no-project rows with a panel open, which repeat the rows the 1180px block already gives).
+  const medium = mediaBody(shellFull, "@media (max-width: 1180px)");
+  const middle = mediaBody(shellFull, "@media (min-width: 821px) and (max-width: 1180px)");
+  const narrow = mediaBody(shellFull, "@media (max-width: 820px)");
+  const only = (css: string, property: string, selector: string) =>
+    setting(css, property).filter(([selectors]) => selectors.includes(selector)).map(([, value]) => value);
+
+  it("keeps the no-project shell to two rows in a window of up to 1180px, so the top bar is not stretched", () => {
+    expect(only(medium, "grid-template-rows", ".app-shell.no-project.has-top-bar")).toEqual(["auto minmax(0, 1fr)"]);
+    expect(only(medium, "height", ".app-shell.no-project.has-top-bar")).toEqual(["100vh"]);
+  });
+
+  it("takes the rail and the centre out of the way when a panel is open: between 821 and 1180px the centre, below 821px the rail too", () => {
+    expect(only(middle, "display", ".app-shell.has-panel .command-surface")).toEqual(["none"]);
+    expect(only(middle, "display", ".app-shell.has-panel .empty-centre")).toEqual(["none"]);
+    expect(only(middle, "grid-template-rows", ".app-shell.no-project.has-top-bar.has-panel")).toEqual(["auto minmax(0, 1fr)"]);
+    for (const hidden of [".app-shell.has-panel .left-rail", ".app-shell.has-panel .command-surface", ".app-shell.has-panel .empty-centre"]) {
+      expect(only(narrow, "display", hidden)).toEqual(["none"]);
+    }
+  });
+
+  it("keeps the no-project shell a two-row grid as tall as the window below 821px, where the shell is otherwise a block", () => {
+    expect(only(narrow, "display", ".app-shell.no-project.has-top-bar")).toEqual(["grid"]);
+    expect(only(narrow, "grid-template-rows", ".app-shell.no-project.has-top-bar")).toEqual(["auto minmax(0, 1fr)"]);
+    expect(only(narrow, "height", ".app-shell.no-project.has-top-bar")).toEqual(["100vh"]);
+  });
+
+  it("makes the open shell a column the height of the window below 821px, with the panel taking what the two bars leave", () => {
+    expect(only(narrow, "display", ".app-shell.has-panel")).toEqual(["flex"]);
+    expect(only(narrow, "flex-direction", ".app-shell.has-panel")).toEqual(["column"]);
+    expect(only(narrow, "height", ".app-shell.has-panel")).toEqual(["100vh"]);
+    expect(only(narrow, "flex", ".app-shell.has-panel .panel-slot")).toEqual(["1 1 0"]);
+    expect(only(narrow, "flex", ".app-shell.has-panel .top-bar")).toEqual(["none"]);
+    // a fixed allowance for the bars was wrong: the command bar wraps taller as the window narrows
+    expect(shellFull).not.toContain("calc(100vh");
+  });
+});
 
 describe("the files panel's stylesheets", () => {
   it("have no at-rules that could move a rule out of effect, which this reading could not see", () => {

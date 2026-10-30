@@ -47,7 +47,12 @@ export function Terminal({ client = tauriPtyClient, cwd, scrollback, onTerminal 
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
-    fit.fit();
+    // A host with no size (inside a hidden panel) is not fitted: it reports its declared "100%" as a size, and fitting to
+    // that would shrink the terminal, and the shell behind it, to a few columns. It is fitted when it is shown again.
+    const fitIfShown = () => {
+      if (element.offsetWidth > 0 && element.offsetHeight > 0) fit.fit();
+    };
+    fitIfShown();
     report.current?.(terminal);
 
     const controller = new TerminalController(terminal, client, { cwd });
@@ -55,7 +60,7 @@ export function Terminal({ client = tauriPtyClient, cwd, scrollback, onTerminal 
 
     let watching = true;
     const observer = new ResizeObserver(() => {
-      if (watching) fit.fit();
+      if (watching) fitIfShown();
     });
     observer.observe(element);
 

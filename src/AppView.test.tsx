@@ -21,6 +21,50 @@ async function baseData(): Promise<DreamCommandDashboardData> {
 }
 
 describe("AppView", () => {
+  it("puts a top bar above the screen and a panel in place of the operational rail, when it is given them", async () => {
+    const data = await baseData();
+    const project = data.projects.projects[0];
+    const html = renderToStaticMarkup(
+      <AppView data={data} selectedId={project.id} onSelect={() => {}} topBar={<div id="the-top-bar" />} panel={<div id="the-panel" />} />
+    );
+    expect(html).toContain('id="the-top-bar"');
+    expect(html).toContain('id="the-panel"');
+    expect(html).not.toContain("Latest open work");
+    expect(html.indexOf("the-top-bar")).toBeLessThan(html.indexOf("left-rail"));
+    expect(html).toContain("has-panel");
+  });
+
+  it("with no project, shows the notice in its own place beside the top bar and panel, and the bare notice when given neither", async () => {
+    const data = await baseData();
+    data.projects.projects = [];
+    const bare = renderToStaticMarkup(<AppView data={data} selectedId="" onSelect={() => {}} />);
+    expect(bare).toContain("No projects found in Dream Studio.");
+    expect(bare).not.toContain("app-shell");
+    const closed = renderToStaticMarkup(
+      <AppView data={data} selectedId="" onSelect={() => {}} topBar={<div id="the-top-bar" />} panel={<div id="the-panel" />} panelOpen={false} />
+    );
+    expect(closed).toContain('class="app-shell no-project has-top-bar"');
+    expect(closed).toContain('class="empty-centre"');
+    expect(closed).toContain("No projects found in Dream Studio.");
+    expect(closed).not.toContain("has-panel");
+    expect(closed).toMatch(/<aside class="panel-slot"[^>]* hidden=""/);
+    const open = renderToStaticMarkup(
+      <AppView data={data} selectedId="" onSelect={() => {}} topBar={<div id="the-top-bar" />} panel={<div id="the-panel" />} panelOpen />
+    );
+    expect(open).toContain('class="app-shell no-project has-top-bar has-panel"');
+    expect(open).not.toMatch(/<aside class="panel-slot"[^>]* hidden=""/);
+    expect(open.indexOf("the-top-bar")).toBeLessThan(open.indexOf("empty-centre"));
+    expect(open.indexOf("empty-centre")).toBeLessThan(open.indexOf("the-panel"));
+  });
+
+  it("keeps the operational rail, and adds no top bar, when it is given neither", async () => {
+    const data = await baseData();
+    const html = renderToStaticMarkup(<AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />);
+    expect(html).toContain("Latest open work");
+    expect(html).not.toContain("has-panel");
+    expect(html).not.toContain("has-top-bar");
+  });
+
   it("shows only the selected project's open work orders in the room queue", async () => {
     const data = await baseData();
     const project = data.projects.projects[0];
