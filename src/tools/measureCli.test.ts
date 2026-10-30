@@ -37,6 +37,21 @@ describe.skipIf(!onWindows)("scripts/measure-memory.mjs", () => {
       expect(saved.totals).toHaveLength(2);
       expect(saved.totals.every((n: number) => n > 1024 * 1024)).toBe(true);
       expect(saved.lastSample.members.map((p: { pid: number }) => p.pid)).toContain(pid);
+      // what it adds up is the PRIVATE working set of the members: the last total is that sum, and is not the sum of
+      // their working sets or of their private bytes
+      const members = saved.lastSample.members as Array<{ privateWorkingSet: number; workingSet: number; privateBytes: number }>;
+      const sum = (pick: (p: (typeof members)[number]) => number) => members.reduce((s, p) => s + pick(p), 0);
+      expect(saved.totals.at(-1)).toBe(sum((p) => p.privateWorkingSet));
+      expect(saved.totals.at(-1)).toBeLessThan(sum((p) => p.workingSet) * 0.85);
+      expect(saved.totals.at(-1)).not.toBe(sum((p) => p.privateBytes));
+      // every sample's own checks are kept, and this clean run had none to report
+      expect(saved.perSample).toHaveLength(2);
+      for (const sample of saved.perSample) {
+        expect(sample.incomplete).toEqual([]);
+        expect(sample.strays).toEqual([]);
+        expect(sample.processes).toBeGreaterThanOrEqual(1);
+      }
+      expect(run.stdout).toMatch(/All 2 samples checked: no stray process and no member without a figure/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -7,7 +7,7 @@
 // Windows only. Exit code: 0 measured and under the budget, 3 measured and over it, 2 could not measure.
 import { writeFileSync } from "node:fs";
 import { collectProcesses } from "../src/tools/collectProcesses.ts";
-import { formatReport, resolveRoot, selectTree, summarize, summarizeSamples } from "../src/tools/memoryMeasure.ts";
+import { exitCodeFor, formatReport, resolveRoot, selectTree, summarize, summarizeSamples } from "../src/tools/memoryMeasure.ts";
 
 function usage(message) {
   if (message) console.error(message);
@@ -41,24 +41,27 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 try {
   const root = resolveRoot(collectProcesses(), query);
   const totals = [];
+  // what every sample found, not only the last: a claim that nothing was missing or stray needs all of them
+  const perSample = [];
   let last;
   for (let i = 0; i < samples; i++) {
     if (i > 0) await sleep(interval * 1000);
     const { members, strays } = selectTree(collectProcesses(), root.pid);
     last = { members, strays, summary: summarize(members, root.pid), at: new Date().toISOString() };
     totals.push(last.summary.privateWorkingSet);
+    perSample.push({ at: last.at, total: last.summary.privateWorkingSet, processes: members.length, incomplete: last.summary.incomplete, strays: strays.map((p) => p.pid) });
     console.error(`sample ${i + 1}/${samples}: ${(last.summary.privateWorkingSet / 1048576).toFixed(1)} MiB across ${members.length} processes`);
   }
   const sampleSummary = summarizeSamples(totals);
-  const report = formatReport({ label, rootPid: root.pid, summary: last.summary, samples: sampleSummary, strays: last.strays, budgetMiB });
+  const report = formatReport({ label, rootPid: root.pid, summary: last.summary, samples: sampleSummary, strays: last.strays, perSample, budgetMiB });
   console.log(report);
   if (args.has("out")) {
     writeFileSync(
       args.get("out"),
-      JSON.stringify({ label, rootPid: root.pid, rootName: root.name, budgetMiB, totals, sampleSummary, lastSample: { at: last.at, summary: last.summary, members: last.members, strays: last.strays } }, null, 2)
+      JSON.stringify({ label, rootPid: root.pid, rootName: root.name, budgetMiB, totals, perSample, sampleSummary, lastSample: { at: last.at, summary: last.summary, members: last.members, strays: last.strays } }, null, 2)
     );
   }
-  process.exit(sampleSummary.median / 1048576 < budgetMiB ? 0 : 3);
+  process.exit(exitCodeFor(sampleSummary, budgetMiB));
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(2);

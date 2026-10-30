@@ -17,6 +17,28 @@ describe.skipIf(!onWindows)("collectProcesses, against the real process table", 
     expect(me!.commandLine).not.toBe("");
   }, 60_000);
 
+  it("reads each counter into its own field: working set and private bytes agree with independent sources, and the private working set is neither", () => {
+    // Two figures here come from outside the collector: Node's rss is the working set on Windows, and Get-Process
+    // reports the private bytes. The private working set has no second source, so it is pinned by exclusion: strictly
+    // below the working set (a node process shares its DLL pages) and not near either of the other two.
+    const MIB = 1024 * 1024;
+    const before = process.memoryUsage().rss;
+    const me = collectProcesses().find((p) => p.pid === process.pid)!;
+    const after = process.memoryUsage().rss;
+    const ps = spawnSync("powershell.exe", ["-NoProfile", "-Command", `(Get-Process -Id ${process.pid}).PrivateMemorySize64`], { encoding: "utf8" });
+    const privateBytesElsewhere = Number(ps.stdout.trim());
+    expect(Number.isFinite(privateBytesElsewhere) && privateBytesElsewhere > 0).toBe(true);
+
+    expect(me.workingSet!).toBeGreaterThan(Math.min(before, after) * 0.85);
+    expect(me.workingSet!).toBeLessThan(Math.max(before, after) * 1.15);
+    expect(me.privateBytes!).toBeGreaterThan(privateBytesElsewhere * 0.85);
+    expect(me.privateBytes!).toBeLessThan(privateBytesElsewhere * 1.15);
+
+    expect(me.privateWorkingSet!).toBeLessThan(me.workingSet! * 0.85);
+    expect(Math.abs(me.privateWorkingSet! - me.privateBytes!)).toBeGreaterThan(0.05 * me.privateBytes!);
+    expect(me.privateWorkingSet!).toBeGreaterThan(5 * MIB);
+  }, 60_000);
+
   it("finds a child process, and a grandchild, under a root, and adds their memory", async () => {
     // a node process that starts a node process that starts a node process, all idle until killed
     const grand = "setInterval(() => {}, 1000)";

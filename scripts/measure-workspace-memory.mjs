@@ -2,7 +2,11 @@
 // measures all of Dream Command's processes at each one with scripts/measure-memory.mjs. For the ADR 0002 budget.
 //
 //   npx tauri build --no-bundle
-//   node scripts/measure-workspace-memory.mjs --project <folder to open> --out <directory> [--exe <path>] [--settle 15] [--samples 5] [--interval 5]
+//   node scripts/measure-workspace-memory.mjs --project <folder to open> --out <directory> [--exe <path>] [--settle 15] [--samples 5] [--interval 5] [--mode full|launch-only]
+//
+// In the default mode the app is started with the WebView2 remote debugging port open (the window is driven over it),
+// and a DevTools session stays attached for the whole run: that is part of what is measured. `--mode launch-only`
+// starts the app WITHOUT the port, drives nothing, and measures only the launched state, to show what the port costs.
 //
 // States, in order, each measured after a settle period with nothing being done:
 //   launched        the app just started, no panel opened
@@ -26,6 +30,8 @@ const usage = (m) => {
   process.exit(2);
 };
 if (!args.get("project") || !args.get("out")) usage("--project and --out are required");
+const mode = args.get("mode") ?? "full";
+if (mode !== "full" && mode !== "launch-only") usage("--mode must be full or launch-only");
 const project = resolve(args.get("project"));
 const out = resolve(args.get("out"));
 const exe = resolve(args.get("exe") ?? "src-tauri/target/release/dream-command.exe");
@@ -40,7 +46,10 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // --- the app
-const app = spawn(exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" }, stdio: "ignore", detached: false });
+const env = { ...process.env };
+if (mode === "full") env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222";
+else delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
+const app = spawn(exe, [], { env, stdio: "ignore", detached: false });
 const stopApp = () => spawnSync("taskkill", ["/T", "/F", "/PID", String(app.pid)], { stdio: "ignore" });
 process.on("exit", stopApp);
 log(`started ${exe} as pid ${app.pid}`);
@@ -84,6 +93,15 @@ function measure(label) {
 }
 
 try {
+  if (mode === "launch-only") {
+    // no way to see the window without the port, so wait a fixed time for it to come up, then settle
+    await sleep(10000);
+    await sleep(settle * 1000);
+    measure("1-launched-no-debug-port");
+    writeFileSync(join(out, "summary.json"), JSON.stringify({ mode, exe, settleSeconds: settle, samples: Number(samples), intervalSeconds: Number(interval), results }, null, 2));
+    log(`done; reports in ${out}`);
+    process.exit(process.exitCode ?? 0);
+  }
   await until("the window", async () => { await connect(); return await ev("!!document.querySelector('.app-shell')"); }, 120000);
   await send("Runtime.enable");
   await ev(`localStorage.removeItem("dream-command.workspace-root"), true`);

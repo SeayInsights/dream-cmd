@@ -4,50 +4,88 @@ import { compareToBudget, summarizeSamples } from "./memoryMeasure";
 
 // Holds ADR 0002's measured figures to the committed record they come from (docs/measurements/2026-10-30-memory.json,
 // written from the raw runs by the work order's evidence), recomputing every number from the raw samples. It cannot say
-// the measurement was done honestly; it says the ADR and the record agree, and that the verdict follows from the samples.
+// the measurement was done honestly; it says the ADR and the record agree, that each claim in the ADR follows from the
+// samples, and that what the record says about the method is what the ADR says.
 const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8");
 const adr = read("../../docs/adr/0002-tauri-rust-shell.md");
 
+interface Checks {
+  incomplete: number[];
+  strays: number[];
+}
 interface State {
   state: string;
   processes: number;
   privateWorkingSetBytes: number[];
   workingSetBytesLastSample: number;
   privateBytesLastSample: number;
-  byRoleLastSample: Record<string, { count: number; privateWorkingSet: number }>;
-  incomplete: number[];
-  strays: number;
+  byRoleLastSample: { [role: string]: { count: number; privateWorkingSet: number } };
+  perSample?: Array<Checks & { processes: number }>;
+  lastSampleChecks?: Checks;
+}
+interface Run {
+  run: string;
+  madeBy: string;
+  debugPort: boolean;
+  perSampleChecks: boolean;
+  states: State[];
 }
 interface MeasurementRecord {
   budgetMiB: number;
   metric: string;
-  runs: Array<{ run: number; states: State[] }>;
+  app: { viteBundleJsBytes: number; executableBytes: number };
+  method: {
+    settleSecondsBeforeEachState: number;
+    samplesPerState: number;
+    secondsBetweenSamples: number;
+    agentsRunning: number;
+    debugPortOpenInFullRuns: boolean;
+  };
+  runs: Run[];
+  noDebugPortLaunches: Array<State & { run: string }>;
 }
 const record = JSON.parse(read("../../docs/measurements/2026-10-30-memory.json")) as MeasurementRecord;
 const MIB = 1024 * 1024;
 const one = (n: number) => n.toFixed(1);
 const median = (s: State) => summarizeSamples(s.privateWorkingSetBytes).median / MIB;
+const range = (values: number[]) => ({ lo: Math.min(...values), hi: Math.max(...values) });
+const stateNames = record.runs[0].states.map((s) => s.state);
+const across = (name: string) => record.runs.map((r) => r.states.find((s) => s.state === name)!);
+const allStates = [...record.runs.flatMap((r) => r.states), ...record.noDebugPortLaunches];
 
 describe("the memory measurement record", () => {
-  it("has the same states, in the same order, in every run, each with samples", () => {
-    const names = record.runs.map((r) => r.states.map((s) => s.state));
-    expect(names.length).toBeGreaterThanOrEqual(2);
-    for (const run of names) expect(run).toEqual(names[0]);
-    for (const run of record.runs) for (const s of run.states) expect(s.privateWorkingSetBytes.length).toBeGreaterThanOrEqual(3);
+  it("has the same states, in the same order, in every run, each with the number of samples the method says", () => {
+    expect(record.runs.length).toBeGreaterThanOrEqual(2);
+    for (const run of record.runs) {
+      expect(run.states.map((s) => s.state)).toEqual(stateNames);
+      for (const s of run.states) expect(s.privateWorkingSetBytes.length, `${run.run} ${s.state}`).toBe(record.method.samplesPerState);
+    }
+    for (const s of record.noDebugPortLaunches) expect(s.privateWorkingSetBytes.length).toBe(record.method.samplesPerState);
   });
 
-  it("counts each state's processes the same two ways, and lists none without a figure and none stray", () => {
+  it("counts each state's processes two ways that agree, and the same number of processes in every run", () => {
+    for (const s of allStates) {
+      const byRole = Object.values(s.byRoleLastSample).reduce((sum, r) => sum + r.count, 0);
+      expect(byRole, s.state).toBe(s.processes);
+    }
+    for (const name of stateNames) expect(new Set(across(name).map((s) => s.processes)).size, name).toBe(1);
+  });
+
+  it("keeps every sample's checks for the runs that say they did, and the last sample's for the others", () => {
     for (const run of record.runs) {
       for (const s of run.states) {
-        const byRole = Object.values(s.byRoleLastSample).reduce((sum, r) => sum + r.count, 0);
-        expect(byRole, `${s.state} run ${run.run}`).toBe(s.processes);
-        expect(s.incomplete).toEqual([]);
-        expect(s.strays).toBe(0);
+        if (run.perSampleChecks) {
+          expect(s.perSample, `${run.run} ${s.state}`).toHaveLength(record.method.samplesPerState);
+          expect(s.lastSampleChecks).toBeUndefined();
+        } else {
+          expect(s.lastSampleChecks, `${run.run} ${s.state}`).toBeDefined();
+        }
       }
     }
+    for (const s of record.noDebugPortLaunches) expect(s.perSample).toHaveLength(record.method.samplesPerState);
   });
 
-  it("measures the budget the ADR's Decision states", () => {
+  it("measures the budget the ADR's Decision states, by the metric the ADR names", () => {
     expect(record.budgetMiB).toBe(600);
     expect(adr).toMatch(/under about 600 MB across all processes/);
     expect(record.metric).toMatch(/private working set/i);
@@ -55,39 +93,73 @@ describe("the memory measurement record", () => {
 });
 
 describe("ADR 0002's measurement", () => {
-  const first = record.runs[0].states;
-  const second = record.runs[1].states;
-
-  it("has a row for every measured state with the process count and each run's median, as the record gives them", () => {
-    for (let i = 0; i < first.length; i++) {
-      const row = new RegExp(`\\|\\s*${first[i].state}\\s*\\|\\s*${first[i].processes}\\s*\\|\\s*${one(median(first[i]))}\\s*\\|\\s*${one(median(second[i]))}\\s*\\|`);
-      expect(adr, `row for ${first[i].state}`).toMatch(row);
+  it("has a row for every measured state with its process count, the lowest and highest median over all runs, and the ranges of the other two measures", () => {
+    for (const name of stateNames) {
+      const runs = across(name);
+      const medians = range(runs.map(median));
+      const ws = range(runs.map((s) => s.workingSetBytesLastSample / MIB));
+      const pb = range(runs.map((s) => s.privateBytesLastSample / MIB));
+      const row = `| ${name} | ${runs[0].processes} | ${one(medians.lo)} | ${one(medians.hi)} | ${one(ws.lo)} to ${one(ws.hi)} | ${one(pb.lo)} to ${one(pb.hi)} |`;
+      expect(adr, `row for ${name}`).toContain(row);
     }
   });
 
-  it("gives the range of the summed working set and of the private bytes it also measured, so the choice of metric is visible", () => {
-    for (let i = 0; i < first.length; i++) {
-      const ws = [first[i].workingSetBytesLastSample, second[i].workingSetBytesLastSample].map((n) => n / MIB).sort((a, b) => a - b);
-      const pb = [first[i].privateBytesLastSample, second[i].privateBytesLastSample].map((n) => n / MIB).sort((a, b) => a - b);
-      expect(adr).toContain(`${one(ws[0])} to ${one(ws[1])}`);
-      expect(adr).toContain(`${one(pb[0])} to ${one(pb[1])}`);
-    }
+  it("says how many full runs there were, and the method numbers the record gives: settle time, samples and spacing", () => {
+    const m = record.method;
+    expect(adr).toContain(`${record.runs.length} full runs`);
+    expect(adr).toContain(`left alone for ${m.settleSecondsBeforeEachState} seconds`);
+    expect(adr).toContain(`sampled ${m.samplesPerState} times, ${m.secondsBetweenSamples} seconds apart`);
   });
 
-  it("says under the target in every state if, and only if, every median in the record is under it", () => {
-    const all = [...first, ...second].map((s) => compareToBudget(summarizeSamples(s.privateWorkingSetBytes).median, record.budgetMiB).within);
-    const sentence = /under the 600 MiB target in every measured state/;
-    expect(sentence.test(adr)).toBe(all.every(Boolean));
+  it("gives the largest difference between runs in one state, as the record gives it, not a figure from two of them", () => {
+    const spread = Math.max(...stateNames.map((name) => {
+      const r = range(across(name).map(median));
+      return r.hi - r.lo;
+    }));
+    expect(adr).toContain(`differ by at most ${one(spread)} MiB`);
+  });
+
+  it("says under the target in every state of every run if, and only if, every median in the record is under it", () => {
+    const all = allStates.map((s) => compareToBudget(summarizeSamples(s.privateWorkingSetBytes).median, record.budgetMiB).within);
+    expect(/under the 600 MiB target in every state of every run/.test(adr)).toBe(all.every(Boolean));
     if (!all.every(Boolean)) expect(adr).toMatch(/over the 600 MiB target/);
   });
 
-  it("names the largest median and the margin to the target, as the record gives them", () => {
-    const largest = Math.max(...[...first, ...second].map(median));
-    expect(adr).toContain(`${one(largest)} MiB`);
-    expect(adr).toContain(`${one(record.budgetMiB - largest)} MiB`);
+  it("names the largest median in any run and the margin to the target", () => {
+    const largest = Math.max(...record.runs.flatMap((r) => r.states.map(median)));
+    expect(adr).toContain(`The largest median in any run is ${one(largest)} MiB, which leaves ${one(record.budgetMiB - largest)} MiB.`);
+  });
+
+  it("says that no sample had a stray or a member without a figure only for the runs that checked every sample, and only if that is so", () => {
+    const complete = record.runs.filter((r) => r.perSampleChecks);
+    const samples = complete.reduce((n, r) => n + r.states.reduce((m, s) => m + (s.perSample?.length ?? 0), 0), 0);
+    const clean = [...complete.flatMap((r) => r.states), ...record.noDebugPortLaunches].every((s) => (s.perSample ?? []).every((p) => p.incomplete.length === 0 && p.strays.length === 0));
+    const claim = `In the ${complete.length} runs made after the per-sample checks were added (${samples} samples), no sample had a stray process or a member without a figure.`;
+    expect(adr.includes(claim)).toBe(clean);
+    const partial = record.runs.length - complete.length;
+    expect(adr).toContain(`The other ${partial} runs checked only the last sample of each state`);
+  });
+
+  it("gives the launches made without the debugging port beside those with it, and says the port was open in the full runs", () => {
+    const without = range(record.noDebugPortLaunches.map(median));
+    const withPort = range(across("launched").map(median));
+    expect(adr).toContain(`Launched without the debugging port, ${record.noDebugPortLaunches.length} launches measured ${one(without.lo)} to ${one(without.hi)} MiB (medians), against ${one(withPort.lo)} to ${one(withPort.hi)} MiB with it`);
+    expect(record.method.debugPortOpenInFullRuns).toBe(true);
+    expect(adr).toMatch(/remote debugging port/i);
+    expect(adr).toMatch(/DevTools/);
+  });
+
+  it("says no agents were running, because none exist, in the words the record's method supports", () => {
+    expect(record.method.agentsRunning).toBe(0);
+    expect(adr).toContain("No agents are running, because none exist yet");
+  });
+
+  it("states the bundle size as the record gives it", () => {
+    const kb = (record.app.viteBundleJsBytes / 1000).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    expect(adr).toContain(`${kb} kB`);
   });
 
   it("states what the measurement does not cover", () => {
-    for (const limit of [/one machine/i, /this repository/i, /no agents/i, /not a large/i]) expect(adr).toMatch(limit);
+    for (const limit of [/one machine/i, /this repository/i, /not a large project/i, /not under use/i]) expect(adr).toMatch(limit);
   });
 });

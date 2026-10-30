@@ -6,14 +6,14 @@
   "app": {
     "build": "release profile (Cargo default, no custom profile), `npx tauri build --no-bundle`",
     "executableBytes": 11481088,
-    "viteBundleJsBytes": 1287340,
+    "viteBundleJsBytes": 1287344,
     "codeMeasured": "main at 6d98cd4 (the app's code is unchanged by the measurement tooling, which no app file imports)"
   },
   "machine": {
     "os": "Windows 11 Home 10.0.26300",
     "ramMiB": 32373,
     "cpu": "AMD Ryzen 7 9800X3D 8-Core",
-    "cpuLoadPercentAtStart": 41,
+    "cpuLoadPercentBeforeTheBuild": 41,
     "webview2Runtime": "156.0.4314.50"
   },
   "method": {
@@ -27,11 +27,15 @@
     "settleSecondsBeforeEachState": 15,
     "samplesPerState": 5,
     "secondsBetweenSamples": 5,
-    "agentsRunning": 0
+    "agentsRunning": 0,
+    "debugPortOpenInFullRuns": true
   },
   "runs": [
     {
-      "run": 1,
+      "run": "author-1",
+      "madeBy": "author",
+      "debugPort": true,
+      "perSampleChecks": false,
       "states": [
         {
           "state": "launched",
@@ -71,8 +75,10 @@
               "privateWorkingSet": 35233792
             }
           },
-          "incomplete": [],
-          "strays": 0
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
         },
         {
           "state": "project-open",
@@ -112,8 +118,10 @@
               "privateWorkingSet": 42885120
             }
           },
-          "incomplete": [],
-          "strays": 0
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
         },
         {
           "state": "changes",
@@ -153,8 +161,10 @@
               "privateWorkingSet": 43696128
             }
           },
-          "incomplete": [],
-          "strays": 0
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
         },
         {
           "state": "terminal",
@@ -198,8 +208,10 @@
               "privateWorkingSet": 47378432
             }
           },
-          "incomplete": [],
-          "strays": 0
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
         },
         {
           "state": "panel-closed",
@@ -243,13 +255,18 @@
               "privateWorkingSet": 47448064
             }
           },
-          "incomplete": [],
-          "strays": 0
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
         }
       ]
     },
     {
-      "run": 2,
+      "run": "author-2",
+      "madeBy": "author",
+      "debugPort": true,
+      "perSampleChecks": false,
       "states": [
         {
           "state": "launched",
@@ -289,8 +306,10 @@
               "privateWorkingSet": 32612352
             }
           },
-          "incomplete": [],
-          "strays": 0
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
         },
         {
           "state": "project-open",
@@ -330,8 +349,10 @@
               "privateWorkingSet": 40112128
             }
           },
-          "incomplete": [],
-          "strays": 0
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
         },
         {
           "state": "changes",
@@ -371,8 +392,10 @@
               "privateWorkingSet": 40972288
             }
           },
-          "incomplete": [],
-          "strays": 0
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
         },
         {
           "state": "terminal",
@@ -416,8 +439,10 @@
               "privateWorkingSet": 44134400
             }
           },
-          "incomplete": [],
-          "strays": 0
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
         },
         {
           "state": "panel-closed",
@@ -461,8 +486,1482 @@
               "privateWorkingSet": 45256704
             }
           },
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
+        }
+      ]
+    },
+    {
+      "run": "reviewer-1",
+      "madeBy": "independent reviewer, same driver",
+      "debugPort": true,
+      "perSampleChecks": false,
+      "states": [
+        {
+          "state": "launched",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            131207168,
+            138973184,
+            136544256,
+            138772480,
+            135270400
+          ],
+          "workingSetBytesLastSample": 455868416,
+          "privateBytesLastSample": 302551040,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4603904
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 34045952
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 2183168
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 36716544
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9879552
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 47841280
+            }
+          },
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
+        },
+        {
+          "state": "project-open",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            136695808,
+            130830336,
+            130617344,
+            130551808,
+            130572288
+          ],
+          "workingSetBytesLastSample": 451366912,
+          "privateBytesLastSample": 225091584,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4304896
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 32309248
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1929216
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 30994432
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9699328
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 51335168
+            }
+          },
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
+        },
+        {
+          "state": "changes",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            132186112,
+            132186112,
+            132186112,
+            132116480,
+            132169728
+          ],
+          "workingSetBytesLastSample": 453865472,
+          "privateBytesLastSample": 283000832,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4431872
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 32243712
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1925120
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 32321536
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9629696
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 51617792
+            }
+          },
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
+        },
+        {
+          "state": "terminal",
+          "processes": 9,
+          "privateWorkingSetBytes": [
+            159567872,
+            155869184,
+            154849280,
+            153235456,
+            153272320
+          ],
+          "workingSetBytesLastSample": 559706112,
+          "privateBytesLastSample": 253825024,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4874240
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 32247808
+            },
+            "child": {
+              "count": 2,
+              "privateWorkingSet": 25161728
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1867776
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 31227904
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9617408
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 48275456
+            }
+          },
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
+        },
+        {
+          "state": "panel-closed",
+          "processes": 9,
+          "privateWorkingSetBytes": [
+            156860416,
+            156602368,
+            156602368,
+            156602368,
+            156389376
+          ],
+          "workingSetBytesLastSample": 562962432,
+          "privateBytesLastSample": 308424704,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4804608
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 32145408
+            },
+            "child": {
+              "count": 2,
+              "privateWorkingSet": 25128960
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1843200
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 33501184
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9576448
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 49389568
+            }
+          },
+          "lastSampleChecks": {
+            "incomplete": [],
+            "strays": []
+          }
+        }
+      ]
+    },
+    {
+      "run": "author-3",
+      "madeBy": "author",
+      "debugPort": true,
+      "perSampleChecks": true,
+      "states": [
+        {
+          "state": "launched",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            117563392,
+            115216384,
+            114950144,
+            112996352,
+            112955392
+          ],
+          "workingSetBytesLastSample": 422277120,
+          "privateBytesLastSample": 213536768,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4603904
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 33964032
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 2179072
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 29409280
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9912320
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 32886784
+            }
+          },
+          "perSample": [
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        },
+        {
+          "state": "project-open",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            128593920,
+            125018112,
+            122855424,
+            123920384,
+            122904576
+          ],
+          "workingSetBytesLastSample": 435699712,
+          "privateBytesLastSample": 280571904,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4317184
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 31424512
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1921024
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 31850496
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9924608
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 43466752
+            }
+          },
+          "perSample": [
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        },
+        {
+          "state": "changes",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            119947264,
+            118587392,
+            118566912,
+            117710848,
+            117628928
+          ],
+          "workingSetBytesLastSample": 430972928,
+          "privateBytesLastSample": 286384128,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4624384
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 31096832
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1921024
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 32092160
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9854976
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 38039552
+            }
+          },
+          "perSample": [
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        },
+        {
+          "state": "terminal",
+          "processes": 9,
+          "privateWorkingSetBytes": [
+            151699456,
+            152727552,
+            151126016,
+            148774912,
+            148459520
+          ],
+          "workingSetBytesLastSample": 547164160,
+          "privateBytesLastSample": 244625408,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4964352
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 30912512
+            },
+            "child": {
+              "count": 2,
+              "privateWorkingSet": 25169920
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1855488
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 30388224
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9809920
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 45359104
+            }
+          },
+          "perSample": [
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        },
+        {
+          "state": "panel-closed",
+          "processes": 9,
+          "privateWorkingSetBytes": [
+            151662592,
+            151576576,
+            151560192,
+            151601152,
+            151601152
+          ],
+          "workingSetBytesLastSample": 550379520,
+          "privateBytesLastSample": 299487232,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4964352
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 30986240
+            },
+            "child": {
+              "count": 2,
+              "privateWorkingSet": 25100288
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1855488
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 33775616
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9838592
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 45080576
+            }
+          },
+          "perSample": [
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "run": "author-4",
+      "madeBy": "author",
+      "debugPort": true,
+      "perSampleChecks": true,
+      "states": [
+        {
+          "state": "launched",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            113725440,
+            113729536,
+            113733632,
+            111665152,
+            111153152
+          ],
+          "workingSetBytesLastSample": 416653312,
+          "privateBytesLastSample": 260358144,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4448256
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 33808384
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 2203648
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 29863936
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9875456
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 30953472
+            }
+          },
+          "perSample": [
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        },
+        {
+          "state": "project-open",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            125296640,
+            122961920,
+            122896384,
+            122716160,
+            118423552
+          ],
+          "workingSetBytesLastSample": 426078208,
+          "privateBytesLastSample": 257511424,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4190208
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 31027200
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1933312
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 31682560
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9646080
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 39944192
+            }
+          },
+          "perSample": [
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        },
+        {
+          "state": "changes",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            117252096,
+            117235712,
+            117235712,
+            115421184,
+            115372032
+          ],
+          "workingSetBytesLastSample": 423686144,
+          "privateBytesLastSample": 275632128,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4354048
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 30949376
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1933312
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 31264768
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9629696
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 37240832
+            }
+          },
+          "perSample": [
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        },
+        {
+          "state": "terminal",
+          "processes": 9,
+          "privateWorkingSetBytes": [
+            149725184,
+            146169856,
+            147267584,
+            145731584,
+            144490496
+          ],
+          "workingSetBytesLastSample": 538046464,
+          "privateBytesLastSample": 241680384,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4653056
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 30838784
+            },
+            "child": {
+              "count": 2,
+              "privateWorkingSet": 25145344
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1859584
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 29413376
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9588736
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 42991616
+            }
+          },
+          "perSample": [
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        },
+        {
+          "state": "panel-closed",
+          "processes": 9,
+          "privateWorkingSetBytes": [
+            148054016,
+            147980288,
+            147873792,
+            147869696,
+            147881984
+          ],
+          "workingSetBytesLastSample": 541523968,
+          "privateBytesLastSample": 296206336,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4653056
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 30830592
+            },
+            "child": {
+              "count": 2,
+              "privateWorkingSet": 25108480
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1859584
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 31678464
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9617408
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 44134400
+            }
+          },
+          "perSample": [
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "run": "author-5",
+      "madeBy": "author",
+      "debugPort": true,
+      "perSampleChecks": true,
+      "states": [
+        {
+          "state": "launched",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            114442240,
+            114499584,
+            114475008,
+            111988736,
+            111996928
+          ],
+          "workingSetBytesLastSample": 419045376,
+          "privateBytesLastSample": 201846784,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4595712
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 33890304
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 2187264
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 28061696
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9986048
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 33275904
+            }
+          },
+          "perSample": [
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        },
+        {
+          "state": "project-open",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            125444096,
+            121196544,
+            121126912,
+            116498432,
+            116432896
+          ],
+          "workingSetBytesLastSample": 425291776,
+          "privateBytesLastSample": 257323008,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4255744
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 30969856
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1929216
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 30457856
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9707520
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 39112704
+            }
+          },
+          "perSample": [
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        },
+        {
+          "state": "changes",
+          "processes": 7,
+          "privateWorkingSetBytes": [
+            117141504,
+            117129216,
+            117129216,
+            117129216,
+            114638848
+          ],
+          "workingSetBytesLastSample": 424030208,
+          "privateBytesLastSample": 278708224,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 4612096
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 30863360
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1929216
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 30863360
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9687040
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 36683776
+            }
+          },
+          "perSample": [
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 7,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        },
+        {
+          "state": "terminal",
+          "processes": 9,
+          "privateWorkingSetBytes": [
+            148721664,
+            144879616,
+            145510400,
+            143970304,
+            143441920
+          ],
+          "workingSetBytesLastSample": 538243072,
+          "privateBytesLastSample": 240328704,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 5009408
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 30707712
+            },
+            "child": {
+              "count": 2,
+              "privateWorkingSet": 25178112
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1859584
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 29499392
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9654272
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 41533440
+            }
+          },
+          "perSample": [
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        },
+        {
+          "state": "panel-closed",
+          "processes": 9,
+          "privateWorkingSetBytes": [
+            148037632,
+            148008960,
+            147959808,
+            147959808,
+            147959808
+          ],
+          "workingSetBytesLastSample": 542830592,
+          "privateBytesLastSample": 294969344,
+          "byRoleLastSample": {
+            "app": {
+              "count": 1,
+              "privateWorkingSet": 5009408
+            },
+            "webview-browser": {
+              "count": 1,
+              "privateWorkingSet": 30724096
+            },
+            "child": {
+              "count": 2,
+              "privateWorkingSet": 25178112
+            },
+            "webview-crashpad": {
+              "count": 1,
+              "privateWorkingSet": 1859584
+            },
+            "webview-gpu": {
+              "count": 1,
+              "privateWorkingSet": 32763904
+            },
+            "webview-utility": {
+              "count": 2,
+              "privateWorkingSet": 9682944
+            },
+            "webview-renderer": {
+              "count": 1,
+              "privateWorkingSet": 42741760
+            }
+          },
+          "perSample": [
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            },
+            {
+              "processes": 9,
+              "incomplete": [],
+              "strays": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "noDebugPortLaunches": [
+    {
+      "run": "nodebug-1",
+      "state": "launched-no-debug-port",
+      "processes": 7,
+      "privateWorkingSetBytes": [
+        111976448,
+        109764608,
+        109596672,
+        109588480,
+        109588480
+      ],
+      "workingSetBytesLastSample": 415920128,
+      "privateBytesLastSample": 214609920,
+      "byRoleLastSample": {
+        "app": {
+          "count": 1,
+          "privateWorkingSet": 4624384
+        },
+        "webview-browser": {
+          "count": 1,
+          "privateWorkingSet": 32186368
+        },
+        "webview-crashpad": {
+          "count": 1,
+          "privateWorkingSet": 2179072
+        },
+        "webview-gpu": {
+          "count": 1,
+          "privateWorkingSet": 27828224
+        },
+        "webview-utility": {
+          "count": 2,
+          "privateWorkingSet": 9904128
+        },
+        "webview-renderer": {
+          "count": 1,
+          "privateWorkingSet": 32866304
+        }
+      },
+      "perSample": [
+        {
+          "processes": 7,
           "incomplete": [],
-          "strays": 0
+          "strays": []
+        },
+        {
+          "processes": 7,
+          "incomplete": [],
+          "strays": []
+        },
+        {
+          "processes": 7,
+          "incomplete": [],
+          "strays": []
+        },
+        {
+          "processes": 7,
+          "incomplete": [],
+          "strays": []
+        },
+        {
+          "processes": 7,
+          "incomplete": [],
+          "strays": []
+        }
+      ]
+    },
+    {
+      "run": "nodebug-2",
+      "state": "launched-no-debug-port",
+      "processes": 7,
+      "privateWorkingSetBytes": [
+        110960640,
+        107827200,
+        107724800,
+        107692032,
+        107692032
+      ],
+      "workingSetBytesLastSample": 413769728,
+      "privateBytesLastSample": 202645504,
+      "byRoleLastSample": {
+        "app": {
+          "count": 1,
+          "privateWorkingSet": 4395008
+        },
+        "webview-browser": {
+          "count": 1,
+          "privateWorkingSet": 32006144
+        },
+        "webview-crashpad": {
+          "count": 1,
+          "privateWorkingSet": 2199552
+        },
+        "webview-gpu": {
+          "count": 1,
+          "privateWorkingSet": 26722304
+        },
+        "webview-utility": {
+          "count": 2,
+          "privateWorkingSet": 9867264
+        },
+        "webview-renderer": {
+          "count": 1,
+          "privateWorkingSet": 32501760
+        }
+      },
+      "perSample": [
+        {
+          "processes": 7,
+          "incomplete": [],
+          "strays": []
+        },
+        {
+          "processes": 7,
+          "incomplete": [],
+          "strays": []
+        },
+        {
+          "processes": 7,
+          "incomplete": [],
+          "strays": []
+        },
+        {
+          "processes": 7,
+          "incomplete": [],
+          "strays": []
+        },
+        {
+          "processes": 7,
+          "incomplete": [],
+          "strays": []
+        }
+      ]
+    },
+    {
+      "run": "nodebug-3",
+      "state": "launched-no-debug-port",
+      "processes": 7,
+      "privateWorkingSetBytes": [
+        112357376,
+        111403008,
+        111284224,
+        111284224,
+        111284224
+      ],
+      "workingSetBytesLastSample": 416186368,
+      "privateBytesLastSample": 259006464,
+      "byRoleLastSample": {
+        "app": {
+          "count": 1,
+          "privateWorkingSet": 4526080
+        },
+        "webview-browser": {
+          "count": 1,
+          "privateWorkingSet": 32911360
+        },
+        "webview-crashpad": {
+          "count": 1,
+          "privateWorkingSet": 2191360
+        },
+        "webview-gpu": {
+          "count": 1,
+          "privateWorkingSet": 29016064
+        },
+        "webview-utility": {
+          "count": 2,
+          "privateWorkingSet": 10186752
+        },
+        "webview-renderer": {
+          "count": 1,
+          "privateWorkingSet": 32452608
+        }
+      },
+      "perSample": [
+        {
+          "processes": 7,
+          "incomplete": [],
+          "strays": []
+        },
+        {
+          "processes": 7,
+          "incomplete": [],
+          "strays": []
+        },
+        {
+          "processes": 7,
+          "incomplete": [],
+          "strays": []
+        },
+        {
+          "processes": 7,
+          "incomplete": [],
+          "strays": []
+        },
+        {
+          "processes": 7,
+          "incomplete": [],
+          "strays": []
         }
       ]
     }

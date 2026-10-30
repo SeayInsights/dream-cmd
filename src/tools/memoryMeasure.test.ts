@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   compareToBudget,
+  exitCodeFor,
   formatReport,
   joinProcessData,
   resolveRoot,
@@ -23,19 +24,24 @@ const proc = (pid: number, ppid: number, name: string, privateMiB: number | null
   ...extra
 });
 
+// Command lines shaped like the real ones (taken from a measured run): every WebView2 process carries the app's
+// --user-data-dir, quoted or not; most also carry --webview-exe-name, but the crash handler does NOT.
 const host = "--webview-exe-name=dream-command.exe";
+const dataDir = "C:\\Users\\x\\AppData\\Local\\com.example.app\\EBWebView";
+const udd = `--user-data-dir="${dataDir}"`;
+const crashpad = `"msedgewebview2.exe" --type=crashpad-handler --user-data-dir=${dataDir} --database=${dataDir}\\Crashpad`;
 // the app, its WebView2 browser, gpu and renderer, a shell started from the terminal, and unrelated processes
 const machine = (): ProcessInfo[] => [
   proc(1, 0, "System", 0),
   proc(100, 1, "dream-command.exe", 40, '"C:\\app\\dream-command.exe"'),
-  proc(101, 100, "msedgewebview2.exe", 60, `"msedgewebview2.exe" ${host} --embedded-browser-webview=1`),
-  proc(102, 101, "msedgewebview2.exe", 30, `"msedgewebview2.exe" --type=gpu-process ${host}`),
-  proc(103, 101, "msedgewebview2.exe", 80, `"msedgewebview2.exe" --type=renderer ${host}`),
-  proc(104, 101, "msedgewebview2.exe", 20, `"msedgewebview2.exe" --type=utility --utility-sub-type=network.mojom.NetworkService ${host}`),
-  proc(105, 101, "msedgewebview2.exe", 5, `"msedgewebview2.exe" --type=crashpad-handler ${host}`),
+  proc(101, 100, "msedgewebview2.exe", 60, `"msedgewebview2.exe" --embedded-browser-webview=1 ${host} ${udd}`),
+  proc(102, 101, "msedgewebview2.exe", 30, `"msedgewebview2.exe" --type=gpu-process ${udd} ${host} --embedded-browser-webview=1`),
+  proc(103, 101, "msedgewebview2.exe", 80, `"msedgewebview2.exe" --type=renderer ${udd} ${host} --embedded-browser-webview=1`),
+  proc(104, 101, "msedgewebview2.exe", 20, `"msedgewebview2.exe" --type=utility --utility-sub-type=network.mojom.NetworkService ${udd} ${host}`),
+  proc(105, 101, "msedgewebview2.exe", 5, crashpad),
   proc(106, 100, "pwsh.exe", 70, '"pwsh.exe" -NoLogo'),
   proc(200, 1, "dream-command.exe", 999, '"C:\\other\\dream-command.exe"'),
-  proc(201, 200, "msedgewebview2.exe", 999, `"msedgewebview2.exe" ${host}`),
+  proc(201, 200, "msedgewebview2.exe", 999, `"msedgewebview2.exe" ${host} ${udd}`),
   proc(300, 1, "Code.exe", 500, '"Code.exe"')
 ];
 
@@ -78,10 +84,32 @@ describe("selectTree", () => {
     expect(strays.map((p) => p.pid)).toEqual([201]);
   });
 
-  it("does not report a descendant as a stray, and not a stray of another program", () => {
-    const all = [...machine(), proc(400, 1, "msedgewebview2.exe", 10, '"msedgewebview2.exe" --webview-exe-name=other.exe')];
-    const { strays } = selectTree(all, 100);
-    expect(strays.map((p) => p.pid)).toEqual([201]);
+  it("reports an orphaned crash handler too: it names no host program, only the app's data folder", () => {
+    const all = [...machine(), proc(202, 1, "msedgewebview2.exe", 4, crashpad)];
+    expect(selectTree(all, 100).strays.map((p) => p.pid)).toEqual([201, 202]);
+  });
+
+  it("recognises the data folder however it is written: quoted or not, other case, forward slashes, a trailing slash", () => {
+    for (const written of [`--user-data-dir="${dataDir.toUpperCase()}"`, `--user-data-dir=${dataDir.replace(/\\/g, "/")}`, `--user-data-dir=${dataDir}\\`]) {
+      const all = [...machine(), proc(203, 1, "msedgewebview2.exe", 4, `"msedgewebview2.exe" --type=utility ${written}`)];
+      expect(selectTree(all, 100).strays.map((p) => p.pid), written).toContain(203);
+    }
+  });
+
+  it("does not report a descendant as a stray, nor a process of another program or another data folder", () => {
+    const other = "--user-data-dir=C:\\Users\\x\\AppData\\Local\\com.other.app\\EBWebView";
+    const all = [
+      ...machine(),
+      proc(400, 1, "msedgewebview2.exe", 10, `"msedgewebview2.exe" --webview-exe-name=other.exe ${other}`),
+      proc(401, 1, "msedgewebview2.exe", 10, `"msedgewebview2.exe" --type=crashpad-handler ${other}`),
+      proc(402, 1, "msedgewebview2.exe", 10, '"msedgewebview2.exe" --type=renderer')
+    ];
+    expect(selectTree(all, 100).strays.map((p) => p.pid)).toEqual([201]);
+  });
+
+  it("does not take a non-WebView2 process for a stray just because it mentions the data folder", () => {
+    const all = [...machine(), proc(500, 1, "notepad.exe", 10, `"notepad.exe" --user-data-dir=${dataDir}`)];
+    expect(selectTree(all, 100).strays.map((p) => p.pid)).toEqual([201]);
   });
 
   it("stops on a loop in the parent links instead of running forever", () => {
@@ -179,11 +207,37 @@ describe("compareToBudget", () => {
   });
 });
 
+describe("exitCodeFor", () => {
+  const samples = (min: number, median: number, max: number) => ({ samples: 5, min: min * MIB, median: median * MIB, max: max * MIB });
+
+  it("is 0 when the median is under the budget and 3 when it is not", () => {
+    expect(exitCodeFor(samples(100, 200, 300), 600)).toBe(0);
+    expect(exitCodeFor(samples(700, 800, 900), 600)).toBe(3);
+  });
+
+  it("goes by the median, not the lowest or the highest sample", () => {
+    expect(exitCodeFor(samples(100, 700, 800), 600)).toBe(3);
+    expect(exitCodeFor(samples(500, 550, 900), 600)).toBe(0);
+  });
+
+  it("is 3 when the median equals the budget: the target is 'under'", () => {
+    expect(exitCodeFor(samples(600, 600, 600), 600)).toBe(3);
+  });
+});
+
 describe("formatReport", () => {
   const build = (all: ProcessInfo[] = machine()) => {
     const { members, strays } = selectTree(all, 100);
     const summary = summarize(members, 100);
-    return formatReport({ label: "project open", rootPid: 100, summary, samples: summarizeSamples([summary.privateWorkingSet]), strays, budgetMiB: 600 });
+    return formatReport({
+      label: "project open",
+      rootPid: 100,
+      summary,
+      samples: summarizeSamples([summary.privateWorkingSet]),
+      strays,
+      perSample: [{ incomplete: summary.incomplete, strays: strays.map((p) => p.pid) }],
+      budgetMiB: 600
+    });
   };
 
   it("headlines the private working set total against the budget and says what the unit is", () => {
@@ -204,6 +258,39 @@ describe("formatReport", () => {
     const text = build([...machine().slice(0, 3), proc(103, 101, "msedgewebview2.exe", 900, `"msedgewebview2.exe" --type=renderer ${host}`)]);
     expect(text).toMatch(/OVER the 600 MiB target by/);
     expect(text).not.toMatch(/under the 600/);
+  });
+
+  it("warns when ANY sample had a stray or a member with no figure, not only the last one, and says which samples", () => {
+    const { members } = selectTree(machine(), 100);
+    const clean = { incomplete: [] as number[], strays: [] as number[] };
+    const text = formatReport({
+      label: "x",
+      rootPid: 100,
+      summary: summarize(members, 100),
+      samples: summarizeSamples([1, 2, 3, 4, 5].map((n) => n * MIB)),
+      strays: [],
+      perSample: [clean, { incomplete: [102], strays: [] }, clean, { incomplete: [], strays: [201] }, clean],
+      budgetMiB: 600
+    });
+    expect(text).toMatch(/samples 2 and 4 of 5/);
+    expect(text).toContain("102");
+    expect(text).toContain("201");
+  });
+
+  it("says nothing alarming when every sample was clean, and says how many it checked", () => {
+    const { members } = selectTree(machine(), 100);
+    const clean = { incomplete: [] as number[], strays: [] as number[] };
+    const text = formatReport({
+      label: "x",
+      rootPid: 100,
+      summary: summarize(members, 100),
+      samples: summarizeSamples([1, 2, 3].map((n) => n * MIB)),
+      strays: [],
+      perSample: [clean, clean, clean],
+      budgetMiB: 600
+    });
+    expect(text).not.toMatch(/WARNING/);
+    expect(text).toMatch(/all 3 samples checked: no stray process and no member without a figure/i);
   });
 
   it("warns about strays and about members with no figure, so a low total is not trusted blindly", () => {

@@ -91,10 +91,20 @@ export function resolveRoot(all: ProcessInfo[], query: RootQuery): ProcessInfo {
 
 const hostFlag = (root: ProcessInfo) => `--webview-exe-name=${root.name}`.toLowerCase();
 
+/** The WebView2 data folder a command line names, normalised so two spellings of one folder compare equal; null if none. */
+function userDataDir(commandLine: string): string | null {
+  const found = /--user-data-dir=(?:"([^"]*)"|(\S+))/i.exec(commandLine);
+  const raw = found ? (found[1] ?? found[2]) : null;
+  if (raw === null || raw === undefined || raw === "") return null;
+  return raw.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+}
+
 /**
- * The root and every process below it, by parent links, plus the strays: WebView2 processes that name the root's
- * program as their host but are not below it. A stray is not counted; it is reported, because "all the app's
- * processes" is a claim and an orphan would make it false without anyone seeing.
+ * The root and every process below it, by parent links, plus the strays: WebView2 processes that belong to the root's
+ * app but are not below it. A process belongs to the app when it names the root's program as its host
+ * (`--webview-exe-name`) or uses the same WebView2 data folder as a member (`--user-data-dir`): the crash handler
+ * carries only the second. A stray is not counted; it is reported, because "all the app's processes" is a claim and
+ * an orphan, or another instance of the same app, would make it false without anyone seeing.
  */
 export function selectTree(all: ProcessInfo[], rootPid: number): { members: ProcessInfo[]; strays: ProcessInfo[] } {
   const root = all.find((p) => p.pid === rootPid);
@@ -117,7 +127,17 @@ export function selectTree(all: ProcessInfo[], rootPid: number): { members: Proc
     for (const child of children.get(next.pid) ?? []) queue.push(child);
   }
   const flag = hostFlag(root);
-  const strays = all.filter((p) => !seen.has(p.pid) && p.name.toLowerCase() === "msedgewebview2.exe" && p.commandLine.toLowerCase().includes(flag));
+  const dataDirs = new Set<string>();
+  for (const m of members) {
+    if (m.name.toLowerCase() !== "msedgewebview2.exe") continue;
+    const dir = userDataDir(m.commandLine);
+    if (dir !== null) dataDirs.add(dir);
+  }
+  const strays = all.filter((p) => {
+    if (seen.has(p.pid) || p.name.toLowerCase() !== "msedgewebview2.exe") return false;
+    const dir = userDataDir(p.commandLine);
+    return p.commandLine.toLowerCase().includes(flag) || (dir !== null && dataDirs.has(dir));
+  });
   return { members, strays };
 }
 
@@ -182,17 +202,34 @@ export function compareToBudget(bytes: number, budgetMiB: number) {
   return { budgetMiB, totalMiB, within: totalMiB < budgetMiB, marginMiB: budgetMiB - totalMiB };
 }
 
+/** The exit code of the command line: 0 when the median is under the budget, 3 when it is not (equal is not under). */
+export function exitCodeFor(samples: SampleSummary, budgetMiB: number): 0 | 3 {
+  return compareToBudget(samples.median, budgetMiB).within ? 0 : 3;
+}
+
+/** What one sample found: the members it had no figure for, and the strays it saw. */
+export interface SampleChecks {
+  incomplete: number[];
+  strays: number[];
+}
+
 export interface ReportInput {
   label: string;
   rootPid: number;
   summary: Summary;
   samples: SampleSummary;
+  /** The strays of the last sample. */
   strays: ProcessInfo[];
+  /** The checks of EVERY sample, in order. A claim that none were missing or stray needs all of them. */
+  perSample: SampleChecks[];
   budgetMiB: number;
 }
 
+const listOf = (numbers: number[]) =>
+  numbers.length <= 1 ? numbers.join("") : `${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]}`;
+
 export function formatReport(input: ReportInput): string {
-  const { label, rootPid, summary, samples, strays, budgetMiB } = input;
+  const { label, rootPid, summary, samples, strays, perSample, budgetMiB } = input;
   const verdict = compareToBudget(samples.median, budgetMiB);
   const lines: string[] = [];
   lines.push(`Memory: ${label}`);
@@ -208,6 +245,19 @@ export function formatReport(input: ReportInput): string {
   lines.push("role                 processes   private working set");
   for (const [role, entry] of Object.entries(summary.byRole).sort((a, b) => b[1].privateWorkingSet - a[1].privateWorkingSet)) {
     lines.push(`${role.padEnd(20)} ${String(entry.count).padStart(5)}   ${mib(entry.privateWorkingSet).padStart(12)} MiB`);
+  }
+  const flagged = perSample.map((c, i) => ({ n: i + 1, ...c })).filter((c) => c.incomplete.length > 0 || c.strays.length > 0);
+  lines.push("");
+  if (flagged.length === 0) {
+    lines.push(`All ${perSample.length} samples checked: no stray process and no member without a figure.`);
+  } else {
+    lines.push(`WARNING: ${flagged.length === 1 ? "sample" : "samples"} ${listOf(flagged.map((c) => c.n))} of ${perSample.length} had a stray process or a member without a figure:`);
+    for (const c of flagged) {
+      const parts = [];
+      if (c.incomplete.length > 0) parts.push(`no figure for pid ${c.incomplete.join(", ")}`);
+      if (c.strays.length > 0) parts.push(`stray pid ${c.strays.join(", ")}`);
+      lines.push(`  sample ${c.n}: ${parts.join("; ")}`);
+    }
   }
   if (summary.incomplete.length > 0) {
     lines.push("");
