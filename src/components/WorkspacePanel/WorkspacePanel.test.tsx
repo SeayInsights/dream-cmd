@@ -155,6 +155,20 @@ describe("WorkspacePanel", () => {
     expect(c.git.watching).toBe(0);
   });
 
+  it("drops the git watcher when the whole panel is hidden, not only when another tab is chosen, and reads again when shown", async () => {
+    const c = clients();
+    const { rerender } = render(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} initialRoot="C:/work" shown />);
+    fireEvent.click(tab(/^changes$/i));
+    await settle();
+    expect(c.git.watching).toBe(1);
+    rerender(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} initialRoot="C:/work" shown={false} />);
+    await settle();
+    expect(c.git.watching).toBe(0);
+    rerender(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} initialRoot="C:/work" shown />);
+    await settle();
+    expect(c.git.watching).toBe(1);
+  });
+
   it("keeps an open file's unsaved text while another tab is showing", async () => {
     const c = clients();
     render(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} initialRoot="C:/work" />);

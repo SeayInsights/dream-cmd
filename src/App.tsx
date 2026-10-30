@@ -432,7 +432,7 @@ export function App({ workspace }: AppProps = {}) {
         workspaceBuilt || panel === "connectors" ? (
           <>
             <div className="workspace-slot" hidden={panel !== "files"}>
-              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} onRootChange={writeRoot} /> : null}
+              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files"} onRootChange={writeRoot} /> : null}
             </div>
             {panel === "connectors" ? <ConnectorsPanel adapters={data.adapters} error={adaptersError} /> : null}
           </>
@@ -464,8 +464,16 @@ export function AppView({
   const selectedProject =
     data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
 
+  const panelShown = panel !== undefined && panelOpen;
+  const slot =
+    panel !== undefined ? (
+      <aside className="panel-slot" aria-label="Panel" hidden={!panelOpen}>
+        {panel}
+      </aside>
+    ) : null;
+
   if (!selectedProject) {
-    return (
+    const none = (
       <div className="boot-screen">
         <strong>No projects found in Dream Studio.</strong>
         {data.errors.map((routeError) => (
@@ -475,19 +483,24 @@ export function AppView({
         ))}
       </div>
     );
+    // The workspace does not depend on a project, so with none the top bar and its panels are still there.
+    if (!topBar && panel === undefined) return none;
+    return (
+      <div className={`app-shell no-project${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}`}>
+        {topBar}
+        <div className="empty-centre">{none}</div>
+        {slot}
+      </div>
+    );
   }
 
   return (
-    <div className={`app-shell${topBar ? " has-top-bar" : ""}${panel !== undefined && panelOpen ? " has-panel" : ""}`}>
+    <div className={`app-shell${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}`}>
       {topBar}
       <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
       <CommandSurface data={data} selectedProject={selectedProject} />
-      {panel !== undefined ? (
-        <aside className="panel-slot" aria-label="Panel" hidden={!panelOpen}>
-          {panel}
-        </aside>
-      ) : null}
-      {panel !== undefined && panelOpen ? null : <RightRail data={data} selectedProject={selectedProject} />}
+      {slot}
+      {panelShown ? null : <RightRail data={data} selectedProject={selectedProject} />}
       <CommandBar data={data} />
     </div>
   );

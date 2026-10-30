@@ -25,6 +25,8 @@ export interface WorkspacePanelProps {
   pty?: PtyClient;
   /** A folder to open at the start. */
   initialRoot?: string;
+  /** Whether the panel is on screen. A panel that is not is kept, but holds nothing running that it can let go of. */
+  shown?: boolean;
   /** Told the folder that is open, each time it changes, so the caller can remember it. */
   onRootChange?: (root: string) => void;
 }
@@ -33,12 +35,13 @@ export interface WorkspacePanelProps {
  * The files, the changed files and a terminal of one folder, one tab each. The Files tab owns the folder: the
  * other two follow it. What each tab costs while it is not showing is decided here:
  * - Files stays mounted, because the open files and their unsaved text live in it.
- * - Changes is dropped, because it holds a watcher on the repository; it reads again when shown.
+ * - Changes is dropped, because it holds a watcher on the repository; it reads again when shown. That holds when
+ *   another tab is chosen and when the whole panel is hidden (`shown` false).
  * - Terminal is started when first shown and then kept, because dropping it would end the shell. It starts in
  *   the folder that is open at that moment and does not follow a later change: a changed folder would end the
  *   session, which is the shell's to keep, not this panel's to throw away.
  */
-export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, pty = tauriPtyClient, initialRoot = "", onRootChange }: WorkspacePanelProps) {
+export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, pty = tauriPtyClient, initialRoot = "", shown = true, onRootChange }: WorkspacePanelProps) {
   const [active, setActive] = useState<TabId>("files");
   const [root, setRoot] = useState(initialRoot.trim());
   // set the first time the Terminal tab is shown: the folder it starts in, or none for the shell's default
@@ -104,7 +107,7 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, pty =
       </div>
 
       <div id={panelId("changes")} role="tabpanel" aria-labelledby={tabId("changes")} className="wp-panel" hidden={active !== "changes"}>
-        {active !== "changes" ? null : root === "" ? (
+        {active !== "changes" || !shown ? null : root === "" ? (
           <div className="wp-empty">Open a folder in Files first.</div>
         ) : (
           <GitPanel repo={root} client={git} />

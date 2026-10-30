@@ -16,7 +16,7 @@ const adapter = (over: Partial<AdapterStatus>): AdapterStatus => ({
 });
 
 describe("ConnectorsPanel", () => {
-  it("lists every adapter with the state the authority gave it", () => {
+  it("lists every adapter with the state it was given, without adding one", () => {
     render(
       <ConnectorsPanel
         adapters={[adapter({ id: "1", name: "Claude", state: "online" }), adapter({ id: "2", name: "Codex", state: "paused", note: "hooks off" })]}

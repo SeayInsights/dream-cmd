@@ -8,7 +8,11 @@ export interface ConnectorsPanelProps {
   error: string | null;
 }
 
-/** The tools Dream Studio can work through, each in the state the authority reports for it. */
+/**
+ * The tools Dream Studio can work through. The state beside each is what Dream Command's status command derives from
+ * the adapter's profile (the profile has no state column): "offline" when its role says it is disabled, otherwise
+ * "unknown". Nothing here knows whether a tool is signed in or reachable.
+ */
 export function ConnectorsPanel({ adapters, error }: ConnectorsPanelProps) {
   return (
     <section className="connectors-panel" aria-label="Connectors">

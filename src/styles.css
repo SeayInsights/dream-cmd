@@ -38,6 +38,21 @@ button {
   grid-template-rows: auto minmax(0, 1fr) 58px;
 }
 
+/* With no project to show, the notice fills the place of the rail and the centre; a panel keeps its own column. */
+.app-shell .empty-centre {
+  grid-column: 1 / -1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.app-shell.has-panel .empty-centre {
+  grid-column: 1 / 3;
+}
+
+.empty-centre .boot-screen {
+  min-height: 100%;
+}
+
 /* The panel takes the place of the operational rail, wide enough for a tree beside an editor. */
 .app-shell.has-panel {
   grid-template-columns: 292px minmax(0, 1fr) minmax(480px, 50%);
@@ -638,8 +653,13 @@ small,
     min-height: 0;
   }
 
-  .app-shell.has-panel .command-surface {
+  .app-shell.has-panel .command-surface,
+  .app-shell.has-panel .empty-centre {
     display: none;
+  }
+
+  .app-shell.no-project.has-panel .panel-slot {
+    grid-column: 1 / -1;
   }
 
   .app-shell.has-panel .panel-slot {
@@ -667,6 +687,17 @@ small,
   .right-rail,
   .command-surface {
     border: 0;
+  }
+
+  /* A narrow window with a panel open: the panel is the screen, under the top bar and above the command bar. */
+  .app-shell.has-panel .left-rail,
+  .app-shell.has-panel .command-surface,
+  .app-shell.has-panel .empty-centre {
+    display: none;
+  }
+
+  .app-shell.has-panel .panel-slot {
+    height: calc(100vh - 140px);
   }
 
   .hero-strip,
