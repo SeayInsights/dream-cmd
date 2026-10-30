@@ -53,6 +53,11 @@ describe("the shell's stylesheet, for a window of normal width", () => {
     expect(on("min-height")).toEqual([]);
   });
 
+  it("gives a shell with no project and a top bar two rows, the bar and the notice, since it has no command bar", () => {
+    const rows = setting(shellCss, "grid-template-rows").filter(([selectors]) => selectors.some((s) => s.includes("no-project")));
+    expect(rows).toEqual([[[".app-shell.no-project.has-top-bar"], "auto minmax(0, 1fr)"]]);
+  });
+
   it("draws the scrollbars of the three scrolling columns in the panel's border colour, thin, not the bright default", () => {
     // the columns scroll now that the shell is the window's height; one rule sets it for all three
     expect(setting(shellCss, "scrollbar-color")).toEqual([[[".left-rail .rooms", ".command-surface", ".right-rail"], "#2b3034 transparent"]]);

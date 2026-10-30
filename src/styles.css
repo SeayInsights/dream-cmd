@@ -38,6 +38,11 @@ button {
   grid-template-rows: auto minmax(0, 1fr) 58px;
 }
 
+/* No project means no rail, centre or command bar: the top bar, then the notice. */
+.app-shell.no-project.has-top-bar {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
 /* With no project to show, the notice fills the place of the rail and the centre; a panel keeps its own column. */
 .app-shell .empty-centre {
   grid-column: 1 / -1;
@@ -627,6 +632,12 @@ small,
     grid-template-rows: auto auto auto 58px;
   }
 
+  .app-shell.no-project.has-top-bar {
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100vh;
+    min-height: 0;
+  }
+
   .app-shell.has-panel {
     grid-template-columns: 260px minmax(0, 1fr);
   }
@@ -660,6 +671,10 @@ small,
 
   .app-shell.no-project.has-panel .panel-slot {
     grid-column: 1 / -1;
+  }
+
+  .app-shell.no-project.has-top-bar.has-panel {
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
   .app-shell.has-panel .panel-slot {
@@ -696,8 +711,29 @@ small,
     display: none;
   }
 
+  .app-shell.no-project.has-top-bar {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100vh;
+  }
+
+  /* The panel takes whatever the top bar and command bar leave, however tall the command bar wraps. */
+  .app-shell.has-panel {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    min-height: 0;
+  }
+
+  .app-shell.has-panel .top-bar,
+  .app-shell.has-panel .command-bar {
+    flex: none;
+  }
+
   .app-shell.has-panel .panel-slot {
-    height: calc(100vh - 140px);
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
   }
 
   .hero-strip,
