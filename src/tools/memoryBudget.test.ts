@@ -242,9 +242,32 @@ describe("ADR 0002's measurement", () => {
   it("says where the process table came from, as the record does, and what the tool refuses to give a verdict on", () => {
     expect(record.method.processTableSource).toMatch(/^the machine/);
     expect(adr).toContain("The process table came from the machine in every run");
-    expect(adr).toContain("when a WebView2 process of another program is in the tree");
-    expect(adr).toContain("a lower bound can show over, never under");
-    expect(adr).toContain("It cannot see an instance measured before its own WebView2 has started");
+    // each sentence of what the tool refuses, and what it cannot see, in full: a change to any of them is noticed
+    for (const sentence of [
+      'the tool now refuses, with exit code 2 and "NOT A VALID MEASUREMENT" and no verdict, if another process of the program is running or any sample had a stray.',
+      "With `--expect-webview true`, which the driver now passes, it also refuses a sample whose tree has no WebView2 browser and renderer: the window had not started, or its WebView2 belongs to another instance.",
+      "It gives no verdict, and exits 2, when the total leaves out a member with no figure and is under the budget: a lower bound can show over, never under.",
+      "It cannot see a renamed copy of the app that shares its data folder when measured from the original (the copy's renderer sits under the original's browser process and names the original as its host, so it shows only as one process more); measured from the copy, `--expect-webview` refuses it.",
+      "It cannot see two instances that have both only just started, nor one that starts and exits between two samples.",
+      "The process table came from the machine in every run; the tool's `--processes-file` option, which exists for tests, says in its report and its saved file that its table was not the machine's."
+    ]) {
+      expect(adr, sentence).toContain(sentence);
+    }
+  });
+
+  it("is true that the driver passes --expect-webview when it measures, since the ADR says it does (the driver is not run by tests: this holds its text)", () => {
+    const driver = read("../../scripts/measure-workspace-memory.mjs");
+    expect(driver).toContain('"--expect-webview", "true"');
+    expect(adr).toContain("which the driver now passes");
+  });
+
+  it("says every recorded state had a WebView2 browser and a renderer in its tree only if the record shows it, for the runs and for the no-port launches", () => {
+    const has = (s: State) => (s.byRoleLastSample["webview-browser"]?.count ?? 0) >= 1 && (s.byRoleLastSample["webview-renderer"]?.count ?? 0) >= 1;
+    const runsAll = record.runs.every((r) => r.states.every(has));
+    const noPortAll = record.noDebugPortLaunches.every(has);
+    expect(adr.includes("In every state of every recorded run the tree held a WebView2 browser and a renderer; the recorded runs were not made with `--expect-webview`.")).toBe(runsAll);
+    expect(adr.includes("each of the 3 recorded no-port launches had a WebView2 browser and a renderer in its tree")).toBe(noPortAll && record.noDebugPortLaunches.length === 3);
+    expect(adr).toContain("The launch-only mode now waits until the tree has a WebView2 renderer instead of the fixed 10 seconds");
   });
 
   it("states what the measurement does not cover", () => {

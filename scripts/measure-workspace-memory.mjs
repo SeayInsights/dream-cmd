@@ -6,7 +6,7 @@
 //
 // In the default mode the app is started with the WebView2 remote debugging port open (the window is driven over it),
 // and a DevTools session stays attached for the whole run: that is part of what is measured. `--mode launch-only`
-// starts the app WITHOUT the port, drives nothing, and measures only the launched state, for comparison with the full runs' launched state. It is not a controlled comparison: it waits 10 seconds then settles, where the full runs wait for the window to appear and a DevTools session to attach, then settle.
+// starts the app WITHOUT the port, drives nothing, and measures only the launched state, for comparison with the full runs' launched state. It is not a controlled comparison: it waits until the app's tree has a WebView2 renderer (the launches recorded in ADR 0002 waited a fixed 10 seconds), where the full runs wait for the window to appear and a DevTools session to attach, then settle.
 //
 // States, in order, each measured after a settle period with nothing being done:
 //   launched        the app just started, no panel opened
@@ -18,6 +18,8 @@
 // The app is started and stopped by this script. Windows only. The window is driven through the page's own buttons, so
 // this stops working if their labels change; the layout checks in scripts of the work order's evidence are the model.
 import { spawn, spawnSync } from "node:child_process";
+import { collectProcesses } from "../src/tools/collectProcesses.ts";
+import { selectTree, summarize, webViewMissing } from "../src/tools/memoryMeasure.ts";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -85,7 +87,7 @@ const results = [];
 function measure(label) {
   log(`settling ${settle}s, then measuring: ${label}`);
   const file = join(out, `${label}.json`);
-  const run = spawnSync(process.execPath, ["scripts/measure-memory.mjs", "--pid", String(app.pid), "--label", label, "--samples", samples, "--interval", interval, "--out", file], { encoding: "utf8" });
+  const run = spawnSync(process.execPath, ["scripts/measure-memory.mjs", "--pid", String(app.pid), "--label", label, "--samples", samples, "--interval", interval, "--expect-webview", "true", "--out", file], { encoding: "utf8" });
   writeFileSync(join(out, `${label}.txt`), run.stdout + (run.stderr ? `\n[stderr]\n${run.stderr}` : ""));
   console.log(run.stdout);
   if (run.status !== 0 && run.status !== 3) throw new Error(`measurement failed for ${label}: ${run.stderr}`);
@@ -94,8 +96,12 @@ function measure(label) {
 
 try {
   if (mode === "launch-only") {
-    // no way to see the window without the port, so wait a fixed time for it to come up, then settle
-    await sleep(10000);
+    // without the port the window cannot be seen, so wait until the app's tree has a WebView2 browser and a renderer
+    // (the three no-port launches recorded in ADR 0002 waited a fixed 10 seconds instead), then settle
+    for (const end = Date.now() + 90000; ; await sleep(1000)) {
+      if (!webViewMissing(summarize(selectTree(collectProcesses(), app.pid).members, app.pid))) break;
+      if (Date.now() > end) throw new Error("the app's WebView2 never started");
+    }
     await sleep(settle * 1000);
     measure("1-launched-no-debug-port");
     writeFileSync(join(out, "summary.json"), JSON.stringify({ mode, exe, settleSeconds: settle, samples: Number(samples), intervalSeconds: Number(interval), results }, null, 2));

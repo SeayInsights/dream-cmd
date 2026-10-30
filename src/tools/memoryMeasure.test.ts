@@ -4,7 +4,6 @@ import {
   compareToBudget,
   conclude,
   exitCodeFor,
-  foreignHostPids,
   formatReport,
   joinProcessData,
   resolveRoot,
@@ -13,6 +12,7 @@ import {
   sharedWebViewInstances,
   summarize,
   summarizeSamples,
+  webViewMissing,
   type ProcessInfo
 } from "./memoryMeasure";
 
@@ -253,46 +253,56 @@ describe("sharedWebViewInstances", () => {
   });
 });
 
-describe("foreignHostPids", () => {
-  // a renamed copy of the app that shares the WebView2 data folder gets the first one's browser process, so ITS renderer
-  // (which names the copy as its host) sits inside the first one's tree
-  const root = () => machine().find((p) => p.pid === 100)!;
+describe("webViewMissing", () => {
+  const tree = (all: ProcessInfo[]) => summarize(selectTree(all, 100).members, 100);
 
-  it("finds nothing in a tree whose WebView2 processes all name the root's own program as their host", () => {
-    expect(foreignHostPids(selectTree(machine(), 100).members, root())).toEqual([]);
+  it("is false when the tree holds a WebView2 browser and a renderer", () => {
+    expect(webViewMissing(tree(machine()))).toBe(false);
   });
 
-  it("names a WebView2 process in the tree that names another program as its host, quoted or not, in any case", () => {
-    for (const named of ["--webview-exe-name=copy.exe", '--webview-exe-name="Copy.EXE"']) {
-      const all = [...machine(), proc(300, 101, "msedgewebview2.exe", 90, `"msedgewebview2.exe" --type=renderer ${udd} ${named}`)];
-      expect(foreignHostPids(selectTree(all, 100).members, root()), named).toEqual([300]);
-    }
+  it("is true when there is no renderer, as before the window exists, or when the app's WebView2 belongs to another instance", () => {
+    const noRenderer = machine().filter((p) => p.pid !== 103);
+    expect(webViewMissing(tree(noRenderer))).toBe(true);
+    const bare = machine().filter((p) => p.pid === 100 || p.pid === 106);
+    expect(webViewMissing(tree(bare))).toBe(true);
   });
 
-  it("does not call a host foreign because it is spelled in another case: the same program is not another program", () => {
-    const all = [...machine(), proc(302, 101, "msedgewebview2.exe", 30, `"msedgewebview2.exe" --type=renderer ${udd} --webview-exe-name=Dream-Command.EXE`)];
-    expect(foreignHostPids(selectTree(all, 100).members, root())).toEqual([]);
+  it("is true when there is a renderer but no WebView2 browser process in the tree: a renderer started by the app itself is not enough", () => {
+    // the renderer hangs directly under the app, so it is in the tree, and there is no browser process
+    const all = [proc(1, 0, "System", 0), proc(100, 1, "dream-command.exe", 40, '"app.exe"'), proc(103, 100, "msedgewebview2.exe", 80, `"msedgewebview2.exe" --type=renderer ${udd} ${host}`)];
+    const s = tree(all);
+    expect(s.byRole["webview-renderer"]?.count).toBe(1);
+    expect(s.byRole["webview-browser"]).toBeUndefined();
+    expect(webViewMissing(s)).toBe(true);
   });
 
-  it("does not name the crash handler, which names no host, nor a process that is not WebView2", () => {
-    expect(foreignHostPids(selectTree(machine(), 100).members, root())).toEqual([]);
-    const all = [...machine(), proc(301, 100, "pwsh.exe", 10, '"pwsh.exe" --webview-exe-name=copy.exe')];
-    expect(foreignHostPids(selectTree(all, 100).members, root())).toEqual([]);
+  it("is true when there is a browser but no renderer: the window has not drawn anything yet", () => {
+    const all = [proc(1, 0, "System", 0), proc(100, 1, "dream-command.exe", 40, '"app.exe"'), proc(101, 100, "msedgewebview2.exe", 60, `"msedgewebview2.exe" --embedded-browser-webview=1 ${host} ${udd}`)];
+    const s = tree(all);
+    expect(s.byRole["webview-browser"]?.count).toBe(1);
+    expect(s.byRole["webview-renderer"]).toBeUndefined();
+    expect(webViewMissing(s)).toBe(true);
   });
 });
 
 describe("checksOf", () => {
-  it("lists the members with no figure and the strays of one sample, by pid", () => {
+  it("lists the members with no figure and the strays of one sample, by pid, and whether the WebView2 browser and renderer were there", () => {
     const all = machine();
     all[3] = proc(102, 101, "msedgewebview2.exe", null, `"msedgewebview2.exe" --type=gpu-process ${udd} ${host}`);
     const { members, strays } = selectTree(all, 100);
-    expect(checksOf(summarize(members, 100), strays)).toEqual({ incomplete: [102], strays: [201] });
+    expect(checksOf(summarize(members, 100), strays)).toEqual({ incomplete: [102], strays: [201], webViewMissing: false });
   });
 
   it("is empty for a clean sample", () => {
     const all = machine().filter((p) => p.pid < 200 || p.pid === 300);
     const { members, strays } = selectTree(all, 100);
-    expect(checksOf(summarize(members, 100), strays)).toEqual({ incomplete: [], strays: [] });
+    expect(checksOf(summarize(members, 100), strays)).toEqual({ incomplete: [], strays: [], webViewMissing: false });
+  });
+
+  it("says the WebView2 was missing when the tree has no renderer", () => {
+    const all = machine().filter((p) => p.pid !== 103 && (p.pid < 200 || p.pid === 300));
+    const { members, strays } = selectTree(all, 100);
+    expect(checksOf(summarize(members, 100), strays).webViewMissing).toBe(true);
   });
 });
 
@@ -317,6 +327,20 @@ describe("conclude", () => {
     expect(c.exitCode).toBe(2);
     expect(c.reasons.join(" ")).toMatch(/stray/i);
     expect(c.reasons.join(" ")).toContain("5, 6");
+  });
+
+  it("is NOT a valid measurement, exit 2, when a WebView2 app was expected and a sample's tree had no WebView2 browser and renderer", () => {
+    const c = conclude({ totals: totals(4, 4, 4), perSample: [clean, { ...clean, webViewMissing: true }, clean], sharedInstances: [], expectWebView: true, budgetMiB: 600 });
+    expect(c.valid).toBe(false);
+    expect(c.exitCode).toBe(2);
+    expect(c.reasons.join(" ")).toMatch(/no WebView2 browser and renderer/i);
+    expect(c.reasons.join(" ")).toMatch(/sample 2 of 3/);
+  });
+
+  it("does not ask for WebView2 unless it was expected: a plain program is measured as it is", () => {
+    const c = conclude({ totals: totals(4, 4, 4), perSample: [{ ...clean, webViewMissing: true }, clean, clean], sharedInstances: [], budgetMiB: 600 });
+    expect(c.valid).toBe(true);
+    expect(c.exitCode).toBe(0);
   });
 
   it("is NOT a valid measurement, exit 2, when another instance of the program is running, however low the total", () => {
@@ -345,13 +369,6 @@ describe("conclude", () => {
     expect(c.exitCode).toBe(3);
   });
 
-  it("is NOT a valid measurement, exit 2, when WebView2 processes of another program are in the tree", () => {
-    const c = conclude({ totals: totals(150, 150, 150), perSample: [clean, clean, clean], sharedInstances: [], foreignHostPids: [300], budgetMiB: 600 });
-    expect(c.valid).toBe(false);
-    expect(c.exitCode).toBe(2);
-    expect(c.reasons.join(" ")).toMatch(/another program/i);
-    expect(c.reasons.join(" ")).toContain("300");
-  });
 });
 
 describe("exitCodeFor", () => {

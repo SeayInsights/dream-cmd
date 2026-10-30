@@ -12,11 +12,11 @@
 // which, and gives no verdict against the budget).
 import { readFileSync, writeFileSync } from "node:fs";
 import { collectProcesses } from "../src/tools/collectProcesses.ts";
-import { checksOf, conclude, foreignHostPids, formatReport, resolveRoot, selectTree, sharedWebViewInstances, summarize } from "../src/tools/memoryMeasure.ts";
+import { checksOf, conclude, formatReport, resolveRoot, selectTree, sharedWebViewInstances, summarize } from "../src/tools/memoryMeasure.ts";
 
 function usage(message) {
   if (message) console.error(message);
-  console.error('usage: node scripts/measure-memory.mjs (--pid N | --exe NAME) [--processes-file FILE] [--label TEXT] [--samples N] [--interval SECONDS] [--budget MIB] [--out FILE]');
+  console.error('usage: node scripts/measure-memory.mjs (--pid N | --exe NAME) [--expect-webview true] [--processes-file FILE] [--label TEXT] [--samples N] [--interval SECONDS] [--budget MIB] [--out FILE]');
   process.exit(2);
 }
 
@@ -26,7 +26,7 @@ for (let i = 0; i < argv.length; i += 2) {
   if (!argv[i].startsWith("--") || argv[i + 1] === undefined) usage(`bad argument: ${argv[i]}`);
   args.set(argv[i].slice(2), argv[i + 1]);
 }
-const known = new Set(["pid", "exe", "label", "samples", "interval", "budget", "out", "processes-file"]);
+const known = new Set(["pid", "exe", "label", "samples", "interval", "budget", "out", "processes-file", "expect-webview"]);
 for (const key of args.keys()) if (!known.has(key)) usage(`unknown option --${key}`);
 const positive = (name, fallback) => {
   if (!args.has(name)) return fallback;
@@ -40,6 +40,10 @@ const samples = Math.floor(positive("samples", 5));
 const interval = positive("interval", 5);
 const budgetMiB = positive("budget", 600);
 const label = args.get("label") ?? "unlabelled";
+// `--expect-webview true`: the program is a WebView2 app, so a sample whose tree has no WebView2 browser and renderer
+// (the window had not started, or its WebView2 belongs to another instance) voids the run.
+const expectWebView = args.get("expect-webview") === "true";
+if (args.has("expect-webview") && args.get("expect-webview") !== "true") usage("--expect-webview takes true");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const fileTables = args.has("processes-file") ? JSON.parse(readFileSync(args.get("processes-file"), "utf8")) : null;
@@ -52,7 +56,6 @@ try {
   // what every sample found, not only the last: a claim that nothing was missing or stray needs all of them
   const perSample = [];
   let sharedInstances = [];
-  let foreignHosts = [];
   let last;
   for (let i = 0; i < samples; i++) {
     if (i > 0) await sleep(interval * 1000);
@@ -63,10 +66,9 @@ try {
     perSample.push({ at: last.at, total: last.summary.privateWorkingSet, processes: members.length, ...checksOf(last.summary, strays) });
     // across ALL samples: an instance that was there for one sample and gone for the next still voids the run
     sharedInstances = [...new Set([...sharedInstances, ...sharedWebViewInstances(all, members, root.pid).map((p) => p.pid)])];
-    foreignHosts = [...new Set([...foreignHosts, ...foreignHostPids(members, root)])];
     console.error(`sample ${i + 1}/${samples}: ${(last.summary.privateWorkingSet / 1048576).toFixed(1)} MiB across ${members.length} processes`);
   }
-  const outcome = conclude({ totals, perSample, sharedInstances, foreignHostPids: foreignHosts, budgetMiB });
+  const outcome = conclude({ totals, perSample, sharedInstances, expectWebView, budgetMiB });
   const sampleSummary = outcome.samples;
   const report = formatReport({ label, rootPid: root.pid, summary: last.summary, samples: sampleSummary, strays: last.strays, perSample, budgetMiB, invalidReasons: outcome.reasons, source });
   console.log(report);

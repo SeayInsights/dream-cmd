@@ -159,21 +159,12 @@ export function sharedWebViewInstances(all: ProcessInfo[], members: ProcessInfo[
 }
 
 /**
- * Members of the tree that are WebView2 processes of ANOTHER program: they name a different host in
- * `--webview-exe-name`. A renamed copy of the app that shares this app's WebView2 data folder gets this app's browser
- * process, so its renderer lands in this tree while naming the copy as its host. The crash handler names no host and
- * is not named here.
+ * True when the tree has no WebView2 browser process or no renderer. For an app that is a WebView2 app that means the
+ * window had not started yet, or its WebView2 belongs to ANOTHER instance: a renamed copy that shares the data folder gets
+ * the first one's browser process, so measured from the copy its own tree holds no WebView2 at all.
  */
-export function foreignHostPids(members: ProcessInfo[], root: ProcessInfo): number[] {
-  const own = root.name.toLowerCase();
-  const foreign: number[] = [];
-  for (const p of members) {
-    if (p.name.toLowerCase() !== "msedgewebview2.exe") continue;
-    const host = /--webview-exe-name=(?:"([^"]*)"|(\S+))/i.exec(p.commandLine);
-    const named = host ? (host[1] ?? host[2]) : null;
-    if (named !== null && named !== undefined && named.toLowerCase() !== own) foreign.push(p.pid);
-  }
-  return foreign;
+export function webViewMissing(summary: Summary): boolean {
+  return !summary.byRole["webview-browser"] || !summary.byRole["webview-renderer"];
 }
 
 export function roleOf(p: ProcessInfo, root: ProcessInfo): Role {
@@ -239,7 +230,7 @@ export function compareToBudget(bytes: number, budgetMiB: number) {
 
 /** What one sample found, by pid: the members it had no figure for, and the strays it saw. */
 export function checksOf(summary: Summary, strays: ProcessInfo[]): SampleChecks {
-  return { incomplete: summary.incomplete, strays: strays.map((p) => p.pid) };
+  return { incomplete: summary.incomplete, strays: strays.map((p) => p.pid), webViewMissing: webViewMissing(summary) };
 }
 
 export interface Conclusion {
@@ -258,8 +249,8 @@ export function conclude(input: {
   totals: number[];
   perSample: SampleChecks[];
   sharedInstances: number[];
-  /** WebView2 processes of another program found in the tree (see `foreignHostPids`), over all samples. */
-  foreignHostPids?: number[];
+  /** The program is a WebView2 app: a sample whose tree has no WebView2 browser and renderer voids the run. */
+  expectWebView?: boolean;
   budgetMiB: number;
 }): Conclusion {
   const samples = summarizeSamples(input.totals);
@@ -269,9 +260,11 @@ export function conclude(input: {
   if (input.sharedInstances.length > 0) {
     reasons.push(`another instance of the program is running (pid ${input.sharedInstances.join(", ")}): WebView2 shares one browser process between instances, so neither can be measured apart from the other`);
   }
-  const foreign = input.foreignHostPids ?? [];
-  if (foreign.length > 0) {
-    reasons.push(`WebView2 processes of another program are in the tree (pid ${foreign.join(", ")}): a renamed copy of the app sharing its WebView2 data folder was running, and its memory cannot be told apart from the app's`);
+  if (input.expectWebView) {
+    const bare = input.perSample.map((c, i) => ({ n: i + 1, c })).filter((x) => x.c.webViewMissing);
+    if (bare.length > 0) {
+      reasons.push(`no WebView2 browser and renderer in the tree in ${bare.length === 1 ? "sample" : "samples"} ${listOf(bare.map((x) => x.n))} of ${input.perSample.length}: the app's window had not started, or its WebView2 belongs to another instance (for example a renamed copy sharing the data folder)`);
+    }
   }
   // A member with no figure is left out of the total, which is then only a lower bound. That can still prove "over" (the
   // true total is at least this), but it can never prove "under".
@@ -300,6 +293,8 @@ export function exitCodeFor(samples: SampleSummary, budgetMiB: number): 0 | 3 {
 export interface SampleChecks {
   incomplete: number[];
   strays: number[];
+  /** The tree had no WebView2 browser and renderer in this sample. Optional: recorded runs predate it. */
+  webViewMissing?: boolean;
 }
 
 export interface ReportInput {

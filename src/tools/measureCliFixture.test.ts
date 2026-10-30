@@ -87,16 +87,55 @@ describe("scripts/measure-memory.mjs on a process table from a file", () => {
     expect(saved.valid).toBe(true);
   });
 
-  it("is not a valid measurement when another program's WebView2 process, a renamed copy of the app's, is in the tree", () => {
-    // the copy shares the data folder, so its renderer is under THIS browser process but names the copy as its host
-    const copy = row(300, 101, "msedgewebview2.exe", 400, `"msedgewebview2.exe" --type=renderer --user-data-dir="${dir}" --webview-exe-name=copy.exe`);
-    const { run, saved } = measure([...app(), copy], "--pid", "100");
+  it("refuses, with --expect-webview, a tree that has no WebView2 renderer (the window had not started), and does not without it", () => {
+    const bare = app().filter((p) => p.pid === 100 || p.pid === 1);
+    const without = measure(bare, "--pid", "100");
+    expect(without.run.status).toBe(0);
+    const { run, saved } = measure(bare, "--pid", "100", "--expect-webview", "true");
     expect(run.status).toBe(2);
     expect(run.stdout).toMatch(/NOT A VALID MEASUREMENT/);
-    expect(run.stdout).toMatch(/another program/i);
-    expect(run.stdout).toContain("300");
+    expect(run.stdout).toMatch(/no WebView2 browser and renderer/i);
     expect(run.stdout).not.toMatch(/under the 600 MiB target/);
     expect(saved.valid).toBe(false);
+  });
+
+  it("refuses a value for --expect-webview other than true, rather than reading it as yes or as no", () => {
+    for (const value of ["false", "yes", "1", ""]) {
+      const { run } = measure(app(), "--pid", "100", "--expect-webview", value);
+      expect(run.status, value).toBe(2);
+      expect(run.stderr, value).toMatch(/--expect-webview takes true/);
+      expect(run.stdout, value).toBe("");
+    }
+  });
+
+  it("accepts, with --expect-webview, a tree that has a WebView2 browser and a renderer", () => {
+    const withRenderer = [...app(), row(104, 101, "msedgewebview2.exe", 80, `"msedgewebview2.exe" --type=renderer --user-data-dir="${dir}" ${host}`)];
+    const { run } = measure(withRenderer, "--pid", "100", "--expect-webview", "true");
+    expect(run.status).toBe(0);
+    expect(run.stdout).toMatch(/under the 600 MiB target/);
+  });
+
+  // The REAL shape of a renamed copy of the app sharing its WebView2 data folder (seen live in review): the copy gets no
+  // children of its own; its renderer is a child of the ORIGINAL's browser process and names the ORIGINAL as its host.
+  const withRenamedCopy = (): ProcessInfo[] => [
+    ...app(),
+    row(104, 101, "msedgewebview2.exe", 80, `"msedgewebview2.exe" --type=renderer --user-data-dir="${dir}" ${host}`),
+    row(300, 1, "copy.exe", 40, '"C:\\copy\\copy.exe"')
+  ];
+
+  it("refuses a renamed copy measured from the copy with --expect-webview: its own tree has no WebView2 at all", () => {
+    const { run, saved } = measure(withRenamedCopy(), "--pid", "300", "--expect-webview", "true");
+    expect(run.status).toBe(2);
+    expect(run.stdout).toMatch(/no WebView2 browser and renderer/i);
+    expect(saved.valid).toBe(false);
+  });
+
+  it("KNOWN LIMIT: a renamed copy measured from the ORIGINAL is not detected: its renderer is in the original's tree and names the original as host", () => {
+    const { run, saved } = measure(withRenamedCopy(), "--pid", "100", "--expect-webview", "true");
+    expect(run.status).toBe(0);
+    expect(saved.valid).toBe(true);
+    // the only trace is one process more than the app has alone (5 against 4 here)
+    expect(saved.perSample[0].processes).toBe(app().length - 1 + 1);
   });
 
   it("says in its report and in its saved file that the process table came from a file, not the machine", () => {
