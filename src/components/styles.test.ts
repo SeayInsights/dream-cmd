@@ -9,6 +9,18 @@ const editorCss = read("./Editor/Editor.css");
 const shellFull = read("../styles.css");
 const shellCss = shellFull.slice(0, shellFull.indexOf("@media"));
 
+/** The text inside the braces of the media query that starts with `header`, found by matching braces. */
+function mediaBody(css: string, header: string): string {
+  const start = css.indexOf(header);
+  if (start < 0) throw new Error(`no media query ${header}`);
+  let depth = 0;
+  for (let i = css.indexOf("{", start); i < css.length; i++) {
+    if (css[i] === "{") depth++;
+    if (css[i] === "}" && --depth === 0) return css.slice(css.indexOf("{", start) + 1, i);
+  }
+  throw new Error(`unterminated media query ${header}`);
+}
+
 // What the files panel's stylesheets promise that a screenshot showed was missing (work order 2f71a929). jsdom does no
 // layout and applies no cascade, so these read the rules themselves. A rule's text can pass while a later rule undoes
 // it, so each promise is held two ways: the declaration is exact, and every rule that sets that property is listed, so
@@ -69,6 +81,38 @@ describe("the shell's stylesheet, for a window of normal width", () => {
     expect(rooms("flex")).toEqual([[[".left-rail .rooms"], "1 1 0"]]);
     expect(rooms("overflow-y")).toEqual([[[".left-rail .rooms"], "auto"]]);
     expect(setting(shellCss, "overflow").filter(([selectors]) => selectors.includes(".left-rail"))).toEqual([[[".left-rail"], "hidden"]]);
+  });
+});
+
+describe("the shell's stylesheet, for medium and narrow windows", () => {
+  // The rules that keep the no-project screen and the open panel usable below 1181px. They were found wrong by review
+  // and measured in a browser (shell/layout-sweep-2.txt); a test here cannot lay anything out, so it holds the rules
+  // themselves, and a later rule or a different selector can still undo them. Every one of these, reverted, broke the
+  // layout in the browser.
+  const medium = mediaBody(shellFull, "@media (max-width: 1180px)");
+  const narrow = mediaBody(shellFull, "@media (max-width: 820px)");
+  const only = (css: string, property: string, selector: string) =>
+    setting(css, property).filter(([selectors]) => selectors.includes(selector)).map(([, value]) => value);
+
+  it("keeps the no-project shell to two rows in a window of up to 1180px, so the top bar is not stretched", () => {
+    expect(only(medium, "grid-template-rows", ".app-shell.no-project.has-top-bar")).toEqual(["auto minmax(0, 1fr)"]);
+    expect(only(medium, "height", ".app-shell.no-project.has-top-bar")).toEqual(["100vh"]);
+  });
+
+  it("keeps the no-project shell a two-row grid as tall as the window below 821px, where the shell is otherwise a block", () => {
+    expect(only(narrow, "display", ".app-shell.no-project.has-top-bar")).toEqual(["grid"]);
+    expect(only(narrow, "grid-template-rows", ".app-shell.no-project.has-top-bar")).toEqual(["auto minmax(0, 1fr)"]);
+    expect(only(narrow, "height", ".app-shell.no-project.has-top-bar")).toEqual(["100vh"]);
+  });
+
+  it("makes the open shell a column the height of the window below 821px, with the panel taking what the two bars leave", () => {
+    expect(only(narrow, "display", ".app-shell.has-panel")).toEqual(["flex"]);
+    expect(only(narrow, "flex-direction", ".app-shell.has-panel")).toEqual(["column"]);
+    expect(only(narrow, "height", ".app-shell.has-panel")).toEqual(["100vh"]);
+    expect(only(narrow, "flex", ".app-shell.has-panel .panel-slot")).toEqual(["1 1 0"]);
+    expect(only(narrow, "flex", ".app-shell.has-panel .top-bar")).toEqual(["none"]);
+    // a fixed allowance for the bars was wrong: the command bar wraps taller as the window narrows
+    expect(shellFull).not.toContain("calc(100vh");
   });
 });
 
