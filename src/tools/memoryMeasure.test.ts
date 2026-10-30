@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  checksOf,
   compareToBudget,
+  conclude,
   exitCodeFor,
   formatReport,
   joinProcessData,
   resolveRoot,
   roleOf,
   selectTree,
+  sharedWebViewInstances,
   summarize,
   summarizeSamples,
   type ProcessInfo
@@ -94,6 +97,17 @@ describe("selectTree", () => {
       const all = [...machine(), proc(203, 1, "msedgewebview2.exe", 4, `"msedgewebview2.exe" --type=utility ${written}`)];
       expect(selectTree(all, 100).strays.map((p) => p.pid), written).toContain(203);
     }
+  });
+
+  it("reads a quoted data folder that has spaces in its path", () => {
+    const spaced = 'C:\\Users\\Some One\\AppData\\Local\\com.example.spaced app\\EBWebView';
+    const all = [
+      proc(1, 0, "System", 0),
+      proc(10, 1, "app.exe", 5, '"app.exe"'),
+      proc(11, 10, "msedgewebview2.exe", 5, `"msedgewebview2.exe" --user-data-dir="${spaced}" --embedded-browser-webview=1`),
+      proc(12, 1, "msedgewebview2.exe", 5, `"msedgewebview2.exe" --type=utility --user-data-dir="${spaced}"`)
+    ];
+    expect(selectTree(all, 10).strays.map((p) => p.pid)).toEqual([12]);
   });
 
   it("does not report a descendant as a stray, nor a process of another program or another data folder", () => {
@@ -207,6 +221,86 @@ describe("compareToBudget", () => {
   });
 });
 
+describe("sharedWebViewInstances", () => {
+  // Windows gives a second instance of a WebView2 app the first instance's browser process, so the second instance's
+  // renderer is a child of the FIRST instance's tree, and the second's own tree is nearly empty.
+  const twoInstances = (): ProcessInfo[] => [
+    ...machine().filter((p) => p.pid < 200 || p.pid === 300),
+    proc(200, 1, "dream-command.exe", 40, '"C:\\other\\dream-command.exe"'),
+    proc(210, 101, "msedgewebview2.exe", 90, `"msedgewebview2.exe" --type=renderer ${udd} ${host}`)
+  ];
+
+  it("names another process of the same program when the root is a WebView2 app, because their memory cannot be told apart", () => {
+    const all = twoInstances();
+    const { members } = selectTree(all, 100);
+    expect(sharedWebViewInstances(all, members, 100).map((p) => p.pid)).toEqual([200]);
+    expect(members.map((p) => p.pid)).toContain(210);
+    const other = selectTree(all, 200);
+    expect(sharedWebViewInstances(all, other.members, 200).map((p) => p.pid)).toEqual([100]);
+  });
+
+  it("names nothing when the program is alone, or is not a WebView2 app, even if other programs share its name elsewhere", () => {
+    const alone = machine().filter((p) => p.pid < 200 || p.pid === 300);
+    expect(sharedWebViewInstances(alone, selectTree(alone, 100).members, 100)).toEqual([]);
+    const plain = [proc(1, 0, "System", 0), proc(20, 1, "node.exe", 30, "node a"), proc(21, 1, "node.exe", 30, "node b")];
+    expect(sharedWebViewInstances(plain, selectTree(plain, 20).members, 20)).toEqual([]);
+  });
+});
+
+describe("checksOf", () => {
+  it("lists the members with no figure and the strays of one sample, by pid", () => {
+    const all = machine();
+    all[3] = proc(102, 101, "msedgewebview2.exe", null, `"msedgewebview2.exe" --type=gpu-process ${udd} ${host}`);
+    const { members, strays } = selectTree(all, 100);
+    expect(checksOf(summarize(members, 100), strays)).toEqual({ incomplete: [102], strays: [201] });
+  });
+
+  it("is empty for a clean sample", () => {
+    const all = machine().filter((p) => p.pid < 200 || p.pid === 300);
+    const { members, strays } = selectTree(all, 100);
+    expect(checksOf(summarize(members, 100), strays)).toEqual({ incomplete: [], strays: [] });
+  });
+});
+
+describe("conclude", () => {
+  const clean = { incomplete: [] as number[], strays: [] as number[] };
+  const totals = (...mib: number[]) => mib.map((n) => n * MIB);
+
+  it("is valid, exit 0, when the median is under the budget and every sample is clean", () => {
+    const c = conclude({ totals: totals(100, 110, 120), perSample: [clean, clean, clean], sharedInstances: [], budgetMiB: 600 });
+    expect(c).toMatchObject({ valid: true, exitCode: 0, reasons: [] });
+    expect(c.samples.median).toBe(110 * MIB);
+  });
+
+  it("is exit 3 when the median is not under the budget, by the median and not the highest sample", () => {
+    expect(conclude({ totals: totals(500, 700, 800), perSample: [clean, clean, clean], sharedInstances: [], budgetMiB: 600 }).exitCode).toBe(3);
+    expect(conclude({ totals: totals(500, 550, 900), perSample: [clean, clean, clean], sharedInstances: [], budgetMiB: 600 }).exitCode).toBe(0);
+  });
+
+  it("is NOT a valid measurement, exit 2, when any sample had a stray, however low the total", () => {
+    const c = conclude({ totals: totals(4, 4, 4), perSample: [clean, { incomplete: [], strays: [5, 6] }, clean], sharedInstances: [], budgetMiB: 600 });
+    expect(c.valid).toBe(false);
+    expect(c.exitCode).toBe(2);
+    expect(c.reasons.join(" ")).toMatch(/stray/i);
+    expect(c.reasons.join(" ")).toContain("5, 6");
+  });
+
+  it("is NOT a valid measurement, exit 2, when another instance of the program is running, however low the total", () => {
+    const c = conclude({ totals: totals(140, 140, 140), perSample: [clean, clean, clean], sharedInstances: [200], budgetMiB: 600 });
+    expect(c.valid).toBe(false);
+    expect(c.exitCode).toBe(2);
+    expect(c.reasons.join(" ")).toMatch(/another instance/i);
+    expect(c.reasons.join(" ")).toContain("200");
+  });
+
+  it("does not make a member with no figure invalid, but says the total is a lower bound", () => {
+    const c = conclude({ totals: totals(100, 100, 100), perSample: [clean, { incomplete: [7], strays: [] }, clean], sharedInstances: [], budgetMiB: 600 });
+    expect(c.valid).toBe(true);
+    expect(c.exitCode).toBe(0);
+    expect(c.lowerBound).toBe(true);
+  });
+});
+
 describe("exitCodeFor", () => {
   const samples = (min: number, median: number, max: number) => ({ samples: 5, min: min * MIB, median: median * MIB, max: max * MIB });
 
@@ -291,6 +385,29 @@ describe("formatReport", () => {
     });
     expect(text).not.toMatch(/WARNING/);
     expect(text).toMatch(/all 3 samples checked: no stray process and no member without a figure/i);
+  });
+
+  it("describes a stray as belonging to the app by host or by data folder, not only by host", () => {
+    const text = build();
+    expect(text).toMatch(/host program or its WebView2 data folder/i);
+    expect(text).not.toMatch(/name this app as their host but/i);
+  });
+
+  it("says in capitals that it is not a valid measurement, with the reasons, when it is given any", () => {
+    const { members } = selectTree(machine(), 100);
+    const text = formatReport({
+      label: "x",
+      rootPid: 100,
+      summary: summarize(members, 100),
+      samples: summarizeSamples([1 * MIB]),
+      strays: [],
+      perSample: [{ incomplete: [], strays: [] }],
+      budgetMiB: 600,
+      invalidReasons: ["another instance of dream-command.exe is running (pid 200)"]
+    });
+    expect(text).toMatch(/NOT A VALID MEASUREMENT/);
+    expect(text).toContain("pid 200");
+    expect(text).not.toMatch(/under the 600 MiB target/);
   });
 
   it("warns about strays and about members with no figure, so a low total is not trusted blindly", () => {

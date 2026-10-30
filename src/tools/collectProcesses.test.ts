@@ -39,6 +39,24 @@ describe.skipIf(!onWindows)("collectProcesses, against the real process table", 
     expect(me.privateWorkingSet!).toBeGreaterThan(5 * MIB);
   }, 60_000);
 
+  // psutil's `uss` (unique set size) is a second, independent source for the private working set. It is not a dependency
+  // of this repository: the test runs where Python and psutil are installed and says so when it is skipped.
+  const havePsutil = onWindows && spawnSync("python", ["-c", "import psutil"], { stdio: "ignore" }).status === 0;
+  it.skipIf(!havePsutil)("agrees with psutil's unique set size for the private working set of an idle process, within 10%", async () => {
+    const idle = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const mine = collectProcesses().find((p) => p.pid === idle.pid)!.privateWorkingSet!;
+      const out = spawnSync("python", ["-c", `import psutil; print(psutil.Process(${idle.pid}).memory_full_info().uss)`], { encoding: "utf8" });
+      const uss = Number(out.stdout.trim());
+      expect(Number.isFinite(uss) && uss > 0).toBe(true);
+      expect(mine).toBeGreaterThan(uss * 0.9);
+      expect(mine).toBeLessThan(uss * 1.1);
+    } finally {
+      spawnSync("taskkill", ["/T", "/F", "/PID", String(idle.pid)], { stdio: "ignore" });
+    }
+  }, 60_000);
+
   it("finds a child process, and a grandchild, under a root, and adds their memory", async () => {
     // a node process that starts a node process that starts a node process, all idle until killed
     const grand = "setInterval(() => {}, 1000)";

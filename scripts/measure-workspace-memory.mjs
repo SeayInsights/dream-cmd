@@ -6,7 +6,7 @@
 //
 // In the default mode the app is started with the WebView2 remote debugging port open (the window is driven over it),
 // and a DevTools session stays attached for the whole run: that is part of what is measured. `--mode launch-only`
-// starts the app WITHOUT the port, drives nothing, and measures only the launched state, to show what the port costs.
+// starts the app WITHOUT the port, drives nothing, and measures only the launched state, for comparison with the full runs' launched state. It is not a controlled comparison: it waits 10 seconds then settles, where the full runs wait for the window to appear and a DevTools session to attach, then settle.
 //
 // States, in order, each measured after a settle period with nothing being done:
 //   launched        the app just started, no panel opened

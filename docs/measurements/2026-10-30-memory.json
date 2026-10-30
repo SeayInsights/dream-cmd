@@ -28,7 +28,8 @@
     "samplesPerState": 5,
     "secondsBetweenSamples": 5,
     "agentsRunning": 0,
-    "debugPortOpenInFullRuns": true
+    "debugPortOpenInFullRuns": true,
+    "noDebugPortStartDelaySeconds": 10
   },
   "runs": [
     {
@@ -1965,5 +1966,20 @@
         }
       ]
     }
-  ]
+  ],
+  "independentChecks": {
+    "outsideTreeSearch": {
+      "by": "independent reviewer",
+      "when": "after a fresh launch",
+      "processesFoundOutsideTheTree": 0,
+      "evidence": "review/outside-tree-check.txt in the work order's evidence folder"
+    }
+  },
+  "notes": {
+    "launchedOutlier": {
+      "run": "reviewer-1",
+      "causeInvestigated": false
+    }
+  },
+  "instances": "one: each run stopped its app before the next started and none was running when the sequence began; every state of every run has 7 or 9 processes"
 }

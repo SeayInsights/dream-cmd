@@ -40,7 +40,10 @@ interface MeasurementRecord {
     secondsBetweenSamples: number;
     agentsRunning: number;
     debugPortOpenInFullRuns: boolean;
+    noDebugPortStartDelaySeconds: number;
   };
+  independentChecks: { outsideTreeSearch: { processesFoundOutsideTheTree: number } };
+  notes: { launchedOutlier: { run: string; causeInvestigated: boolean } };
   runs: Run[];
   noDebugPortLaunches: Array<State & { run: string }>;
 }
@@ -154,9 +157,66 @@ describe("ADR 0002's measurement", () => {
     expect(adr).toContain("No agents are running, because none exist yet");
   });
 
-  it("states the bundle size as the record gives it", () => {
-    const kb = (record.app.viteBundleJsBytes / 1000).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    expect(adr).toContain(`${kb} kB`);
+  it("states the bundle size as the record gives it, in exact bytes as well as kB, so a rounded figure cannot stand in for the count", () => {
+    const bytes = record.app.viteBundleJsBytes;
+    const kb = (bytes / 1000).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    expect(adr).toContain(`${bytes.toLocaleString("en-US")} bytes (${kb} kB)`);
+  });
+
+  it("says who made the runs, counted from the record: the runs with the first version of the tool, then the later ones", () => {
+    const first = record.runs.filter((r) => !r.perSampleChecks);
+    const later = record.runs.filter((r) => r.perSampleChecks);
+    const authors = first.filter((r) => r.madeBy === "author").length;
+    const reviewers = first.filter((r) => r.madeBy.startsWith("independent reviewer")).length;
+    expect(authors + reviewers).toBe(first.length);
+    expect(later.every((r) => r.madeBy === "author")).toBe(true);
+    expect(adr).toContain(`${record.runs.length} full runs: ${authors} by the author and ${reviewers} by an independent reviewer with the first version of the tool, then ${later.length} by the author after per-sample checks were added`);
+  });
+
+  it("says each run's figure is the median of its samples, and the metric in the words Task Manager uses", () => {
+    expect(record.method.samplesPerState).toBe(5);
+    expect(adr).toContain("the median of the five is that run's figure for the state");
+    expect(adr).toContain('"Memory (active private working set)"');
+    expect(adr).toContain("does not count a page shared between processes once per process");
+  });
+
+  it("says a stray is reported and not counted", () => {
+    expect(adr).toContain("a stray is reported and not counted");
+  });
+
+  it("names the run with the highest launched median as the reviewer's, as the record's note does, and says its cause was not investigated only if that is so", () => {
+    const launched = record.runs.map((r) => ({ run: r, median: median(r.states.find((s) => s.state === "launched")!) }));
+    const highest = launched.reduce((a, b) => (b.median > a.median ? b : a));
+    expect(highest.run.run).toBe(record.notes.launchedOutlier.run);
+    expect(highest.run.madeBy).toMatch(/^independent reviewer/);
+    expect(adr).toContain(`${one(highest.median)} MiB in the independent reviewer's; the highest launched median is that run's`);
+    expect(adr.includes("and its cause was not investigated")).toBe(!record.notes.launchedOutlier.causeInvestigated);
+  });
+
+  it("says the reviewer found nothing outside the tree only if the record's search found nothing", () => {
+    const found = record.independentChecks.outsideTreeSearch.processesFoundOutsideTheTree;
+    const sentence = "An independent reviewer also searched the machine for processes naming this app outside its tree after a fresh launch and found none.";
+    expect(adr.includes(sentence)).toBe(found === 0);
+  });
+
+  it("gives the author's own launch range with and without the port, rounded as the figures are", () => {
+    const without = Math.min(...record.noDebugPortLaunches.map(median));
+    const authorsWith = Math.max(...record.runs.filter((r) => r.madeBy === "author").map((r) => median(r.states.find((s) => s.state === "launched")!)));
+    expect(adr).toContain(`about ${Math.round(without)} to ${Math.round(authorsWith)} MiB in the author's runs`);
+  });
+
+  it("says the no-port comparison is not controlled, with the delays the record gives", () => {
+    const delay = record.method.noDebugPortStartDelaySeconds;
+    const settle = record.method.settleSecondsBeforeEachState;
+    expect(adr).toContain("This is not a controlled comparison");
+    expect(adr).toContain(`about ${delay + settle} seconds after the process started (${delay} seconds fixed, then the ${settle}-second settle)`);
+  });
+
+  it("says every run was one instance, by the process counts in the record, and that the tool now refuses two instances", () => {
+    const counts = [...new Set(allStates.map((s) => s.processes))].sort((a, b) => a - b);
+    expect(adr).toContain(`every state of every run has ${counts.join(" or ")} processes, which is one instance`);
+    expect(adr).toContain("NOT A VALID MEASUREMENT");
+    expect(adr).toContain("exit code 2");
   });
 
   it("states what the measurement does not cover", () => {

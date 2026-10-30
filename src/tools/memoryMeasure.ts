@@ -141,6 +141,23 @@ export function selectTree(all: ProcessInfo[], rootPid: number): { members: Proc
   return { members, strays };
 }
 
+/**
+ * Other running processes of the root's program, when that program is a WebView2 app. Windows gives a second instance
+ * of a WebView2 app the first instance's browser process, so the second one's renderer is a child of the FIRST one's
+ * tree and its own tree is nearly empty: neither can be measured apart from the other. A program counts as a WebView2
+ * app if any WebView2 process on the machine names it as its host. Other programs that merely share the name (two
+ * `node.exe`) are not named.
+ */
+export function sharedWebViewInstances(all: ProcessInfo[], members: ProcessInfo[], rootPid: number): ProcessInfo[] {
+  const root = members.find((p) => p.pid === rootPid);
+  if (!root) throw new Error(`pid ${rootPid} is not among the members`);
+  const flag = hostFlag(root);
+  const isWebViewApp = all.some((p) => p.name.toLowerCase() === "msedgewebview2.exe" && p.commandLine.toLowerCase().includes(flag));
+  if (!isWebViewApp) return [];
+  const inTree = new Set(members.map((p) => p.pid));
+  return all.filter((p) => p.pid !== rootPid && !inTree.has(p.pid) && p.name.toLowerCase() === root.name.toLowerCase());
+}
+
 export function roleOf(p: ProcessInfo, root: ProcessInfo): Role {
   if (p.pid === root.pid) return "app";
   if (p.name.toLowerCase() !== "msedgewebview2.exe") return "child";
@@ -202,6 +219,41 @@ export function compareToBudget(bytes: number, budgetMiB: number) {
   return { budgetMiB, totalMiB, within: totalMiB < budgetMiB, marginMiB: budgetMiB - totalMiB };
 }
 
+/** What one sample found, by pid: the members it had no figure for, and the strays it saw. */
+export function checksOf(summary: Summary, strays: ProcessInfo[]): SampleChecks {
+  return { incomplete: summary.incomplete, strays: strays.map((p) => p.pid) };
+}
+
+export interface Conclusion {
+  samples: SampleSummary;
+  /** False when something that belongs to the app was outside the tree (a stray), or another instance is running: then no figure means anything. */
+  valid: boolean;
+  /** 0 under the budget, 3 over it, 2 not a valid measurement. */
+  exitCode: 0 | 2 | 3;
+  reasons: string[];
+  /** Some sample had a member with no figure: the totals leave it out. */
+  lowerBound: boolean;
+}
+
+/** The outcome of a whole measurement, from every sample's total and checks. A stray or another instance voids it. */
+export function conclude(input: { totals: number[]; perSample: SampleChecks[]; sharedInstances: number[]; budgetMiB: number }): Conclusion {
+  const samples = summarizeSamples(input.totals);
+  const reasons: string[] = [];
+  const strayPids = [...new Set(input.perSample.flatMap((c) => c.strays))].sort((a, b) => a - b);
+  if (strayPids.length > 0) reasons.push(`WebView2 processes of this app were outside its tree (stray pid ${strayPids.join(", ")}), so the total leaves them out`);
+  if (input.sharedInstances.length > 0) {
+    reasons.push(`another instance of the program is running (pid ${input.sharedInstances.join(", ")}): WebView2 shares one browser process between instances, so neither can be measured apart from the other`);
+  }
+  const valid = reasons.length === 0;
+  return {
+    samples,
+    valid,
+    exitCode: valid ? exitCodeFor(samples, input.budgetMiB) : 2,
+    reasons,
+    lowerBound: input.perSample.some((c) => c.incomplete.length > 0)
+  };
+}
+
 /** The exit code of the command line: 0 when the median is under the budget, 3 when it is not (equal is not under). */
 export function exitCodeFor(samples: SampleSummary, budgetMiB: number): 0 | 3 {
   return compareToBudget(samples.median, budgetMiB).within ? 0 : 3;
@@ -223,6 +275,8 @@ export interface ReportInput {
   /** The checks of EVERY sample, in order. A claim that none were missing or stray needs all of them. */
   perSample: SampleChecks[];
   budgetMiB: number;
+  /** Why the measurement is not valid, if it is not. Then the report gives no verdict against the budget. */
+  invalidReasons?: string[];
 }
 
 const listOf = (numbers: number[]) =>
@@ -230,16 +284,22 @@ const listOf = (numbers: number[]) =>
 
 export function formatReport(input: ReportInput): string {
   const { label, rootPid, summary, samples, strays, perSample, budgetMiB } = input;
+  const invalid = input.invalidReasons ?? [];
   const verdict = compareToBudget(samples.median, budgetMiB);
   const lines: string[] = [];
   lines.push(`Memory: ${label}`);
   lines.push(`Root pid ${rootPid}, ${summary.count} processes, ${samples.samples} sample${samples.samples === 1 ? "" : "s"}.`);
   lines.push(`Private working set across the tree (median): ${mib(samples.median)} MiB (lowest ${mib(samples.min)}, highest ${mib(samples.max)}).`);
-  lines.push(
-    verdict.within
-      ? `That is under the ${budgetMiB} MiB target by ${verdict.marginMiB.toFixed(1)} MiB.`
-      : `That is OVER the ${budgetMiB} MiB target by ${(-verdict.marginMiB).toFixed(1)} MiB.`
-  );
+  if (invalid.length > 0) {
+    lines.push("NOT A VALID MEASUREMENT, so there is no verdict against the budget:");
+    for (const reason of invalid) lines.push(`  - ${reason}`);
+  } else {
+    lines.push(
+      verdict.within
+        ? `That is under the ${budgetMiB} MiB target by ${verdict.marginMiB.toFixed(1)} MiB.`
+        : `That is OVER the ${budgetMiB} MiB target by ${(-verdict.marginMiB).toFixed(1)} MiB.`
+    );
+  }
   lines.push(`(MiB is 1,048,576 bytes, the unit Task Manager calls MB. Beside it, for the last sample: working set ${mib(summary.workingSet)} MiB, private bytes ${mib(summary.privateBytes)} MiB; they are not summed into the figure above.)`);
   lines.push("");
   lines.push("role                 processes   private working set");
@@ -265,7 +325,7 @@ export function formatReport(input: ReportInput): string {
   }
   if (strays.length > 0) {
     lines.push("");
-    lines.push(`WARNING: ${strays.length} stray WebView2 process${strays.length === 1 ? "" : "es"} name this app as their host but are not under pid ${rootPid} (pid ${strays.map((p) => p.pid).join(", ")}). They are not counted.`);
+    lines.push(`WARNING: ${strays.length} stray WebView2 process${strays.length === 1 ? "" : "es"} belong to this app (they name its host program or its WebView2 data folder) but are not under pid ${rootPid} (pid ${strays.map((p) => p.pid).join(", ")}). They are not counted.`);
   }
   return lines.join("\n");
 }
