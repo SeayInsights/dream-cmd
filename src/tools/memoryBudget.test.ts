@@ -255,18 +255,25 @@ describe("ADR 0002's measurement", () => {
     }
   });
 
-  it("is true that the driver passes --expect-webview when it measures, since the ADR says it does (the driver is not run by tests: this holds its text)", () => {
+  it("is true that the driver passes --expect-webview and waits for the window with the tested functions, since the ADR says it does (the driver is not run by tests: this holds its text)", () => {
     const driver = read("../../scripts/measure-workspace-memory.mjs");
     expect(driver).toContain('"--expect-webview", "true"');
     expect(adr).toContain("which the driver now passes");
+    expect(driver).toContain("await waitUntil(() => appWebViewIsUp(collectProcesses(), app.pid), { timeoutMs: 90000,");
+    expect(adr).toContain("The launch-only mode now waits until the tree has a WebView2 renderer instead of the fixed 10 seconds");
   });
 
   it("says every recorded state had a WebView2 browser and a renderer in its tree only if the record shows it, for the runs and for the no-port launches", () => {
     const has = (s: State) => (s.byRoleLastSample["webview-browser"]?.count ?? 0) >= 1 && (s.byRoleLastSample["webview-renderer"]?.count ?? 0) >= 1;
     const runsAll = record.runs.every((r) => r.states.every(has));
     const noPortAll = record.noDebugPortLaunches.every(has);
-    expect(adr.includes("In every state of every recorded run the tree held a WebView2 browser and a renderer; the recorded runs were not made with `--expect-webview`.")).toBe(runsAll);
-    expect(adr.includes("each of the 3 recorded no-port launches had a WebView2 browser and a renderer in its tree")).toBe(noPortAll && record.noDebugPortLaunches.length === 3);
+    expect(adr.includes("In the last sample of every state of every recorded run the tree held a WebView2 browser and a renderer (the roles were kept for the last sample only); the recorded runs were not made with `--expect-webview`.")).toBe(runsAll);
+    expect(adr.includes("each of the 3 recorded no-port launches had a WebView2 browser and a renderer in its tree in its last sample.")).toBe(noPortAll && record.noDebugPortLaunches.length === 3);
+    // what the per-sample data supports beyond the last sample: the same number of processes in every sample
+    const perSampleStates = [...record.runs.filter((r) => r.perSampleChecks).flatMap((r) => r.states), ...record.noDebugPortLaunches];
+    const steady = perSampleStates.every((s) => (s.perSample ?? []).every((p) => p.processes === s.processes));
+    expect(perSampleStates.length).toBe(3 * 5 + 3);
+    expect(adr.includes("In the 3 runs with per-sample checks and the 3 no-port launches, every sample had the same number of processes as its state's last sample.")).toBe(steady);
     expect(adr).toContain("The launch-only mode now waits until the tree has a WebView2 renderer instead of the fixed 10 seconds");
   });
 

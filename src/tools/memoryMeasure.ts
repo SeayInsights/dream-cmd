@@ -167,6 +167,31 @@ export function webViewMissing(summary: Summary): boolean {
   return !summary.byRole["webview-browser"] || !summary.byRole["webview-renderer"];
 }
 
+/** Whether the app with this pid is running and its tree has a WebView2 browser and a renderer: its window is up. */
+export function appWebViewIsUp(all: ProcessInfo[], rootPid: number): boolean {
+  if (!all.some((p) => p.pid === rootPid)) return false;
+  return !webViewMissing(summarize(selectTree(all, rootPid).members, rootPid));
+}
+
+/**
+ * Calls `check` until it returns true, waiting `intervalMs` between calls, and throws once `timeoutMs` has passed
+ * (after a last call at the deadline, so a condition that becomes true exactly then still counts). `check` is called at
+ * least once, even with no time allowed. `sleep` and `now` can be replaced, so the loop can be tested without waiting.
+ */
+export async function waitUntil(
+  check: () => boolean,
+  options: { timeoutMs: number; intervalMs: number; what: string; sleep?: (ms: number) => Promise<void>; now?: () => number }
+): Promise<void> {
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const now = options.now ?? (() => Date.now());
+  const deadline = now() + options.timeoutMs;
+  for (;;) {
+    if (check()) return;
+    if (now() >= deadline) throw new Error(`timed out waiting for ${options.what}`);
+    await sleep(options.intervalMs);
+  }
+}
+
 export function roleOf(p: ProcessInfo, root: ProcessInfo): Role {
   if (p.pid === root.pid) return "app";
   if (p.name.toLowerCase() !== "msedgewebview2.exe") return "child";

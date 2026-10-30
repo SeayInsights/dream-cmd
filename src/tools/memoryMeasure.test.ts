@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  appWebViewIsUp,
   checksOf,
   compareToBudget,
   conclude,
@@ -12,6 +13,7 @@ import {
   sharedWebViewInstances,
   summarize,
   summarizeSamples,
+  waitUntil,
   webViewMissing,
   type ProcessInfo
 } from "./memoryMeasure";
@@ -282,6 +284,61 @@ describe("webViewMissing", () => {
     expect(s.byRole["webview-browser"]?.count).toBe(1);
     expect(s.byRole["webview-renderer"]).toBeUndefined();
     expect(webViewMissing(s)).toBe(true);
+  });
+});
+
+describe("appWebViewIsUp", () => {
+  it("is true for a process table in which the app's tree has a WebView2 browser and a renderer, false otherwise, false for a missing app", () => {
+    expect(appWebViewIsUp(machine(), 100)).toBe(true);
+    expect(appWebViewIsUp(machine().filter((p) => p.pid !== 103), 100)).toBe(false);
+    expect(appWebViewIsUp(machine().filter((p) => p.pid === 100), 100)).toBe(false);
+    expect(appWebViewIsUp(machine(), 4242)).toBe(false);
+  });
+});
+
+describe("waitUntil", () => {
+  // a clock that only moves when the code sleeps, so the loop can be run without waiting
+  const clock = () => {
+    let t = 0;
+    const slept: number[] = [];
+    return { now: () => t, sleep: async (ms: number) => void (t += ms, slept.push(ms)), slept };
+  };
+
+  it("returns at once, without sleeping, when the condition is already true", async () => {
+    const c = clock();
+    let checks = 0;
+    await waitUntil(() => (checks++, true), { timeoutMs: 1000, intervalMs: 250, what: "x", ...c });
+    expect(checks).toBe(1);
+    expect(c.slept).toEqual([]);
+  });
+
+  it("checks again after each interval until the condition is true, and then stops", async () => {
+    const c = clock();
+    let checks = 0;
+    await waitUntil(() => ++checks === 3, { timeoutMs: 10_000, intervalMs: 250, what: "x", ...c });
+    expect(checks).toBe(3);
+    expect(c.slept).toEqual([250, 250]);
+  });
+
+  it("gives up with an error naming what it waited for once the timeout has passed, after checking at the deadline too", async () => {
+    const c = clock();
+    let checks = 0;
+    await expect(waitUntil(() => (checks++, false), { timeoutMs: 1000, intervalMs: 250, what: "the app's WebView2", ...c })).rejects.toThrow(/timed out waiting for the app's WebView2/);
+    expect(checks).toBe(5);
+    expect(c.slept).toEqual([250, 250, 250, 250]);
+  });
+
+  it("accepts a condition that becomes true exactly at the deadline", async () => {
+    const c = clock();
+    await waitUntil(() => c.now() >= 1000, { timeoutMs: 1000, intervalMs: 250, what: "x", ...c });
+    expect(c.now()).toBe(1000);
+  });
+
+  it("checks once even with no time allowed, and then throws", async () => {
+    const c = clock();
+    let checks = 0;
+    await expect(waitUntil(() => (checks++, false), { timeoutMs: 0, intervalMs: 250, what: "x", ...c })).rejects.toThrow(/timed out/);
+    expect(checks).toBe(1);
   });
 });
 

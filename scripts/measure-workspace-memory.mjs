@@ -19,7 +19,7 @@
 // this stops working if their labels change; the layout checks in scripts of the work order's evidence are the model.
 import { spawn, spawnSync } from "node:child_process";
 import { collectProcesses } from "../src/tools/collectProcesses.ts";
-import { selectTree, summarize, webViewMissing } from "../src/tools/memoryMeasure.ts";
+import { appWebViewIsUp, waitUntil } from "../src/tools/memoryMeasure.ts";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -98,10 +98,7 @@ try {
   if (mode === "launch-only") {
     // without the port the window cannot be seen, so wait until the app's tree has a WebView2 browser and a renderer
     // (the three no-port launches recorded in ADR 0002 waited a fixed 10 seconds instead), then settle
-    for (const end = Date.now() + 90000; ; await sleep(1000)) {
-      if (!webViewMissing(summarize(selectTree(collectProcesses(), app.pid).members, app.pid))) break;
-      if (Date.now() > end) throw new Error("the app's WebView2 never started");
-    }
+    await waitUntil(() => appWebViewIsUp(collectProcesses(), app.pid), { timeoutMs: 90000, intervalMs: 1000, what: "the app's WebView2 (a browser and a renderer in its tree)" });
     await sleep(settle * 1000);
     measure("1-launched-no-debug-port");
     writeFileSync(join(out, "summary.json"), JSON.stringify({ mode, exe, settleSeconds: settle, samples: Number(samples), intervalSeconds: Number(interval), results }, null, 2));
