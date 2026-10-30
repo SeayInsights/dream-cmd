@@ -12,7 +12,7 @@
 // which, and gives no verdict against the budget).
 import { readFileSync, writeFileSync } from "node:fs";
 import { collectProcesses } from "../src/tools/collectProcesses.ts";
-import { checksOf, conclude, formatReport, resolveRoot, selectTree, sharedWebViewInstances, summarize } from "../src/tools/memoryMeasure.ts";
+import { checksOf, conclude, foreignHostPids, formatReport, resolveRoot, selectTree, sharedWebViewInstances, summarize } from "../src/tools/memoryMeasure.ts";
 
 function usage(message) {
   if (message) console.error(message);
@@ -43,6 +43,7 @@ const label = args.get("label") ?? "unlabelled";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const fileTables = args.has("processes-file") ? JSON.parse(readFileSync(args.get("processes-file"), "utf8")) : null;
+const source = fileTables === null ? "machine" : `file ${args.get("processes-file")}`;
 const readProcesses = (sample = 0) => (fileTables === null ? collectProcesses() : Array.isArray(fileTables[0]) ? fileTables[Math.min(sample, fileTables.length - 1)] : fileTables);
 
 try {
@@ -51,6 +52,7 @@ try {
   // what every sample found, not only the last: a claim that nothing was missing or stray needs all of them
   const perSample = [];
   let sharedInstances = [];
+  let foreignHosts = [];
   let last;
   for (let i = 0; i < samples; i++) {
     if (i > 0) await sleep(interval * 1000);
@@ -61,16 +63,17 @@ try {
     perSample.push({ at: last.at, total: last.summary.privateWorkingSet, processes: members.length, ...checksOf(last.summary, strays) });
     // across ALL samples: an instance that was there for one sample and gone for the next still voids the run
     sharedInstances = [...new Set([...sharedInstances, ...sharedWebViewInstances(all, members, root.pid).map((p) => p.pid)])];
+    foreignHosts = [...new Set([...foreignHosts, ...foreignHostPids(members, root)])];
     console.error(`sample ${i + 1}/${samples}: ${(last.summary.privateWorkingSet / 1048576).toFixed(1)} MiB across ${members.length} processes`);
   }
-  const outcome = conclude({ totals, perSample, sharedInstances, budgetMiB });
+  const outcome = conclude({ totals, perSample, sharedInstances, foreignHostPids: foreignHosts, budgetMiB });
   const sampleSummary = outcome.samples;
-  const report = formatReport({ label, rootPid: root.pid, summary: last.summary, samples: sampleSummary, strays: last.strays, perSample, budgetMiB, invalidReasons: outcome.reasons });
+  const report = formatReport({ label, rootPid: root.pid, summary: last.summary, samples: sampleSummary, strays: last.strays, perSample, budgetMiB, invalidReasons: outcome.reasons, source });
   console.log(report);
   if (args.has("out")) {
     writeFileSync(
       args.get("out"),
-      JSON.stringify({ label, rootPid: root.pid, rootName: root.name, budgetMiB, valid: outcome.valid, invalidReasons: outcome.reasons, totals, perSample, sampleSummary, lastSample: { at: last.at, summary: last.summary, members: last.members, strays: last.strays } }, null, 2)
+      JSON.stringify({ label, source, rootPid: root.pid, rootName: root.name, budgetMiB, valid: outcome.valid, invalidReasons: outcome.reasons, totals, perSample, sampleSummary, lastSample: { at: last.at, summary: last.summary, members: last.members, strays: last.strays } }, null, 2)
     );
   }
   process.exit(outcome.exitCode);

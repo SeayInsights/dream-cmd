@@ -158,6 +158,24 @@ export function sharedWebViewInstances(all: ProcessInfo[], members: ProcessInfo[
   return all.filter((p) => p.pid !== rootPid && !inTree.has(p.pid) && p.name.toLowerCase() === root.name.toLowerCase());
 }
 
+/**
+ * Members of the tree that are WebView2 processes of ANOTHER program: they name a different host in
+ * `--webview-exe-name`. A renamed copy of the app that shares this app's WebView2 data folder gets this app's browser
+ * process, so its renderer lands in this tree while naming the copy as its host. The crash handler names no host and
+ * is not named here.
+ */
+export function foreignHostPids(members: ProcessInfo[], root: ProcessInfo): number[] {
+  const own = root.name.toLowerCase();
+  const foreign: number[] = [];
+  for (const p of members) {
+    if (p.name.toLowerCase() !== "msedgewebview2.exe") continue;
+    const host = /--webview-exe-name=(?:"([^"]*)"|(\S+))/i.exec(p.commandLine);
+    const named = host ? (host[1] ?? host[2]) : null;
+    if (named !== null && named !== undefined && named.toLowerCase() !== own) foreign.push(p.pid);
+  }
+  return foreign;
+}
+
 export function roleOf(p: ProcessInfo, root: ProcessInfo): Role {
   if (p.pid === root.pid) return "app";
   if (p.name.toLowerCase() !== "msedgewebview2.exe") return "child";
@@ -236,7 +254,14 @@ export interface Conclusion {
 }
 
 /** The outcome of a whole measurement, from every sample's total and checks. A stray or another instance voids it. */
-export function conclude(input: { totals: number[]; perSample: SampleChecks[]; sharedInstances: number[]; budgetMiB: number }): Conclusion {
+export function conclude(input: {
+  totals: number[];
+  perSample: SampleChecks[];
+  sharedInstances: number[];
+  /** WebView2 processes of another program found in the tree (see `foreignHostPids`), over all samples. */
+  foreignHostPids?: number[];
+  budgetMiB: number;
+}): Conclusion {
   const samples = summarizeSamples(input.totals);
   const reasons: string[] = [];
   const strayPids = [...new Set(input.perSample.flatMap((c) => c.strays))].sort((a, b) => a - b);
@@ -244,13 +269,25 @@ export function conclude(input: { totals: number[]; perSample: SampleChecks[]; s
   if (input.sharedInstances.length > 0) {
     reasons.push(`another instance of the program is running (pid ${input.sharedInstances.join(", ")}): WebView2 shares one browser process between instances, so neither can be measured apart from the other`);
   }
+  const foreign = input.foreignHostPids ?? [];
+  if (foreign.length > 0) {
+    reasons.push(`WebView2 processes of another program are in the tree (pid ${foreign.join(", ")}): a renamed copy of the app sharing its WebView2 data folder was running, and its memory cannot be told apart from the app's`);
+  }
+  // A member with no figure is left out of the total, which is then only a lower bound. That can still prove "over" (the
+  // true total is at least this), but it can never prove "under".
+  const lowerBound = input.perSample.some((c) => c.incomplete.length > 0);
+  if (lowerBound && exitCodeFor(samples, input.budgetMiB) === 0) {
+    const numbers = input.perSample.map((c, i) => ({ n: i + 1, c })).filter((x) => x.c.incomplete.length > 0);
+    const pids = [...new Set(numbers.flatMap((x) => x.c.incomplete))].sort((a, b) => a - b);
+    reasons.push(`no figure for pid ${pids.join(", ")} in ${numbers.length === 1 ? "sample" : "samples"} ${listOf(numbers.map((x) => x.n))} of ${input.perSample.length}: the total leaves it out, so it is only a lower bound and cannot show the app is under the budget`);
+  }
   const valid = reasons.length === 0;
   return {
     samples,
     valid,
     exitCode: valid ? exitCodeFor(samples, input.budgetMiB) : 2,
     reasons,
-    lowerBound: input.perSample.some((c) => c.incomplete.length > 0)
+    lowerBound
   };
 }
 
@@ -277,6 +314,8 @@ export interface ReportInput {
   budgetMiB: number;
   /** Why the measurement is not valid, if it is not. Then the report gives no verdict against the budget. */
   invalidReasons?: string[];
+  /** Where the process table came from: "machine" (the default), or a description of the file it was read from. */
+  source?: string;
 }
 
 const listOf = (numbers: number[]) =>
@@ -289,6 +328,7 @@ export function formatReport(input: ReportInput): string {
   const lines: string[] = [];
   lines.push(`Memory: ${label}`);
   lines.push(`Root pid ${rootPid}, ${summary.count} processes, ${samples.samples} sample${samples.samples === 1 ? "" : "s"}.`);
+  lines.push(input.source === undefined || input.source === "machine" ? "Process table: read from the machine." : `Process table: read from ${input.source}, NOT from the machine.`);
   lines.push(`Private working set across the tree (median): ${mib(samples.median)} MiB (lowest ${mib(samples.min)}, highest ${mib(samples.max)}).`);
   if (invalid.length > 0) {
     lines.push("NOT A VALID MEASUREMENT, so there is no verdict against the budget:");

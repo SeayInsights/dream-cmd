@@ -63,16 +63,46 @@ describe("scripts/measure-memory.mjs on a process table from a file", () => {
     for (const s of saved.perSample) expect(s).toMatchObject({ processes: 4, incomplete: [], strays: [] });
   });
 
-  it("keeps a member with no figure in the checks of every sample, still measures, and says the total is a lower bound", () => {
+  it("gives no verdict, exit 2, for a total that leaves a member with no figure out and is under the budget: that is a lower bound", () => {
     const rows = app();
     rows[3] = row(102, 101, "msedgewebview2.exe", null, rows[3].commandLine);
     const { run, saved } = measure(rows, "--pid", "100");
-    expect(run.status).toBe(0);
+    expect(run.status).toBe(2);
     expect(saved.totals).toEqual([105 * MIB, 105 * MIB]);
     for (const s of saved.perSample) expect(s.incomplete).toEqual([102]);
+    expect(saved.valid).toBe(false);
     expect(run.stdout).toMatch(/samples 1 and 2 of 2 had a stray process or a member without a figure/);
+    expect(run.stdout).toMatch(/NOT A VALID MEASUREMENT/);
+    expect(run.stdout).toMatch(/only a lower bound and cannot show the app is under the budget/);
+    expect(run.stdout).not.toMatch(/under the 600 MiB target/);
+  });
+
+  it("still says OVER, exit 3, for a lower bound that is already over the budget", () => {
+    const rows = app();
+    rows[3] = row(102, 101, "msedgewebview2.exe", null, rows[3].commandLine);
+    const { run, saved } = measure(rows, "--pid", "100", "--budget", "100");
+    expect(run.status).toBe(3);
+    expect(run.stdout).toMatch(/OVER the 100 MiB target/);
     expect(run.stdout).toMatch(/lower bound/i);
-    expect(run.stdout).not.toMatch(/NOT A VALID/);
+    expect(saved.valid).toBe(true);
+  });
+
+  it("is not a valid measurement when another program's WebView2 process, a renamed copy of the app's, is in the tree", () => {
+    // the copy shares the data folder, so its renderer is under THIS browser process but names the copy as its host
+    const copy = row(300, 101, "msedgewebview2.exe", 400, `"msedgewebview2.exe" --type=renderer --user-data-dir="${dir}" --webview-exe-name=copy.exe`);
+    const { run, saved } = measure([...app(), copy], "--pid", "100");
+    expect(run.status).toBe(2);
+    expect(run.stdout).toMatch(/NOT A VALID MEASUREMENT/);
+    expect(run.stdout).toMatch(/another program/i);
+    expect(run.stdout).toContain("300");
+    expect(run.stdout).not.toMatch(/under the 600 MiB target/);
+    expect(saved.valid).toBe(false);
+  });
+
+  it("says in its report and in its saved file that the process table came from a file, not the machine", () => {
+    const { run, saved } = measure(app(), "--pid", "100");
+    expect(run.stdout).toMatch(/Process table: read from file .+\.json, NOT from the machine\./);
+    expect(saved.source).toMatch(/^file .+\.json$/);
   });
 
   it("is not a valid measurement, exit 2 and no verdict, when an orphaned crash handler of the app is outside the tree", () => {

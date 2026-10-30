@@ -4,6 +4,7 @@ import {
   compareToBudget,
   conclude,
   exitCodeFor,
+  foreignHostPids,
   formatReport,
   joinProcessData,
   resolveRoot,
@@ -239,11 +240,44 @@ describe("sharedWebViewInstances", () => {
     expect(sharedWebViewInstances(all, other.members, 200).map((p) => p.pid)).toEqual([100]);
   });
 
+  it("compares the program name without regard to case", () => {
+    const all = [...twoInstances().filter((p) => p.pid !== 200), proc(200, 1, "Dream-Command.EXE", 40, '"C:\\other\\Dream-Command.EXE"')];
+    expect(sharedWebViewInstances(all, selectTree(all, 100).members, 100).map((p) => p.pid)).toEqual([200]);
+  });
+
   it("names nothing when the program is alone, or is not a WebView2 app, even if other programs share its name elsewhere", () => {
     const alone = machine().filter((p) => p.pid < 200 || p.pid === 300);
     expect(sharedWebViewInstances(alone, selectTree(alone, 100).members, 100)).toEqual([]);
     const plain = [proc(1, 0, "System", 0), proc(20, 1, "node.exe", 30, "node a"), proc(21, 1, "node.exe", 30, "node b")];
     expect(sharedWebViewInstances(plain, selectTree(plain, 20).members, 20)).toEqual([]);
+  });
+});
+
+describe("foreignHostPids", () => {
+  // a renamed copy of the app that shares the WebView2 data folder gets the first one's browser process, so ITS renderer
+  // (which names the copy as its host) sits inside the first one's tree
+  const root = () => machine().find((p) => p.pid === 100)!;
+
+  it("finds nothing in a tree whose WebView2 processes all name the root's own program as their host", () => {
+    expect(foreignHostPids(selectTree(machine(), 100).members, root())).toEqual([]);
+  });
+
+  it("names a WebView2 process in the tree that names another program as its host, quoted or not, in any case", () => {
+    for (const named of ["--webview-exe-name=copy.exe", '--webview-exe-name="Copy.EXE"']) {
+      const all = [...machine(), proc(300, 101, "msedgewebview2.exe", 90, `"msedgewebview2.exe" --type=renderer ${udd} ${named}`)];
+      expect(foreignHostPids(selectTree(all, 100).members, root()), named).toEqual([300]);
+    }
+  });
+
+  it("does not call a host foreign because it is spelled in another case: the same program is not another program", () => {
+    const all = [...machine(), proc(302, 101, "msedgewebview2.exe", 30, `"msedgewebview2.exe" --type=renderer ${udd} --webview-exe-name=Dream-Command.EXE`)];
+    expect(foreignHostPids(selectTree(all, 100).members, root())).toEqual([]);
+  });
+
+  it("does not name the crash handler, which names no host, nor a process that is not WebView2", () => {
+    expect(foreignHostPids(selectTree(machine(), 100).members, root())).toEqual([]);
+    const all = [...machine(), proc(301, 100, "pwsh.exe", 10, '"pwsh.exe" --webview-exe-name=copy.exe')];
+    expect(foreignHostPids(selectTree(all, 100).members, root())).toEqual([]);
   });
 });
 
@@ -293,11 +327,30 @@ describe("conclude", () => {
     expect(c.reasons.join(" ")).toContain("200");
   });
 
-  it("does not make a member with no figure invalid, but says the total is a lower bound", () => {
+  it("gives no 'under budget' verdict for a lower bound: a total that leaves a member out cannot show the app is under the budget", () => {
     const c = conclude({ totals: totals(100, 100, 100), perSample: [clean, { incomplete: [7], strays: [] }, clean], sharedInstances: [], budgetMiB: 600 });
-    expect(c.valid).toBe(true);
-    expect(c.exitCode).toBe(0);
     expect(c.lowerBound).toBe(true);
+    expect(c.valid).toBe(false);
+    expect(c.exitCode).toBe(2);
+    expect(c.reasons.join(" ")).toMatch(/lower bound/i);
+    expect(c.reasons.join(" ")).toMatch(/no figure/i);
+    expect(c.reasons.join(" ")).toContain("7");
+    expect(c.reasons.join(" ")).toMatch(/sample 2 of 3/);
+  });
+
+  it("still says OVER for a lower bound that is already over the budget: leaving a member out can only make the true total higher", () => {
+    const c = conclude({ totals: totals(700, 700, 700), perSample: [{ incomplete: [7], strays: [] }, clean, clean], sharedInstances: [], budgetMiB: 600 });
+    expect(c.lowerBound).toBe(true);
+    expect(c.valid).toBe(true);
+    expect(c.exitCode).toBe(3);
+  });
+
+  it("is NOT a valid measurement, exit 2, when WebView2 processes of another program are in the tree", () => {
+    const c = conclude({ totals: totals(150, 150, 150), perSample: [clean, clean, clean], sharedInstances: [], foreignHostPids: [300], budgetMiB: 600 });
+    expect(c.valid).toBe(false);
+    expect(c.exitCode).toBe(2);
+    expect(c.reasons.join(" ")).toMatch(/another program/i);
+    expect(c.reasons.join(" ")).toContain("300");
   });
 });
 
@@ -391,6 +444,23 @@ describe("formatReport", () => {
     const text = build();
     expect(text).toMatch(/host program or its WebView2 data folder/i);
     expect(text).not.toMatch(/name this app as their host but/i);
+  });
+
+  it("says where the process table came from: the machine, or a file it must not be taken for a measurement of the machine", () => {
+    expect(build()).toMatch(/Process table: read from the machine\./);
+    const { members } = selectTree(machine(), 100);
+    const text = formatReport({
+      label: "x",
+      rootPid: 100,
+      summary: summarize(members, 100),
+      samples: summarizeSamples([1 * MIB]),
+      strays: [],
+      perSample: [{ incomplete: [], strays: [] }],
+      budgetMiB: 600,
+      source: "file C:/tables/replay.json"
+    });
+    expect(text).toMatch(/Process table: read from file C:\/tables\/replay\.json, NOT from the machine/);
+    expect(text).not.toMatch(/read from the machine\./);
   });
 
   it("says in capitals that it is not a valid measurement, with the reasons, when it is given any", () => {

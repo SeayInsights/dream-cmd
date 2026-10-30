@@ -34,6 +34,8 @@ interface MeasurementRecord {
   budgetMiB: number;
   metric: string;
   app: { viteBundleJsBytes: number; executableBytes: number };
+  machine: { os: string; ramMiB: number; cpu: string; cpuLoadPercentBeforeTheBuild: number; webview2Runtime: string };
+  instances: string;
   method: {
     settleSecondsBeforeEachState: number;
     samplesPerState: number;
@@ -41,6 +43,7 @@ interface MeasurementRecord {
     agentsRunning: number;
     debugPortOpenInFullRuns: boolean;
     noDebugPortStartDelaySeconds: number;
+    processTableSource: string;
   };
   independentChecks: { outsideTreeSearch: { processesFoundOutsideTheTree: number } };
   notes: { launchedOutlier: { run: string; causeInvestigated: boolean } };
@@ -217,6 +220,31 @@ describe("ADR 0002's measurement", () => {
     expect(adr).toContain(`every state of every run has ${counts.join(" or ")} processes, which is one instance`);
     expect(adr).toContain("NOT A VALID MEASUREMENT");
     expect(adr).toContain("exit code 2");
+  });
+
+  it("states the executable size, the WebView2 runtime, the memory and the CPU reading the record gives", () => {
+    expect(adr).toContain(`${record.app.executableBytes.toLocaleString("en-US")} bytes`);
+    expect(adr).toContain(`WebView2 runtime ${record.machine.webview2Runtime}`);
+    expect(adr).toContain(`${Math.round(record.machine.ramMiB / 1024)} GiB RAM`);
+    expect(adr).toContain(`CPU load was read once, ${record.machine.cpuLoadPercentBeforeTheBuild}%`);
+    expect(adr).toContain(record.machine.os);
+  });
+
+  it("states how the runs were kept to one instance in the words of the record, and why two instances cannot be measured", () => {
+    for (const phrase of ["each run stopped its app before the next started", "none was running when the sequence began"]) {
+      expect(record.instances).toContain(phrase);
+      expect(adr).toContain(phrase);
+    }
+    expect(adr).toContain("Windows gives a second instance of a WebView2 app the first instance's browser process");
+    expect(adr).toContain("the tool now refuses");
+  });
+
+  it("says where the process table came from, as the record does, and what the tool refuses to give a verdict on", () => {
+    expect(record.method.processTableSource).toMatch(/^the machine/);
+    expect(adr).toContain("The process table came from the machine in every run");
+    expect(adr).toContain("when a WebView2 process of another program is in the tree");
+    expect(adr).toContain("a lower bound can show over, never under");
+    expect(adr).toContain("It cannot see an instance measured before its own WebView2 has started");
   });
 
   it("states what the measurement does not cover", () => {

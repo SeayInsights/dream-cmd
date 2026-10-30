@@ -52,6 +52,9 @@ describe.skipIf(!onWindows)("scripts/measure-memory.mjs", () => {
         expect(sample.processes).toBeGreaterThanOrEqual(1);
       }
       expect(run.stdout).toMatch(/All 2 samples checked: no stray process and no member without a figure/);
+      // a real measurement says it read the machine
+      expect(run.stdout).toMatch(/Process table: read from the machine\./);
+      expect(saved.source).toBe("machine");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

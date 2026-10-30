@@ -29,7 +29,8 @@
     "secondsBetweenSamples": 5,
     "agentsRunning": 0,
     "debugPortOpenInFullRuns": true,
-    "noDebugPortStartDelaySeconds": 10
+    "noDebugPortStartDelaySeconds": 10,
+    "processTableSource": "the machine, read by PowerShell; the driver never passes --processes-file"
   },
   "runs": [
     {
@@ -1981,5 +1982,5 @@
       "causeInvestigated": false
     }
   },
-  "instances": "one: each run stopped its app before the next started and none was running when the sequence began; every state of every run has 7 or 9 processes"
+  "instances": "one: each run stopped its app before the next started, none was running when the sequence began; every state of every run has 7 or 9 processes"
 }
