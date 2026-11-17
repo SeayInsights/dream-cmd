@@ -26,7 +26,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use super::{
-    check_dir, check_path, cut_text, failure, first_line, git_dirs, is_binary, run, status, toplevel, GitDiff, GitError, MAX_DIFF_BYTES,
+    check_dir, check_path, cut_text, failure, first_line, is_binary, run, status, toplevel, GitDiff, GitError, MAX_DIFF_BYTES,
     MAX_FILES,
 };
 
@@ -339,35 +339,18 @@ fn resolve_base(root: &Path, base: &str) -> Result<String, GitError> {
     Err(GitError::Said(format!("{base} is not a branch of this repository")))
 }
 
-/// Whether a name read from a HEAD file is a plain ref name that can be asked about: `refs/...` with nothing in it that
-/// git would read as a pattern or a revision expression.
-pub fn is_plain_ref(name: &str) -> bool {
-    name.starts_with("refs/")
-        && !name.ends_with('/')
-        && !name.contains("//")
-        && !name.contains("..")
-        && !name.contains("@{")
-        && !name.chars().any(|c| c.is_control() || " *?[\\^~:".contains(c))
-}
-
-/// Why `HEAD^{commit}` could not be read, given what git said about the branch HEAD names: `branch_ref` is that branch
-/// (none when HEAD is detached), `listed` is what `for-each-ref` printed for it, and `stderr` is what it complained of.
-/// `on_disk` is whether a ref file for that branch exists, which git does not list when it cannot use it (a symbolic
-/// ref that leads to a broken one, say). "No commit yet" is said only for a plain ref name that lists nothing, that git
-/// did not complain of at all, and that has no ref file. A complaint of any kind (a ref git calls broken, say), a name
-/// that is not a plain ref, a ref that lists but does not lead to a commit, or a ref file git cannot use is something
-/// wrong with the repository and is said to be.
-pub fn why_no_head(branch_ref: Option<&str>, listed: &str, stderr: &str, on_disk: bool) -> GitError {
-    if let Some(complaint) = stderr.lines().map(str::trim).find(|l| !l.is_empty()) {
-        return GitError::Failed(complaint.trim_start_matches("warning: ").to_string());
+/// What to say when HEAD's commit cannot be read, from what `git log -1` said about it. Git tells an unborn branch from a
+/// broken one in its own words, which is not a distinction any one plumbing command offers, so its words are used and
+/// nothing is guessed from outside: "your current branch '...' does not have any commits yet" is a branch with no commit;
+/// anything else ("your current branch appears to be broken", "bad object HEAD") is something wrong with the
+/// repository, said as git said it. This holds for a HEAD that names a pattern, a symbolic ref that leads to a
+/// missing or a broken branch, an empty directory where a ref would be, and a ref naming an object that is not there.
+pub fn why_no_head(stderr: &str) -> GitError {
+    if stderr.contains("does not have any commits yet") {
+        return GitError::Said("this worktree has no commit yet, so there is nothing to compare".into());
     }
-    match branch_ref {
-        None => GitError::Failed("this worktree's HEAD names a commit that git cannot read".into()),
-        Some(name) if !is_plain_ref(name) => GitError::Failed(format!("this worktree's HEAD names {name:?}, which is not a branch")),
-        Some(name) if listed.lines().any(|l| l.trim() == name) => GitError::Failed(format!("{name} does not lead to a commit that git can read")),
-        Some(name) if on_disk => GitError::Failed(format!("{name} exists but git cannot use it")),
-        Some(_) => GitError::Said("this worktree has no commit yet, so there is nothing to compare".into()),
-    }
+    let why = first_line(stderr);
+    GitError::Failed(if why.is_empty() { "git cannot read this worktree's HEAD".to_string() } else { why })
 }
 
 /// The commit the worktree is on.
@@ -375,35 +358,16 @@ fn head_of(root: &Path) -> Result<String, GitError> {
     let out = run(root, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], 4 * 1024)?;
     match out.code {
         Some(0) => return Ok(text_of(&out.stdout)),
-        // exit 1 is "no such revision", which an unborn branch and a broken ref both give: ask what HEAD names
+        // exit 1 is "no such revision", which an unborn branch and a broken ref both give: git is asked why
         Some(1) => {}
         _ => return Err(failure(&out, root)),
     }
-    // git will not say what HEAD names once that branch's ref is broken ("No such ref: HEAD"), so the HEAD file git keeps
-    // for this worktree is read: `ref: refs/heads/<branch>`, or a commit id when HEAD is detached
-    let dirs = git_dirs(root)?;
-    let head_file = std::fs::read_to_string(dirs.git_dir.join("HEAD")).unwrap_or_default();
-    let branch_ref = head_file.trim().strip_prefix("ref:").map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
-    // only a plain ref name is passed on: what a HEAD file says is not trusted to be a ref, or even an argument
-    let (listed, complaint, on_disk) = match branch_ref.as_deref().filter(|name| is_plain_ref(name)) {
-        Some(name) => {
-            let out = run(root, &["for-each-ref", "--format=%(refname)", name], 64 * 1024)?;
-            if out.code != Some(0) {
-                return Err(failure(&out, root));
-            }
-            // git lists nothing for a ref it cannot use, so whether a ref file is there is asked of the disk: where git
-            // keeps it is asked of git
-            let placed = run(root, &["rev-parse", "--git-path", name], 4 * 1024)?;
-            if placed.code != Some(0) {
-                return Err(failure(&placed, root));
-            }
-            let path = std::path::PathBuf::from(text_of(&placed.stdout));
-            let path = if path.is_absolute() { path } else { root.join(path) };
-            (String::from_utf8_lossy(&out.stdout).into_owned(), out.stderr, std::fs::symlink_metadata(path).is_ok())
-        }
-        None => (String::new(), String::new(), false),
-    };
-    Err(why_no_head(branch_ref.as_deref(), &listed, &complaint, on_disk))
+    // `--no-show-signature`: a repository's configuration can ask `git log` to verify signatures, which runs a program
+    let asked = run(root, &["log", "-1", "--format=%H", "--no-show-signature"], 4 * 1024)?;
+    if asked.code == Some(0) {
+        return Err(GitError::Failed("git could list this worktree's last commit but could not name HEAD's commit".into()));
+    }
+    Err(why_no_head(&asked.stderr))
 }
 
 /// A commit id as git prints it: 40 hex digits, or 64 for a repository using SHA-256.

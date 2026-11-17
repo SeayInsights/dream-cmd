@@ -16,7 +16,7 @@ fn main() {
     if let Ok(needle) = std::env::var("DC_FAIL_ARG") {
         if !needle.is_empty() && args.join(" ").contains(&needle) {
             eprintln!("fatal: injected failure");
-            std::process::exit(2);
+            std::process::exit(std::env::var("DC_FAIL_CODE").ok().and_then(|c| c.parse().ok()).unwrap_or(2));
         }
     }
     let real = std::env::var("DC_REAL_GIT").expect("DC_REAL_GIT");
@@ -64,6 +64,12 @@ fn fail_when_arguments_contain(text: &str) {
 
 fn working() {
     std::env::set_var("DC_FAIL_ARG", "");
+    std::env::set_var("DC_FAIL_CODE", "2");
+}
+
+fn fail_with_code_when_arguments_contain(code: i32, text: &str) {
+    std::env::set_var("DC_FAIL_CODE", code.to_string());
+    std::env::set_var("DC_FAIL_ARG", text);
 }
 
 fn git_in(dir: &Path, args: &[&str]) -> String {
@@ -256,40 +262,6 @@ fn a_git_that_fails_to_read_the_head_commit_is_reported_and_is_not_no_commit_yet
 }
 
 #[test]
-fn a_git_that_fails_to_ask_about_the_branch_an_unborn_head_names_is_reported_and_is_not_no_commit_yet() {
-    let _lock = setup();
-    let repo = Repo::new("unborn-listing");
-    let orphan = std::env::temp_dir().join(format!("git-review-fail-{}-unborn-listing-wt", std::process::id()));
-    force_remove(&orphan);
-    repo.git(&["worktree", "add", "-q", "--detach", &orphan.to_string_lossy()]);
-    git_in(&orphan, &["checkout", "-q", "--orphan", "unborn"]);
-    git_in(&orphan, &["rm", "-rf", "-q", "."]);
-    // control: with git answering, the branch is unborn
-    let plain = review_changes(&orphan, "main").expect_err("no commit yet");
-    assert_eq!(said(&plain), "this worktree has no commit yet, so there is nothing to compare");
-    fail_when_arguments_contain("for-each-ref --format=%(refname) refs/heads/unborn");
-    let err = review_changes(&orphan, "main").expect_err("the question about the branch fails");
-    working();
-    force_remove(&orphan);
-    assert_eq!(said(&err), "git failed: injected failure");
-}
-
-#[test]
-fn only_a_plain_ref_name_from_a_head_file_is_ever_passed_to_git_as_an_argument() {
-    let _lock = setup();
-    for (tag, named) in [("glob", "refs/heads/*"), ("space", "refs/heads/a b"), ("range", "refs/heads/a..b")] {
-        let repo = Repo::new(&format!("odd-head-arg-{tag}"));
-        std::fs::write(repo.dir.join(".git").join("HEAD"), format!("ref: {named}\n")).unwrap();
-        // git is made to fail if it is asked about that name: it must not be asked
-        fail_when_arguments_contain(&format!("for-each-ref --format=%(refname) {named}"));
-        let err = review_changes(&repo.dir, "main").expect_err("HEAD names something that is not a branch");
-        working();
-        assert!(err.to_string().contains("not a branch"), "{named:?}: {err}");
-        assert!(!err.to_string().contains("injected failure"), "{named:?}: git was asked about the name: {err}");
-    }
-}
-
-#[test]
 fn a_git_that_fails_to_list_the_branches_is_reported_and_is_not_an_empty_list() {
     let _lock = setup();
     let repo = Repo::new("branch-list");
@@ -312,17 +284,33 @@ fn a_git_that_fails_to_list_the_worktrees_is_reported_and_is_not_taken_for_an_ol
 }
 
 #[test]
-fn a_git_that_fails_to_say_where_a_ref_is_kept_is_reported_and_is_not_no_commit_yet() {
+fn a_git_that_fails_to_say_why_head_cannot_be_read_is_reported_and_is_not_no_commit_yet() {
     let _lock = setup();
-    let repo = Repo::new("git-path");
-    let orphan = std::env::temp_dir().join(format!("git-review-fail-{}-git-path-wt", std::process::id()));
+    let repo = Repo::new("head-why");
+    let orphan = std::env::temp_dir().join(format!("git-review-fail-{}-head-why-wt", std::process::id()));
     force_remove(&orphan);
     repo.git(&["worktree", "add", "-q", "--detach", &orphan.to_string_lossy()]);
     git_in(&orphan, &["checkout", "-q", "--orphan", "unborn"]);
     git_in(&orphan, &["rm", "-rf", "-q", "."]);
-    fail_when_arguments_contain("--git-path");
-    let err = review_changes(&orphan, "main").expect_err("the question about where the ref is kept fails");
+    // control: with git answering, the branch is unborn
+    let plain = review_changes(&orphan, "main").expect_err("no commit yet");
+    assert_eq!(said(&plain), "this worktree has no commit yet, so there is nothing to compare");
+    // the question asked of git is `git log -1`
+    fail_when_arguments_contain("log -1");
+    let err = review_changes(&orphan, "main").expect_err("the question about HEAD fails");
     working();
     force_remove(&orphan);
     assert_eq!(said(&err), "git failed: injected failure");
+}
+
+#[test]
+fn a_head_git_says_it_cannot_name_but_can_list_is_reported_and_is_not_taken_for_a_commit() {
+    let _lock = setup();
+    let mut repo = Repo::new("head-contradiction");
+    let agent = repo.worktree("head-contradiction-a", "wo-3232");
+    // exit 1 is `rev-parse` saying there is no such revision; `git log` then lists the commit anyway
+    fail_with_code_when_arguments_contain(1, "HEAD^{commit}");
+    let err = review_changes(&agent, "main").expect_err("git contradicts itself");
+    working();
+    assert_eq!(said(&err), "git failed: git could list this worktree's last commit but could not name HEAD's commit");
 }

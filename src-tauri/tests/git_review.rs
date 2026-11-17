@@ -6,7 +6,7 @@ use std::process::Command;
 
 use dream_command_lib::commands::git::{
     assemble_files, classify_shallow, classify_show_ref, is_unknown_switch, parse_counts, parse_name_status, parse_numstat, parse_worktrees,
-    is_plain_ref, review_changes, review_changes_at, review_diff, why_no_head, worktrees, worktrees_limited, GitError, MAX_BRANCHES, MAX_DIFF_BYTES, MAX_FILES,
+    review_changes, review_changes_at, review_diff, why_no_head, worktrees, worktrees_limited, GitError, MAX_BRANCHES, MAX_DIFF_BYTES, MAX_FILES,
     MAX_WORKTREES, NOT_TEXT_NOTICE,
 };
 
@@ -792,68 +792,77 @@ fn a_git_that_does_not_know_the_nul_switch_is_asked_again_without_it_and_the_res
     assert!(normal.notices.is_empty());
 }
 
-// ---- what the third round found wrong -----------------------------------------------------------------------
+// ---- a HEAD that cannot be read: git's own words ---------------------------------------------------------------
 
 #[test]
-fn a_branch_with_no_commit_is_told_apart_from_a_broken_ref_and_from_a_ref_that_leads_nowhere() {
+fn git_s_own_sentence_decides_between_no_commit_yet_and_something_wrong_and_is_relayed_as_it_was_said() {
     let said = "this worktree has no commit yet, so there is nothing to compare";
-    // nothing listed and nothing complained of: the branch is unborn
-    assert_eq!(why_no_head(Some("refs/heads/main"), "", "", false).to_string(), said);
-    assert!(matches!(why_no_head(Some("refs/heads/main"), "", "", false), GitError::Said(_)));
-    // a ref file that is there but that git does not list and does not complain of (a symbolic ref to a broken one)
-    assert_eq!(why_no_head(Some("refs/heads/main"), "", "", true).to_string(), "git failed: refs/heads/main exists but git cannot use it");
-    // git calls the ref broken
-    let broken = why_no_head(Some("refs/heads/main"), "", "warning: ignoring broken ref refs/heads/main\n", false);
-    assert_eq!(broken.to_string(), "git failed: ignoring broken ref refs/heads/main");
-    // the ref is listed but does not lead to a commit
-    let leads_nowhere = why_no_head(Some("refs/heads/main"), "refs/heads/main\n", "", false);
-    assert_eq!(leads_nowhere.to_string(), "git failed: refs/heads/main does not lead to a commit that git can read");
-    // another branch listed is not this one
-    assert_eq!(why_no_head(Some("refs/heads/main"), "refs/heads/other\n", "", false).to_string(), said);
-    // a complaint of any kind is a failure, not "no commit yet"
-    assert_eq!(why_no_head(Some("refs/heads/main"), "", "error: unable to read the ref store\n", false).to_string(), "git failed: error: unable to read the ref store");
-    assert_eq!(why_no_head(Some("refs/heads/main"), "", "\n  \nwarning: something else\n", false).to_string(), "git failed: something else");
-    // a name that is not a plain ref is not a branch, however empty the listing is
-    for odd in ["refs/heads/*", "refs/heads/a b", "refs/heads/", "refs/", "heads/main", "-p", "refs/heads/a^b", "refs/heads/a~1", "refs/heads/a:b", "refs/heads/a?b", "refs/heads/[x]", "refs/heads//x", "refs/heads/a..b", "refs/heads/x@{1}"] {
-        let err = why_no_head(Some(odd), "", "", false);
-        assert!(matches!(err, GitError::Failed(_)), "{odd:?}: {err:?}");
-        assert!(err.to_string().contains("not a branch"), "{odd:?}: {err}");
-    }
-    assert!(is_plain_ref("refs/heads/main") && is_plain_ref("refs/heads/feature/x-1") && is_plain_ref("refs/remotes/origin/main"));
-    assert!(!is_plain_ref("refs/heads/a\nb"));
-    // a detached HEAD that cannot be read is not "no commit yet" either
-    assert!(matches!(why_no_head(None, "", "", false), GitError::Failed(_)));
+    let unborn = why_no_head("fatal: your current branch 'main' does not have any commits yet\n");
+    assert!(matches!(unborn, GitError::Said(_)));
+    assert_eq!(unborn.to_string(), said);
+    assert_eq!(why_no_head("fatal: your current branch appears to be broken\n").to_string(), "git failed: your current branch appears to be broken");
+    assert_eq!(why_no_head("fatal: bad object HEAD\n").to_string(), "git failed: bad object HEAD");
+    // whatever else git says is relayed; nothing is made up
+    assert_eq!(why_no_head("\n  \nerror: unable to read the ref store\n").to_string(), "git failed: error: unable to read the ref store");
+    assert_eq!(why_no_head("").to_string(), "git failed: git cannot read this worktree's HEAD");
+    assert!(matches!(why_no_head("fatal: something unforeseen"), GitError::Failed(_)));
 }
 
 #[test]
-fn a_corrupt_branch_ref_is_said_to_be_corrupt_and_not_to_be_no_commit_yet() {
+fn every_state_of_head_that_has_fooled_the_review_is_answered_in_gits_own_words() {
+    let no_commit = "this worktree has no commit yet, so there is nothing to compare";
+    let broken = "git failed: your current branch appears to be broken";
+    let bad_object = "git failed: bad object HEAD";
+    // (what the repository is made to look like, what the review must say)
+    type Setup = fn(&Repo);
+    let cases: Vec<(&str, Setup, &str)> = vec![
+        ("an unborn branch", |r| { r.git(&["checkout", "-q", "--orphan", "ghost"]); }, no_commit),
+        ("a ref holding garbage", |r| std::fs::write(r.dir.join(".git/refs/heads/main"), "garbage\n").unwrap(), broken),
+        ("a ref naming an object that is not there", |r| std::fs::write(r.dir.join(".git/refs/heads/main"), "1111111111111111111111111111111111111111\n").unwrap(), bad_object),
+        ("a HEAD naming a pattern", |r| std::fs::write(r.dir.join(".git/HEAD"), "ref: refs/heads/*\n").unwrap(), broken),
+        ("a HEAD naming a branch with a space", |r| std::fs::write(r.dir.join(".git/HEAD"), "ref: refs/heads/a b\n").unwrap(), broken),
+        ("a HEAD naming a branch with a caret", |r| std::fs::write(r.dir.join(".git/HEAD"), "ref: refs/heads/a^b\n").unwrap(), broken),
+        ("a HEAD naming a branch with two dots", |r| std::fs::write(r.dir.join(".git/HEAD"), "ref: refs/heads/a..b\n").unwrap(), broken),
+        ("a symbolic ref that leads to a ref holding garbage", |r| {
+            r.git(&["symbolic-ref", "refs/heads/alias", "refs/heads/other"]);
+            std::fs::write(r.dir.join(".git/refs/heads/other"), "garbage\n").unwrap();
+            r.git(&["symbolic-ref", "HEAD", "refs/heads/alias"]);
+        }, broken),
+        ("a symbolic ref that leads to a branch that does not exist", |r| {
+            r.git(&["symbolic-ref", "refs/heads/alias", "refs/heads/ghost"]);
+            r.git(&["symbolic-ref", "HEAD", "refs/heads/alias"]);
+        }, no_commit),
+        ("a chain of three symbolic refs to a branch that does not exist", |r| {
+            r.git(&["symbolic-ref", "refs/heads/c", "refs/heads/ghost"]);
+            r.git(&["symbolic-ref", "refs/heads/b", "refs/heads/c"]);
+            r.git(&["symbolic-ref", "refs/heads/a", "refs/heads/b"]);
+            r.git(&["symbolic-ref", "HEAD", "refs/heads/a"]);
+        }, no_commit),
+        ("an empty directory where the unborn branch's ref would be", |r| {
+            r.git(&["checkout", "-q", "--orphan", "ghost"]);
+            std::fs::create_dir_all(r.dir.join(".git/refs/heads/ghost")).unwrap();
+        }, no_commit),
+        ("a detached HEAD that names nothing", |r| std::fs::write(r.dir.join(".git/HEAD"), "2222222222222222222222222222222222222222\n").unwrap(), bad_object),
+    ];
+    for (index, (what, setup, expected)) in cases.into_iter().enumerate() {
+        let repo = Repo::new(&format!("head-state-{index}"));
+        setup(&repo);
+        let err = review_changes(&repo.dir, "main").expect_err(what);
+        assert_eq!(err.to_string(), expected, "{what}");
+    }
+}
+
+#[test]
+fn a_corrupt_branch_ref_in_a_linked_worktree_is_said_to_be_corrupt_and_not_to_be_no_commit_yet() {
     let mut repo = Repo::new("corrupt-ref");
     let agent = repo.worktree("corrupt-ref-a", "wo-2525");
     let loose = repo.dir.join(".git").join("refs").join("heads").join("wo-2525");
-    // a ref file with garbage in it
     std::fs::write(&loose, "garbage\n").unwrap();
     let err = review_changes(&agent, "main").expect_err("a broken ref");
-    assert!(err.to_string().contains("broken ref"), "{err}");
-    assert!(!err.to_string().contains("no commit yet"), "{err}");
-    // a ref that names an object that is not there
+    assert_eq!(err.to_string(), "git failed: your current branch appears to be broken");
     std::fs::write(&loose, "1111111111111111111111111111111111111111\n").unwrap();
     let err = review_changes(&agent, "main").expect_err("a ref that leads nowhere");
-    assert!(err.to_string().contains("does not lead to a commit that git can read"), "{err}");
-    assert!(!err.to_string().contains("no commit yet"), "{err}");
-}
-
-// ---- what the fourth round found wrong ----------------------------------------------------------------------
-
-#[test]
-fn a_head_file_that_names_a_pattern_is_not_read_as_a_branch_with_no_commit_yet() {
-    for (tag, named) in [("glob", "refs/heads/*"), ("space", "refs/heads/a b"), ("caret", "refs/heads/a^b")] {
-        let repo = Repo::new(&format!("odd-head-{tag}"));
-        // the repository has a commit; what is wrong is the HEAD file
-        std::fs::write(repo.dir.join(".git").join("HEAD"), format!("ref: {named}\n")).unwrap();
-        let err = review_changes(&repo.dir, "main").expect_err("HEAD names something that is not a branch");
-        assert!(!err.to_string().contains("no commit yet"), "{named:?}: {err}");
-        assert!(err.to_string().contains("not a branch") || err.to_string().contains("git failed"), "{named:?}: {err}");
-    }
+    assert_eq!(err.to_string(), "git failed: bad object HEAD");
 }
 
 #[test]
@@ -872,20 +881,6 @@ fn a_broken_branch_ref_is_left_out_of_the_base_list_and_the_list_says_so() {
     // a list with nothing broken says nothing
     let clean = Repo::new("broken-listed-clean");
     assert!(worktrees(&clean.dir).unwrap().notices.is_empty());
-}
-
-// ---- what the fifth round found wrong -----------------------------------------------------------------------
-
-#[test]
-fn a_head_that_leads_through_a_symbolic_ref_to_a_broken_one_is_not_a_branch_with_no_commit_yet() {
-    let repo = Repo::new("symbolic-chain");
-    // HEAD -> alias -> other, and `other` holds garbage: git lists nothing for `alias` and says nothing, yet it is there
-    repo.git(&["symbolic-ref", "refs/heads/alias", "refs/heads/other"]);
-    std::fs::write(repo.dir.join(".git").join("refs").join("heads").join("other"), "garbage\n").unwrap();
-    repo.git(&["symbolic-ref", "HEAD", "refs/heads/alias"]);
-    let err = review_changes(&repo.dir, "main").expect_err("HEAD leads to a broken ref");
-    assert!(!err.to_string().contains("no commit yet"), "{err}");
-    assert!(err.to_string().contains("exists but git cannot use it") || err.to_string().contains("git failed"), "{err}");
 }
 
 #[test]
