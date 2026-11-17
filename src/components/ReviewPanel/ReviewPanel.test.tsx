@@ -114,6 +114,15 @@ describe("ReviewPanel: choosing what is reviewed", () => {
     expect(options.map((o) => o.disabled)).toEqual([false, false, false, true]);
   });
 
+  it("gives the whole label of the chosen worktree as a tooltip, because a long path is cut short in the box", async () => {
+    await shown();
+    const select = screen.getByRole("combobox", { name: "Worktree" });
+    expect(select.getAttribute("title")).toBe(`wo-1111 — ${AGENT}`);
+    fireEvent.change(select, { target: { value: MAIN } });
+    await settle();
+    expect(screen.getByRole("combobox", { name: "Worktree" }).getAttribute("title")).toBe(`main — ${MAIN} · main working tree`);
+  });
+
   it("starts on the repository's own worktree when no agent has added one", () => {
     expect(defaultWorktree([wt(MAIN, { main: true })])).toBe(MAIN);
     expect(defaultWorktree([wt(MAIN, { main: true }), wt(AGENT)])).toBe(AGENT);

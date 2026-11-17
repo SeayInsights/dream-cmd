@@ -63,6 +63,8 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
 
   const choices = list === null ? [] : list.worktrees.filter(reviewable);
   const worktree = list === null ? null : choices.some((w) => w.path === chosenWorktree) ? chosenWorktree : defaultWorktree(list.worktrees);
+  // the whole label of the chosen worktree, for a select that cuts a long path short
+  const selectedEntry = list?.worktrees.find((w) => w.path === worktree);
   const base = list === null ? null : chosenBase !== null && list.branches.includes(chosenBase) ? chosenBase : list.defaultBase;
 
   const changed = useRead<ReviewChanges>(worktree !== null && base !== null ? `${nonce}\0${worktree}\0${base}` : null, () =>
@@ -99,7 +101,11 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
       <div className="rv-header">
         <label className="rv-field">
           <span>Worktree</span>
-          <select value={worktree ?? ""} disabled={choices.length === 0} onChange={(e) => {
+          <select
+            value={worktree ?? ""}
+            title={selectedEntry === undefined ? undefined : worktreeLabel(selectedEntry)}
+            disabled={choices.length === 0}
+            onChange={(e) => {
               setChosenWorktree(e.target.value);
               setChosenFile(null);
             }}>
