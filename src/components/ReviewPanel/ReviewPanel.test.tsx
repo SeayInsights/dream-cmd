@@ -35,7 +35,7 @@ const worktrees = (over: Partial<GitWorktrees> = {}): GitWorktrees => ({
   ...over
 });
 
-const file = (path: string, over: Partial<ReviewFile> = {}): ReviewFile => ({ path, status: "M", added: 2, removed: 1, binary: false, ...over });
+const file = (path: string, over: Partial<ReviewFile> = {}): ReviewFile => ({ path, status: "M", added: 2, removed: 1, binary: false, textName: true, ...over });
 
 const changes = (over: Partial<ReviewChanges> = {}): ReviewChanges => ({
   base: "main",
@@ -276,7 +276,78 @@ describe("ReviewPanel: the changes", () => {
   });
 });
 
+describe("ReviewPanel: names that are not text, and counts git did not give", () => {
+  const BAD = "caf\uFFFD.txt";
+  const withBad = () =>
+    fake({
+      changes: {
+        [`${AGENT}|main`]: changes({
+          files: [file("a.txt"), file(BAD, { status: "A", added: null, removed: null, textName: false }), file(BAD, { status: "A", added: null, removed: null, textName: false })],
+          total: 3
+        })
+      },
+      diffs: { [dkey(AGENT, "a.txt")]: DIFF_A }
+    });
+
+  it("lists two rows whose approximate names are the same, each its own row, without a duplicate-key warning, and says their counts are not known", async () => {
+    const errors: unknown[][] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => void errors.push(args);
+    try {
+      await shown(withBad());
+    } finally {
+      console.error = original;
+    }
+    expect(errors.filter((e) => String(e[0]).includes("same key"))).toEqual([]);
+    const rows = within(screen.getByRole("list", { name: "Changed files" })).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual(["Ma.txt+2 −1", `A${BAD}name not text`, `A${BAD}name not text`]);
+  });
+
+  it("opens the row that was pressed, not the first row with the same path, and reads no diff for a name that is not text", async () => {
+    const client = withBad();
+    await shown(client);
+    const rows = () => within(screen.getByRole("list", { name: "Changed files" })).getAllByRole("listitem");
+    fireEvent.click(within(rows()[2]).getByRole("button"));
+    await settle();
+    expect(rows().map((r) => within(r).getByRole("button").getAttribute("aria-pressed"))).toEqual(["false", "false", "true"]);
+    expect(screen.getByText("File 3 of 3")).toBeTruthy();
+    expect(screen.getByText("This file's name is not valid text, so git cannot be asked for its diff here.")).toBeTruthy();
+    // only the first file's diff was ever asked for
+    expect(client.diffCalls.map((c) => c.path)).toEqual(["a.txt"]);
+    // Previous goes back to the row before this one, not to the first row with the same name
+    fireEvent.click(screen.getByRole("button", { name: "Previous file" }));
+    await settle();
+    expect(screen.getByText("File 2 of 3")).toBeTruthy();
+  });
+
+  it("says the line totals are not known when a name is not text, and shows no number git did not give", async () => {
+    await shown(withBad());
+    expect(summaryText()).toBe("3 files changed · 2 commits ahead of main, 1 behind · at bbbbbbb · 0 of 3 reviewed");
+  });
+
+  it("says counts are unavailable for a text file with no numbers that is not binary, instead of showing 0 and 0", async () => {
+    await shown(fake({ changes: { [`${AGENT}|main`]: changes({ files: [file("a.txt", { added: null, removed: null })], total: 1 }) } }));
+    const row = within(screen.getByRole("list", { name: "Changed files" })).getAllByRole("listitem")[0];
+    expect(row.textContent).toBe("Ma.txtcounts unavailable");
+  });
+});
+
 describe("ReviewPanel: reading one file", () => {
+  it("reads a file's diff again for another base even when the commit and the path are the same", async () => {
+    const OTHER_DIFF = diff("diff --git a/a.txt b/a.txt\n@@ -1 +1 @@\n-other\n+base");
+    const client = fake({
+      changes: { [`${AGENT}|main`]: changes({ files: [file("a.txt")], total: 1 }), [`${AGENT}|origin/main`]: changes({ base: "origin/main", baseRef: "refs/remotes/origin/main", files: [file("a.txt")], total: 1 }) },
+      diffs: { [dkey(AGENT, "a.txt")]: DIFF_A, [dkey(AGENT, "a.txt", "origin/main")]: OTHER_DIFF }
+    });
+    await shown(client);
+    expect(screen.getByRole("region", { name: "Diff of a.txt" }).textContent).toContain("+new line");
+    fireEvent.change(screen.getByRole("combobox", { name: "Compare with" }), { target: { value: "origin/main" } });
+    await settle();
+    expect(client.diffCalls.at(-1)).toEqual({ repo: AGENT, base: "origin/main", head: HEAD, path: "a.txt" });
+    expect(screen.getByRole("region", { name: "Diff of a.txt" }).textContent).toContain("+base");
+    expect(screen.getByRole("region", { name: "Diff of a.txt" }).textContent).not.toContain("+new line");
+  });
+
   it("opens the first file's diff by itself, and another file's when it is chosen", async () => {
     const { client } = await shown();
     expect(client.diffCalls).toEqual([{ repo: AGENT, base: "main", head: HEAD, path: "a.txt" }]);

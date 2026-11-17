@@ -37,10 +37,15 @@ export interface ReviewFile {
   path: string;
   /** Git's one-letter status: A, M, D or T. A rename is a D and an A. */
   status: string;
-  /** Lines added and removed; null for a binary file. */
+  /** Lines added and removed; null for a binary file and for a file whose name is not valid text. */
   added: number | null;
   removed: number | null;
   binary: boolean;
+  /**
+   * False when the file's name is not valid text: `path` is then an approximation (and may equal another row's), its
+   * counts are not known, and its diff cannot be asked for.
+   */
+  textName: boolean;
 }
 
 export interface ReviewChanges {

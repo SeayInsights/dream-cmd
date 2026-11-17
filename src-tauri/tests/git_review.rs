@@ -4,7 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use dream_command_lib::commands::git::{review_changes, review_diff, worktrees, GitError, MAX_DIFF_BYTES, MAX_FILES};
+use dream_command_lib::commands::git::{
+    assemble_files, parse_counts, parse_name_status, parse_numstat, parse_worktrees, review_changes, review_changes_at, review_diff, worktrees,
+    worktrees_limited, GitError, MAX_BRANCHES, MAX_DIFF_BYTES, MAX_FILES, MAX_WORKTREES,
+};
 
 fn git_in(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -322,10 +325,12 @@ fn a_base_that_is_not_a_branch_of_this_repository_is_refused_before_git_sees_it(
 #[test]
 fn a_worktree_with_no_commit_and_a_branch_with_no_shared_history_are_errors_in_words() {
     let repo = Repo::new("no-history");
-    // an unrelated history: an orphan branch in its own worktree
+    // an unrelated history: an orphan branch in its own worktree (made with `checkout --orphan`, which old gits have)
     let orphan = std::env::temp_dir().join(format!("git-review-{}-no-history-wt", std::process::id()));
     force_remove(&orphan);
-    repo.git(&["worktree", "add", "-q", "--orphan", "-b", "orphan", &orphan.to_string_lossy()]);
+    repo.git(&["worktree", "add", "-q", "--detach", &orphan.to_string_lossy()]);
+    git_in(&orphan, &["checkout", "-q", "--orphan", "orphan"]);
+    git_in(&orphan, &["rm", "-rf", "-q", "."]);
     let before_commit = review_changes(&orphan, "main").expect_err("no commit yet");
     assert_eq!(before_commit.to_string(), "this worktree has no commit yet, so there is nothing to compare");
     write_in(&orphan, "o.txt", "o\n");
@@ -493,3 +498,237 @@ fn a_submodule_change_is_the_recorded_commit_only() {
     force_remove(&inner);
     assert!(diff.text.contains("Subproject commit"), "{}", diff.text);
 }
+
+// ---- what the review found wrong in the first round -----------------------------------------------------------
+
+/// A repository, a worktree on a new branch, and the program a hostile configuration would name: a script that leaves a
+/// marker. The script is run through `sh`, which git for Windows has.
+struct Trap {
+    marker: PathBuf,
+    script: PathBuf,
+}
+
+impl Trap {
+    fn new(tag: &str) -> Self {
+        let marker = std::env::temp_dir().join(format!("git-review-marker-{}-{tag}", std::process::id()));
+        let script = std::env::temp_dir().join(format!("git-review-script-{}-{tag}.sh", std::process::id()));
+        let _ = std::fs::remove_file(&marker);
+        std::fs::write(&script, format!("echo ran > '{}'\ncat \"$1\" 2>/dev/null\n", slash(&marker))).unwrap();
+        Trap { marker, script }
+    }
+    fn program(&self) -> String {
+        format!("sh {}", slash(&self.script))
+    }
+    fn ran(&self) -> bool {
+        self.marker.exists()
+    }
+    fn reset(&self) {
+        let _ = std::fs::remove_file(&self.marker);
+    }
+}
+
+impl Drop for Trap {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.marker);
+        let _ = std::fs::remove_file(&self.script);
+    }
+}
+
+#[test]
+fn a_submodule_whose_own_configuration_names_a_program_is_not_run_even_when_git_is_asked_to_look_inside_submodules() {
+    let mut repo = Repo::new("sub-program");
+    let trap = Trap::new("sub-program");
+    let inner = std::env::temp_dir().join(format!("git-review-{}-sub-program-inner", std::process::id()));
+    force_remove(&inner);
+    std::fs::create_dir_all(&inner).unwrap();
+    git_in(&inner, &["init", "-q", "-b", "main"]);
+    write_in(&inner, "i.txt", "i1\n");
+    commit_all_in(&inner, "inner");
+    let agent = repo.worktree("sub-program-a", "wo-1818");
+    git_in(&agent, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &slash(&inner), "vendor"]);
+    commit_all_in(&agent, "agent adds a submodule");
+    // the branch moves the submodule to a newer commit, and the submodule's own configuration names a program
+    let vendor = agent.join("vendor");
+    write_in(&vendor, "i.txt", "i1\ni2\n");
+    commit_all_in(&vendor, "inner moves");
+    git_in(&vendor, &["config", "diff.external", &trap.program()]);
+    commit_all_in(&agent, "agent moves the submodule");
+    // the owner's setting, here in the repository's own configuration, asks git to look inside submodules
+    repo.git(&["config", "diff.submodule", "diff"]);
+    // the control: plain git does look inside and does run the submodule's program, so the marker below could have appeared
+    git_in(&agent, &["diff", "main", "HEAD", "--", "vendor"]);
+    assert!(trap.ran(), "plain git did not run the submodule's program, so this test would prove nothing");
+    trap.reset();
+    let changes = review_changes(&agent, "main").expect("changes");
+    let diff = review_diff(&agent, "main", &changes.head, "vendor").expect("diff");
+    let ran = trap.ran();
+    force_remove(&inner);
+    assert!(diff.text.contains("Subproject commit"), "{}", diff.text);
+    assert!(!ran, "a program a submodule's configuration names was run");
+}
+
+#[test]
+fn names_that_are_not_valid_text_are_listed_approximately_without_counts_and_the_others_keep_theirs() {
+    // two names that differ only in a byte that is not valid text read as the same text; a name may contain a tab
+    let names = parse_name_status(b"M\0a.txt\0A\0caf\xe9.txt\0A\0caf\xe8.txt\0M\0tab\tname.txt\0");
+    assert_eq!(names.len(), 4);
+    let counts = parse_numstat(b"1\t0\ta.txt\x003\t1\tcaf\xe9.txt\x005\t5\tcaf\xe8.txt\x002\t2\ttab\tname.txt\0");
+    assert_eq!(counts.len(), 4, "the counts are kept apart by the bytes of the name");
+    let (files, any_not_text) = assemble_files(names, &counts, MAX_FILES);
+    assert!(any_not_text);
+    let rows: Vec<_> = files.iter().map(|f| (f.path.as_str(), f.status.as_str(), f.added, f.removed, f.binary, f.text_name)).collect();
+    assert_eq!(
+        rows,
+        [
+            ("a.txt", "M", Some(1), Some(0), false, true),
+            ("caf\u{FFFD}.txt", "A", None, None, false, false),
+            ("caf\u{FFFD}.txt", "A", None, None, false, false),
+            ("tab\tname.txt", "M", Some(2), Some(2), false, true)
+        ]
+    );
+    let (only_text, none) = assemble_files(parse_name_status(b"M\0a.txt\0"), &parse_numstat(b"1\t0\ta.txt\0"), MAX_FILES);
+    assert!(!none && only_text[0].text_name);
+    // a file with no line counts and a name that is text is binary; with the limit given, only that many rows come back
+    let (limited, _) = assemble_files(parse_name_status(b"A\0x.bin\0A\0y.bin\0"), &parse_numstat(b"-\t-\tx.bin\0-\t-\ty.bin\0"), 1);
+    assert_eq!(limited.len(), 1);
+    assert!(limited[0].binary && limited[0].text_name);
+}
+
+#[test]
+fn the_counts_of_commits_ahead_and_behind_are_read_exactly_or_refused() {
+    assert_eq!(parse_counts("3\t4\n"), Some((3, 4)));
+    assert_eq!(parse_counts("0 0"), Some((0, 0)));
+    for bad in ["", "7", "x y", "1 x", "1 2 3", "-1 2"] {
+        assert_eq!(parse_counts(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn every_read_of_a_review_is_made_at_the_commit_it_is_given_not_at_the_worktrees_head_of_the_moment() {
+    let mut repo = Repo::new("pinned");
+    let agent = repo.worktree("pinned-a", "wo-1919");
+    write_in(&agent, "first.txt", "1\n");
+    commit_all_in(&agent, "first agent commit");
+    let then = review_changes(&agent, "main").expect("changes").head;
+    write_in(&agent, "second.txt", "2\n");
+    commit_all_in(&agent, "second agent commit");
+    // the worktree is now one commit further, and the review is asked for the earlier one
+    let at = review_changes_at(&agent, "main", &then).expect("changes at");
+    assert_eq!(at.head, then);
+    let paths: Vec<_> = at.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["first.txt"]);
+    assert_eq!((at.ahead, at.behind), (1, 0), "ahead is counted at the commit given, not at the worktree's head");
+    let now = review_changes(&agent, "main").expect("changes");
+    assert_eq!((now.files.len(), now.ahead), (2, 2));
+    // what is given must be a commit id, nothing else
+    for bad in ["HEAD", "main", "--output=x", "", "zz".repeat(20).as_str(), &then[..39]] {
+        assert!(review_changes_at(&agent, "main", bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn a_local_branch_named_like_a_remote_tracking_one_is_listed_once_and_wins() {
+    let repo = Repo::new("same-name");
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    repo.git(&["branch", "origin/main"]);
+    let listed = worktrees(&repo.dir).unwrap();
+    assert_eq!(listed.branches.iter().filter(|b| b.as_str() == "origin/main").count(), 1, "{:?}", listed.branches);
+    assert_eq!(review_changes(&repo.dir, "origin/main").unwrap().base_ref, "refs/heads/origin/main");
+}
+
+#[test]
+fn a_git_without_nul_separated_worktree_lists_is_read_without_them_and_says_so() {
+    let mut repo = Repo::new("no-z");
+    let agent = repo.worktree("no-z-a", "wo-2020");
+    let with_z = worktrees(&agent).unwrap();
+    let without = worktrees_limited(&agent, false, MAX_WORKTREES, MAX_BRANCHES).unwrap();
+    assert_eq!(without.worktrees, with_z.worktrees);
+    assert_eq!(without.branches, with_z.branches);
+    assert!(with_z.notices.is_empty(), "{:?}", with_z.notices);
+    assert!(without.notices.iter().any(|n| n.contains("older than 2.36")), "{:?}", without.notices);
+    // the line form, as an older git prints it, with Windows line ends and the flags that follow a path
+    let printed = "worktree C:/r\r\nHEAD aaa\r\nbranch refs/heads/main\r\n\r\nworktree C:/w\r\nHEAD bbb\r\ndetached\r\nlocked reason\r\nprunable gone\r\n";
+    let list = parse_worktrees(printed.as_bytes(), b'\n');
+    assert_eq!(list.len(), 2);
+    assert!(list[0].main && list[0].branch.as_deref() == Some("main") && list[0].path == "C:/r");
+    assert!(!list[1].main && list[1].detached && list[1].locked && list[1].prunable && list[1].path == "C:/w");
+}
+
+#[test]
+fn a_shallow_clone_that_shows_no_shared_history_says_the_history_may_be_missing() {
+    let repo = Repo::new("shallow-src");
+    repo.git(&["checkout", "-q", "-b", "wo-shallow"]);
+    repo.write("branch.txt", "b\n");
+    repo.commit_all("branch work");
+    repo.git(&["checkout", "-q", "main"]);
+    repo.write("later.txt", "l\n");
+    repo.commit_all("main moves on");
+    let url = if slash(&repo.dir).starts_with('/') { format!("file://{}", slash(&repo.dir)) } else { format!("file:///{}", slash(&repo.dir)) };
+    let dest = std::env::temp_dir().join(format!("git-review-{}-shallow-dest", std::process::id()));
+    force_remove(&dest);
+    git_in(&std::env::temp_dir(), &["clone", "-q", "--depth", "1", "--branch", "wo-shallow", &url, &dest.to_string_lossy()]);
+    git_in(&dest, &["fetch", "-q", "--depth", "1", "origin", "main:refs/heads/main"]);
+    let err = review_changes(&dest, "main").expect_err("the shallow history shows no common ancestor");
+    force_remove(&dest);
+    assert!(err.to_string().contains("shallow clone"), "{err}");
+    assert!(!err.to_string().contains("share no history"), "{err}");
+}
+
+#[test]
+fn the_lists_are_cut_at_their_limits_and_say_so_and_a_base_outside_the_cut_still_works() {
+    let mut repo = Repo::new("caps");
+    let agent = repo.worktree("caps-a", "wo-2121");
+    let _second = repo.worktree("caps-b", "wo-2222");
+    for name in ["b1", "b2", "b3", "b4", "zzz-last"] {
+        repo.git(&["branch", name]);
+    }
+    assert_eq!((MAX_BRANCHES, MAX_WORKTREES), (1000, 500));
+    let whole = worktrees_limited(&repo.dir, true, MAX_WORKTREES, MAX_BRANCHES).unwrap();
+    assert!(!whole.truncated);
+    assert_eq!(whole.worktrees.len(), 3);
+    // either list cut alone says so
+    let few_worktrees = worktrees_limited(&repo.dir, true, 2, MAX_BRANCHES).unwrap();
+    assert!(few_worktrees.truncated);
+    assert_eq!((few_worktrees.worktrees.len(), few_worktrees.branches.len()), (2, whole.branches.len()));
+    let few_branches = worktrees_limited(&repo.dir, true, MAX_WORKTREES, 3).unwrap();
+    assert!(few_branches.truncated);
+    assert_eq!((few_branches.worktrees.len(), few_branches.branches.len()), (3, 3));
+    assert_eq!(few_branches.branches, ["b1", "b2", "b3"]);
+    // a branch beyond the cut is still a base, and the default base does not depend on the cut
+    assert!(!few_branches.branches.iter().any(|b| b == "zzz-last"));
+    assert_eq!(few_branches.default_base.as_deref(), Some("main"));
+    write_in(&agent, "x.txt", "x\n");
+    commit_all_in(&agent, "agent work");
+    let changes = review_changes(&agent, "zzz-last").expect("a real branch beyond the list is a base");
+    assert_eq!(changes.base_ref, "refs/heads/zzz-last");
+}
+
+#[test]
+fn the_default_base_follows_the_head_of_any_remote_with_origin_first() {
+    let repo = Repo::new("remote-heads");
+    repo.git(&["branch", "trunk"]);
+    repo.git(&["update-ref", "refs/remotes/upstream/trunk", "HEAD"]);
+    repo.git(&["symbolic-ref", "refs/remotes/upstream/HEAD", "refs/remotes/upstream/trunk"]);
+    // a remote that is not called origin: its HEAD is still said, as the local branch of that name
+    assert_eq!(worktrees(&repo.dir).unwrap().default_base.as_deref(), Some("trunk"));
+    // with no local branch of that name the remote-tracking one is the base
+    repo.git(&["branch", "-D", "trunk"]);
+    assert_eq!(worktrees(&repo.dir).unwrap().default_base.as_deref(), Some("upstream/trunk"));
+    // origin is preferred when both have one
+    repo.git(&["update-ref", "refs/remotes/origin/develop", "HEAD"]);
+    repo.git(&["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"]);
+    assert_eq!(worktrees(&repo.dir).unwrap().default_base.as_deref(), Some("origin/develop"));
+}
+
+#[test]
+fn the_uncommitted_count_is_not_cut_at_the_size_of_the_list_it_leaves_out() {
+    let mut repo = Repo::new("many-uncommitted");
+    let agent = repo.worktree("many-uncommitted-a", "wo-2323");
+    for i in 0..(MAX_FILES + 1) {
+        std::fs::write(agent.join(format!("u{i:05}.txt")), "u\n").unwrap();
+    }
+    let changes = review_changes(&agent, "main").expect("changes");
+    assert_eq!(changes.uncommitted, Some(MAX_FILES + 1));
+    assert!(changes.notices.iter().any(|n| n.starts_with(&format!("{} changed files", MAX_FILES + 1))), "{:?}", changes.notices);
+}
+

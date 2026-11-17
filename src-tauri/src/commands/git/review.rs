@@ -5,11 +5,21 @@
 //! where they fit. They differ in what is compared. The panel shows the working tree against the index; this
 //! compares two commits, the merge-base of the base and the worktree's HEAD against that HEAD, so it shows what the
 //! branch added and not what the base has moved on to since. Comparing two commits runs no filter, so there is
-//! nothing to override or trust.
+//! nothing to override or trust. A submodule is shown as the two commits it was moved between (`--submodule=short`):
+//! with `diff.submodule=diff`, in the repository's configuration or the owner's own, git would otherwise look inside
+//! it, under the configuration of the submodule, which can name a program.
 //!
 //! What this does not show is said, not hidden: files changed but not committed in the worktree are counted and not
-//! listed, and a rename is two lines (a deletion and an addition), as in the panel's diffs.
+//! listed, a rename is two lines (a deletion and an addition), as in the panel's diffs, and a file whose name is not
+//! valid text is listed approximately and cannot be opened.
+//!
+//! Every read of one review is made at one commit, the worktree's HEAD when the list is read (`review_changes_at`),
+//! so a commit made while the reads run cannot make the summary disagree with the list.
+//!
+//! Git older than 2.36 does not know `worktree list -z`; the list is then read without it (a worktree path that
+//! contains a newline would be misread, which the response says). Git older than 2.7 has no `worktree list`.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use serde::Serialize;
@@ -18,7 +28,8 @@ use super::{
     check_dir, check_path, cut_text, failure, is_binary, run, status, toplevel, GitDiff, GitError, MAX_DIFF_BYTES, MAX_FILES,
 };
 
-/// The most branches returned in the base list; the response says when there were more.
+/// The most branches returned in the base list; the response says when there were more. A base outside the list can
+/// still be used: it is checked against the repository, not against this list.
 pub const MAX_BRANCHES: usize = 1000;
 /// The most worktrees returned.
 pub const MAX_WORKTREES: usize = 500;
@@ -45,12 +56,13 @@ pub struct GitWorktree {
 #[serde(rename_all = "camelCase")]
 pub struct GitWorktrees {
     pub worktrees: Vec<GitWorktree>,
-    /// Local branches, then remote-tracking branches (`origin/main`), the names a base can be chosen from.
+    /// Local branches, then remote-tracking branches (`origin/main`) that no local branch shares a name with: the
+    /// names a base is usually chosen from.
     pub branches: Vec<String>,
     /// True when more branches or worktrees existed than were returned.
     pub truncated: bool,
-    /// The branch work is usually compared with: where the remote's HEAD points if it is known, otherwise `main` or
-    /// `master` if one exists; absent when nothing says.
+    /// The branch work is usually compared with: where a remote's HEAD points if one is known (`origin`'s first),
+    /// otherwise `main` or `master` if one exists; absent when nothing says.
     pub default_base: Option<String>,
     pub notices: Vec<String>,
 }
@@ -58,14 +70,17 @@ pub struct GitWorktrees {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewFile {
-    /// Relative to the root of the repository, with forward slashes.
+    /// Relative to the root of the repository, with forward slashes. Approximate when `text_name` is false.
     pub path: String,
     /// Git's one-letter status: A, M, D or T (a type change). A rename is a D and an A.
     pub status: String,
-    /// Lines added and removed; absent for a binary file.
+    /// Lines added and removed; absent for a binary file and for a file whose name is not valid text.
     pub added: Option<u64>,
     pub removed: Option<u64>,
     pub binary: bool,
+    /// False when the file's name is not valid text: `path` is then an approximation (and may equal another file's),
+    /// its counts are not known, and its diff cannot be asked for.
+    pub text_name: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -74,20 +89,20 @@ pub struct ReviewChanges {
     /// The base as the owner chose it, and the full ref it was resolved to.
     pub base: String,
     pub base_ref: String,
-    /// The commit the branch left the base at, and the commit the worktree is on.
+    /// The commit the branch left the base at, and the commit the worktree was on when this was read.
     pub merge_base: String,
     pub head: String,
     /// The branch checked out in the worktree; absent when detached.
     pub branch: Option<String>,
-    /// Commits on the worktree's HEAD that the base lacks, and commits on the base that HEAD lacks.
+    /// Commits on `head` that the base lacks, and commits on the base that `head` lacks.
     pub ahead: u64,
     pub behind: u64,
     /// At most `MAX_FILES`, in path order.
     pub files: Vec<ReviewFile>,
     pub truncated: bool,
     pub total: usize,
-    /// Files changed in the worktree but not committed (tracked changes and untracked files): not part of this review.
-    /// Absent when that could not be read, which a notice then says.
+    /// Files changed in the worktree but not committed: not part of this review. Absent when that could not be
+    /// read, which a notice then says.
     pub uncommitted: Option<usize>,
     pub notices: Vec<String>,
 }
@@ -107,13 +122,14 @@ fn text_of(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).trim().to_string()
 }
 
-/// Parses `git worktree list --porcelain -z`: one block per worktree, fields ending in NUL, a block ending in an
-/// empty field.
-fn parse_worktrees(raw: &[u8]) -> Vec<GitWorktree> {
+/// Parses `git worktree list --porcelain`: one block per worktree. With `-z` the fields end in NUL and a block in an
+/// empty field; without it they end in a newline and a block in a blank line.
+pub fn parse_worktrees(raw: &[u8], separator: u8) -> Vec<GitWorktree> {
     let text = String::from_utf8_lossy(raw);
     let mut list: Vec<GitWorktree> = Vec::new();
     let mut current: Option<GitWorktree> = None;
-    for field in text.split('\0') {
+    for field in text.split(separator as char) {
+        let field = if separator == b'\n' { field.strip_suffix('\r').unwrap_or(field) } else { field };
         if field.is_empty() {
             if let Some(done) = current.take() {
                 list.push(done);
@@ -157,9 +173,10 @@ fn parse_worktrees(raw: &[u8]) -> Vec<GitWorktree> {
     list
 }
 
-/// The branches a base can be chosen from: every local branch, then every remote-tracking branch other than a
-/// remote's `HEAD` pointer. The second value is true when the list was cut.
-fn branch_names(root: &Path, repo: &Path) -> Result<(Vec<String>, bool), GitError> {
+/// The branches a base can be chosen from: every local branch, then every remote-tracking branch that is not a
+/// remote's `HEAD` pointer and that no local branch shares a name with (a local branch named `origin/main` wins, as
+/// it does when it is used as a base, so the name is listed once). The second value is true when the list was cut.
+fn branch_names(root: &Path, repo: &Path, max: usize) -> Result<(Vec<String>, bool), GitError> {
     let raw = git_ok(root, &["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"], 8 * 1024 * 1024, repo)?;
     let mut local = Vec::new();
     let mut remote = Vec::new();
@@ -174,62 +191,106 @@ fn branch_names(root: &Path, repo: &Path) -> Result<(Vec<String>, bool), GitErro
     }
     local.sort();
     remote.sort();
+    remote.retain(|name| local.binary_search(name).is_err());
     let mut all = local;
     all.extend(remote);
-    let truncated = all.len() > MAX_BRANCHES;
-    all.truncate(MAX_BRANCHES);
+    let truncated = all.len() > max;
+    all.truncate(max);
     Ok((all, truncated))
 }
 
-fn default_base(root: &Path, branches: &[String]) -> Option<String> {
-    let has = |name: &str| branches.iter().any(|b| b == name);
-    if let Ok(out) = run(root, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], 4 * 1024) {
-        if out.code == Some(0) {
-            let remote = text_of(&out.stdout);
-            let local = remote.strip_prefix("origin/").unwrap_or(&remote).to_string();
-            if has(&local) {
-                return Some(local);
-            }
-            if has(&remote) {
-                return Some(remote);
-            }
-        }
+/// Whether the repository has exactly this full ref. `show-ref --verify` takes a full ref name and nothing else, so
+/// what is asked about is never read as an option or a revision expression.
+fn ref_exists(root: &Path, full: &str) -> bool {
+    run(root, &["show-ref", "--verify", "--quiet", full], 4 * 1024).map(|out| out.code == Some(0)).unwrap_or(false)
+}
+
+/// Where a remote's HEAD points, as a base name: the local branch of that name if there is one, else the
+/// remote-tracking one (`upstream/trunk`). `origin` is preferred; otherwise the first remote that has one.
+fn remote_head_base(root: &Path) -> Option<String> {
+    let out = run(root, &["for-each-ref", "--format=%(refname)%09%(symref)", "refs/remotes"], 1024 * 1024).ok()?;
+    if out.code != Some(0) {
+        return None;
     }
-    ["main", "master"].iter().find(|n| has(n)).map(|n| (*n).to_string())
+    let mut targets: Vec<(String, String)> = Vec::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let Some((name, target)) = line.split_once('\t') else { continue };
+        let (Some(remote), Some(target)) = (name.strip_prefix("refs/remotes/").and_then(|n| n.strip_suffix("/HEAD")), target.strip_prefix("refs/remotes/")) else {
+            continue;
+        };
+        targets.push((remote.to_string(), target.to_string()));
+    }
+    targets.sort_by_key(|(remote, _)| (remote != "origin", remote.clone()));
+    let (remote, target) = targets.into_iter().next()?;
+    let local = target.strip_prefix(&format!("{remote}/")).unwrap_or(&target).to_string();
+    if ref_exists(root, &format!("refs/heads/{local}")) {
+        Some(local)
+    } else if ref_exists(root, &format!("refs/remotes/{target}")) {
+        Some(target)
+    } else {
+        None
+    }
+}
+
+fn default_base(root: &Path) -> Option<String> {
+    remote_head_base(root).or_else(|| ["main", "master"].iter().find(|n| ref_exists(root, &format!("refs/heads/{n}"))).map(|n| (*n).to_string()))
 }
 
 /// The worktrees of the repository containing `repo`, the branches a base can be chosen from, and the likely base.
 pub fn worktrees(repo: &Path) -> Result<GitWorktrees, GitError> {
-    check_dir(repo)?;
-    let root = toplevel(repo)?;
-    let raw = git_ok(&root, &["worktree", "list", "--porcelain", "-z"], 8 * 1024 * 1024, repo)?;
-    let mut list = parse_worktrees(&raw);
-    let mut truncated = list.len() > MAX_WORKTREES;
-    list.truncate(MAX_WORKTREES);
-    let (branches, cut) = branch_names(&root, repo)?;
-    truncated |= cut;
-    let default_base = default_base(&root, &branches);
-    Ok(GitWorktrees { worktrees: list, branches, truncated, default_base, notices: Vec::new() })
+    worktrees_limited(repo, true, MAX_WORKTREES, MAX_BRANCHES)
 }
 
-/// A base the owner chose, resolved to a full ref. Only a branch of this repository is a base: a name that is not
-/// one (an option, a revision expression, a path) is refused before git sees it.
-fn resolve_base(root: &Path, repo: &Path, base: &str) -> Result<String, GitError> {
-    if base.is_empty() || base.starts_with('-') || base.contains('\0') {
+/// `worktrees` with the way the list is asked for (`null_separated` is the `-z` form, which git 2.36 added; when git
+/// does not know it the list is read without it whatever was asked) and the two cuts as parameters, so a test can
+/// reach the fallback and the cuts without a git that old or hundreds of worktrees.
+pub fn worktrees_limited(repo: &Path, null_separated: bool, max_worktrees: usize, max_branches: usize) -> Result<GitWorktrees, GitError> {
+    check_dir(repo)?;
+    let root = toplevel(repo)?;
+    let mut notices = Vec::new();
+    let mut separator = if null_separated { b'\0' } else { b'\n' };
+    let mut args = vec!["worktree", "list", "--porcelain"];
+    if null_separated {
+        args.push("-z");
+    }
+    let mut out = run(&root, &args, 8 * 1024 * 1024)?;
+    if null_separated && out.code != Some(0) && (out.stderr.contains("unknown switch") || out.stderr.contains("unknown option") || out.stderr.contains("usage:")) {
+        out = run(&root, &["worktree", "list", "--porcelain"], 8 * 1024 * 1024)?;
+        separator = b'\n';
+    }
+    if out.code != Some(0) {
+        return Err(failure(&out, repo));
+    }
+    if out.capped {
+        return Err(GitError::TooLarge);
+    }
+    if separator == b'\n' {
+        notices.push("This git does not list worktrees with NUL separators (it is older than 2.36): a worktree whose path contains a newline would be listed wrongly.".to_string());
+    }
+    let mut list = parse_worktrees(&out.stdout, separator);
+    let mut truncated = list.len() > max_worktrees;
+    list.truncate(max_worktrees);
+    let (branches, cut) = branch_names(&root, repo, max_branches)?;
+    truncated |= cut;
+    let default_base = default_base(&root);
+    Ok(GitWorktrees { worktrees: list, branches, truncated, default_base, notices })
+}
+
+/// A base the owner chose, resolved to a full ref. Only a branch of this repository is a base, whether or not it is in
+/// the (cut) list the panel shows: it must be exactly `refs/heads/<base>` or `refs/remotes/<base>`. A name that is not
+/// one (an option, a revision expression, a path, a tag) is refused before git is asked anything about it.
+fn resolve_base(root: &Path, base: &str) -> Result<String, GitError> {
+    if base.is_empty() || base.starts_with('-') || base.contains('\0') || base.contains('\n') {
         return Err(GitError::PathRefused("the base is not a branch name".into()));
     }
-    let (branches, _) = branch_names(root, repo)?;
-    // `branch_names` lists local branches first, so a local branch wins over a remote-tracking one of the same name.
-    if !branches.iter().any(|b| b == base) {
-        return Err(GitError::Said(format!("{base} is not a branch of this repository")));
+    // a local branch wins over a remote-tracking one of the same name
+    for prefix in ["refs/heads/", "refs/remotes/"] {
+        let full = format!("{prefix}{base}");
+        if ref_exists(root, &full) {
+            return Ok(full);
+        }
     }
-    let local = format!("refs/heads/{base}");
-    let known_local = git_ok(root, &["for-each-ref", "--format=%(refname)", &local], 64 * 1024, repo)?;
-    if text_of(&known_local) == local {
-        Ok(local)
-    } else {
-        Ok(format!("refs/remotes/{base}"))
-    }
+    Err(GitError::Said(format!("{base} is not a branch of this repository")))
 }
 
 /// The commit the worktree is on.
@@ -241,77 +302,135 @@ fn head_of(root: &Path) -> Result<String, GitError> {
     Ok(text_of(&out.stdout))
 }
 
-fn merge_base(root: &Path, repo: &Path, base_ref: &str) -> Result<String, GitError> {
-    let out = run(root, &["merge-base", base_ref, "HEAD"], 4 * 1024)?;
+/// A commit id as git prints it: 40 hex digits, or 64 for a repository using SHA-256.
+fn is_oid(text: &str) -> bool {
+    (text.len() == 40 || text.len() == 64) && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_shallow(root: &Path) -> bool {
+    run(root, &["rev-parse", "--is-shallow-repository"], 1024).map(|out| out.code == Some(0) && text_of(&out.stdout) == "true").unwrap_or(false)
+}
+
+fn merge_base(root: &Path, repo: &Path, base_ref: &str, head: &str) -> Result<String, GitError> {
+    let out = run(root, &["merge-base", base_ref, head], 4 * 1024)?;
     match out.code {
         Some(0) => Ok(text_of(&out.stdout)),
+        Some(1) if is_shallow(root) => Err(GitError::Said(
+            "no history shared with the base was found, and this repository is a shallow clone: the history that would show one may not have been fetched".into(),
+        )),
         Some(1) => Err(GitError::Said("this branch and the base share no history, so there is nothing to compare".into())),
         _ => Err(failure(&out, repo)),
     }
 }
 
-fn parse_name_status(raw: &[u8]) -> Vec<(String, String)> {
-    let text = String::from_utf8_lossy(raw);
-    let mut fields = text.split('\0').filter(|f| !f.is_empty());
+/// Parses `git diff --name-status -z`: pairs of a status and a path, as the bytes git printed (a path need not be
+/// valid text).
+pub fn parse_name_status(raw: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let mut fields = raw.split(|b| *b == 0).filter(|f| !f.is_empty());
     let mut files = Vec::new();
     while let Some(status) = fields.next() {
         let Some(path) = fields.next() else { break };
-        files.push((status.chars().next().map(|c| c.to_string()).unwrap_or_default(), path.to_string()));
+        files.push((String::from_utf8_lossy(status).chars().next().map(|c| c.to_string()).unwrap_or_default(), path.to_vec()));
     }
     files
 }
 
-/// `git diff --numstat -z` (no renames): `added TAB removed TAB path NUL`, with `-` for both when the file is binary.
-fn parse_numstat(raw: &[u8]) -> std::collections::HashMap<String, (Option<u64>, Option<u64>)> {
-    let text = String::from_utf8_lossy(raw);
-    let mut counts = std::collections::HashMap::new();
-    for record in text.split('\0').filter(|r| !r.is_empty()) {
-        let mut parts = record.splitn(3, '\t');
+/// Parses `git diff --numstat -z` (no renames): `added TAB removed TAB path NUL`, with `-` for both when the file is
+/// binary. The path is everything after the second tab, so a path that contains a tab is read whole.
+pub fn parse_numstat(raw: &[u8]) -> HashMap<Vec<u8>, (Option<u64>, Option<u64>)> {
+    let mut counts = HashMap::new();
+    for record in raw.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+        let mut parts = record.splitn(3, |b| *b == b'\t');
         let (Some(added), Some(removed), Some(path)) = (parts.next(), parts.next(), parts.next()) else { continue };
-        counts.insert(path.to_string(), (added.parse().ok(), removed.parse().ok()));
+        let number = |field: &[u8]| std::str::from_utf8(field).ok().and_then(|s| s.parse::<u64>().ok());
+        counts.insert(path.to_vec(), (number(added), number(removed)));
     }
     counts
 }
 
-const DIFF_FLAGS: [&str; 5] = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none"];
+/// Parses `git rev-list --left-right --count a...b`: the commits only on the left, then those only on the right.
+pub fn parse_counts(printed: &str) -> Option<(u64, u64)> {
+    let mut parts = printed.split_whitespace();
+    let (left, right) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    parts.next().is_none().then_some((left, right))
+}
+
+/// The rows for the changed files: at most `limit` of them, and whether any name was not valid text. A name that is not
+/// valid text is shown approximately, with no counts (the approximation could equal another file's), and cannot be
+/// opened.
+pub fn assemble_files(
+    listed: Vec<(String, Vec<u8>)>,
+    counts: &HashMap<Vec<u8>, (Option<u64>, Option<u64>)>,
+    limit: usize,
+) -> (Vec<ReviewFile>, bool) {
+    let any_not_text = listed.iter().any(|(_, raw)| std::str::from_utf8(raw).is_err());
+    let files = listed
+        .into_iter()
+        .take(limit)
+        .map(|(status, raw)| match String::from_utf8(raw) {
+            Ok(path) => {
+                let (added, removed) = counts.get(path.as_bytes()).copied().unwrap_or((None, None));
+                let binary = added.is_none() && removed.is_none();
+                ReviewFile { path, status, added, removed, binary, text_name: true }
+            }
+            Err(bad) => ReviewFile {
+                path: String::from_utf8_lossy(bad.as_bytes()).into_owned(),
+                status,
+                added: None,
+                removed: None,
+                binary: false,
+                text_name: false,
+            },
+        })
+        .collect();
+    (files, any_not_text)
+}
+
+const DIFF_FLAGS: [&str; 5] = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--submodule=short"];
 
 /// What the branch checked out in the worktree containing `repo` changed against `base`: the files, with the kind
 /// of change and the lines added and removed, and how many uncommitted files this leaves out.
 pub fn review_changes(repo: &Path, base: &str) -> Result<ReviewChanges, GitError> {
     check_dir(repo)?;
     let root = toplevel(repo)?;
-    let base_ref = resolve_base(&root, repo, base)?;
     let head = head_of(&root)?;
-    let merge_base = merge_base(&root, repo, &base_ref)?;
+    review_changes_at(repo, base, &head)
+}
+
+/// `review_changes` for the commit `head`, which every read below then uses, never the worktree's HEAD of the moment:
+/// a commit made while the reads run cannot make the summary disagree with the list.
+pub fn review_changes_at(repo: &Path, base: &str, head: &str) -> Result<ReviewChanges, GitError> {
+    check_dir(repo)?;
+    if !is_oid(head) {
+        return Err(GitError::Said("the commit to review is not a commit id".into()));
+    }
+    let root = toplevel(repo)?;
+    let base_ref = resolve_base(&root, base)?;
+    let merge_base = merge_base(&root, repo, &base_ref, head)?;
 
     let mut names = vec!["diff", "--name-status", "-z"];
     names.extend(DIFF_FLAGS);
-    names.extend([merge_base.as_str(), head.as_str(), "--"]);
-    let listed = parse_name_status(&git_ok(&root, &names, 32 * 1024 * 1024, repo)?);
+    names.extend([merge_base.as_str(), head, "--"]);
+    let name_status = git_ok(&root, &names, 32 * 1024 * 1024, repo)?;
+    let listed = parse_name_status(&name_status);
 
     let mut numbers = vec!["diff", "--numstat", "-z"];
     numbers.extend(DIFF_FLAGS);
-    numbers.extend([merge_base.as_str(), head.as_str(), "--"]);
+    numbers.extend([merge_base.as_str(), head, "--"]);
     let counts = parse_numstat(&git_ok(&root, &numbers, 32 * 1024 * 1024, repo)?);
 
     let total = listed.len();
-    let files: Vec<ReviewFile> = listed
-        .into_iter()
-        .take(MAX_FILES)
-        .map(|(status, path)| {
-            let (added, removed) = counts.get(&path).copied().unwrap_or((None, None));
-            let binary = added.is_none() && removed.is_none();
-            ReviewFile { path, status, added, removed, binary }
-        })
-        .collect();
+    let (files, any_not_text) = assemble_files(listed, &counts, MAX_FILES);
 
-    let range = format!("{base_ref}...HEAD");
-    let counted = git_ok(&root, &["rev-list", "--left-right", "--count", &range], 4 * 1024, repo)?;
-    let counted = text_of(&counted);
-    let mut sides = counted.split_whitespace().map(|n| n.parse::<u64>().unwrap_or(0));
-    let (behind, ahead) = (sides.next().unwrap_or(0), sides.next().unwrap_or(0));
+    let range = format!("{base_ref}...{head}");
+    let counted = text_of(&git_ok(&root, &["rev-list", "--left-right", "--count", &range], 4 * 1024, repo)?);
+    let (behind, ahead) = parse_counts(&counted)
+        .ok_or_else(|| GitError::Failed(format!("could not read how far the branch is from the base: git printed {counted:?}")))?;
 
     let mut notices = Vec::new();
+    if any_not_text {
+        notices.push("Some file names are not valid text: they are listed approximately, without line counts, and cannot be opened.".to_string());
+    }
     let (uncommitted, branch) = match status(&root) {
         Ok(s) => (Some(s.total), s.branch.head),
         Err(e) => {
@@ -320,14 +439,14 @@ pub fn review_changes(repo: &Path, base: &str) -> Result<ReviewChanges, GitError
         }
     };
     if let Some(n) = uncommitted.filter(|n| *n > 0) {
-        let (files, are) = if n == 1 { ("file", "is") } else { ("files", "are") };
-        notices.push(format!("{n} changed {files} in this worktree {are} not committed and not part of this review."));
+        let (noun, are) = if n == 1 { ("file", "is") } else { ("files", "are") };
+        notices.push(format!("{n} changed {noun} in this worktree {are} not committed and not part of this review."));
     }
     Ok(ReviewChanges {
         base: base.to_string(),
         base_ref,
         merge_base,
-        head,
+        head: head.to_string(),
         branch,
         ahead,
         behind,
@@ -345,12 +464,12 @@ pub fn review_diff(repo: &Path, base: &str, head: &str, path: &str) -> Result<Gi
     check_path(path)?;
     check_dir(repo)?;
     let root = toplevel(repo)?;
-    let base_ref = resolve_base(&root, repo, base)?;
+    let base_ref = resolve_base(&root, base)?;
     let now = head_of(&root)?;
     if now != head {
         return Err(GitError::Said("this worktree has moved on since the list was read: refresh to see its changes".into()));
     }
-    let merge_base = merge_base(&root, repo, &base_ref)?;
+    let merge_base = merge_base(&root, repo, &base_ref, head)?;
     let mut args = vec!["diff"];
     args.extend(DIFF_FLAGS);
     args.extend([merge_base.as_str(), head, "--", path]);

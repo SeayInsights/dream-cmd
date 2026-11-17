@@ -59,7 +59,7 @@ const oneChange: ReviewChanges = {
   branch: "wo-1",
   ahead: 1,
   behind: 0,
-  files: [{ path: "a.txt", status: "M", added: 1, removed: 1, binary: false }],
+  files: [{ path: "a.txt", status: "M", added: 1, removed: 1, binary: false, textName: true }],
   truncated: false,
   total: 1,
   uncommitted: 0,

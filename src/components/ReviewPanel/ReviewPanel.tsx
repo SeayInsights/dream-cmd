@@ -55,7 +55,8 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
   const [nonce, setNonce] = useState(0);
   const [chosenWorktree, setChosenWorktree] = useState<string | null>(null);
   const [chosenBase, setChosenBase] = useState<string | null>(null);
-  const [chosenFile, setChosenFile] = useState<string | null>(null);
+  // the row chosen: its path and its place, because two rows can carry the same (approximate) path
+  const [chosenFile, setChosenFile] = useState<{ path: string; index: number } | null>(null);
   const [marks, setMarks] = useState<Record<string, string[]>>({});
 
   const listed = useRead<GitWorktrees>(`${nonce}`, () => client.worktrees(repo));
@@ -73,9 +74,14 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
   const changes = changed.state === "ready" ? changed.data : null;
 
   const file: ReviewFile | null =
-    changes === null ? null : (changes.files.find((f) => f.path === chosenFile) ?? changes.files[0] ?? null);
+    changes === null
+      ? null
+      : chosenFile !== null && changes.files[chosenFile.index]?.path === chosenFile.path
+        ? changes.files[chosenFile.index]
+        : (changes.files.find((f) => f.path === chosenFile?.path) ?? changes.files[0] ?? null);
+  // a file whose name is not valid text cannot be asked for, so nothing is read for it
   const diffed = useRead(
-    changes !== null && file !== null ? `${changes.head}\0${worktree}\0${base}\0${file.path}` : null,
+    changes !== null && file !== null && file.textName ? `${changes.head}\0${worktree}\0${base}\0${file.path}` : null,
     () => client.diff(worktree as string, base as string, (changes as ReviewChanges).head, (file as ReviewFile).path)
   );
 
@@ -92,7 +98,7 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
 
   const index = changes === null || file === null ? -1 : changes.files.indexOf(file);
   const go = (to: number) => {
-    if (changes !== null && changes.files[to]) setChosenFile(changes.files[to].path);
+    if (changes !== null && changes.files[to]) setChosenFile({ path: changes.files[to].path, index: to });
   };
   const reading = listed.state === "loading" || changed.state === "loading";
 
@@ -173,14 +179,14 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
                   <p className="git-note">{`Showing the first ${changes.files.length.toLocaleString("en-US")} of ${changes.total.toLocaleString("en-US")} changed files.`}</p>
                 )}
                 <ul aria-label="Changed files">
-                  {changes.files.map((f) => (
-                    <li key={f.path}>
-                      <button type="button" className="git-file rv-file" aria-pressed={file?.path === f.path} onClick={() => setChosenFile(f.path)}>
+                  {changes.files.map((f, i) => (
+                    <li key={`${i}\0${f.path}`}>
+                      <button type="button" className="git-file rv-file" aria-pressed={i === index} onClick={() => setChosenFile({ path: f.path, index: i })}>
                         <span className={`git-badge git-badge-${f.status}`} title={STATUS_NAMES[f.status] ?? f.status}>
                           {f.status}
                         </span>
                         <span className="git-path">{f.path}</span>
-                        <span className="rv-counts">{f.binary ? "binary" : `+${f.added ?? 0} −${f.removed ?? 0}`}</span>
+                        <span className="rv-counts">{countsText(f)}</span>
                         {isMarked(f.path) && <span className="rv-done">reviewed</span>}
                       </button>
                     </li>
@@ -202,12 +208,18 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
                     </button>
                   </div>
                 )}
-                {file !== null && (
+                {file !== null && file.textName && (
                   <Diff
                     path={file.path}
                     diff={diffed.state === "ready" ? diffed.data : null}
                     error={diffed.state === "failed" ? diffed.message : null}
                   />
+                )}
+                {file !== null && !file.textName && (
+                  <section className="git-diff" aria-label={`Diff of ${file.path}`}>
+                    <h3 className="git-diff-title">{file.path}</h3>
+                    <p className="git-note">This file&apos;s name is not valid text, so git cannot be asked for its diff here.</p>
+                  </section>
                 )}
               </div>
             </div>
@@ -218,11 +230,20 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
   );
 }
 
+/** What a row says about its lines: nothing is made up where git gave no number. */
+function countsText(f: ReviewFile): string {
+  if (!f.textName) return "name not text";
+  if (f.binary) return "binary";
+  if (f.added === null || f.removed === null) return "counts unavailable";
+  return `+${f.added} −${f.removed}`;
+}
+
 /** The one line that says what this review is: how much changed, how far the branch is from the base, how much is read. */
 function summary(c: ReviewChanges, reviewed: number): string {
   const parts: string[] = [];
   parts.push(`${plural(c.total, "file", "files")} changed`);
-  if (!c.truncated) {
+  // the totals are only said when every row has its numbers: a cut list or a name that is not text leaves some out
+  if (!c.truncated && c.files.every((f) => f.textName)) {
     const added = c.files.reduce((n, f) => n + (f.added ?? 0), 0);
     const removed = c.files.reduce((n, f) => n + (f.removed ?? 0), 0);
     parts.push(`+${added.toLocaleString("en-US")} −${removed.toLocaleString("en-US")}`);

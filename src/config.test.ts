@@ -291,12 +291,18 @@ describe("Tauri hardening", () => {
     // The review reads two commits, so it can only be given what names a branch of the repository: the base is resolved
     // against the repository's own branch list before git sees it (an option, a revision expression or a path is
     // refused), the diff is for the head the list was made at, and the file goes after a `--`.
-    expect(reviewRaw.match(/resolve_base\(&root, repo, base\)\?/g)?.length, "both reads that take a base resolve it first").toBe(2);
+    expect(reviewRaw.match(/resolve_base\(&root, base\)\?/g)?.length, "both reads that take a base resolve it first").toBe(2);
+    // a base is checked against the repository's own refs, exactly, and not against the (cut) list the panel shows
+    expect(reviewRaw).toMatch(/"show-ref", "--verify", "--quiet", full/);
+    // every read of one review is made at the one commit it was given, never at the worktree's HEAD of the moment
+    expect(reviewRaw).toMatch(/format!\("\{base_ref\}\.\.\.\{head\}"\)/);
     expect(reviewRaw).toMatch(/base\.starts_with\('-'\)/);
     expect(reviewRaw).toMatch(/now != head/);
     expect(reviewRaw.match(/"--", path\]/g)?.length, "the path from the webview goes after a --").toBe(1);
     expect(reviewRaw).toMatch(/check_path\(path\)\?/);
-    for (const flag of ["--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"]) {
+    // `--submodule=short` keeps git from looking inside a submodule (under the submodule's own configuration, which can
+    // name a program) when `diff.submodule=diff` is set, in the repository's configuration or the owner's own
+    for (const flag of ["--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--submodule=short"]) {
       expect(reviewRaw, flag).toContain(flag);
     }
     // no command takes a program, arguments or an environment; `path` is allowed here (it is the file to diff)
