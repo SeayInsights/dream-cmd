@@ -1,0 +1,244 @@
+// Tests that a git which FAILS is reported as a failure, at every place the review asks git a yes-or-no question
+// (work order 7442a11e, review rounds 2 and 3). Real git does not fail on demand, so these put a stand-in `git` first on
+// the PATH: it runs the real git with the same arguments, except that it fails (with a message and an exit code) when
+// the arguments contain a chosen text. The stand-in is a small program the test compiles itself with `rustc`, so it needs
+// no new build target; PATH is changed for this whole process, which is why these tests live in a file of their own.
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+use dream_command_lib::commands::git::{review_changes, worktrees, GitError};
+
+const SHIM: &str = r#"
+use std::process::{Command, Stdio};
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Ok(needle) = std::env::var("DC_FAIL_ARG") {
+        if !needle.is_empty() && args.join(" ").contains(&needle) {
+            eprintln!("fatal: injected failure");
+            std::process::exit(2);
+        }
+    }
+    let real = std::env::var("DC_REAL_GIT").expect("DC_REAL_GIT");
+    let status = Command::new(real).args(&args).stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit()).status().expect("run the real git");
+    std::process::exit(status.code().unwrap_or(1));
+}
+"#;
+
+static LOCK: Mutex<()> = Mutex::new(());
+static READY: OnceLock<()> = OnceLock::new();
+
+fn find_real_git() -> PathBuf {
+    let name = if cfg!(windows) { "git.exe" } else { "git" };
+    let path = std::env::var_os("PATH").expect("PATH");
+    std::env::split_paths(&path).map(|dir| dir.join(name)).find(|candidate| candidate.is_file()).expect("git must be installed to run these tests")
+}
+
+/// Builds the stand-in once, puts it first on the PATH, and takes the lock that keeps these tests from changing the
+/// failure they ask for under each other.
+fn setup() -> MutexGuard<'static, ()> {
+    let guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    READY.get_or_init(|| {
+        let real = find_real_git();
+        let dir = std::env::temp_dir().join(format!("git-review-shim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("shim.rs");
+        std::fs::write(&source, SHIM).unwrap();
+        let target = dir.join(if cfg!(windows) { "git.exe" } else { "git" });
+        let built = Command::new("rustc").args(["--edition", "2021", "-O"]).arg(&source).arg("-o").arg(&target).output().expect("rustc must be available to run these tests");
+        assert!(built.status.success(), "the stand-in git did not compile: {}", String::from_utf8_lossy(&built.stderr));
+        std::env::set_var("DC_REAL_GIT", &real);
+        std::env::set_var("DC_FAIL_ARG", "");
+        let mut paths = vec![dir];
+        paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+        std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
+    });
+    working();
+    guard
+}
+
+fn fail_when_arguments_contain(text: &str) {
+    std::env::set_var("DC_FAIL_ARG", text);
+}
+
+fn working() {
+    std::env::set_var("DC_FAIL_ARG", "");
+}
+
+fn git_in(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .current_dir(dir)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_AUTHOR_NAME", "Test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "Test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
+        .output()
+        .expect("git must be installed to run these tests");
+    assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn force_remove(dir: &Path) {
+    fn unlock(dir: &Path) {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if let Ok(meta) = std::fs::symlink_metadata(&path) {
+                    let mut permissions = meta.permissions();
+                    #[allow(clippy::permissions_set_readonly_false)]
+                    permissions.set_readonly(false);
+                    let _ = std::fs::set_permissions(&path, permissions);
+                    if meta.is_dir() {
+                        unlock(&path);
+                    }
+                }
+            }
+        }
+    }
+    unlock(dir);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+struct Repo {
+    dir: PathBuf,
+    extra: Vec<PathBuf>,
+}
+
+impl Repo {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("git-review-fail-{}-{tag}", std::process::id()));
+        force_remove(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let repo = Repo { dir, extra: Vec::new() };
+        repo.git(&["init", "-q", "-b", "main"]);
+        repo.git(&["config", "user.name", "Test"]);
+        repo.git(&["config", "user.email", "test@example.com"]);
+        repo.git(&["config", "commit.gpgsign", "false"]);
+        std::fs::write(repo.dir.join("a.txt"), "one\n").unwrap();
+        repo.git(&["add", "-A"]);
+        repo.git(&["commit", "-q", "-m", "first"]);
+        repo
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        git_in(&self.dir, args)
+    }
+
+    fn worktree(&mut self, tag: &str, branch: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("git-review-fail-{}-{tag}-wt", std::process::id()));
+        force_remove(&path);
+        self.git(&["worktree", "add", "-q", "-b", branch, &path.to_string_lossy()]);
+        self.extra.push(path.clone());
+        path
+    }
+}
+
+impl Drop for Repo {
+    fn drop(&mut self) {
+        for path in &self.extra {
+            force_remove(path);
+        }
+        force_remove(&self.dir);
+    }
+}
+
+fn said(error: &GitError) -> String {
+    error.to_string()
+}
+
+#[test]
+fn the_stand_in_git_passes_everything_through_until_it_is_told_to_fail() {
+    let _lock = setup();
+    let repo = Repo::new("control");
+    // the control: with no failure asked for, the review works through the stand-in
+    assert!(worktrees(&repo.dir).is_ok());
+    fail_when_arguments_contain("show-ref");
+    let direct = Command::new("git").current_dir(&repo.dir).args(["show-ref", "--verify", "--quiet", "refs/heads/main"]).output().unwrap();
+    assert_eq!(direct.status.code(), Some(2), "the stand-in does not fail when asked to, so these tests would prove nothing");
+    working();
+    let direct = Command::new("git").current_dir(&repo.dir).args(["show-ref", "--verify", "--quiet", "refs/heads/main"]).output().unwrap();
+    assert_eq!(direct.status.code(), Some(0));
+}
+
+#[test]
+fn a_git_that_fails_to_check_the_base_is_reported_and_is_not_no_such_branch() {
+    let _lock = setup();
+    let mut repo = Repo::new("base-check");
+    let agent = repo.worktree("base-check-a", "wo-3030");
+    fail_when_arguments_contain("show-ref");
+    let err = review_changes(&agent, "main").expect_err("show-ref fails");
+    working();
+    assert_eq!(said(&err), "git failed: injected failure");
+}
+
+#[test]
+fn a_git_that_fails_to_look_for_main_or_master_is_reported_and_is_not_no_default_base() {
+    let _lock = setup();
+    let repo = Repo::new("default-main");
+    fail_when_arguments_contain("show-ref");
+    let err = worktrees(&repo.dir).expect_err("show-ref fails");
+    working();
+    assert_eq!(said(&err), "git failed: injected failure");
+}
+
+#[test]
+fn a_git_that_fails_to_look_for_the_local_branch_a_remotes_head_names_is_reported() {
+    let _lock = setup();
+    let repo = Repo::new("remote-local");
+    repo.git(&["branch", "develop"]);
+    repo.git(&["update-ref", "refs/remotes/origin/develop", "HEAD"]);
+    repo.git(&["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"]);
+    fail_when_arguments_contain("refs/heads/develop");
+    let err = worktrees(&repo.dir).expect_err("the look for the local branch fails");
+    working();
+    assert_eq!(said(&err), "git failed: injected failure");
+}
+
+#[test]
+fn a_git_that_fails_to_look_for_the_remote_tracking_branch_a_remotes_head_names_is_reported() {
+    let _lock = setup();
+    let repo = Repo::new("remote-tracking");
+    repo.git(&["update-ref", "refs/remotes/origin/develop", "HEAD"]);
+    repo.git(&["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"]);
+    // there is no local `develop`, so the first look says no and the second is the one that fails
+    fail_when_arguments_contain("refs/remotes/origin/develop");
+    let err = worktrees(&repo.dir).expect_err("the look for the remote-tracking branch fails");
+    working();
+    assert_eq!(said(&err), "git failed: injected failure");
+}
+
+#[test]
+fn a_git_that_fails_to_read_a_remotes_head_is_reported_and_is_not_no_remote_head() {
+    let _lock = setup();
+    let repo = Repo::new("remote-head-read");
+    fail_when_arguments_contain("%09%(symref)");
+    let err = worktrees(&repo.dir).expect_err("the read of the remotes' heads fails");
+    working();
+    assert_eq!(said(&err), "git failed: injected failure");
+}
+
+#[test]
+fn a_git_that_fails_to_say_whether_the_repository_is_shallow_is_reported_and_is_not_no_shared_history() {
+    let _lock = setup();
+    let repo = Repo::new("shallow-check");
+    // an unrelated history, so that merge-base finds nothing and the review asks whether the clone is shallow
+    let orphan = std::env::temp_dir().join(format!("git-review-fail-{}-shallow-check-wt", std::process::id()));
+    force_remove(&orphan);
+    repo.git(&["worktree", "add", "-q", "--detach", &orphan.to_string_lossy()]);
+    git_in(&orphan, &["checkout", "-q", "--orphan", "orphan"]);
+    git_in(&orphan, &["rm", "-rf", "-q", "."]);
+    std::fs::write(orphan.join("o.txt"), "o\n").unwrap();
+    git_in(&orphan, &["add", "-A"]);
+    git_in(&orphan, &["commit", "-q", "-m", "unrelated"]);
+    // control: with the question answered, the message is the plain one
+    let plain = review_changes(&orphan, "main").expect_err("no shared history");
+    assert_eq!(said(&plain), "this branch and the base share no history, so there is nothing to compare");
+    fail_when_arguments_contain("--is-shallow-repository");
+    let err = review_changes(&orphan, "main").expect_err("the shallow check fails");
+    working();
+    force_remove(&orphan);
+    assert_eq!(said(&err), "git failed: injected failure");
+}

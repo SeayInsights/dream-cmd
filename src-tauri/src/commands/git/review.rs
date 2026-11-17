@@ -26,7 +26,8 @@ use std::path::Path;
 use serde::Serialize;
 
 use super::{
-    check_dir, check_path, cut_text, failure, first_line, is_binary, run, status, toplevel, GitDiff, GitError, MAX_DIFF_BYTES, MAX_FILES,
+    check_dir, check_path, cut_text, failure, first_line, git_dirs, is_binary, run, status, toplevel, GitDiff, GitError, MAX_DIFF_BYTES,
+    MAX_FILES,
 };
 
 /// The most branches returned in the base list; the response says when there were more. A base outside the list can
@@ -322,13 +323,43 @@ fn resolve_base(root: &Path, base: &str) -> Result<String, GitError> {
     Err(GitError::Said(format!("{base} is not a branch of this repository")))
 }
 
+/// Why `HEAD^{commit}` could not be read, given what git said about the branch HEAD names: `branch_ref` is that branch
+/// (none when HEAD is detached), `listed` is what `for-each-ref` printed for it, and `stderr` is what it complained of.
+/// A branch with no commit yet lists nothing and complains of nothing; a ref git calls broken, or one that lists but
+/// does not lead to a commit, is something wrong with the repository and is said to be, never "no commit yet".
+pub fn why_no_head(branch_ref: Option<&str>, listed: &str, stderr: &str) -> GitError {
+    if let Some(broken) = stderr.lines().find(|l| l.contains("broken ref")) {
+        return GitError::Failed(broken.trim().trim_start_matches("warning: ").to_string());
+    }
+    match branch_ref {
+        None => GitError::Failed("this worktree's HEAD names a commit that git cannot read".into()),
+        Some(name) if listed.lines().any(|l| l.trim() == name) => GitError::Failed(format!("{name} does not lead to a commit that git can read")),
+        Some(_) => GitError::Said("this worktree has no commit yet, so there is nothing to compare".into()),
+    }
+}
+
 /// The commit the worktree is on.
 fn head_of(root: &Path) -> Result<String, GitError> {
     let out = run(root, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], 4 * 1024)?;
-    if out.code != Some(0) {
-        return Err(GitError::Said("this worktree has no commit yet, so there is nothing to compare".into()));
+    match out.code {
+        Some(0) => return Ok(text_of(&out.stdout)),
+        // exit 1 is "no such revision", which an unborn branch and a broken ref both give: ask what HEAD names
+        Some(1) => {}
+        _ => return Err(failure(&out, root)),
     }
-    Ok(text_of(&out.stdout))
+    // git will not say what HEAD names once that branch's ref is broken ("No such ref: HEAD"), so the HEAD file git keeps
+    // for this worktree is read: `ref: refs/heads/<branch>`, or a commit id when HEAD is detached
+    let dirs = git_dirs(root)?;
+    let head_file = std::fs::read_to_string(dirs.git_dir.join("HEAD")).unwrap_or_default();
+    let branch_ref = head_file.trim().strip_prefix("ref:").map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
+    let (listed, complaint) = match &branch_ref {
+        Some(name) => {
+            let out = run(root, &["for-each-ref", "--format=%(refname)", name], 64 * 1024)?;
+            (String::from_utf8_lossy(&out.stdout).into_owned(), out.stderr)
+        }
+        None => (String::new(), String::new()),
+    };
+    Err(why_no_head(branch_ref.as_deref(), &listed, &complaint))
 }
 
 /// A commit id as git prints it: 40 hex digits, or 64 for a repository using SHA-256.
