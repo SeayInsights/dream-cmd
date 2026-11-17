@@ -794,5 +794,8 @@ pub async fn git_diff(repo: String, path: String, area: DiffArea, trust_filters:
         .map_err(|e| format!("git diff did not finish: {e}"))?
 }
 
+mod review;
+pub use review::*;
+
 #[cfg(test)]
 mod tests;

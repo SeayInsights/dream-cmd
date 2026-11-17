@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeFsClient } from "../../fs/fakeFs";
 import { FakeGitClient } from "../GitPanel/fakeGit";
+import { FakeReviewClient } from "../ReviewPanel/fakeReview";
+import type { GitWorktrees, ReviewChanges } from "../ReviewPanel";
 import type { GitStatus } from "../GitPanel";
 import { FakePtyClient } from "../Terminal/fakePty";
 import { WorkspacePanel } from "./WorkspacePanel";
@@ -38,27 +40,64 @@ const emptyStatus: GitStatus = {
   notices: []
 };
 
+const HEAD = "b".repeat(40);
+const listing: GitWorktrees = {
+  worktrees: [
+    { path: "C:/work", head: "a".repeat(40), branch: "main", detached: false, bare: false, main: true, locked: false, prunable: false },
+    { path: "C:/work-wo", head: HEAD, branch: "wo-1", detached: false, bare: false, main: false, locked: false, prunable: false }
+  ],
+  branches: ["main", "wo-1"],
+  truncated: false,
+  defaultBase: "main",
+  notices: []
+};
+const oneChange: ReviewChanges = {
+  base: "main",
+  baseRef: "refs/heads/main",
+  mergeBase: "a".repeat(40),
+  head: HEAD,
+  branch: "wo-1",
+  ahead: 1,
+  behind: 0,
+  files: [{ path: "a.txt", status: "M", added: 1, removed: 1, binary: false }],
+  truncated: false,
+  total: 1,
+  uncommitted: 0,
+  notices: []
+};
+
 function clients() {
-  return { fs: new FakeFsClient({ "README.md": "# one\n" }), git: new FakeGitClient(emptyStatus), pty: new FakePtyClient() };
+  return {
+    fs: new FakeFsClient({ "README.md": "# one\n" }),
+    git: new FakeGitClient(emptyStatus),
+    pty: new FakePtyClient(),
+    review: new FakeReviewClient({
+      worktrees: listing,
+      changes: { "C:/work-wo|main": oneChange },
+      diffs: { [`C:/work-wo|main|${HEAD}|a.txt`]: { text: "@@ -1 +1 @@\n-a\n+b\n", truncated: false, binary: false, notices: [] } }
+    })
+  };
 }
 
 const tab = (name: RegExp) => screen.getByRole("tab", { name });
+const panelOf0 = (panels: HTMLElement[], name: RegExp) => panels.find((el) => el.id === tab(name).getAttribute("aria-controls"))!;
 const openFolder = (path: string) => {
   fireEvent.change(screen.getByRole("textbox", { name: /folder/i }), { target: { value: path } });
   fireEvent.click(screen.getByRole("button", { name: /^open$/i }));
 };
 
 describe("WorkspacePanel", () => {
-  it("offers Files, Changes and Terminal as tabs, with Files showing first and nothing else started", async () => {
+  it("offers Files, Changes, Review and Terminal as tabs, with Files showing first and nothing else started", async () => {
     const c = clients();
     render(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} />);
     await settle();
-    expect(screen.getAllByRole("tab").map((el) => el.textContent)).toEqual(["Files", "Changes", "Terminal"]);
+    expect(screen.getAllByRole("tab").map((el) => el.textContent)).toEqual(["Files", "Changes", "Review", "Terminal"]);
     expect(tab(/^files$/i).getAttribute("aria-selected")).toBe("true");
     expect(tab(/^changes$/i).getAttribute("aria-selected")).toBe("false");
     // a terminal is a process: none starts until the owner asks for one
     expect(c.pty.spawns).toHaveLength(0);
     expect(c.git.statusCalls).toHaveLength(0);
+    expect(c.review.worktreeCalls).toHaveLength(0);
   });
 
   it("says Changes needs a folder, and asks git nothing, while none is open", async () => {
@@ -137,7 +176,8 @@ describe("WorkspacePanel", () => {
     await settle();
     // every tab names a panel that exists, shown or not
     const panels = screen.getAllByRole("tabpanel", { hidden: true });
-    expect(panels).toHaveLength(3);
+    expect(panels).toHaveLength(4);
+    expect(panelOf0(panels, /^review$/i).hidden).toBe(true);
     const panelOf = (name: RegExp) => panels.find((el) => el.id === tab(name).getAttribute("aria-controls"))!;
     expect(panelOf(/^files$/i).hidden).toBe(true);
     expect(panelOf(/^changes$/i).hidden).toBe(true);
@@ -202,6 +242,44 @@ describe("WorkspacePanel", () => {
     expect(tab(/^files$/i).getAttribute("aria-selected")).toBe("true");
   });
 
+  it("says Review needs a folder, and reads nothing, while none is open", async () => {
+    const c = clients();
+    render(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} review={c.review} />);
+    fireEvent.click(tab(/^review$/i));
+    await settle();
+    const panels = screen.getAllByRole("tabpanel");
+    expect(panels).toHaveLength(1);
+    expect(panels[0].textContent).toBe("Open a folder in Files first.");
+    expect(c.review.worktreeCalls).toHaveLength(0);
+  });
+
+  it("reads the worktrees of the open folder when Review is first shown, and not before", async () => {
+    const c = clients();
+    render(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} review={c.review} initialRoot="C:/work" />);
+    await settle();
+    expect(c.review.worktreeCalls).toHaveLength(0);
+    fireEvent.click(tab(/^review$/i));
+    await settle();
+    expect(c.review.worktreeCalls).toEqual(["C:/work"]);
+    expect(c.review.changeCalls).toEqual([{ repo: "C:/work-wo", base: "main" }]);
+    expect(screen.getByRole("region", { name: "Review" })).toBeTruthy();
+  });
+
+  it("keeps Review, and the files marked as read in it, while another tab is shown", async () => {
+    const c = clients();
+    render(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} review={c.review} initialRoot="C:/work" />);
+    fireEvent.click(tab(/^review$/i));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
+    fireEvent.click(tab(/^files$/i));
+    await settle();
+    fireEvent.click(tab(/^review$/i));
+    await settle();
+    expect(screen.getByRole("button", { name: "Reviewed: undo" })).toBeTruthy();
+    // kept, not read again
+    expect(c.review.worktreeCalls).toHaveLength(1);
+  });
+
   it("tells the caller the folder when one is opened, so it can be remembered", async () => {
     const c = clients();
     const onRootChange = vi.fn();
@@ -211,14 +289,17 @@ describe("WorkspacePanel", () => {
     expect(onRootChange).toHaveBeenLastCalledWith("C:/work");
   });
 
-  it("opens the folder it is given at the start, in all three tabs", async () => {
+  it("opens the folder it is given at the start, in the Files, Changes, Review and Terminal tabs", async () => {
     const c = clients();
-    render(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} initialRoot="C:/work" />);
+    render(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} review={c.review} initialRoot="C:/work" />);
     await settle();
     expect((screen.getByRole("textbox", { name: /folder/i }) as HTMLInputElement).value).toBe("C:/work");
     fireEvent.click(tab(/^changes$/i));
     await settle();
     expect(c.git.statusCalls).toEqual(["C:/work"]);
+    fireEvent.click(tab(/^review$/i));
+    await settle();
+    expect(c.review.worktreeCalls).toEqual(["C:/work"]);
     fireEvent.click(tab(/^terminal$/i));
     await settle();
     expect(c.pty.spawns[0].options.cwd).toBe("C:/work");

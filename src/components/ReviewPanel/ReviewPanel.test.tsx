@@ -1,0 +1,412 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import type { GitDiff } from "../GitPanel";
+import { FakeReviewClient } from "./fakeReview";
+import { ReviewPanel, defaultWorktree } from "./ReviewPanel";
+import type { GitWorktree, GitWorktrees, ReviewChanges, ReviewFile } from "./reviewClient";
+
+afterEach(() => cleanup());
+
+const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
+
+const MAIN = "C:/work/repo";
+const AGENT = "C:/work/repo-wo-1111";
+const OTHER = "C:/work/repo-wo-2222";
+
+const wt = (path: string, over: Partial<GitWorktree> = {}): GitWorktree => ({
+  path,
+  head: "1234567890abcdef1234567890abcdef12345678",
+  branch: "main",
+  detached: false,
+  bare: false,
+  main: false,
+  locked: false,
+  prunable: false,
+  ...over
+});
+
+const worktrees = (over: Partial<GitWorktrees> = {}): GitWorktrees => ({
+  worktrees: [wt(MAIN, { main: true }), wt(AGENT, { branch: "wo-1111" }), wt(OTHER, { branch: "wo-2222" })],
+  branches: ["main", "wo-1111", "wo-2222", "origin/main"],
+  truncated: false,
+  defaultBase: "main",
+  notices: [],
+  ...over
+});
+
+const file = (path: string, over: Partial<ReviewFile> = {}): ReviewFile => ({ path, status: "M", added: 2, removed: 1, binary: false, ...over });
+
+const changes = (over: Partial<ReviewChanges> = {}): ReviewChanges => ({
+  base: "main",
+  baseRef: "refs/heads/main",
+  mergeBase: "aaaaaaa000000000000000000000000000000000",
+  head: "bbbbbbb111111111111111111111111111111111",
+  branch: "wo-1111",
+  ahead: 2,
+  behind: 1,
+  files: [file("a.txt"), file("b/new.txt", { status: "A", added: 5, removed: 0 }), file("gone.txt", { status: "D", added: 0, removed: 4 })],
+  truncated: false,
+  total: 3,
+  uncommitted: 0,
+  notices: [],
+  ...over
+});
+
+const diff = (text: string, over: Partial<GitDiff> = {}): GitDiff => ({ text, truncated: false, binary: false, notices: [], ...over });
+const DIFF_A = diff("diff --git a/a.txt b/a.txt\n@@ -1 +1 @@\n-old line\n+new line\n");
+
+const HEAD = "bbbbbbb111111111111111111111111111111111";
+const dkey = (repo: string, path: string, base = "main", head = HEAD) => `${repo}|${base}|${head}|${path}`;
+
+function fake(over: { worktrees?: GitWorktrees | Error; changes?: Record<string, ReviewChanges | Error>; diffs?: Record<string, GitDiff | Error> } = {}) {
+  return new FakeReviewClient({
+    worktrees: over.worktrees ?? worktrees(),
+    changes: over.changes ?? { [`${AGENT}|main`]: changes() },
+    diffs: over.diffs ?? { [dkey(AGENT, "a.txt")]: DIFF_A, [dkey(AGENT, "b/new.txt")]: diff("+five\n"), [dkey(AGENT, "gone.txt")]: diff("-gone\n") }
+  });
+}
+
+async function shown(client = fake(), repo = MAIN) {
+  const view = render(<ReviewPanel repo={repo} client={client} />);
+  await settle();
+  return { client, ...view };
+}
+
+const summaryText = () => screen.getByRole("status", { name: "Summary" }).textContent;
+
+describe("ReviewPanel: choosing what is reviewed", () => {
+  it("reads the worktrees of the folder when shown, and then the changes of the first worktree an agent added against the default base", async () => {
+    const { client } = await shown();
+    expect(client.worktreeCalls).toEqual([MAIN]);
+    expect(client.changeCalls).toEqual([{ repo: AGENT, base: "main" }]);
+    const worktree = screen.getByRole("combobox", { name: "Worktree" }) as HTMLSelectElement;
+    expect(worktree.value).toBe(AGENT);
+    expect((screen.getByRole("combobox", { name: "Compare with" }) as HTMLSelectElement).value).toBe("main");
+  });
+
+  it("lists every worktree with its branch, marks the main one, and offers the branches as bases", async () => {
+    await shown();
+    const options = within(screen.getByRole("combobox", { name: "Worktree" })).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual([`main — ${MAIN} · main working tree`, `wo-1111 — ${AGENT}`, `wo-2222 — ${OTHER}`]);
+    const bases = within(screen.getByRole("combobox", { name: "Compare with" })).getAllByRole("option").map((o) => o.textContent);
+    expect(bases).toEqual(["main", "wo-1111", "wo-2222", "origin/main"]);
+  });
+
+  it("says so when a worktree is detached, locked or its directory is missing, and does not let a missing one be chosen; a bare entry is not listed", async () => {
+    const list = worktrees({
+      worktrees: [
+        wt(MAIN, { main: true }),
+        wt(AGENT, { branch: null, detached: true }),
+        wt(OTHER, { branch: "wo-2222", locked: true }),
+        wt("C:/work/gone", { branch: "wo-gone", prunable: true }),
+        wt("C:/work/bare.git", { bare: true, head: null, branch: null })
+      ]
+    });
+    await shown(fake({ worktrees: list }));
+    const options = within(screen.getByRole("combobox", { name: "Worktree" })).getAllByRole("option") as HTMLOptionElement[];
+    expect(options.map((o) => o.textContent)).toEqual([
+      `main — ${MAIN} · main working tree`,
+      `(detached) — ${AGENT}`,
+      `wo-2222 — ${OTHER} · locked`,
+      "wo-gone — C:/work/gone · directory missing"
+    ]);
+    expect(options.map((o) => o.disabled)).toEqual([false, false, false, true]);
+  });
+
+  it("starts on the repository's own worktree when no agent has added one", () => {
+    expect(defaultWorktree([wt(MAIN, { main: true })])).toBe(MAIN);
+    expect(defaultWorktree([wt(MAIN, { main: true }), wt(AGENT)])).toBe(AGENT);
+    expect(defaultWorktree([wt("C:/gone", { prunable: true }), wt(AGENT)])).toBe(AGENT);
+    expect(defaultWorktree([wt("C:/x.git", { bare: true })])).toBeNull();
+    expect(defaultWorktree([])).toBeNull();
+  });
+
+  it("reads the changes again for another worktree or another base, and not for the same choice twice", async () => {
+    const client = fake({
+      changes: {
+        [`${AGENT}|main`]: changes(),
+        [`${OTHER}|main`]: changes({ branch: "wo-2222", files: [file("other.txt")], total: 1 }),
+        [`${AGENT}|origin/main`]: changes({ base: "origin/main", baseRef: "refs/remotes/origin/main", files: [file("x.txt")], total: 1 })
+      },
+      diffs: { [dkey(OTHER, "other.txt")]: diff("+o\n"), [dkey(AGENT, "x.txt", "origin/main")]: diff("+x\n"), [dkey(AGENT, "a.txt")]: DIFF_A }
+    });
+    await shown(client);
+    fireEvent.change(screen.getByRole("combobox", { name: "Worktree" }), { target: { value: OTHER } });
+    await settle();
+    expect(client.changeCalls.at(-1)).toEqual({ repo: OTHER, base: "main" });
+    expect(screen.getByRole("list", { name: "Changed files" }).textContent).toContain("other.txt");
+    fireEvent.change(screen.getByRole("combobox", { name: "Worktree" }), { target: { value: AGENT } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Compare with" }), { target: { value: "origin/main" } });
+    await settle();
+    expect(client.changeCalls.at(-1)).toEqual({ repo: AGENT, base: "origin/main" });
+    expect(screen.getByRole("list", { name: "Changed files" }).textContent).toContain("x.txt");
+  });
+
+  it("asks for a base when nothing says which one, and reads nothing until one is chosen", async () => {
+    const client = fake({ worktrees: worktrees({ defaultBase: null }) });
+    await shown(client);
+    expect(client.changeCalls).toEqual([]);
+    expect(screen.getByText(/choose one to compare with/i)).toBeTruthy();
+    expect((screen.getByRole("combobox", { name: "Compare with" }) as HTMLSelectElement).value).toBe("");
+    fireEvent.change(screen.getByRole("combobox", { name: "Compare with" }), { target: { value: "main" } });
+    await settle();
+    expect(client.changeCalls).toEqual([{ repo: AGENT, base: "main" }]);
+  });
+
+  it("says when the repository has nothing to review, and reads no changes", async () => {
+    const client = fake({ worktrees: worktrees({ worktrees: [wt("C:/x.git", { bare: true })] }) });
+    await shown(client);
+    expect(screen.getByText("This repository has no worktree to review.")).toBeTruthy();
+    expect(client.changeCalls).toEqual([]);
+  });
+
+  it("says when the branch or worktree list was cut, and shows the notices Rust gave", async () => {
+    await shown(fake({ worktrees: worktrees({ truncated: true, notices: ["A notice about the list."] }) }));
+    expect(screen.getByText(/more branches or worktrees than this list holds/i)).toBeTruthy();
+    expect(screen.getByText("A notice about the list.")).toBeTruthy();
+  });
+});
+
+describe("ReviewPanel: the changes", () => {
+  it("lists each changed file with its kind of change and its lines, in the order given, and a binary file as binary", async () => {
+    const client = fake({
+      changes: { [`${AGENT}|main`]: changes({ files: [file("a.txt"), file("img.png", { status: "A", added: null, removed: null, binary: true })], total: 2 }) },
+      diffs: { [dkey(AGENT, "a.txt")]: DIFF_A }
+    });
+    await shown(client);
+    const rows = within(screen.getByRole("list", { name: "Changed files" })).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual(["Ma.txt+2 −1", "Aimg.pngbinary"]);
+    expect(within(rows[0]).getByTitle("Modified")).toBeTruthy();
+    expect(within(rows[1]).getByTitle("Added")).toBeTruthy();
+  });
+
+  it("summarises how much changed, how far the branch is from the base, the commit read and how many files are reviewed", async () => {
+    await shown();
+    expect(summaryText()).toBe("3 files changed · +7 −5 · 2 commits ahead of main, 1 behind · at bbbbbbb · 0 of 3 reviewed");
+  });
+
+  it("says one file and one commit in the singular", async () => {
+    await shown(fake({ changes: { [`${AGENT}|main`]: changes({ files: [file("a.txt")], total: 1, ahead: 1, behind: 0 }) } }));
+    expect(summaryText()).toBe("1 file changed · +2 −1 · 1 commit ahead of main, 0 behind · at bbbbbbb · 0 of 1 reviewed");
+  });
+
+  it("leaves out the line totals, and says how many are shown, when the list was cut", async () => {
+    await shown(fake({ changes: { [`${AGENT}|main`]: changes({ truncated: true, total: 9000 }) } }));
+    expect(summaryText()).toBe("9,000 files changed · 2 commits ahead of main, 1 behind · at bbbbbbb · 0 of 3 reviewed");
+    expect(screen.getByText("Showing the first 3 of 9,000 changed files.")).toBeTruthy();
+  });
+
+  it("shows what Rust said about how the list was made, such as the uncommitted files it leaves out", async () => {
+    await shown(fake({ changes: { [`${AGENT}|main`]: changes({ uncommitted: 2, notices: ["2 changed files in this worktree are not committed and not part of this review."] }) } }));
+    expect(screen.getByText("2 changed files in this worktree are not committed and not part of this review.")).toBeTruthy();
+  });
+
+  it("says there is nothing to review when the branch has no commits the base lacks, and when its commits change no files", async () => {
+    const { unmount } = await shown(fake({ changes: { [`${AGENT}|main`]: changes({ files: [], total: 0, ahead: 0, behind: 0 }) } }));
+    expect(screen.getByText("Nothing to review: wo-1111 has no commits that main lacks.")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Changed files" })).toBeNull();
+    unmount();
+    await shown(fake({ changes: { [`${AGENT}|main`]: changes({ files: [], total: 0, ahead: 3 }) } }));
+    expect(screen.getByText("The 3 commits on wo-1111 change no files.")).toBeTruthy();
+  });
+
+  it("names a detached worktree in those words, without a branch name", async () => {
+    await shown(fake({ changes: { [`${AGENT}|main`]: changes({ branch: null, files: [], total: 0, ahead: 0, behind: 0 }) } }));
+    expect(screen.getByText("Nothing to review: this worktree has no commits that main lacks.")).toBeTruthy();
+  });
+
+  it("says loading while it reads, and a failed read in words with the reason, for the worktrees and for the changes", async () => {
+    const worktreesFailing = fake({ worktrees: new Error("not a git repository: C:/work/repo") });
+    const first = await shown(worktreesFailing);
+    expect(screen.getByRole("alert").textContent).toBe("Could not read the worktrees: not a git repository: C:/work/repo");
+    first.unmount();
+    const changesFailing = fake({ changes: { [`${AGENT}|main`]: new Error("main is not a branch of this repository") } });
+    await shown(changesFailing);
+    expect(screen.getByRole("alert").textContent).toBe("Could not read the changes: main is not a branch of this repository");
+  });
+
+  it("says Reading while the worktrees and then the changes are being read", async () => {
+    const client = fake();
+    const releaseList = client.holdNext("worktrees");
+    render(<ReviewPanel repo={MAIN} client={client} />);
+    await settle();
+    expect(screen.getByText("Reading the worktrees…")).toBeTruthy();
+    const releaseChanges = client.holdNext("changes");
+    releaseList();
+    await settle();
+    expect(screen.getByText("Reading the changes…")).toBeTruthy();
+    releaseChanges();
+    await settle();
+    expect(screen.queryByText(/Reading the/)).toBeNull();
+  });
+});
+
+describe("ReviewPanel: reading one file", () => {
+  it("opens the first file's diff by itself, and another file's when it is chosen", async () => {
+    const { client } = await shown();
+    expect(client.diffCalls).toEqual([{ repo: AGENT, base: "main", head: HEAD, path: "a.txt" }]);
+    expect(screen.getByRole("region", { name: "Diff of a.txt" }).textContent).toContain("+new line");
+    fireEvent.click(screen.getByRole("button", { name: /b\/new\.txt/ }));
+    await settle();
+    expect(client.diffCalls.at(-1)).toEqual({ repo: AGENT, base: "main", head: HEAD, path: "b/new.txt" });
+    expect(screen.getByRole("region", { name: "Diff of b/new.txt" })).toBeTruthy();
+  });
+
+  it("marks the chosen file in the list, and only that one", async () => {
+    await shown();
+    const pressed = screen.getAllByRole("button", { pressed: true }).map((b) => b.textContent);
+    expect(pressed.some((t) => t?.includes("a.txt"))).toBe(true);
+    expect(screen.getAllByRole("button", { name: /\.txt|new/ }).filter((b) => b.getAttribute("aria-pressed") === "true")).toHaveLength(1);
+  });
+
+  it("goes to the next and the previous file, and says which of how many it is at, with each end disabled", async () => {
+    await shown();
+    expect(screen.getByText("File 1 of 3")).toBeTruthy();
+    const previous = screen.getByRole("button", { name: "Previous file" }) as HTMLButtonElement;
+    const next = screen.getByRole("button", { name: "Next file" }) as HTMLButtonElement;
+    expect(previous.disabled).toBe(true);
+    expect(next.disabled).toBe(false);
+    fireEvent.click(next);
+    await settle();
+    expect(screen.getByText("File 2 of 3")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Diff of b/new.txt" })).toBeTruthy();
+    fireEvent.click(next);
+    await settle();
+    expect(screen.getByText("File 3 of 3")).toBeTruthy();
+    expect(next.disabled).toBe(true);
+    expect(previous.disabled).toBe(false);
+    fireEvent.click(previous);
+    await settle();
+    expect(screen.getByText("File 2 of 3")).toBeTruthy();
+  });
+
+  it("says a diff failed in words, such as a worktree that moved on, and offers a refresh", async () => {
+    const client = fake({ diffs: { [dkey(AGENT, "a.txt")]: new Error("this worktree has moved on since the list was read: refresh to see its changes") } });
+    await shown(client);
+    expect(screen.getByRole("alert").textContent).toBe("Could not read the diff: this worktree has moved on since the list was read: refresh to see its changes");
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
+  });
+
+  it("shows a binary file as binary and a diff text as text, never as markup", async () => {
+    const client = fake({ diffs: { [dkey(AGENT, "a.txt")]: diff("@@ -1 +1 @@\n-<b>old</b>\n+<img src=x onerror=alert(1)>\n") } });
+    await shown(client);
+    expect(document.querySelector(".git-diff-body img")).toBeNull();
+    expect(document.querySelector(".git-diff-body b")).toBeNull();
+    expect(screen.getByText("+<img src=x onerror=alert(1)>")).toBeTruthy();
+  });
+});
+
+describe("ReviewPanel: marking files reviewed", () => {
+  it("marks the chosen file reviewed and undoes it, counting them in the summary and showing it in the list", async () => {
+    await shown();
+    const mark = () => screen.getByRole("button", { name: /Mark reviewed|Reviewed: undo/ });
+    expect(mark().textContent).toBe("Mark reviewed");
+    fireEvent.click(mark());
+    expect(mark().textContent).toBe("Reviewed: undo");
+    expect(mark().getAttribute("aria-pressed")).toBe("true");
+    expect(summaryText()).toContain("1 of 3 reviewed");
+    const rows = within(screen.getByRole("list", { name: "Changed files" })).getAllByRole("listitem");
+    expect(rows[0].textContent).toContain("reviewed");
+    expect(rows[1].textContent).not.toContain("reviewed");
+    fireEvent.click(mark());
+    expect(summaryText()).toContain("0 of 3 reviewed");
+  });
+
+  it("keeps a file's mark when another file is read and the first is come back to", async () => {
+    await shown();
+    fireEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next file" }));
+    await settle();
+    expect(screen.getByRole("button", { name: "Mark reviewed" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Previous file" }));
+    await settle();
+    expect(screen.getByRole("button", { name: "Reviewed: undo" })).toBeTruthy();
+  });
+
+  it("keeps the marks of one worktree apart from another's", async () => {
+    const client = fake({
+      changes: { [`${AGENT}|main`]: changes(), [`${OTHER}|main`]: changes({ branch: "wo-2222" }) },
+      diffs: { [dkey(AGENT, "a.txt")]: DIFF_A, [dkey(OTHER, "a.txt")]: DIFF_A }
+    });
+    await shown(client);
+    fireEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Worktree" }), { target: { value: OTHER } });
+    await settle();
+    expect(summaryText()).toContain("0 of 3 reviewed");
+    fireEvent.change(screen.getByRole("combobox", { name: "Worktree" }), { target: { value: AGENT } });
+    await settle();
+    expect(summaryText()).toContain("1 of 3 reviewed");
+  });
+
+  it("drops the marks when the worktree has moved on to another commit, because the files may have changed since", async () => {
+    const MOVED = "ccccccc222222222222222222222222222222222";
+    const client = fake({ diffs: { [dkey(AGENT, "a.txt")]: DIFF_A, [dkey(AGENT, "a.txt", "main", MOVED)]: DIFF_A } });
+    await shown(client);
+    fireEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
+    expect(summaryText()).toContain("1 of 3 reviewed");
+    client.changesResults[`${AGENT}|main`] = changes({ head: MOVED });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await settle();
+    expect(summaryText()).toContain("at ccccccc");
+    expect(summaryText()).toContain("0 of 3 reviewed");
+  });
+});
+
+describe("ReviewPanel: refreshing and leaving", () => {
+  it("reads again on Refresh and keeps the file that was open when it is still listed", async () => {
+    const client = fake();
+    await shown(client);
+    fireEvent.click(screen.getByRole("button", { name: "Next file" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await settle();
+    expect(client.worktreeCalls).toHaveLength(2);
+    expect(client.changeCalls).toHaveLength(2);
+    expect(screen.getByText("File 2 of 3")).toBeTruthy();
+  });
+
+  it("disables Refresh while it is reading", async () => {
+    const client = fake();
+    const release = client.holdNext("worktrees");
+    render(<ReviewPanel repo={MAIN} client={client} />);
+    await settle();
+    expect((screen.getByRole("button", { name: "Refresh" }) as HTMLButtonElement).disabled).toBe(true);
+    release();
+    await settle();
+    expect((screen.getByRole("button", { name: "Refresh" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("starts again for another folder and never shows the answer that was for the first", async () => {
+    const client = fake();
+    const releaseFirst = client.holdNext("worktrees");
+    const { rerender } = render(<ReviewPanel repo={MAIN} client={client} />);
+    await settle();
+    rerender(<ReviewPanel repo="C:/work/second" client={client} />);
+    await settle();
+    expect(client.worktreeCalls).toEqual([MAIN, "C:/work/second"]);
+    // the second folder's own answer is on screen; the first folder's, arriving late, changes nothing
+    expect(screen.getByRole("list", { name: "Changed files" })).toBeTruthy();
+    client.worktreesResult = worktrees({ worktrees: [wt("C:/elsewhere", { main: true, branch: "x" })], branches: ["x"], defaultBase: "x" });
+    releaseFirst();
+    await settle();
+    expect((screen.getByRole("combobox", { name: "Worktree" }) as HTMLSelectElement).value).toBe(AGENT);
+  });
+
+  it("drops the answer for a worktree the owner has since left, whenever it arrives", async () => {
+    const client = fake({
+      changes: { [`${AGENT}|main`]: changes({ files: [file("slow.txt")], total: 1 }), [`${OTHER}|main`]: changes({ branch: "wo-2222", files: [file("fast.txt")], total: 1 }) },
+      diffs: { [dkey(OTHER, "fast.txt")]: diff("+f\n"), [dkey(AGENT, "slow.txt")]: diff("+s\n") }
+    });
+    // the first worktree's changes are slow; the owner moves to another worktree before they arrive
+    const releaseSlow = client.holdNext("changes");
+    render(<ReviewPanel repo={MAIN} client={client} />);
+    await settle();
+    fireEvent.change(screen.getByRole("combobox", { name: "Worktree" }), { target: { value: OTHER } });
+    await settle();
+    releaseSlow();
+    await settle();
+    expect(screen.getByRole("list", { name: "Changed files" }).textContent).toContain("fast.txt");
+    expect(screen.getByRole("list", { name: "Changed files" }).textContent).not.toContain("slow.txt");
+  });
+});
