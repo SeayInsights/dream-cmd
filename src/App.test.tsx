@@ -4,6 +4,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { EditorView } from "@codemirror/view";
 import { FakeFsClient } from "./fs/fakeFs";
 import { FakeGitClient } from "./components/GitPanel/fakeGit";
+import { FakeWorkOrderGraphClient } from "./components/TasksPanel/fakeWorkOrders";
+import type { GraphWorkOrder, WorkOrderGraph } from "./components/TasksPanel/workOrderGraph";
 import { FakePtyClient } from "./components/Terminal/fakePty";
 import { FixtureDreamCommandClient } from "./api/FixtureDreamCommandClient";
 import { pickDefaultProjectId } from "./api/defaultProject";
@@ -161,6 +163,127 @@ describe("App shell", () => {
   };
   const press = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
   const open = () => screen.queryByRole("tablist", { name: /workspace/i });
+
+  const taskWo = (id: string, title: string, dependsOn: string[] = []): GraphWorkOrder => ({
+    id,
+    title,
+    status: "created",
+    workOrderType: "infrastructure",
+    milestoneId: "m1",
+    sequenceOrder: null,
+    blockReason: null,
+    updatedAt: "2026-10-19 09:00:00",
+    dependsOn
+  });
+  const taskGraph = (projectId: string, titles: Array<[string, string, string[]?]>): WorkOrderGraph => ({
+    route: "/x",
+    projectId,
+    milestones: [{ id: "m1", title: "Workspace Core", status: "pending", orderIndex: 0 }],
+    workOrders: titles.map(([id, title, deps]) => taskWo(id, title, deps ?? [])),
+    referenced: [],
+    countsByStatus: []
+  });
+  // the fixture's projects, so a test can say what each room's work orders are
+  const projectIds = async () => (await new FixtureDreamCommandClient().getProjects()).projects.map((p) => p.id);
+  const defaultProjectId = async () => {
+    const projects = (await new FixtureDreamCommandClient().getProjects()).projects;
+    return pickDefaultProjectId(projects) ?? projects[0].id;
+  };
+  const loadedWithTasks = async (tasks: FakeWorkOrderGraphClient) => {
+    const view = render(<App workspace={stands()} tasks={tasks} />);
+    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    return view;
+  };
+
+  it("reads no work orders until the owner presses Tasks, then reads the selected project's", async () => {
+    const id = await defaultProjectId();
+    const tasks = new FakeWorkOrderGraphClient({ [id]: taskGraph(id, [["a", "First one"]]) });
+    await loadedWithTasks(tasks);
+    await settle();
+    expect(tasks.calls).toEqual([]);
+    press(/^tasks$/i);
+    await settle();
+    expect(tasks.calls).toEqual([id]);
+    expect(screen.getByRole("list", { name: /open work orders/i }).textContent).toContain("First one");
+    expect(screen.getByRole("button", { name: /^tasks$/i }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("names the selected project in the panel, and reads another project's when another room is clicked", async () => {
+    const ids = await projectIds();
+    const first = await defaultProjectId();
+    const other = ids.find((i) => i !== first)!;
+    const tasks = new FakeWorkOrderGraphClient({ [first]: taskGraph(first, [["a", "In the first"]]), [other]: taskGraph(other, [["b", "In the other"]]) });
+    await loadedWithTasks(tasks);
+    press(/^tasks$/i);
+    await settle();
+    expect(screen.getByRole("list", { name: /open work orders/i }).textContent).toContain("In the first");
+    const rooms = [...document.querySelectorAll(".room-button")] as HTMLButtonElement[];
+    const target = rooms.find((room) => !room.classList.contains("is-active"))!;
+    // the room that is clicked is the one whose project the panel then reads
+    const nameOf = (room: HTMLElement) => room.querySelector(".room-copy strong")!.textContent;
+    const projects = (await new FixtureDreamCommandClient().getProjects()).projects;
+    const clicked = projects.find((p) => p.name === nameOf(target))!;
+    tasks.set(clicked.id, taskGraph(clicked.id, [["c", "In the clicked one"]]));
+    fireEvent.click(target);
+    await settle();
+    expect(tasks.calls).toEqual([first, clicked.id]);
+    expect(screen.getByRole("list", { name: /open work orders/i }).textContent).toContain("In the clicked one");
+    expect(screen.getByRole("heading", { name: /work orders/i }).textContent).toContain(clicked.name);
+  });
+
+  it("shows one panel at a time: Tasks closes Files and Connectors, and the other way", async () => {
+    const id = await defaultProjectId();
+    const tasks = new FakeWorkOrderGraphClient({ [id]: taskGraph(id, [["a", "x"]]) });
+    await loadedWithTasks(tasks);
+    press(/^files$/i);
+    expect(open()).not.toBeNull();
+    press(/^tasks$/i);
+    await settle();
+    expect(screen.getByRole("region", { name: /^work orders$/i })).toBeTruthy();
+    expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
+    press(/^connectors$/i);
+    expect(screen.queryByRole("region", { name: /^work orders$/i })).toBeNull();
+    expect(screen.getByRole("region", { name: /connectors/i })).toBeTruthy();
+    press(/^tasks$/i);
+    await settle();
+    expect(screen.queryByRole("region", { name: /connectors/i })).toBeNull();
+    expect(screen.getByRole("region", { name: /^work orders$/i })).toBeTruthy();
+  });
+
+  it("drops the task list when its panel is closed, and reads again when it is opened again", async () => {
+    const id = await defaultProjectId();
+    const tasks = new FakeWorkOrderGraphClient({ [id]: taskGraph(id, [["a", "x"]]) });
+    await loadedWithTasks(tasks);
+    press(/^tasks$/i);
+    await settle();
+    press(/^tasks$/i);
+    expect(screen.queryByRole("region", { name: /^work orders$/i })).toBeNull();
+    expect(screen.getByText("Latest open work")).toBeTruthy();
+    press(/^tasks$/i);
+    await settle();
+    expect(tasks.calls).toEqual([id, id]);
+  });
+
+  it("says why the work orders could not be read, in the panel, when the read fails", async () => {
+    const id = await defaultProjectId();
+    const tasks = new FakeWorkOrderGraphClient({ [id]: new Error("no such table: work_order_dependencies") });
+    await loadedWithTasks(tasks);
+    press(/^tasks$/i);
+    await settle();
+    expect(within(screen.getByRole("region", { name: /^work orders$/i })).getByRole("alert").textContent).toContain("no such table: work_order_dependencies");
+  });
+
+  it("opens the Tasks panel with no project to read when Dream Studio has none", async () => {
+    current.client = Object.assign(Object.create(new FixtureDreamCommandClient()), {
+      getProjects: async () => ({ route: "/api/dream-command/projects", projects: [] })
+    }) as DreamCommandClient;
+    const tasks = new FakeWorkOrderGraphClient();
+    render(<App workspace={stands()} tasks={tasks} />);
+    await screen.findByText(/no projects found in dream studio/i);
+    press(/^tasks$/i);
+    expect(screen.getByText(/no project selected/i)).toBeTruthy();
+    expect(tasks.calls).toEqual([]);
+  });
 
   it("starts with no panel open, and the operational rail where it was", async () => {
     await loaded();

@@ -8,6 +8,7 @@ use commands::git_watch::{git_unwatch, git_watch, GitWatchState, Watchers};
 use commands::intelligence::{get_capabilities, get_contract_atlas, get_evidence, get_freshness};
 use commands::projects::{get_approvals, get_projects, get_work_orders};
 use commands::status::{get_adapters, get_status};
+use commands::work_orders::get_work_order_graph;
 use pty::commands::{pty_ack, pty_kill, pty_resize, pty_spawn, pty_write, PtyState};
 use pty::session::PtyManager;
 use tauri::Manager;
@@ -48,6 +49,7 @@ pub fn run() {
             get_adapters,
             get_projects,
             get_work_orders,
+            get_work_order_graph,
             get_approvals,
             get_capabilities,
             get_freshness,

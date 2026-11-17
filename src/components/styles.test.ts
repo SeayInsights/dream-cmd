@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8");
 const treeCss = read("./FileTree/FileTree.css");
 const editorCss = read("./Editor/Editor.css");
+const tasksCss = read("./TasksPanel/TasksPanel.css");
 // The shell's own stylesheet has media queries for narrow windows; only what comes before the first is read here.
 const shellFull = read("../styles.css");
 const shellCss = shellFull.slice(0, shellFull.indexOf("@media"));
@@ -127,6 +128,21 @@ describe("the shell's stylesheet, for medium and narrow windows", () => {
     expect(only(narrow, "flex", ".app-shell.has-panel .top-bar")).toEqual(["none"]);
     // a fixed allowance for the bars was wrong: the command bar wraps taller as the window narrows
     expect(shellFull).not.toContain("calc(100vh");
+  });
+});
+
+describe("the task list's stylesheet", () => {
+  // Seen in the real window (work order 1308938f): most rows are ready (171 of 194 in one project), so a bright "Ready" on
+  // each made the usual state loudest and buried the rows that wait on something. The usual state is quiet; the rows that
+  // wait are the ones in a colour. The real window is where the result is seen; this holds the rules.
+  it("has no at-rules that could move a rule out of effect, which this reading could not see", () => {
+    expect(tasksCss).not.toMatch(/@media|@supports|@layer|@container|@import/);
+  });
+
+  it("sets the colour of a ready row's line quiet, and of a row that waits in the watch colour, each by one rule", () => {
+    const color = (selector: string) => setting(tasksCss, "color").filter(([selectors]) => selectors.includes(selector)).map(([, value]) => value);
+    expect(color(".tp-ready")).toEqual(["#8d9a93"]);
+    expect(color(".tp-wait:not(.tp-ready)")).toEqual(["#ffe2a2"]);
   });
 });
 

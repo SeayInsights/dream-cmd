@@ -1,7 +1,7 @@
-import { Files, Plug } from "lucide-react";
+import { Files, ListChecks, Plug } from "lucide-react";
 import "./TopBar.css";
 
-export type PanelId = "files" | "connectors";
+export type PanelId = "files" | "tasks" | "connectors";
 
 export interface TopBarProps {
   /** The panel that is open on the right, if any. */
@@ -21,6 +21,10 @@ export function TopBar({ panel, onToggle }: TopBarProps) {
         <button type="button" aria-pressed={panel === "files"} onClick={() => onToggle("files")}>
           <Files size={15} aria-hidden="true" />
           Files
+        </button>
+        <button type="button" aria-pressed={panel === "tasks"} onClick={() => onToggle("tasks")}>
+          <ListChecks size={15} aria-hidden="true" />
+          Tasks
         </button>
         <button type="button" aria-pressed={panel === "connectors"} onClick={() => onToggle("connectors")}>
           <Plug size={15} aria-hidden="true" />
