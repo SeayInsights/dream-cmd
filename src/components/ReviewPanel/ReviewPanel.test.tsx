@@ -341,7 +341,13 @@ describe("ReviewPanel: reading one file", () => {
     });
     await shown(client);
     expect(screen.getByRole("region", { name: "Diff of a.txt" }).textContent).toContain("+new line");
+    const release = client.holdNext("diff");
     fireEvent.change(screen.getByRole("combobox", { name: "Compare with" }), { target: { value: "origin/main" } });
+    await settle();
+    // while the new base's diff is being read the old base's is not shown as if it were current
+    expect(screen.getByRole("region", { name: "Diff of a.txt" }).textContent).toContain("Loading diff");
+    expect(screen.getByRole("region", { name: "Diff of a.txt" }).textContent).not.toContain("+new line");
+    release();
     await settle();
     expect(client.diffCalls.at(-1)).toEqual({ repo: AGENT, base: "origin/main", head: HEAD, path: "a.txt" });
     expect(screen.getByRole("region", { name: "Diff of a.txt" }).textContent).toContain("+base");
