@@ -17,6 +17,7 @@ const wo = (id: string, over: Partial<GraphWorkOrder> = {}): GraphWorkOrder => (
   milestoneId: "m1",
   sequenceOrder: null,
   blockReason: null,
+  createdAt: "2026-10-01 00:00:00",
   updatedAt: "2026-10-19 09:00:00",
   dependsOn: [],
   ...over
@@ -78,14 +79,45 @@ describe("TasksPanel", () => {
     expect(a.textContent).toMatch(/2 met/);
   });
 
-  it("says a work order is ready when nothing it waits on is open", async () => {
+  it("says a created work order is ready to start when nothing it waits on is open", async () => {
     const client = new FakeWorkOrderGraphClient({ p1: graph([wo("a"), wo("b", { dependsOn: ["a"] })]) });
     render(<TasksPanel projectId="p1" client={client} />);
     await settle();
     const a = rows().find((r) => r.getAttribute("data-work-order") === "a")!;
     const b = rows().find((r) => r.getAttribute("data-work-order") === "b")!;
-    expect(a.textContent).toMatch(/ready/i);
+    expect(a.querySelector(".tp-ready")?.textContent).toBe("Ready to start");
     expect(b.textContent).not.toMatch(/\bready\b/i);
+  });
+
+  it("does not say a work order that is under way or blocked is ready to start: its status says where it is", async () => {
+    const client = new FakeWorkOrderGraphClient({
+      p1: graph([wo("a", { status: "in_progress" }), wo("b", { status: "in_review" }), wo("c", { status: "blocked", blockReason: "waiting on review" })])
+    });
+    render(<TasksPanel projectId="p1" client={client} />);
+    await settle();
+    for (const row of rows()) {
+      expect(row.textContent, row.getAttribute("data-work-order")!).not.toMatch(/\bready\b/i);
+      expect(row.querySelector(".tp-ready")).toBeNull();
+    }
+    expect(screen.getByRole("status", { name: /summary/i }).textContent).toMatch(/0 ready to start/);
+  });
+
+  it("says how many of a ready row's dependencies are already met, and how many a waiting row's are", async () => {
+    const client = new FakeWorkOrderGraphClient({
+      p1: graph([wo("ready", { dependsOn: ["d1", "d2"] }), wo("waits", { dependsOn: ["d1", "open"] }), wo("open", { status: "in_progress" })], { referenced: [ref("d1"), ref("d2")] })
+    });
+    render(<TasksPanel projectId="p1" client={client} />);
+    await settle();
+    const byId = (id: string) => rows().find((r) => r.getAttribute("data-work-order") === id)!;
+    expect(byId("ready").querySelector(".tp-ready")?.textContent).toBe("Ready to start · 2 met");
+    expect(byId("waits").textContent).toMatch(/· 1 met/);
+  });
+
+  it("says a work order that depends on itself waits on itself", async () => {
+    const client = new FakeWorkOrderGraphClient({ p1: graph([wo("a", { dependsOn: ["a"] })]) });
+    render(<TasksPanel projectId="p1" client={client} />);
+    await settle();
+    expect(rows()[0].textContent).toContain("Waits on: itself");
   });
 
   it("says what each kind of dependency that is not met is: cancelled, in another project, not found", async () => {
@@ -138,11 +170,21 @@ describe("TasksPanel", () => {
     await settle();
     const summary = screen.getByRole("status", { name: /summary/i }).textContent!;
     expect(summary).toMatch(/3 open/);
-    expect(summary).toMatch(/2 ready/);
+    expect(summary).toMatch(/2 ready to start/);
     expect(summary).toMatch(/1 waiting/);
+    expect(summary).toMatch(/by status: created 3/);
     expect(summary).toMatch(/not listed/i);
     expect(summary).toMatch(/737 closed/);
     expect(summary).toMatch(/54 cancelled/);
+  });
+
+  it("gives the open work orders by status as stored, the most first and then by name, so the numbers add up", async () => {
+    const client = new FakeWorkOrderGraphClient({
+      p1: graph([wo("a", { status: "created" }), wo("b", { status: "created" }), wo("c", { status: "in_progress" }), wo("d", { status: "in_progress" }), wo("e", { status: "in_progress" }), wo("f", { status: "blocked" }), wo("g", { status: "in_review" })])
+    });
+    render(<TasksPanel projectId="p1" client={client} />);
+    await settle();
+    expect(screen.getByRole("status", { name: /summary/i }).textContent).toContain("by status: in_progress 3, created 2, blocked 1, in_review 1");
   });
 
   it("says there is nothing open, with what is not listed, instead of an empty page", async () => {

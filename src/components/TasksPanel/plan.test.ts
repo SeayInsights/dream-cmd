@@ -10,6 +10,7 @@ const wo = (id: string, over: Partial<GraphWorkOrder> = {}): GraphWorkOrder => (
   milestoneId: "m1",
   sequenceOrder: null,
   blockReason: null,
+  createdAt: "2026-10-01 00:00:00",
   updatedAt: "2026-10-19 09:00:00",
   dependsOn: [],
   ...over
@@ -30,21 +31,31 @@ const graph = (workOrders: GraphWorkOrder[], over: Partial<WorkOrderGraph> = {})
 const ids = (g: WorkOrderGraph) => planWorkOrders(g).rows.map((r) => r.id);
 
 describe("planWorkOrders: the order", () => {
-  it("puts independent work orders in milestone order, then sequence, then title, then id", () => {
+  it("puts independent work orders in milestone order, then sequence, then when they were created, then id: Dream Studio's own queue order", () => {
     const g = graph([
       wo("e", { milestoneId: "m2", sequenceOrder: 10 }),
-      wo("d", { milestoneId: "m1", sequenceOrder: null, title: "B" }),
-      wo("c", { milestoneId: "m1", sequenceOrder: null, title: "A" }),
+      wo("d", { milestoneId: "m1", sequenceOrder: null, createdAt: "2026-10-03 00:00:00" }),
+      wo("c", { milestoneId: "m1", sequenceOrder: null, createdAt: "2026-10-02 00:00:00" }),
       wo("b", { milestoneId: "m1", sequenceOrder: 20 }),
       wo("a", { milestoneId: "m1", sequenceOrder: 10 }),
-      wo("f", { milestoneId: "m1", sequenceOrder: null, title: "A" })
+      wo("f", { milestoneId: "m1", sequenceOrder: null, createdAt: "2026-10-02 00:00:00" })
     ]);
-    // m1 first: seq 10 (a), seq 20 (b), then no sequence by title A (c, f by id), B (d); then m2
+    // m1 first: seq 10 (a), seq 20 (b), then no sequence by created time (c and f at the same time, by id; d later); then m2
     expect(ids(g)).toEqual(["a", "b", "c", "f", "d", "e"]);
   });
 
+  it("does not put the title into the order: the earlier created comes first whatever the titles say", () => {
+    const g = graph([wo("a", { title: "Z last alphabetically", createdAt: "2026-10-01 00:00:00" }), wo("b", { title: "A first alphabetically", createdAt: "2026-10-02 00:00:00" })]);
+    expect(ids(g)).toEqual(["a", "b"]);
+  });
+
+  it("compares the creation times as text, as Dream Studio's own SQL does, and puts none first", () => {
+    const g = graph([wo("late", { createdAt: "2026-10-05 00:00:00" }), wo("none", { createdAt: "" }), wo("early", { createdAt: "2026-10-01 00:00:00" })]);
+    expect(ids(g)).toEqual(["none", "early", "late"]);
+  });
+
   it("breaks a tie in everything else by id, however the input is ordered", () => {
-    const same = (id: string) => wo(id, { title: "Same", sequenceOrder: 5, milestoneId: "m1" });
+    const same = (id: string) => wo(id, { title: "Same", sequenceOrder: 5, milestoneId: "m1", createdAt: "2026-10-01 00:00:00" });
     expect(ids(graph([same("b"), same("a"), same("c")]))).toEqual(["a", "b", "c"]);
     expect(ids(graph([same("c"), same("b"), same("a")]))).toEqual(["a", "b", "c"]);
   });
@@ -103,7 +114,7 @@ describe("planWorkOrders: what each waits on", () => {
     const [row] = planWorkOrders(g).rows;
     expect(row.waitingOn).toEqual([{ id: "done", title: "Ref done", status: "closed", kind: "closed", satisfied: true }]);
     expect(row.unsatisfied).toBe(0);
-    expect(row.ready).toBe(true);
+    expect(row.ready).toBe(true); // created, and the one thing it waits on is closed
   });
 
   it("counts an open dependency in the list as not met, with its title and status", () => {
@@ -145,11 +156,29 @@ describe("planWorkOrders: what each waits on", () => {
     expect(row.ready).toBe(false);
   });
 
-  it("is ready when nothing it waits on is open, and not when it is in a loop", () => {
+  it("is ready to start when it is created and nothing it waits on is open: Dream Studio's own definition of the next work order", () => {
     const g = graph([wo("a"), wo("b", { dependsOn: ["a"] })]);
     const rows = planWorkOrders(g).rows;
     expect(rows.find((r) => r.id === "a")!.ready).toBe(true);
     expect(rows.find((r) => r.id === "b")!.ready).toBe(false);
+  });
+
+  it("is not ready to start once it is under way or blocked, whatever it waits on: the status says where it is", () => {
+    for (const status of ["in_progress", "in_review", "pushed", "ci_issues", "blocked"]) {
+      const g = graph([wo("a", { status })]);
+      const [row] = planWorkOrders(g).rows;
+      expect(row.ready, status).toBe(false);
+      expect(row.unsatisfied, status).toBe(0);
+    }
+  });
+
+  it("is ready to start only if every dependency is closed: one cancelled, deleted, missing or in another project stops it", () => {
+    const only = (kind: Partial<Referenced>) => planWorkOrders(graph([wo("a", { dependsOn: ["d"] })], { referenced: [ref("d", kind)] })).rows[0].ready;
+    expect(only({ status: "closed" })).toBe(true);
+    expect(only({ status: "cancelled" })).toBe(false);
+    expect(only({ status: "deleted" })).toBe(false);
+    expect(only({ status: "in_progress", sameProject: false, projectId: "p2" })).toBe(false);
+    expect(only({ exists: false, title: "", status: "", projectId: "", sameProject: false })).toBe(false);
   });
 
   it("does not order by a dependency on work outside the list: it only says it waits", () => {
@@ -207,6 +236,12 @@ describe("planWorkOrders: the summary", () => {
     const g = graph([wo("a"), wo("b", { dependsOn: ["a"] }), wo("c", { dependsOn: ["done"] }), wo("l1", { dependsOn: ["l2"] }), wo("l2", { dependsOn: ["l1"] })], { referenced: [ref("done")] });
     const s = planWorkOrders(g).summary;
     expect([s.open, s.ready, s.waiting, s.inCycle]).toEqual([5, 2, 3, 2]);
+  });
+
+  it("does not count a work order that is already under way as ready to start, nor as waiting when nothing is open before it", () => {
+    const g = graph([wo("a", { status: "created" }), wo("b", { status: "in_progress" }), wo("c", { status: "in_review" }), wo("d", { status: "blocked" }), wo("e", { status: "created", dependsOn: ["a"] })]);
+    const s = planWorkOrders(g).summary;
+    expect([s.open, s.ready, s.waiting]).toEqual([5, 1, 1]);
   });
 
   it("counts the open ones by status as stored", () => {

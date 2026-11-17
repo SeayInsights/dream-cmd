@@ -31,6 +31,14 @@ function describe(wait: Wait): string {
   }
 }
 
+/** "created 120, in_progress 42": the open work orders by status as stored, the most first, then by name. */
+function byStatus(counts: Record<string, number>): string {
+  return Object.entries(counts)
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .map(([status, n]) => `${status} ${n}`)
+    .join(", ");
+}
+
 function Row({ row }: { row: PlannedRow }) {
   const unmet = row.waitingOn.filter((w) => !w.satisfied);
   const met = row.waitingOn.length - unmet.length;
@@ -48,7 +56,7 @@ function Row({ row }: { row: PlannedRow }) {
       {row.inCycle ? <div className="tp-flag">Dependency loop</div> : null}
       {row.behindCycle ? <div className="tp-flag">Behind a dependency loop</div> : null}
       {row.ready ? (
-        <div className="tp-wait tp-ready">Ready{met > 0 ? ` · ${met} met` : ""}</div>
+        <div className="tp-wait tp-ready">Ready to start{met > 0 ? ` · ${met} met` : ""}</div>
       ) : unmet.length > 0 ? (
         <div className="tp-wait">
           Waits on: {unmet.map(describe).join(", ")}
@@ -133,8 +141,9 @@ export function TasksPanel({ projectId, projectName, client = tauriWorkOrderGrap
       {plan !== null ? (
         <>
           <p className="tp-summary" role="status" aria-label="Summary">
-            {plan.summary.open} open · {plan.summary.ready} ready · {plan.summary.waiting} waiting
+            {plan.summary.open} open · {plan.summary.ready} ready to start · {plan.summary.waiting} waiting
             {plan.summary.inCycle > 0 ? ` · ${plan.summary.inCycle} in a dependency loop` : ""}
+            {Object.keys(plan.summary.byStatus).length > 0 ? ` · by status: ${byStatus(plan.summary.byStatus)}` : ""}
             {plan.summary.notListed.length > 0 ? ` · not listed: ${plan.summary.notListed.map((c) => `${c.count} ${c.status}`).join(", ")}` : ""}
           </p>
           {plan.rows.length === 0 ? (

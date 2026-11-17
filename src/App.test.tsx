@@ -172,6 +172,7 @@ describe("App shell", () => {
     milestoneId: "m1",
     sequenceOrder: null,
     blockReason: null,
+    createdAt: "2026-10-01 00:00:00",
     updatedAt: "2026-10-19 09:00:00",
     dependsOn
   });

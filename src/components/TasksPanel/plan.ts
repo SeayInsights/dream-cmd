@@ -3,6 +3,8 @@ import type { GraphWorkOrder, StatusCount, WorkOrderGraph } from "./workOrderGra
 // Turns the graph Dream Studio returned into the rows the task list shows. It orders and flags; it invents nothing:
 // every status, title and reason is as stored, and only `closed` counts as a dependency being met (Dream Studio's
 // own rule: a work order waits for what it depends on to close). A loop or a missing dependency is shown, never hidden.
+// The order is Dream Studio's own queue order where it has one (core/projects/queries.py, the next-work-order query):
+// milestone order, then sequence, then when the work order was created, with the id last so it is the same every time.
 
 export type WaitKind = "open" | "closed" | "cancelled" | "deleted" | "other-project" | "missing" | "self" | "other";
 
@@ -27,7 +29,10 @@ export interface PlannedRow {
   /** Everything it depends on, met or not. */
   waitingOn: Wait[];
   unsatisfied: number;
-  /** Nothing it waits on is still open. (A work order on a loop never is: it always waits on an open one, or on itself.) */
+  /**
+   * Ready to start: Dream Studio's own definition of the next work order, status `created` with every dependency closed.
+   * A work order already under way, or blocked, is not "ready": its status says where it is.
+   */
   ready: boolean;
   /** On a dependency loop (including one that points at itself): no order can put it after what it waits on. */
   inCycle: boolean;
@@ -65,7 +70,8 @@ export function planWorkOrders(graph: WorkOrderGraph): Plan {
     const sa = a.sequenceOrder ?? Infinity;
     const sb = b.sequenceOrder ?? Infinity;
     if (sa !== sb) return sa < sb ? -1 : 1;
-    if (a.title !== b.title) return a.title < b.title ? -1 : 1;
+    // as text, as Dream Studio's SQL compares it; no time sorts first
+    if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   };
 
@@ -128,7 +134,7 @@ export function planWorkOrders(graph: WorkOrderGraph): Plan {
       updatedAt: w.updatedAt,
       waitingOn,
       unsatisfied,
-      ready: unsatisfied === 0,
+      ready: w.status === "created" && unsatisfied === 0,
       inCycle,
       behindCycle: behind.has(w.id)
     };

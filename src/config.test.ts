@@ -201,7 +201,11 @@ describe("Tauri hardening", () => {
   it("keeps the work-order graph command to reading Dream Studio through the read-only bridge, with one argument", () => {
     // It only reads: no statement that writes or changes the database, the database is opened only through the
     // read-only bridge, it starts no program, and the webview sends it nothing but a project id.
-    expect(workOrdersRaw).not.toMatch(/\b(?:INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE|PRAGMA|ATTACH|VACUUM)\b/);
+    // the SQL it sends is in its string literals; a write keyword there, in any case, is a write (a Rust call such as
+    // `set.insert(..)` is not SQL and is not looked at here)
+    const literals = [...workOrdersRaw.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
+    expect(literals.length, "the scan found the command's SQL").toBeGreaterThan(5);
+    expect(literals.join("\n")).not.toMatch(/\b(?:insert|update|delete|drop|alter|create|replace|pragma|attach|vacuum)\b/i);
     expect(workOrdersRaw).toContain("open_db()?");
     expect(workOrdersRaw).not.toMatch(/Connection::open|open_db_at|OpenFlags|execute\(|execute_batch\(/);
     expect(otherProgramsOrFiles(workOrdersRaw)).toEqual([]);

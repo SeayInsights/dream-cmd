@@ -17,6 +17,8 @@ export interface GraphWorkOrder {
   milestoneId: string;
   sequenceOrder: number | null;
   blockReason: string | null;
+  /** As stored, empty when there is none. Dream Studio's own queue breaks ties by it, compared as text. */
+  createdAt: string;
   updatedAt: string;
   /** The ids this work order waits on, as stored: sorted, without repeats; a self-dependency is left in. */
   dependsOn: string[];

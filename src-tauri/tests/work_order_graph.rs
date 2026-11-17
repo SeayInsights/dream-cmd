@@ -3,9 +3,12 @@
 // the open list (closed, from another project, or not there at all), and a count of the project's work orders by status.
 // Nothing here orders or judges: that is the page's job. These run against a copy of the real schema, never the live file.
 
+use dream_command_lib::commands::db::open_db_at;
 use dream_command_lib::commands::work_orders::work_order_graph;
 use rusqlite::Connection;
 
+/// A seeded copy of the real schema, opened the way the app opens the real database: through the read-only bridge. A
+/// command that tried to write would then fail in every test, not only in one that looked for it.
 fn db(name: &str, extra: &str) -> Connection {
     let path = std::env::temp_dir().join(format!("dream-command-wog-{}-{}.db", name, std::process::id()));
     let _ = std::fs::remove_file(&path);
@@ -22,7 +25,8 @@ fn db(name: &str, extra: &str) -> Connection {
          {extra}"
     ))
     .expect("seed");
-    conn
+    drop(conn);
+    open_db_at(&path).expect("open read-only")
 }
 
 fn wo(id: &str, project: &str, milestone: &str, title: &str, status: &str, seq: Option<i64>, reason: Option<&str>) -> String {
@@ -214,12 +218,11 @@ fn a_work_order_with_no_title_or_milestone_still_lists_with_stand_in_text_from_t
 }
 
 #[test]
-fn reads_only_it_cannot_write() {
+fn runs_on_a_connection_that_cannot_write_so_it_cannot_have_written() {
     let conn = db("ro-check", &seed(&[wo("a", "p1", "m1", "a", "created", None, None)]));
-    let before: i64 = conn.query_row("SELECT COUNT(*) FROM business_work_orders", [], |r| r.get(0)).unwrap();
-    let _ = work_order_graph(&conn, "p1").expect("graph");
-    let after: i64 = conn.query_row("SELECT COUNT(*) FROM business_work_orders", [], |r| r.get(0)).unwrap();
-    assert_eq!(before, after);
+    assert!(conn.execute("DELETE FROM business_work_orders", []).is_err(), "the test connection must be read-only");
+    let graph = work_order_graph(&conn, "p1").expect("a read-only connection is all it needs");
+    assert_eq!(graph.work_orders.len(), 1);
 }
 
 #[test]
@@ -234,7 +237,7 @@ fn sends_camel_case_json_so_the_page_needs_no_conversion() {
         assert!(json.get(key).is_some(), "missing {key} in {json}");
     }
     let w = &json["workOrders"][0];
-    for key in ["id", "title", "status", "workOrderType", "milestoneId", "sequenceOrder", "blockReason", "updatedAt", "dependsOn"] {
+    for key in ["id", "title", "status", "workOrderType", "milestoneId", "sequenceOrder", "blockReason", "createdAt", "updatedAt", "dependsOn"] {
         assert!(w.get(key).is_some(), "work order lacks {key}: {w}");
     }
     let r = &json["referenced"][0];
@@ -243,4 +246,92 @@ fn sends_camel_case_json_so_the_page_needs_no_conversion() {
     }
     assert!(json["milestones"][0].get("orderIndex").is_some());
     assert!(json.get("project_id").is_none() && w.get("depends_on").is_none(), "no snake_case keys");
+}
+
+#[test]
+fn carries_created_at_for_the_order_of_work_that_is_otherwise_tied() {
+    let conn = db(
+        "created",
+        "INSERT INTO business_work_orders (work_order_id, project_id, milestone_id, title, status, created_at) VALUES ('a','p1','m1','a','created','2026-10-01 08:00:00'), ('b','p1','m1','b','created',NULL);",
+    );
+    let graph = work_order_graph(&conn, "p1").expect("graph");
+    let created = |id: &str| graph.work_orders.iter().find(|w| w.id == id).unwrap().created_at.clone();
+    assert_eq!(created("a"), "2026-10-01 08:00:00");
+    assert_eq!(created("b"), "", "no created_at is an empty string, not a made-up time");
+}
+
+#[test]
+fn takes_the_time_from_last_updated_at_then_updated_at_then_created_at_then_nothing() {
+    let conn = db(
+        "ts",
+        "INSERT INTO business_work_orders (work_order_id, project_id, status, last_updated_at, updated_at, created_at) VALUES
+            ('a','p1','created','L','U','C'), ('b','p1','created',NULL,'U','C'), ('c','p1','created',NULL,NULL,'C'), ('d','p1','created',NULL,NULL,NULL);",
+    );
+    let graph = work_order_graph(&conn, "p1").expect("graph");
+    let at = |id: &str| graph.work_orders.iter().find(|w| w.id == id).unwrap().updated_at.clone();
+    assert_eq!((at("a"), at("b"), at("c"), at("d")), ("L".to_string(), "U".to_string(), "C".to_string(), String::new()));
+}
+
+#[test]
+fn does_not_follow_the_dependencies_of_another_projects_work_orders() {
+    let conn = db(
+        "other-deps",
+        &seed(&[
+            wo("a", "p1", "m1", "mine", "created", None, None),
+            wo("j", "p2", "mx", "theirs", "created", None, None),
+            dep("j", "only-theirs"),
+            dep("j", "a"),
+        ]),
+    );
+    let graph = work_order_graph(&conn, "p1").expect("graph");
+    assert!(graph.referenced.is_empty(), "p2's dependency on a missing id is not p1's: {:?}", graph.referenced);
+    assert!(graph.work_orders[0].depends_on.is_empty(), "p2's dependency on p1's work order is not p1's work order's");
+}
+
+#[test]
+fn a_project_with_no_milestones_and_no_work_orders_exists() {
+    let conn = db("bare", "INSERT INTO business_projects VALUES ('p3','Bare','active');");
+    let graph = work_order_graph(&conn, "p3").expect("a project is a project whether or not it has milestones");
+    assert!(graph.milestones.is_empty());
+    assert!(graph.work_orders.is_empty());
+    assert!(graph.counts_by_status.is_empty());
+}
+
+#[test]
+fn a_referenced_work_order_with_no_title_still_comes_back_with_the_stand_in() {
+    let conn = db(
+        "ref-null",
+        "INSERT INTO business_work_orders (work_order_id, project_id, status) VALUES ('t','p1','closed');
+         INSERT INTO business_work_orders (work_order_id, project_id, milestone_id, title, status) VALUES ('a','p1','m1','a','created');
+         INSERT INTO work_order_dependencies VALUES ('a','t','x');",
+    );
+    let graph = work_order_graph(&conn, "p1").expect("graph");
+    let r = &graph.referenced[0];
+    assert_eq!((r.title.as_str(), r.status.as_str(), r.exists), ("(untitled)", "closed", true));
+}
+
+#[test]
+fn a_database_error_is_an_error_not_a_not_found() {
+    // no projects table at all: the reason must be the database's, not "project p1 not found"
+    let path = std::env::temp_dir().join(format!("dream-command-wog-notable-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    Connection::open(&path).unwrap().execute_batch("CREATE TABLE unrelated (x INTEGER);").unwrap();
+    let conn = open_db_at(&path).unwrap();
+    let err = work_order_graph(&conn, "p1").expect_err("no such table");
+    assert!(err.contains("no such table"), "{err}");
+    assert!(!err.contains("not found in Dream Studio"), "{err}");
+}
+
+#[test]
+fn a_referenced_work_order_that_cannot_be_read_is_an_error_not_a_missing_one() {
+    // a title stored as a blob cannot be read as text: that is a failure to read, not a dependency on nothing. (Only this
+    // lookup reads a title; the open list and the counts do not touch this row's title, so the error can only be its own.)
+    let conn = db(
+        "ref-bad",
+        "INSERT INTO business_work_orders (work_order_id, project_id, milestone_id, title, status) VALUES ('a','p1','m1','a','created');
+         INSERT INTO business_work_orders (work_order_id, project_id, title, status) VALUES ('bad','p1', X'00ff', 'closed');
+         INSERT INTO work_order_dependencies VALUES ('a','bad','x');",
+    );
+    let err = work_order_graph(&conn, "p1").expect_err("unreadable referenced work order");
+    assert!(!err.contains("not found"), "{err}");
 }

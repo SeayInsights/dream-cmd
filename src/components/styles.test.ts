@@ -139,6 +139,11 @@ describe("the task list's stylesheet", () => {
     expect(tasksCss).not.toMatch(/@media|@supports|@layer|@container|@import/);
   });
 
+  it("writes the ready line's rule after the base line's: both are one class, so the later one wins and a move would undo the quiet", () => {
+    const order = blocks(tasksCss).flatMap((b) => b.selectors);
+    expect(order.indexOf(".tp-ready")).toBeGreaterThan(order.indexOf(".tp-wait"));
+  });
+
   it("sets the colour of a ready row's line quiet, and of a row that waits in the watch colour, each by one rule", () => {
     const color = (selector: string) => setting(tasksCss, "color").filter(([selectors]) => selectors.includes(selector)).map(([, value]) => value);
     expect(color(".tp-ready")).toEqual(["#8d9a93"]);

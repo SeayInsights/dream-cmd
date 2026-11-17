@@ -1,6 +1,6 @@
 use super::db::open_db;
 use super::projects::OPEN_STATUSES;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::collections::BTreeSet;
 
@@ -23,6 +23,8 @@ pub struct GraphWorkOrder {
     pub milestone_id: String,
     pub sequence_order: Option<i64>,
     pub block_reason: Option<String>,
+    /// As stored, empty when there is none. Dream Studio's own queue breaks ties by it, as text.
+    pub created_at: String,
     pub updated_at: String,
     /// The ids this work order waits on, as stored: sorted, without repeats, a self-dependency left in.
     pub depends_on: Vec<String>,
@@ -68,9 +70,11 @@ pub fn get_work_order_graph(project_id: String) -> Result<WorkOrderGraph, String
 /// dependencies point at that are not in the open list, and a count of all its work orders by status. It reads and
 /// reports; ordering and judging what is waiting are the page's job.
 pub fn work_order_graph(db: &Connection, project_id: &str) -> Result<WorkOrderGraph, String> {
+    // "not found" only when the query ran and found nothing; any other failure is the database's, and is reported as that
     let exists: Option<i64> = db
         .query_row("SELECT 1 FROM business_projects WHERE project_id = ?1", params![project_id], |r| r.get(0))
-        .ok();
+        .optional()
+        .map_err(|e| e.to_string())?;
     if exists.is_none() {
         return Err(format!("project {project_id} not found in Dream Studio"));
     }
@@ -91,7 +95,7 @@ pub fn work_order_graph(db: &Connection, project_id: &str) -> Result<WorkOrderGr
 
     let open_sql = format!(
         "SELECT work_order_id, COALESCE(title, '(untitled)'), status, COALESCE(work_order_type, ''), COALESCE(milestone_id, ''),
-                sequence_order, block_reason, COALESCE(last_updated_at, updated_at, created_at, '')
+                sequence_order, block_reason, COALESCE(created_at, ''), COALESCE(last_updated_at, updated_at, created_at, '')
          FROM business_work_orders WHERE project_id = ?1 AND status IN ({OPEN_STATUSES})
          ORDER BY work_order_id"
     );
@@ -106,7 +110,8 @@ pub fn work_order_graph(db: &Connection, project_id: &str) -> Result<WorkOrderGr
                 milestone_id: row.get(4)?,
                 sequence_order: row.get(5)?,
                 block_reason: row.get(6)?,
-                updated_at: row.get(7)?,
+                created_at: row.get(7)?,
+                updated_at: row.get(8)?,
                 depends_on: Vec::new(),
             })
         })
@@ -147,7 +152,8 @@ pub fn work_order_graph(db: &Connection, project_id: &str) -> Result<WorkOrderGr
                 params![id],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
-            .ok();
+            .optional()
+            .map_err(|e| e.to_string())?;
         referenced.push(match found {
             Some((title, status, project)) => Referenced { same_project: project == project_id, project_id: project, title, status, id, exists: true },
             None => Referenced { id, title: String::new(), status: String::new(), project_id: String::new(), same_project: false, exists: false },
