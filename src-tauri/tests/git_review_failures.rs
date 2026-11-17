@@ -242,3 +242,25 @@ fn a_git_that_fails_to_say_whether_the_repository_is_shallow_is_reported_and_is_
     force_remove(&orphan);
     assert_eq!(said(&err), "git failed: injected failure");
 }
+
+#[test]
+fn a_git_that_fails_to_list_the_branches_is_reported_and_is_not_an_empty_list() {
+    let _lock = setup();
+    let repo = Repo::new("branch-list");
+    // the list of branches a base can be chosen from is the one `for-each-ref` that names both refs/heads and refs/remotes
+    fail_when_arguments_contain("refs/heads refs/remotes");
+    let err = worktrees(&repo.dir).expect_err("the branch list fails");
+    working();
+    assert_eq!(said(&err), "git failed: injected failure");
+}
+
+#[test]
+fn a_git_that_fails_to_list_the_worktrees_is_reported_and_is_not_taken_for_an_old_git() {
+    let _lock = setup();
+    let repo = Repo::new("worktree-list");
+    // a failure that does not say it does not know the switch must not be read as an old git and tried again without it
+    fail_when_arguments_contain("worktree list");
+    let err = worktrees(&repo.dir).expect_err("the worktree list fails");
+    working();
+    assert_eq!(said(&err), "git failed: injected failure");
+}
