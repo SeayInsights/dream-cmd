@@ -36,6 +36,10 @@ Studio's profiles, with a state Dream Command derives from them, not a live one.
 exist. Not yet built: agent sessions, threads, approvals, credential handling. They are planned in the ADRs and the
 milestone "Workspace Core".
 
+## Memory
+
+The budget (ADR 0002: under about 600 MB across all processes with a project open) was measured on 2026-10-30; the result and what it does not cover are in [ADR 0002](docs/adr/0002-tauri-rust-shell.md). To measure again on Windows: `npx tauri build --no-bundle`, then `node scripts/measure-workspace-memory.mjs --project <folder> --out <directory>`. `node scripts/measure-memory.mjs --pid <pid>` measures any running process tree on its own.
+
 ## Decisions
 
 Architecture decisions and the reasons for them are in [docs/adr](docs/adr/README.md).
