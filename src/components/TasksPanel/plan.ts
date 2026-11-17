@@ -6,7 +6,8 @@ import type { GraphWorkOrder, StatusCount, WorkOrderGraph } from "./workOrderGra
 // The order is Dream Studio's own queue order where it has one (core/projects/queries.py, the next-work-order query):
 // milestone order, then sequence, then when the work order was created, with the id last so it is the same every time.
 // That is Dream Studio's order up to ties: its query has no key after created_at, so work orders identical in all three come
-// back there in storage order, which cannot be read here; the id is this list's stand-in, and nothing claims more.
+// back there in storage order. That order could be read (rowid) but Dream Studio does not state it as a key, so this read does
+// not take it; the id is this list's stand-in, and nothing claims more.
 
 export type WaitKind = "open" | "closed" | "cancelled" | "deleted" | "other-project" | "missing" | "self" | "other";
 
