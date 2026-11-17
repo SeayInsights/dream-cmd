@@ -31,6 +31,8 @@ import { latestOpenWork } from "./api/nextAction";
 import { roomQueue } from "./api/roomQueue";
 import { AdapterList } from "./components/AdapterList";
 import { ConnectorsPanel } from "./components/ConnectorsPanel";
+import { TasksPanel } from "./components/TasksPanel";
+import type { WorkOrderGraphClient } from "./components/TasksPanel/workOrderGraph";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar, type PanelId } from "./components/TopBar";
 import { WorkspacePanel, type WorkspacePanelProps } from "./components/WorkspacePanel";
@@ -368,9 +370,11 @@ function writeRoot(root: string): void {
 export interface AppProps {
   /** Where the workspace's files, git and shell come from. Each defaults to the Rust commands; tests pass stand-ins. */
   workspace?: Pick<WorkspacePanelProps, "fs" | "git" | "pty">;
+  /** Where the task list's work orders come from. Defaults to the Rust command; tests pass a stand-in. */
+  tasks?: WorkOrderGraphClient;
 }
 
-export function App({ workspace }: AppProps = {}) {
+export function App({ workspace, tasks }: AppProps = {}) {
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -421,6 +425,8 @@ export function App({ workspace }: AppProps = {}) {
     setPanel((current) => (current === next ? null : next));
   };
   const adaptersError = data.errors.find((routeError) => routeError.route === "adapters")?.message ?? null;
+  // the project the screen is showing, as AppView picks it: the selected one, else the first
+  const shownProject = data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
 
   return (
     <AppView
@@ -429,11 +435,12 @@ export function App({ workspace }: AppProps = {}) {
       onSelect={setSelectedId}
       topBar={<TopBar panel={panel} onToggle={toggle} />}
       panel={
-        workspaceBuilt || panel === "connectors" ? (
+        workspaceBuilt || panel === "connectors" || panel === "tasks" ? (
           <>
             <div className="workspace-slot" hidden={panel !== "files"}>
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files"} onRootChange={writeRoot} /> : null}
             </div>
+            {panel === "tasks" ? <TasksPanel projectId={shownProject?.id ?? null} projectName={shownProject?.name} client={tasks} /> : null}
             {panel === "connectors" ? <ConnectorsPanel adapters={data.adapters} error={adaptersError} /> : null}
           </>
         ) : undefined

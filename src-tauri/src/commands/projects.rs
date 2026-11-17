@@ -57,7 +57,7 @@ pub struct ApprovalsResponse {
 
 // Dream Studio statuses that count as open work. Terminal states (closed, cancelled,
 // deleted) are not open; cancelled and deleted records are also hidden from listings.
-const OPEN_STATUSES: &str = "'created','in_progress','blocked','in_review','pushed','ci_issues'";
+pub const OPEN_STATUSES: &str = "'created','in_progress','blocked','in_review','pushed','ci_issues'";
 
 #[tauri::command]
 pub fn get_projects() -> Result<ProjectsResponse, String> {

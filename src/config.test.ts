@@ -11,6 +11,8 @@ import tauriFsRaw from "./fs/tauriFs.ts?raw";
 import gitRaw from "../src-tauri/src/commands/git.rs?raw";
 import gitWatchRaw from "../src-tauri/src/commands/git_watch.rs?raw";
 import tauriGitRaw from "./components/GitPanel/tauriGit.ts?raw";
+import workOrdersRaw from "../src-tauri/src/commands/work_orders.rs?raw";
+import tauriWorkOrdersRaw from "./components/TasksPanel/tauriWorkOrders.ts?raw";
 import tauriConfRaw from "../src-tauri/tauri.conf.json?raw";
 import viteConfigRaw from "../vite.config.ts?raw";
 
@@ -42,7 +44,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(git(_watch)?|fs)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(git(_watch)?|fs|work_orders)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -174,6 +176,7 @@ describe("Tauri hardening", () => {
     const terminal = names(ptyCommandsRaw);
     const git = [...names(gitRaw), ...names(gitWatchRaw)].sort();
     const files = names(fsRaw);
+    const workOrders = names(workOrdersRaw);
     const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
       .map((m) => m[1].split("::").pop() as string)
       .sort();
@@ -181,15 +184,37 @@ describe("Tauri hardening", () => {
     const calledTerminal = [...tauriPtyRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledGit = [...tauriGitRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledFiles = [...tauriFsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    const calledWorkOrders = [...tauriWorkOrdersRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect(dashboard.length).toBe(9);
     expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
     expect(git).toEqual(["git_diff", "git_status", "git_unwatch", "git_watch"]);
     expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);
-    expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files].sort());
+    expect(workOrders).toEqual(["get_work_order_graph"]);
+    expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files, ...workOrders].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
     expect([...new Set(calledGit)].sort()).toEqual(git);
     expect([...new Set(calledFiles)].sort()).toEqual(files);
+    expect([...new Set(calledWorkOrders)].sort()).toEqual(workOrders);
+  });
+
+  it("keeps the work-order graph command to reading Dream Studio through the read-only bridge, with one argument", () => {
+    // It only reads: no statement that writes or changes the database, the database is opened only through the
+    // read-only bridge, it starts no program, and the webview sends it nothing but a project id.
+    // the SQL it sends is in its string literals; a write keyword there, in any case, is a write (a Rust call such as
+    // `set.insert(..)` is not SQL and is not looked at here)
+    const literals = [...workOrdersRaw.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
+    expect(literals.length, "the scan found the command's SQL").toBeGreaterThan(5);
+    expect(literals.join("\n")).not.toMatch(/\b(?:insert|update|delete|drop|alter|create|replace|pragma|attach|vacuum)\b/i);
+    expect(workOrdersRaw).toContain("open_db()?");
+    expect(workOrdersRaw).not.toMatch(/Connection::open|open_db_at|OpenFlags|execute\(|execute_batch\(/);
+    expect(otherProgramsOrFiles(workOrdersRaw)).toEqual([]);
+    const signatures = [...workOrdersRaw.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)\(([^)]*)\)/g)];
+    const namesOf = (params: string) => [...params.matchAll(/\b([a-z_]+)\s*:(?!:)/g)].map((m) => m[1]);
+    expect(Object.fromEntries(signatures.map(([, name, list]) => [name, namesOf(list)]))).toEqual({ get_work_order_graph: ["project_id"] });
+    // and the frontend client sends only that
+    expect(tauriWorkOrdersRaw).toMatch(/invoke\("get_work_order_graph", \{ projectId \}\)/);
+    expect(tauriWorkOrdersRaw).not.toMatch(/@tauri-apps\/api\/event/);
   });
 
   it("keeps the file commands to reading and writing files, on the folder's terms", () => {

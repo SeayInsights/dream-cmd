@@ -1,0 +1,154 @@
+/* Tokens from the approved workspace UI spec (docstore specs/workspace-ui/spec.md, section 10). */
+.tasks-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  background: #141618;
+  color: #eef3ee;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 13px;
+  scrollbar-color: #2b3034 transparent;
+  scrollbar-width: thin;
+}
+
+.tp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.tp-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #a8b4ad;
+  overflow-wrap: anywhere;
+}
+
+.tp-head button {
+  flex: none;
+  padding: 4px 12px;
+  background: #101113;
+  color: #eef3ee;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tp-head button:disabled {
+  color: #8d9a93;
+  cursor: default;
+}
+
+.tp-head button:focus-visible {
+  outline: 2px solid #95f5d0;
+  outline-offset: 1px;
+}
+
+.tp-quiet {
+  margin: 0 0 10px;
+  color: #a8b4ad;
+}
+
+.tp-summary {
+  margin: 0 0 10px;
+  color: #a8b4ad;
+}
+
+.tp-error {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  background: #612d35;
+  color: #ffc0ca;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+
+.tp-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tp-row {
+  padding: 10px 0;
+  border-top: 1px solid #191c1e;
+}
+
+.tp-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tp-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tp-status {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid #2b3034;
+  border-radius: 10px;
+  font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  color: #a8b4ad;
+}
+
+.tp-status-in_progress,
+.tp-status-in_review,
+.tp-status-pushed {
+  background: #1f5f49;
+  border-color: #1f5f49;
+  color: #bfffe7;
+}
+
+.tp-status-blocked,
+.tp-status-ci_issues {
+  background: #612d35;
+  border-color: #612d35;
+  color: #ffc0ca;
+}
+
+.tp-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 2px;
+  color: #8d9a93;
+  font-size: 12px;
+}
+
+.tp-wait {
+  margin-top: 4px;
+  color: #a8b4ad;
+  overflow-wrap: anywhere;
+}
+
+/* the usual state is quiet; the rows that wait are the ones in a colour */
+.tp-ready {
+  color: #8d9a93;
+}
+
+.tp-wait:not(.tp-ready) {
+  color: #ffe2a2;
+}
+
+.tp-flag {
+  margin-top: 4px;
+  color: #ffe2a2;
+}
+
+.tp-reason {
+  margin-top: 4px;
+  color: #ffc0ca;
+  overflow-wrap: anywhere;
+}

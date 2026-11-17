@@ -13,17 +13,22 @@ describe("TopBar", () => {
     expect(crumb.querySelector("[aria-current='page']")?.textContent).toBe("Main");
   });
 
-  it("has a Files and a Connectors button, each pressed only while its panel is open", () => {
+  it("has a Files, a Tasks and a Connectors button, each pressed only while its panel is open", () => {
     const { rerender } = render(<TopBar panel={null} onToggle={() => {}} />);
     const pressed = (name: RegExp) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
-    expect(pressed(/^files$/i)).toBe("false");
-    expect(pressed(/^connectors$/i)).toBe("false");
+    const all = () => [pressed(/^files$/i), pressed(/^tasks$/i), pressed(/^connectors$/i)];
+    expect(all()).toEqual(["false", "false", "false"]);
     rerender(<TopBar panel="files" onToggle={() => {}} />);
-    expect(pressed(/^files$/i)).toBe("true");
-    expect(pressed(/^connectors$/i)).toBe("false");
+    expect(all()).toEqual(["true", "false", "false"]);
+    rerender(<TopBar panel="tasks" onToggle={() => {}} />);
+    expect(all()).toEqual(["false", "true", "false"]);
     rerender(<TopBar panel="connectors" onToggle={() => {}} />);
-    expect(pressed(/^files$/i)).toBe("false");
-    expect(pressed(/^connectors$/i)).toBe("true");
+    expect(all()).toEqual(["false", "false", "true"]);
+  });
+
+  it("lists its buttons in the order Files, Tasks, Connectors", () => {
+    render(<TopBar panel={null} onToggle={() => {}} />);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Files", "Tasks", "Connectors"]);
   });
 
   it("asks for the panel whose button was pressed, whether or not it is already open", () => {
@@ -31,6 +36,7 @@ describe("TopBar", () => {
     render(<TopBar panel="files" onToggle={onToggle} />);
     fireEvent.click(screen.getByRole("button", { name: /^files$/i }));
     fireEvent.click(screen.getByRole("button", { name: /^connectors$/i }));
-    expect(onToggle.mock.calls).toEqual([["files"], ["connectors"]]);
+    fireEvent.click(screen.getByRole("button", { name: /^tasks$/i }));
+    expect(onToggle.mock.calls).toEqual([["files"], ["connectors"], ["tasks"]]);
   });
 });
