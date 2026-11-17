@@ -345,6 +345,19 @@ describe("ReviewPanel: names that are not text, and counts git did not give", ()
     expect(summaryText()).toContain("1 of 1 reviewed");
   });
 
+  it("keeps a mark with its own row: a real file named with the replacement character is not the row of the same approximate name that is not text", async () => {
+    const same = "caf�.txt";
+    const client = fake({
+      changes: { [`${AGENT}|main`]: changes({ files: [file(same), file(same, { added: null, removed: null, textName: false })], total: 2 }) },
+      diffs: { [dkey(AGENT, same)]: DIFF_A }
+    });
+    await shown(client);
+    fireEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
+    const rows = within(screen.getByRole("list", { name: "Changed files" })).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent?.includes("reviewed"))).toEqual([true, false]);
+    expect(summaryText()).toContain("1 of 1 reviewed");
+  });
+
   it("says nothing about how many are reviewed when no file in the list can be read", async () => {
     const onlyBad = fake({ changes: { [`${AGENT}|main`]: changes({ files: [file(BAD, { added: null, removed: null, textName: false })], total: 1 }) } });
     await shown(onlyBad);
