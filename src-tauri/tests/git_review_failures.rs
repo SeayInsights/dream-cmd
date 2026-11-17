@@ -275,6 +275,21 @@ fn a_git_that_fails_to_ask_about_the_branch_an_unborn_head_names_is_reported_and
 }
 
 #[test]
+fn only_a_plain_ref_name_from_a_head_file_is_ever_passed_to_git_as_an_argument() {
+    let _lock = setup();
+    for (tag, named) in [("glob", "refs/heads/*"), ("space", "refs/heads/a b"), ("range", "refs/heads/a..b")] {
+        let repo = Repo::new(&format!("odd-head-arg-{tag}"));
+        std::fs::write(repo.dir.join(".git").join("HEAD"), format!("ref: {named}\n")).unwrap();
+        // git is made to fail if it is asked about that name: it must not be asked
+        fail_when_arguments_contain(&format!("for-each-ref --format=%(refname) {named}"));
+        let err = review_changes(&repo.dir, "main").expect_err("HEAD names something that is not a branch");
+        working();
+        assert!(err.to_string().contains("not a branch"), "{named:?}: {err}");
+        assert!(!err.to_string().contains("injected failure"), "{named:?}: git was asked about the name: {err}");
+    }
+}
+
+#[test]
 fn a_git_that_fails_to_list_the_branches_is_reported_and_is_not_an_empty_list() {
     let _lock = setup();
     let repo = Repo::new("branch-list");
@@ -293,5 +308,21 @@ fn a_git_that_fails_to_list_the_worktrees_is_reported_and_is_not_taken_for_an_ol
     fail_when_arguments_contain("worktree list");
     let err = worktrees(&repo.dir).expect_err("the worktree list fails");
     working();
+    assert_eq!(said(&err), "git failed: injected failure");
+}
+
+#[test]
+fn a_git_that_fails_to_say_where_a_ref_is_kept_is_reported_and_is_not_no_commit_yet() {
+    let _lock = setup();
+    let repo = Repo::new("git-path");
+    let orphan = std::env::temp_dir().join(format!("git-review-fail-{}-git-path-wt", std::process::id()));
+    force_remove(&orphan);
+    repo.git(&["worktree", "add", "-q", "--detach", &orphan.to_string_lossy()]);
+    git_in(&orphan, &["checkout", "-q", "--orphan", "unborn"]);
+    git_in(&orphan, &["rm", "-rf", "-q", "."]);
+    fail_when_arguments_contain("--git-path");
+    let err = review_changes(&orphan, "main").expect_err("the question about where the ref is kept fails");
+    working();
+    force_remove(&orphan);
     assert_eq!(said(&err), "git failed: injected failure");
 }

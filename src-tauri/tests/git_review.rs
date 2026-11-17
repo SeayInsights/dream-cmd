@@ -798,29 +798,31 @@ fn a_git_that_does_not_know_the_nul_switch_is_asked_again_without_it_and_the_res
 fn a_branch_with_no_commit_is_told_apart_from_a_broken_ref_and_from_a_ref_that_leads_nowhere() {
     let said = "this worktree has no commit yet, so there is nothing to compare";
     // nothing listed and nothing complained of: the branch is unborn
-    assert_eq!(why_no_head(Some("refs/heads/main"), "", "").to_string(), said);
-    assert!(matches!(why_no_head(Some("refs/heads/main"), "", ""), GitError::Said(_)));
+    assert_eq!(why_no_head(Some("refs/heads/main"), "", "", false).to_string(), said);
+    assert!(matches!(why_no_head(Some("refs/heads/main"), "", "", false), GitError::Said(_)));
+    // a ref file that is there but that git does not list and does not complain of (a symbolic ref to a broken one)
+    assert_eq!(why_no_head(Some("refs/heads/main"), "", "", true).to_string(), "git failed: refs/heads/main exists but git cannot use it");
     // git calls the ref broken
-    let broken = why_no_head(Some("refs/heads/main"), "", "warning: ignoring broken ref refs/heads/main\n");
+    let broken = why_no_head(Some("refs/heads/main"), "", "warning: ignoring broken ref refs/heads/main\n", false);
     assert_eq!(broken.to_string(), "git failed: ignoring broken ref refs/heads/main");
     // the ref is listed but does not lead to a commit
-    let leads_nowhere = why_no_head(Some("refs/heads/main"), "refs/heads/main\n", "");
+    let leads_nowhere = why_no_head(Some("refs/heads/main"), "refs/heads/main\n", "", false);
     assert_eq!(leads_nowhere.to_string(), "git failed: refs/heads/main does not lead to a commit that git can read");
     // another branch listed is not this one
-    assert_eq!(why_no_head(Some("refs/heads/main"), "refs/heads/other\n", "").to_string(), said);
+    assert_eq!(why_no_head(Some("refs/heads/main"), "refs/heads/other\n", "", false).to_string(), said);
     // a complaint of any kind is a failure, not "no commit yet"
-    assert_eq!(why_no_head(Some("refs/heads/main"), "", "error: unable to read the ref store\n").to_string(), "git failed: error: unable to read the ref store");
-    assert_eq!(why_no_head(Some("refs/heads/main"), "", "\n  \nwarning: something else\n").to_string(), "git failed: something else");
+    assert_eq!(why_no_head(Some("refs/heads/main"), "", "error: unable to read the ref store\n", false).to_string(), "git failed: error: unable to read the ref store");
+    assert_eq!(why_no_head(Some("refs/heads/main"), "", "\n  \nwarning: something else\n", false).to_string(), "git failed: something else");
     // a name that is not a plain ref is not a branch, however empty the listing is
     for odd in ["refs/heads/*", "refs/heads/a b", "refs/heads/", "refs/", "heads/main", "-p", "refs/heads/a^b", "refs/heads/a~1", "refs/heads/a:b", "refs/heads/a?b", "refs/heads/[x]", "refs/heads//x", "refs/heads/a..b", "refs/heads/x@{1}"] {
-        let err = why_no_head(Some(odd), "", "");
+        let err = why_no_head(Some(odd), "", "", false);
         assert!(matches!(err, GitError::Failed(_)), "{odd:?}: {err:?}");
         assert!(err.to_string().contains("not a branch"), "{odd:?}: {err}");
     }
     assert!(is_plain_ref("refs/heads/main") && is_plain_ref("refs/heads/feature/x-1") && is_plain_ref("refs/remotes/origin/main"));
     assert!(!is_plain_ref("refs/heads/a\nb"));
     // a detached HEAD that cannot be read is not "no commit yet" either
-    assert!(matches!(why_no_head(None, "", ""), GitError::Failed(_)));
+    assert!(matches!(why_no_head(None, "", "", false), GitError::Failed(_)));
 }
 
 #[test]
@@ -862,8 +864,37 @@ fn a_broken_branch_ref_is_left_out_of_the_base_list_and_the_list_says_so() {
     std::fs::write(repo.dir.join(".git").join("refs").join("heads").join("bad"), "garbage\n").unwrap();
     let listed = worktrees(&repo.dir).expect("the list is still made");
     assert!(listed.branches.contains(&"good".to_string()) && !listed.branches.contains(&"bad".to_string()), "{:?}", listed.branches);
-    assert!(listed.notices.iter().any(|n| n == "Git left a broken ref out of this list: refs/heads/bad"), "{:?}", listed.notices);
+    assert!(
+        listed.notices.iter().any(|n| n == "Git reported a problem while listing the branches: ignoring broken ref refs/heads/bad"),
+        "{:?}",
+        listed.notices
+    );
     // a list with nothing broken says nothing
     let clean = Repo::new("broken-listed-clean");
     assert!(worktrees(&clean.dir).unwrap().notices.is_empty());
+}
+
+// ---- what the fifth round found wrong -----------------------------------------------------------------------
+
+#[test]
+fn a_head_that_leads_through_a_symbolic_ref_to_a_broken_one_is_not_a_branch_with_no_commit_yet() {
+    let repo = Repo::new("symbolic-chain");
+    // HEAD -> alias -> other, and `other` holds garbage: git lists nothing for `alias` and says nothing, yet it is there
+    repo.git(&["symbolic-ref", "refs/heads/alias", "refs/heads/other"]);
+    std::fs::write(repo.dir.join(".git").join("refs").join("heads").join("other"), "garbage\n").unwrap();
+    repo.git(&["symbolic-ref", "HEAD", "refs/heads/alias"]);
+    let err = review_changes(&repo.dir, "main").expect_err("HEAD leads to a broken ref");
+    assert!(!err.to_string().contains("no commit yet"), "{err}");
+    assert!(err.to_string().contains("exists but git cannot use it") || err.to_string().contains("git failed"), "{err}");
+}
+
+#[test]
+fn a_ref_with_a_broken_name_is_left_out_of_the_base_list_and_the_list_says_so() {
+    let repo = Repo::new("broken-name");
+    let head = repo.git(&["rev-parse", "HEAD"]);
+    // a ref file whose name git will not accept ("a b" has a space): git warns "ignoring ref with broken name"
+    std::fs::write(repo.dir.join(".git").join("refs").join("heads").join("a b"), head.trim().to_string() + "\n").unwrap();
+    let listed = worktrees(&repo.dir).expect("the list is still made");
+    assert!(!listed.branches.iter().any(|b| b.contains("a b")), "{:?}", listed.branches);
+    assert!(listed.notices.iter().any(|n| n.starts_with("Git reported a problem while listing the branches:") && n.contains("a b")), "{:?}", listed.notices);
 }

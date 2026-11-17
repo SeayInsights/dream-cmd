@@ -178,8 +178,8 @@ pub fn parse_worktrees(raw: &[u8], separator: u8) -> Vec<GitWorktree> {
 /// The branches a base can be chosen from: every local branch, then every remote-tracking branch that is not a
 /// remote's `HEAD` pointer and that no local branch shares a name with (a local branch named `origin/main` wins, as
 /// it does when it is used as a base, so the name is listed once). The second value is true when the list was cut, and
-/// the third is a notice for each ref git called broken and left out, because a base that is missing from the list
-/// for that reason should be said to be.
+/// the third is a notice for each problem git reported while listing (a ref it called broken, a ref with a broken name),
+/// whatever its wording, because a base that is missing from the list for that reason should be said to be.
 fn branch_names(root: &Path, repo: &Path, max: usize) -> Result<(Vec<String>, bool, Vec<String>), GitError> {
     let out = run(root, &["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"], 8 * 1024 * 1024)?;
     if out.code != Some(0) {
@@ -191,7 +191,9 @@ fn branch_names(root: &Path, repo: &Path, max: usize) -> Result<(Vec<String>, bo
     let left_out: Vec<String> = out
         .stderr
         .lines()
-        .filter_map(|line| line.split_once("broken ref ").map(|(_, name)| format!("Git left a broken ref out of this list: {}", name.trim())))
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| format!("Git reported a problem while listing the branches: {}", line.trim_start_matches("warning: ")))
         .collect();
     let mut local = Vec::new();
     let mut remote = Vec::new();
@@ -350,10 +352,12 @@ pub fn is_plain_ref(name: &str) -> bool {
 
 /// Why `HEAD^{commit}` could not be read, given what git said about the branch HEAD names: `branch_ref` is that branch
 /// (none when HEAD is detached), `listed` is what `for-each-ref` printed for it, and `stderr` is what it complained of.
-/// "No commit yet" is said only for a plain ref name that lists nothing and that git did not complain of at all. A
-/// complaint of any kind (a ref git calls broken, say), a name that is not a plain ref, or a ref that lists but does not
-/// lead to a commit is something wrong with the repository and is said to be.
-pub fn why_no_head(branch_ref: Option<&str>, listed: &str, stderr: &str) -> GitError {
+/// `on_disk` is whether a ref file for that branch exists, which git does not list when it cannot use it (a symbolic
+/// ref that leads to a broken one, say). "No commit yet" is said only for a plain ref name that lists nothing, that git
+/// did not complain of at all, and that has no ref file. A complaint of any kind (a ref git calls broken, say), a name
+/// that is not a plain ref, a ref that lists but does not lead to a commit, or a ref file git cannot use is something
+/// wrong with the repository and is said to be.
+pub fn why_no_head(branch_ref: Option<&str>, listed: &str, stderr: &str, on_disk: bool) -> GitError {
     if let Some(complaint) = stderr.lines().map(str::trim).find(|l| !l.is_empty()) {
         return GitError::Failed(complaint.trim_start_matches("warning: ").to_string());
     }
@@ -361,6 +365,7 @@ pub fn why_no_head(branch_ref: Option<&str>, listed: &str, stderr: &str) -> GitE
         None => GitError::Failed("this worktree's HEAD names a commit that git cannot read".into()),
         Some(name) if !is_plain_ref(name) => GitError::Failed(format!("this worktree's HEAD names {name:?}, which is not a branch")),
         Some(name) if listed.lines().any(|l| l.trim() == name) => GitError::Failed(format!("{name} does not lead to a commit that git can read")),
+        Some(name) if on_disk => GitError::Failed(format!("{name} exists but git cannot use it")),
         Some(_) => GitError::Said("this worktree has no commit yet, so there is nothing to compare".into()),
     }
 }
@@ -380,17 +385,25 @@ fn head_of(root: &Path) -> Result<String, GitError> {
     let head_file = std::fs::read_to_string(dirs.git_dir.join("HEAD")).unwrap_or_default();
     let branch_ref = head_file.trim().strip_prefix("ref:").map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
     // only a plain ref name is passed on: what a HEAD file says is not trusted to be a ref, or even an argument
-    let (listed, complaint) = match branch_ref.as_deref().filter(|name| is_plain_ref(name)) {
+    let (listed, complaint, on_disk) = match branch_ref.as_deref().filter(|name| is_plain_ref(name)) {
         Some(name) => {
             let out = run(root, &["for-each-ref", "--format=%(refname)", name], 64 * 1024)?;
             if out.code != Some(0) {
                 return Err(failure(&out, root));
             }
-            (String::from_utf8_lossy(&out.stdout).into_owned(), out.stderr)
+            // git lists nothing for a ref it cannot use, so whether a ref file is there is asked of the disk: where git
+            // keeps it is asked of git
+            let placed = run(root, &["rev-parse", "--git-path", name], 4 * 1024)?;
+            if placed.code != Some(0) {
+                return Err(failure(&placed, root));
+            }
+            let path = std::path::PathBuf::from(text_of(&placed.stdout));
+            let path = if path.is_absolute() { path } else { root.join(path) };
+            (String::from_utf8_lossy(&out.stdout).into_owned(), out.stderr, std::fs::symlink_metadata(path).is_ok())
         }
-        None => (String::new(), String::new()),
+        None => (String::new(), String::new(), false),
     };
-    Err(why_no_head(branch_ref.as_deref(), &listed, &complaint))
+    Err(why_no_head(branch_ref.as_deref(), &listed, &complaint, on_disk))
 }
 
 /// A commit id as git prints it: 40 hex digits, or 64 for a repository using SHA-256.
