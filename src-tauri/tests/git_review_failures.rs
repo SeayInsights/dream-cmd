@@ -244,6 +244,37 @@ fn a_git_that_fails_to_say_whether_the_repository_is_shallow_is_reported_and_is_
 }
 
 #[test]
+fn a_git_that_fails_to_read_the_head_commit_is_reported_and_is_not_no_commit_yet() {
+    let _lock = setup();
+    let mut repo = Repo::new("head-read");
+    let agent = repo.worktree("head-read-a", "wo-3131");
+    // exit 2 is neither "found" (0) nor "no such revision" (1)
+    fail_when_arguments_contain("HEAD^{commit}");
+    let err = review_changes(&agent, "main").expect_err("the read of HEAD fails");
+    working();
+    assert_eq!(said(&err), "git failed: injected failure");
+}
+
+#[test]
+fn a_git_that_fails_to_ask_about_the_branch_an_unborn_head_names_is_reported_and_is_not_no_commit_yet() {
+    let _lock = setup();
+    let repo = Repo::new("unborn-listing");
+    let orphan = std::env::temp_dir().join(format!("git-review-fail-{}-unborn-listing-wt", std::process::id()));
+    force_remove(&orphan);
+    repo.git(&["worktree", "add", "-q", "--detach", &orphan.to_string_lossy()]);
+    git_in(&orphan, &["checkout", "-q", "--orphan", "unborn"]);
+    git_in(&orphan, &["rm", "-rf", "-q", "."]);
+    // control: with git answering, the branch is unborn
+    let plain = review_changes(&orphan, "main").expect_err("no commit yet");
+    assert_eq!(said(&plain), "this worktree has no commit yet, so there is nothing to compare");
+    fail_when_arguments_contain("for-each-ref --format=%(refname) refs/heads/unborn");
+    let err = review_changes(&orphan, "main").expect_err("the question about the branch fails");
+    working();
+    force_remove(&orphan);
+    assert_eq!(said(&err), "git failed: injected failure");
+}
+
+#[test]
 fn a_git_that_fails_to_list_the_branches_is_reported_and_is_not_an_empty_list() {
     let _lock = setup();
     let repo = Repo::new("branch-list");

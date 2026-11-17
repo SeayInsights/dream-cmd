@@ -177,12 +177,25 @@ pub fn parse_worktrees(raw: &[u8], separator: u8) -> Vec<GitWorktree> {
 
 /// The branches a base can be chosen from: every local branch, then every remote-tracking branch that is not a
 /// remote's `HEAD` pointer and that no local branch shares a name with (a local branch named `origin/main` wins, as
-/// it does when it is used as a base, so the name is listed once). The second value is true when the list was cut.
-fn branch_names(root: &Path, repo: &Path, max: usize) -> Result<(Vec<String>, bool), GitError> {
-    let raw = git_ok(root, &["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"], 8 * 1024 * 1024, repo)?;
+/// it does when it is used as a base, so the name is listed once). The second value is true when the list was cut, and
+/// the third is a notice for each ref git called broken and left out, because a base that is missing from the list
+/// for that reason should be said to be.
+fn branch_names(root: &Path, repo: &Path, max: usize) -> Result<(Vec<String>, bool, Vec<String>), GitError> {
+    let out = run(root, &["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"], 8 * 1024 * 1024)?;
+    if out.code != Some(0) {
+        return Err(failure(&out, repo));
+    }
+    if out.capped {
+        return Err(GitError::TooLarge);
+    }
+    let left_out: Vec<String> = out
+        .stderr
+        .lines()
+        .filter_map(|line| line.split_once("broken ref ").map(|(_, name)| format!("Git left a broken ref out of this list: {}", name.trim())))
+        .collect();
     let mut local = Vec::new();
     let mut remote = Vec::new();
-    for line in String::from_utf8_lossy(&raw).lines() {
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
         if let Some(name) = line.strip_prefix("refs/heads/") {
             local.push(name.to_string());
         } else if let Some(name) = line.strip_prefix("refs/remotes/") {
@@ -198,7 +211,7 @@ fn branch_names(root: &Path, repo: &Path, max: usize) -> Result<(Vec<String>, bo
     all.extend(remote);
     let truncated = all.len() > max;
     all.truncate(max);
-    Ok((all, truncated))
+    Ok((all, truncated, left_out))
 }
 
 /// What `git show-ref --verify --quiet <ref>` meant: exit 0 the ref exists, exit 1 it does not (a name that is not a
@@ -300,8 +313,9 @@ pub fn worktrees_limited(repo: &Path, nul_switch: Option<&str>, max_worktrees: u
     let mut list = parse_worktrees(&out.stdout, separator);
     let mut truncated = list.len() > max_worktrees;
     list.truncate(max_worktrees);
-    let (branches, cut) = branch_names(&root, repo, max_branches)?;
+    let (branches, cut, left_out) = branch_names(&root, repo, max_branches)?;
     truncated |= cut;
+    notices.extend(left_out);
     let default_base = default_base(&root)?;
     Ok(GitWorktrees { worktrees: list, branches, truncated, default_base, notices })
 }
@@ -323,16 +337,29 @@ fn resolve_base(root: &Path, base: &str) -> Result<String, GitError> {
     Err(GitError::Said(format!("{base} is not a branch of this repository")))
 }
 
+/// Whether a name read from a HEAD file is a plain ref name that can be asked about: `refs/...` with nothing in it that
+/// git would read as a pattern or a revision expression.
+pub fn is_plain_ref(name: &str) -> bool {
+    name.starts_with("refs/")
+        && !name.ends_with('/')
+        && !name.contains("//")
+        && !name.contains("..")
+        && !name.contains("@{")
+        && !name.chars().any(|c| c.is_control() || " *?[\\^~:".contains(c))
+}
+
 /// Why `HEAD^{commit}` could not be read, given what git said about the branch HEAD names: `branch_ref` is that branch
 /// (none when HEAD is detached), `listed` is what `for-each-ref` printed for it, and `stderr` is what it complained of.
-/// A branch with no commit yet lists nothing and complains of nothing; a ref git calls broken, or one that lists but
-/// does not lead to a commit, is something wrong with the repository and is said to be, never "no commit yet".
+/// "No commit yet" is said only for a plain ref name that lists nothing and that git did not complain of at all. A
+/// complaint of any kind (a ref git calls broken, say), a name that is not a plain ref, or a ref that lists but does not
+/// lead to a commit is something wrong with the repository and is said to be.
 pub fn why_no_head(branch_ref: Option<&str>, listed: &str, stderr: &str) -> GitError {
-    if let Some(broken) = stderr.lines().find(|l| l.contains("broken ref")) {
-        return GitError::Failed(broken.trim().trim_start_matches("warning: ").to_string());
+    if let Some(complaint) = stderr.lines().map(str::trim).find(|l| !l.is_empty()) {
+        return GitError::Failed(complaint.trim_start_matches("warning: ").to_string());
     }
     match branch_ref {
         None => GitError::Failed("this worktree's HEAD names a commit that git cannot read".into()),
+        Some(name) if !is_plain_ref(name) => GitError::Failed(format!("this worktree's HEAD names {name:?}, which is not a branch")),
         Some(name) if listed.lines().any(|l| l.trim() == name) => GitError::Failed(format!("{name} does not lead to a commit that git can read")),
         Some(_) => GitError::Said("this worktree has no commit yet, so there is nothing to compare".into()),
     }
@@ -352,9 +379,13 @@ fn head_of(root: &Path) -> Result<String, GitError> {
     let dirs = git_dirs(root)?;
     let head_file = std::fs::read_to_string(dirs.git_dir.join("HEAD")).unwrap_or_default();
     let branch_ref = head_file.trim().strip_prefix("ref:").map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
-    let (listed, complaint) = match &branch_ref {
+    // only a plain ref name is passed on: what a HEAD file says is not trusted to be a ref, or even an argument
+    let (listed, complaint) = match branch_ref.as_deref().filter(|name| is_plain_ref(name)) {
         Some(name) => {
             let out = run(root, &["for-each-ref", "--format=%(refname)", name], 64 * 1024)?;
+            if out.code != Some(0) {
+                return Err(failure(&out, root));
+            }
             (String::from_utf8_lossy(&out.stdout).into_owned(), out.stderr)
         }
         None => (String::new(), String::new()),

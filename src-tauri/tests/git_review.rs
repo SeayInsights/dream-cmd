@@ -6,7 +6,7 @@ use std::process::Command;
 
 use dream_command_lib::commands::git::{
     assemble_files, classify_shallow, classify_show_ref, is_unknown_switch, parse_counts, parse_name_status, parse_numstat, parse_worktrees,
-    review_changes, review_changes_at, review_diff, why_no_head, worktrees, worktrees_limited, GitError, MAX_BRANCHES, MAX_DIFF_BYTES, MAX_FILES,
+    is_plain_ref, review_changes, review_changes_at, review_diff, why_no_head, worktrees, worktrees_limited, GitError, MAX_BRANCHES, MAX_DIFF_BYTES, MAX_FILES,
     MAX_WORKTREES, NOT_TEXT_NOTICE,
 };
 
@@ -808,6 +808,17 @@ fn a_branch_with_no_commit_is_told_apart_from_a_broken_ref_and_from_a_ref_that_l
     assert_eq!(leads_nowhere.to_string(), "git failed: refs/heads/main does not lead to a commit that git can read");
     // another branch listed is not this one
     assert_eq!(why_no_head(Some("refs/heads/main"), "refs/heads/other\n", "").to_string(), said);
+    // a complaint of any kind is a failure, not "no commit yet"
+    assert_eq!(why_no_head(Some("refs/heads/main"), "", "error: unable to read the ref store\n").to_string(), "git failed: error: unable to read the ref store");
+    assert_eq!(why_no_head(Some("refs/heads/main"), "", "\n  \nwarning: something else\n").to_string(), "git failed: something else");
+    // a name that is not a plain ref is not a branch, however empty the listing is
+    for odd in ["refs/heads/*", "refs/heads/a b", "refs/heads/", "refs/", "heads/main", "-p", "refs/heads/a^b", "refs/heads/a~1", "refs/heads/a:b", "refs/heads/a?b", "refs/heads/[x]", "refs/heads//x", "refs/heads/a..b", "refs/heads/x@{1}"] {
+        let err = why_no_head(Some(odd), "", "");
+        assert!(matches!(err, GitError::Failed(_)), "{odd:?}: {err:?}");
+        assert!(err.to_string().contains("not a branch"), "{odd:?}: {err}");
+    }
+    assert!(is_plain_ref("refs/heads/main") && is_plain_ref("refs/heads/feature/x-1") && is_plain_ref("refs/remotes/origin/main"));
+    assert!(!is_plain_ref("refs/heads/a\nb"));
     // a detached HEAD that cannot be read is not "no commit yet" either
     assert!(matches!(why_no_head(None, "", ""), GitError::Failed(_)));
 }
@@ -827,4 +838,32 @@ fn a_corrupt_branch_ref_is_said_to_be_corrupt_and_not_to_be_no_commit_yet() {
     let err = review_changes(&agent, "main").expect_err("a ref that leads nowhere");
     assert!(err.to_string().contains("does not lead to a commit that git can read"), "{err}");
     assert!(!err.to_string().contains("no commit yet"), "{err}");
+}
+
+// ---- what the fourth round found wrong ----------------------------------------------------------------------
+
+#[test]
+fn a_head_file_that_names_a_pattern_is_not_read_as_a_branch_with_no_commit_yet() {
+    for (tag, named) in [("glob", "refs/heads/*"), ("space", "refs/heads/a b"), ("caret", "refs/heads/a^b")] {
+        let repo = Repo::new(&format!("odd-head-{tag}"));
+        // the repository has a commit; what is wrong is the HEAD file
+        std::fs::write(repo.dir.join(".git").join("HEAD"), format!("ref: {named}\n")).unwrap();
+        let err = review_changes(&repo.dir, "main").expect_err("HEAD names something that is not a branch");
+        assert!(!err.to_string().contains("no commit yet"), "{named:?}: {err}");
+        assert!(err.to_string().contains("not a branch") || err.to_string().contains("git failed"), "{named:?}: {err}");
+    }
+}
+
+#[test]
+fn a_broken_branch_ref_is_left_out_of_the_base_list_and_the_list_says_so() {
+    let repo = Repo::new("broken-listed");
+    repo.git(&["branch", "good"]);
+    repo.git(&["branch", "bad"]);
+    std::fs::write(repo.dir.join(".git").join("refs").join("heads").join("bad"), "garbage\n").unwrap();
+    let listed = worktrees(&repo.dir).expect("the list is still made");
+    assert!(listed.branches.contains(&"good".to_string()) && !listed.branches.contains(&"bad".to_string()), "{:?}", listed.branches);
+    assert!(listed.notices.iter().any(|n| n == "Git left a broken ref out of this list: refs/heads/bad"), "{:?}", listed.notices);
+    // a list with nothing broken says nothing
+    let clean = Repo::new("broken-listed-clean");
+    assert!(worktrees(&clean.dir).unwrap().notices.is_empty());
 }
