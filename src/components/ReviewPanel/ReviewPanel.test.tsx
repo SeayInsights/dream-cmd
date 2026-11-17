@@ -143,6 +143,31 @@ describe("ReviewPanel: choosing what is reviewed", () => {
     expect(screen.getByRole("list", { name: "Changed files" }).textContent).toContain("x.txt");
   });
 
+  it("starts on the base the list names, not on the first branch", async () => {
+    const client = fake({
+      worktrees: worktrees({ branches: ["alpha", "develop", "main"], defaultBase: "develop" }),
+      changes: { [`${AGENT}|develop`]: changes({ base: "develop" }) },
+      diffs: { [dkey(AGENT, "a.txt", "develop")]: DIFF_A }
+    });
+    await shown(client);
+    expect(client.changeCalls).toEqual([{ repo: AGENT, base: "develop" }]);
+    expect((screen.getByRole("combobox", { name: "Compare with" }) as HTMLSelectElement).value).toBe("develop");
+  });
+
+  it("goes back to the first file when another worktree is chosen, even where the same path is listed", async () => {
+    const client = fake({
+      changes: { [`${AGENT}|main`]: changes(), [`${OTHER}|main`]: changes({ branch: "wo-2222" }) },
+      diffs: { [dkey(AGENT, "a.txt")]: DIFF_A, [dkey(AGENT, "b/new.txt")]: diff("+five\n"), [dkey(OTHER, "a.txt")]: DIFF_A, [dkey(OTHER, "b/new.txt")]: diff("+five\n") }
+    });
+    await shown(client);
+    fireEvent.click(screen.getByRole("button", { name: /b\/new\.txt/ }));
+    await settle();
+    expect(screen.getByText("File 2 of 3")).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox", { name: "Worktree" }), { target: { value: OTHER } });
+    await settle();
+    expect(screen.getByText("File 1 of 3")).toBeTruthy();
+  });
+
   it("asks for a base when nothing says which one, and reads nothing until one is chosen", async () => {
     const client = fake({ worktrees: worktrees({ defaultBase: null }) });
     await shown(client);
@@ -364,6 +389,54 @@ describe("ReviewPanel: refreshing and leaving", () => {
     expect(client.worktreeCalls).toHaveLength(2);
     expect(client.changeCalls).toHaveLength(2);
     expect(screen.getByText("File 2 of 3")).toBeTruthy();
+  });
+
+  it("says it is reading again while a Refresh reads, and does not keep showing the old list as if it were current", async () => {
+    const client = fake();
+    await shown(client);
+    expect(screen.getByRole("list", { name: "Changed files" })).toBeTruthy();
+    const releaseChanges = client.holdNext("changes");
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await settle();
+    expect(screen.getByText("Reading the changes…")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Changed files" })).toBeNull();
+    releaseChanges();
+    await settle();
+    expect(screen.getByRole("list", { name: "Changed files" })).toBeTruthy();
+  });
+
+  it("says it is reading, and shows nothing of the old worktree, while the changes of a newly chosen worktree are read", async () => {
+    const client = fake({
+      changes: { [`${AGENT}|main`]: changes(), [`${OTHER}|main`]: changes({ branch: "wo-2222", files: [file("fast.txt")], total: 1 }) },
+      diffs: { [dkey(AGENT, "a.txt")]: DIFF_A, [dkey(OTHER, "fast.txt")]: diff("+f\n") }
+    });
+    await shown(client);
+    const release = client.holdNext("changes");
+    fireEvent.change(screen.getByRole("combobox", { name: "Worktree" }), { target: { value: OTHER } });
+    await settle();
+    expect(screen.getByText("Reading the changes…")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Changed files" })).toBeNull();
+    expect(screen.queryByRole("status", { name: "Summary" })).toBeNull();
+    release();
+    await settle();
+    expect(screen.getByRole("list", { name: "Changed files" }).textContent).toContain("fast.txt");
+  });
+
+  it("drops a failure for a worktree the owner has since left, whenever it arrives", async () => {
+    const client = fake({
+      changes: { [`${AGENT}|main`]: new Error("the old worktree failed late"), [`${OTHER}|main`]: changes({ branch: "wo-2222", files: [file("fast.txt")], total: 1 }) },
+      diffs: { [dkey(OTHER, "fast.txt")]: diff("+f\n") }
+    });
+    const releaseSlow = client.holdNext("changes");
+    render(<ReviewPanel repo={MAIN} client={client} />);
+    await settle();
+    fireEvent.change(screen.getByRole("combobox", { name: "Worktree" }), { target: { value: OTHER } });
+    await settle();
+    expect(screen.getByRole("list", { name: "Changed files" }).textContent).toContain("fast.txt");
+    releaseSlow();
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("list", { name: "Changed files" }).textContent).toContain("fast.txt");
   });
 
   it("disables Refresh while it is reading", async () => {

@@ -433,6 +433,10 @@ fn a_base_or_path_that_looks_like_an_option_changes_nothing() {
     commit_all_in(&agent, "agent work");
     let head = review_changes(&agent, "main").unwrap().head;
     assert!(review_diff(&agent, "--output=owned.txt", &head, "a.txt").is_err());
+    // a revision expression is not a branch either: it would resolve in git, so only the branch list refuses it
+    for expression in ["HEAD", "HEAD~1", "main~0", "main^{commit}", "refs/heads/main"] {
+        assert!(review_diff(&agent, expression, &head, "a.txt").is_err(), "{expression}");
+    }
     let _ = review_diff(&agent, "main", &head, "--output=owned.txt");
     assert!(!agent.join("owned.txt").exists() && !repo.dir.join("owned.txt").exists());
 }
