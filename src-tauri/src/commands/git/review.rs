@@ -221,7 +221,7 @@ fn resolve_base(root: &Path, repo: &Path, base: &str) -> Result<String, GitError
     let (branches, _) = branch_names(root, repo)?;
     // `branch_names` lists local branches first, so a local branch wins over a remote-tracking one of the same name.
     if !branches.iter().any(|b| b == base) {
-        return Err(GitError::Failed(format!("{base} is not a branch of this repository")));
+        return Err(GitError::Said(format!("{base} is not a branch of this repository")));
     }
     let local = format!("refs/heads/{base}");
     let known_local = git_ok(root, &["for-each-ref", "--format=%(refname)", &local], 64 * 1024, repo)?;
@@ -236,7 +236,7 @@ fn resolve_base(root: &Path, repo: &Path, base: &str) -> Result<String, GitError
 fn head_of(root: &Path) -> Result<String, GitError> {
     let out = run(root, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], 4 * 1024)?;
     if out.code != Some(0) {
-        return Err(GitError::Failed("this worktree has no commit yet, so there is nothing to compare".into()));
+        return Err(GitError::Said("this worktree has no commit yet, so there is nothing to compare".into()));
     }
     Ok(text_of(&out.stdout))
 }
@@ -245,7 +245,7 @@ fn merge_base(root: &Path, repo: &Path, base_ref: &str) -> Result<String, GitErr
     let out = run(root, &["merge-base", base_ref, "HEAD"], 4 * 1024)?;
     match out.code {
         Some(0) => Ok(text_of(&out.stdout)),
-        Some(1) => Err(GitError::Failed("this branch and the base share no history, so there is nothing to compare".into())),
+        Some(1) => Err(GitError::Said("this branch and the base share no history, so there is nothing to compare".into())),
         _ => Err(failure(&out, repo)),
     }
 }
@@ -348,7 +348,7 @@ pub fn review_diff(repo: &Path, base: &str, head: &str, path: &str) -> Result<Gi
     let base_ref = resolve_base(&root, repo, base)?;
     let now = head_of(&root)?;
     if now != head {
-        return Err(GitError::Failed("this worktree has moved on since the list was read: refresh to see its changes".into()));
+        return Err(GitError::Said("this worktree has moved on since the list was read: refresh to see its changes".into()));
     }
     let merge_base = merge_base(&root, repo, &base_ref)?;
     let mut args = vec!["diff"];

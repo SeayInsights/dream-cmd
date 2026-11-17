@@ -76,6 +76,9 @@ pub enum GitError {
     TooLarge,
     /// The path is not one this command will pass to git (it leaves the repository or is not a file here).
     PathRefused(String),
+    /// An answer in words that is not a failure of git (a base that is not a branch, a worktree that has moved on):
+    /// it is shown as it is, with no "git failed" in front of it.
+    Said(String),
 }
 
 impl std::fmt::Display for GitError {
@@ -88,6 +91,7 @@ impl std::fmt::Display for GitError {
             GitError::Timeout(secs) => write!(f, "git did not finish within {secs} seconds"),
             GitError::TooLarge => write!(f, "the list of changes is too large to read"),
             GitError::PathRefused(why) => write!(f, "that path is not allowed: {why}"),
+            GitError::Said(words) => write!(f, "{words}"),
         }
     }
 }

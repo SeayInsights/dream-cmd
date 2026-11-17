@@ -311,7 +311,9 @@ fn a_base_that_is_not_a_branch_of_this_repository_is_refused_before_git_sees_it(
     let agent = repo.worktree("bad-base-a", "wo-7777");
     for bad in ["", "--output=owned.txt", "-p", "HEAD~1", "main^", "main:a.txt", "refs/heads/main", "no-such-branch", "main\0x"] {
         let err = review_changes(&agent, bad).expect_err(bad);
-        assert!(matches!(err, GitError::PathRefused(_) | GitError::Failed(_)), "{bad:?}: {err:?}");
+        // said in words, never as a failure of git: git was not asked
+        assert!(matches!(err, GitError::PathRefused(_) | GitError::Said(_)), "{bad:?}: {err:?}");
+        assert!(!err.to_string().contains("git failed"), "{bad:?}: {err}");
     }
     assert!(!agent.join("owned.txt").exists());
     assert!(!repo.dir.join("owned.txt").exists());
@@ -325,12 +327,12 @@ fn a_worktree_with_no_commit_and_a_branch_with_no_shared_history_are_errors_in_w
     force_remove(&orphan);
     repo.git(&["worktree", "add", "-q", "--orphan", "-b", "orphan", &orphan.to_string_lossy()]);
     let before_commit = review_changes(&orphan, "main").expect_err("no commit yet");
-    assert!(before_commit.to_string().contains("no commit yet"), "{before_commit}");
+    assert_eq!(before_commit.to_string(), "this worktree has no commit yet, so there is nothing to compare");
     write_in(&orphan, "o.txt", "o\n");
     commit_all_in(&orphan, "unrelated");
     let unrelated = review_changes(&orphan, "main").expect_err("no shared history");
     force_remove(&orphan);
-    assert!(unrelated.to_string().contains("share no history"), "{unrelated}");
+    assert_eq!(unrelated.to_string(), "this branch and the base share no history, so there is nothing to compare");
 }
 
 #[test]
@@ -406,7 +408,7 @@ fn a_diff_for_a_head_the_worktree_has_left_is_refused_not_answered_for_another_c
     write_in(&agent, "a.txt", "changed again\n");
     commit_all_in(&agent, "more agent work");
     let err = review_diff(&agent, "main", &head, "a.txt").expect_err("moved on");
-    assert!(err.to_string().contains("moved on"), "{err}");
+    assert_eq!(err.to_string(), "this worktree has moved on since the list was read: refresh to see its changes");
 }
 
 #[test]
