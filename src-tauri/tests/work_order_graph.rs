@@ -94,7 +94,21 @@ fn milestones_of_this_project_only_in_their_stored_order() {
     let graph = work_order_graph(&conn, "p1").expect("graph");
     let ids: Vec<_> = graph.milestones.iter().map(|m| (m.id.as_str(), m.title.as_str(), m.order_index)).collect();
     // the ids sort the other way round from the stored order, so only the stored order can give this
-    assert_eq!(ids, [("m2", "First", 0), ("m1", "Second", 1)]);
+    assert_eq!(ids, [("m2", "First", Some(0)), ("m1", "Second", Some(1))]);
+}
+
+#[test]
+fn a_milestone_with_no_order_comes_last_and_is_sent_as_none_not_as_zero() {
+    // Dream Studio's queue sorts `order_index IS NULL` last; a zero here would put it first
+    let conn = db(
+        "milestone-null-order",
+        &format!("INSERT INTO business_milestones VALUES ('m0','p1','Unordered','pending',NULL);{}", seed(&[wo("a", "p1", "m1", "x", "created", None, None)])),
+    );
+    let graph = work_order_graph(&conn, "p1").expect("graph");
+    let ids: Vec<_> = graph.milestones.iter().map(|m| (m.id.as_str(), m.order_index)).collect();
+    assert_eq!(ids, [("m2", Some(0)), ("m1", Some(1)), ("m0", None)]);
+    let json = serde_json::to_value(&graph).expect("json");
+    assert!(json["milestones"][2]["orderIndex"].is_null());
 }
 
 #[test]

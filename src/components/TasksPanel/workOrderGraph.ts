@@ -5,7 +5,8 @@ export interface GraphMilestone {
   id: string;
   title: string;
   status: string;
-  orderIndex: number;
+  /** Null when the milestone has no order; Dream Studio's queue puts those last. */
+  orderIndex: number | null;
 }
 
 export interface GraphWorkOrder {

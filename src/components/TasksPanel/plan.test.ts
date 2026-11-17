@@ -31,7 +31,7 @@ const graph = (workOrders: GraphWorkOrder[], over: Partial<WorkOrderGraph> = {})
 const ids = (g: WorkOrderGraph) => planWorkOrders(g).rows.map((r) => r.id);
 
 describe("planWorkOrders: the order", () => {
-  it("puts independent work orders in milestone order, then sequence, then when they were created, then id: Dream Studio's own queue order", () => {
+  it("puts independent work orders in milestone order, then sequence, then when they were created, then id: Dream Studio's queue order up to ties", () => {
     const g = graph([
       wo("e", { milestoneId: "m2", sequenceOrder: 10 }),
       wo("d", { milestoneId: "m1", sequenceOrder: null, createdAt: "2026-10-03 00:00:00" }),
@@ -42,6 +42,12 @@ describe("planWorkOrders: the order", () => {
     ]);
     // m1 first: seq 10 (a), seq 20 (b), then no sequence by created time (c and f at the same time, by id; d later); then m2
     expect(ids(g)).toEqual(["a", "b", "c", "f", "d", "e"]);
+  });
+
+  it("puts a work order in a milestone with no order after every ordered milestone, as Dream Studio's queue does", () => {
+    const g = graph([wo("a", { milestoneId: "mu" }), wo("b", { milestoneId: "m2" }), wo("c", { milestoneId: "m1" })]);
+    g.milestones.push({ id: "mu", title: "Unordered", status: "pending", orderIndex: null });
+    expect(ids(g)).toEqual(["c", "b", "a"]);
   });
 
   it("does not put the title into the order: the earlier created comes first whatever the titles say", () => {

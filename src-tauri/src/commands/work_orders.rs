@@ -10,7 +10,8 @@ pub struct GraphMilestone {
     pub id: String,
     pub title: String,
     pub status: String,
-    pub order_index: i64,
+    /// As stored; none when the milestone has no order, which Dream Studio's queue puts last.
+    pub order_index: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -81,8 +82,8 @@ pub fn work_order_graph(db: &Connection, project_id: &str) -> Result<WorkOrderGr
 
     let mut stmt = db
         .prepare(
-            "SELECT milestone_id, COALESCE(title, ''), COALESCE(status, ''), COALESCE(order_index, 0)
-             FROM business_milestones WHERE project_id = ?1 ORDER BY COALESCE(order_index, 0), milestone_id",
+            "SELECT milestone_id, COALESCE(title, ''), COALESCE(status, ''), order_index
+             FROM business_milestones WHERE project_id = ?1 ORDER BY order_index IS NULL, order_index, milestone_id",
         )
         .map_err(|e| e.to_string())?;
     let milestones = stmt
