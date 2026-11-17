@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use dream_command_lib::commands::git::{
-    assemble_files, parse_counts, parse_name_status, parse_numstat, parse_worktrees, review_changes, review_changes_at, review_diff, worktrees,
-    worktrees_limited, GitError, MAX_BRANCHES, MAX_DIFF_BYTES, MAX_FILES, MAX_WORKTREES,
+    assemble_files, classify_shallow, classify_show_ref, is_unknown_switch, parse_counts, parse_name_status, parse_numstat, parse_worktrees,
+    review_changes, review_changes_at, review_diff, worktrees, worktrees_limited, GitError, MAX_BRANCHES, MAX_DIFF_BYTES, MAX_FILES, MAX_WORKTREES,
+    NOT_TEXT_NOTICE,
 };
 
 fn git_in(dir: &Path, args: &[&str]) -> String {
@@ -172,6 +173,10 @@ fn a_detached_a_locked_and_a_prunable_worktree_are_said_to_be_so() {
 fn the_default_base_is_main_then_master_and_absent_when_neither_exists() {
     let repo = Repo::new("base-default");
     assert_eq!(worktrees(&repo.dir).unwrap().default_base.as_deref(), Some("main"));
+    // both exist: main comes first
+    repo.git(&["branch", "master"]);
+    assert_eq!(worktrees(&repo.dir).unwrap().default_base.as_deref(), Some("main"));
+    repo.git(&["branch", "-D", "master"]);
     repo.git(&["branch", "-m", "main", "master"]);
     assert_eq!(worktrees(&repo.dir).unwrap().default_base.as_deref(), Some("master"));
     repo.git(&["branch", "-m", "master", "trunk"]);
@@ -574,8 +579,8 @@ fn names_that_are_not_valid_text_are_listed_approximately_without_counts_and_the
     assert_eq!(names.len(), 4);
     let counts = parse_numstat(b"1\t0\ta.txt\x003\t1\tcaf\xe9.txt\x005\t5\tcaf\xe8.txt\x002\t2\ttab\tname.txt\0");
     assert_eq!(counts.len(), 4, "the counts are kept apart by the bytes of the name");
-    let (files, any_not_text) = assemble_files(names, &counts, MAX_FILES);
-    assert!(any_not_text);
+    let (files, notice) = assemble_files(names, &counts, MAX_FILES);
+    assert_eq!(notice.as_deref(), Some(NOT_TEXT_NOTICE));
     let rows: Vec<_> = files.iter().map(|f| (f.path.as_str(), f.status.as_str(), f.added, f.removed, f.binary, f.text_name)).collect();
     assert_eq!(
         rows,
@@ -587,7 +592,10 @@ fn names_that_are_not_valid_text_are_listed_approximately_without_counts_and_the
         ]
     );
     let (only_text, none) = assemble_files(parse_name_status(b"M\0a.txt\0"), &parse_numstat(b"1\t0\ta.txt\0"), MAX_FILES);
-    assert!(!none && only_text[0].text_name);
+    assert!(none.is_none() && only_text[0].text_name);
+    // a text file that git printed no numbers for is shown as binary, never with 0 and 0 made up
+    let (unnumbered, _) = assemble_files(parse_name_status(b"M\0x.txt\0"), &parse_numstat(b""), MAX_FILES);
+    assert_eq!((unnumbered[0].added, unnumbered[0].removed, unnumbered[0].binary), (None, None, true));
     // a file with no line counts and a name that is text is binary; with the limit given, only that many rows come back
     let (limited, _) = assemble_files(parse_name_status(b"A\0x.bin\0A\0y.bin\0"), &parse_numstat(b"-\t-\tx.bin\0-\t-\ty.bin\0"), 1);
     assert_eq!(limited.len(), 1);
@@ -641,7 +649,7 @@ fn a_git_without_nul_separated_worktree_lists_is_read_without_them_and_says_so()
     let mut repo = Repo::new("no-z");
     let agent = repo.worktree("no-z-a", "wo-2020");
     let with_z = worktrees(&agent).unwrap();
-    let without = worktrees_limited(&agent, false, MAX_WORKTREES, MAX_BRANCHES).unwrap();
+    let without = worktrees_limited(&agent, None, MAX_WORKTREES, MAX_BRANCHES).unwrap();
     assert_eq!(without.worktrees, with_z.worktrees);
     assert_eq!(without.branches, with_z.branches);
     assert!(with_z.notices.is_empty(), "{:?}", with_z.notices);
@@ -683,14 +691,18 @@ fn the_lists_are_cut_at_their_limits_and_say_so_and_a_base_outside_the_cut_still
         repo.git(&["branch", name]);
     }
     assert_eq!((MAX_BRANCHES, MAX_WORKTREES), (1000, 500));
-    let whole = worktrees_limited(&repo.dir, true, MAX_WORKTREES, MAX_BRANCHES).unwrap();
+    let whole = worktrees_limited(&repo.dir, Some("-z"), MAX_WORKTREES, MAX_BRANCHES).unwrap();
     assert!(!whole.truncated);
     assert_eq!(whole.worktrees.len(), 3);
     // either list cut alone says so
-    let few_worktrees = worktrees_limited(&repo.dir, true, 2, MAX_BRANCHES).unwrap();
+    let few_worktrees = worktrees_limited(&repo.dir, Some("-z"), 2, MAX_BRANCHES).unwrap();
     assert!(few_worktrees.truncated);
     assert_eq!((few_worktrees.worktrees.len(), few_worktrees.branches.len()), (2, whole.branches.len()));
-    let few_branches = worktrees_limited(&repo.dir, true, MAX_WORKTREES, 3).unwrap();
+    // a list exactly as long as its limit is whole, not cut
+    let exact = worktrees_limited(&repo.dir, Some("-z"), whole.worktrees.len(), whole.branches.len()).unwrap();
+    assert!(!exact.truncated);
+    assert_eq!((exact.worktrees.len(), exact.branches.len()), (whole.worktrees.len(), whole.branches.len()));
+    let few_branches = worktrees_limited(&repo.dir, Some("-z"), MAX_WORKTREES, 3).unwrap();
     assert!(few_branches.truncated);
     assert_eq!((few_branches.worktrees.len(), few_branches.branches.len()), (3, 3));
     assert_eq!(few_branches.branches, ["b1", "b2", "b3"]);
@@ -714,7 +726,10 @@ fn the_default_base_follows_the_head_of_any_remote_with_origin_first() {
     // with no local branch of that name the remote-tracking one is the base
     repo.git(&["branch", "-D", "trunk"]);
     assert_eq!(worktrees(&repo.dir).unwrap().default_base.as_deref(), Some("upstream/trunk"));
-    // origin is preferred when both have one
+    // origin is preferred when both have one, even when the other remote's name sorts first
+    repo.git(&["update-ref", "refs/remotes/aaa/lead", "HEAD"]);
+    repo.git(&["symbolic-ref", "refs/remotes/aaa/HEAD", "refs/remotes/aaa/lead"]);
+    assert_eq!(worktrees(&repo.dir).unwrap().default_base.as_deref(), Some("aaa/lead"), "the first remote by name when there is no origin");
     repo.git(&["update-ref", "refs/remotes/origin/develop", "HEAD"]);
     repo.git(&["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"]);
     assert_eq!(worktrees(&repo.dir).unwrap().default_base.as_deref(), Some("origin/develop"));
@@ -732,3 +747,47 @@ fn the_uncommitted_count_is_not_cut_at_the_size_of_the_list_it_leaves_out() {
     assert!(changes.notices.iter().any(|n| n.starts_with(&format!("{} changed files", MAX_FILES + 1))), "{:?}", changes.notices);
 }
 
+
+// ---- what the second round found wrong ----------------------------------------------------------------------
+
+#[test]
+fn a_git_that_fails_is_an_error_and_not_the_answer_no_such_branch_or_not_shallow() {
+    // `show-ref --verify --quiet`: 0 found, 1 not found; any other exit is git failing
+    assert!(classify_show_ref(Some(0), "").unwrap());
+    assert!(!classify_show_ref(Some(1), "").unwrap());
+    let failed = classify_show_ref(Some(2), "fatal: unable to read the reference store\nmore").expect_err("exit 2 is a failure");
+    assert_eq!(failed.to_string(), "git failed: unable to read the reference store");
+    assert!(classify_show_ref(Some(128), "").unwrap_err().to_string().contains("exit code Some(128)"));
+    assert!(classify_show_ref(None, "").is_err());
+    // `rev-parse --is-shallow-repository`: true or false; a git that prints the option back is not an answer
+    assert!(classify_shallow(Some(0), "true\n", "").unwrap());
+    assert!(!classify_shallow(Some(0), "false\n", "").unwrap());
+    let printed_back = classify_shallow(Some(0), "--is-shallow-repository\n", "").expect_err("not an answer");
+    assert!(printed_back.to_string().contains("does not say whether"), "{printed_back}");
+    assert!(classify_shallow(Some(129), "", "error: unknown option").is_err());
+}
+
+#[test]
+fn what_git_says_about_a_switch_it_does_not_know_is_recognised_and_other_complaints_are_not() {
+    // the words of git before 2.36 to `-z`, and of a current git to a switch it has never had
+    assert!(is_unknown_switch("error: unknown switch `z'\nusage: git worktree list [-v | --porcelain]\n"));
+    assert!(is_unknown_switch("error: unknown option `no-such-switch'\nusage: git worktree list [-v | --porcelain [-z]]\n"));
+    assert!(is_unknown_switch("usage: git worktree list"));
+    // each of the three phrases alone is enough, so a git that words it differently is still understood
+    assert!(is_unknown_switch("error: unknown switch `z'"));
+    assert!(is_unknown_switch("error: unknown option `x'"));
+    assert!(!is_unknown_switch("fatal: not a git repository (or any of the parent directories): .git\n"));
+    assert!(!is_unknown_switch(""));
+}
+
+#[test]
+fn a_git_that_does_not_know_the_nul_switch_is_asked_again_without_it_and_the_result_says_so() {
+    let mut repo = Repo::new("old-git");
+    let agent = repo.worktree("old-git-a", "wo-2424");
+    let normal = worktrees(&agent).unwrap();
+    // a switch no git knows stands in for `-z` on a git before 2.36: the same complaint, so the same way out
+    let fallen_back = worktrees_limited(&agent, Some("--no-such-switch"), MAX_WORKTREES, MAX_BRANCHES).expect("read in the line form");
+    assert_eq!(fallen_back.worktrees, normal.worktrees);
+    assert!(fallen_back.notices.iter().any(|n| n.contains("older than 2.36")), "{:?}", fallen_back.notices);
+    assert!(normal.notices.is_empty());
+}

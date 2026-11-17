@@ -322,7 +322,33 @@ describe("ReviewPanel: names that are not text, and counts git did not give", ()
 
   it("says the line totals are not known when a name is not text, and shows no number git did not give", async () => {
     await shown(withBad());
-    expect(summaryText()).toBe("3 files changed · 2 commits ahead of main, 1 behind · at bbbbbbb · 0 of 3 reviewed");
+    // only the one file that can be read counts towards "reviewed"
+    expect(summaryText()).toBe("3 files changed · 2 commits ahead of main, 1 behind · at bbbbbbb · 0 of 1 reviewed");
+  });
+
+  it("does not offer to mark a file whose name is not text as reviewed, because its diff is never read", async () => {
+    await shown(withBad());
+    const rows = () => within(screen.getByRole("list", { name: "Changed files" })).getAllByRole("listitem");
+    fireEvent.click(within(rows()[1]).getByRole("button"));
+    await settle();
+    const mark = screen.getByRole("button", { name: "Mark reviewed" }) as HTMLButtonElement;
+    expect(mark.disabled).toBe(true);
+    expect(mark.getAttribute("title")).toMatch(/cannot be marked as reviewed/);
+    fireEvent.click(mark);
+    // nothing is marked, in the summary or in either of the rows that share one approximate name
+    expect(summaryText()).toContain("0 of 1 reviewed");
+    expect(rows().map((r) => r.textContent?.includes("reviewed"))).toEqual([false, false, false]);
+    // and the file that can be read still can
+    fireEvent.click(within(rows()[0]).getByRole("button"));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
+    expect(summaryText()).toContain("1 of 1 reviewed");
+  });
+
+  it("says nothing about how many are reviewed when no file in the list can be read", async () => {
+    const onlyBad = fake({ changes: { [`${AGENT}|main`]: changes({ files: [file(BAD, { added: null, removed: null, textName: false })], total: 1 }) } });
+    await shown(onlyBad);
+    expect(summaryText()).toBe("1 file changed · 2 commits ahead of main, 1 behind · at bbbbbbb");
   });
 
   it("says counts are unavailable for a text file with no numbers that is not binary, instead of showing 0 and 0", async () => {

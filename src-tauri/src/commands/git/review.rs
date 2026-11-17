@@ -17,7 +17,8 @@
 //! so a commit made while the reads run cannot make the summary disagree with the list.
 //!
 //! Git older than 2.36 does not know `worktree list -z`; the list is then read without it (a worktree path that
-//! contains a newline would be misread, which the response says). Git older than 2.7 has no `worktree list`.
+//! contains a newline would be misread, which the response says). Git older than 2.15 is not supported: every read
+//! starts git with `--no-optional-locks`, which 2.15 introduced, and says what git said when it does not know it.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -25,7 +26,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use super::{
-    check_dir, check_path, cut_text, failure, is_binary, run, status, toplevel, GitDiff, GitError, MAX_DIFF_BYTES, MAX_FILES,
+    check_dir, check_path, cut_text, failure, first_line, is_binary, run, status, toplevel, GitDiff, GitError, MAX_DIFF_BYTES, MAX_FILES,
 };
 
 /// The most branches returned in the base list; the response says when there were more. A base outside the list can
@@ -199,18 +200,32 @@ fn branch_names(root: &Path, repo: &Path, max: usize) -> Result<(Vec<String>, bo
     Ok((all, truncated))
 }
 
+/// What `git show-ref --verify --quiet <ref>` meant: exit 0 the ref exists, exit 1 it does not (a name that is not a
+/// valid ref too); anything else is git failing, which is an error and never the answer "no such branch".
+pub fn classify_show_ref(code: Option<i32>, stderr: &str) -> Result<bool, GitError> {
+    match code {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        other => {
+            let why = first_line(stderr);
+            Err(GitError::Failed(if why.is_empty() { format!("exit code {other:?}") } else { why }))
+        }
+    }
+}
+
 /// Whether the repository has exactly this full ref. `show-ref --verify` takes a full ref name and nothing else, so
 /// what is asked about is never read as an option or a revision expression.
-fn ref_exists(root: &Path, full: &str) -> bool {
-    run(root, &["show-ref", "--verify", "--quiet", full], 4 * 1024).map(|out| out.code == Some(0)).unwrap_or(false)
+fn ref_exists(root: &Path, full: &str) -> Result<bool, GitError> {
+    let out = run(root, &["show-ref", "--verify", "--quiet", full], 4 * 1024)?;
+    classify_show_ref(out.code, &out.stderr)
 }
 
 /// Where a remote's HEAD points, as a base name: the local branch of that name if there is one, else the
 /// remote-tracking one (`upstream/trunk`). `origin` is preferred; otherwise the first remote that has one.
-fn remote_head_base(root: &Path) -> Option<String> {
-    let out = run(root, &["for-each-ref", "--format=%(refname)%09%(symref)", "refs/remotes"], 1024 * 1024).ok()?;
+fn remote_head_base(root: &Path) -> Result<Option<String>, GitError> {
+    let out = run(root, &["for-each-ref", "--format=%(refname)%09%(symref)", "refs/remotes"], 1024 * 1024)?;
     if out.code != Some(0) {
-        return None;
+        return Err(failure(&out, root));
     }
     let mut targets: Vec<(String, String)> = Vec::new();
     for line in String::from_utf8_lossy(&out.stdout).lines() {
@@ -221,40 +236,54 @@ fn remote_head_base(root: &Path) -> Option<String> {
         targets.push((remote.to_string(), target.to_string()));
     }
     targets.sort_by_key(|(remote, _)| (remote != "origin", remote.clone()));
-    let (remote, target) = targets.into_iter().next()?;
+    let Some((remote, target)) = targets.into_iter().next() else { return Ok(None) };
     let local = target.strip_prefix(&format!("{remote}/")).unwrap_or(&target).to_string();
-    if ref_exists(root, &format!("refs/heads/{local}")) {
-        Some(local)
-    } else if ref_exists(root, &format!("refs/remotes/{target}")) {
-        Some(target)
+    if ref_exists(root, &format!("refs/heads/{local}"))? {
+        Ok(Some(local))
+    } else if ref_exists(root, &format!("refs/remotes/{target}"))? {
+        Ok(Some(target))
     } else {
-        None
+        Ok(None)
     }
 }
 
-fn default_base(root: &Path) -> Option<String> {
-    remote_head_base(root).or_else(|| ["main", "master"].iter().find(|n| ref_exists(root, &format!("refs/heads/{n}"))).map(|n| (*n).to_string()))
+fn default_base(root: &Path) -> Result<Option<String>, GitError> {
+    if let Some(base) = remote_head_base(root)? {
+        return Ok(Some(base));
+    }
+    for name in ["main", "master"] {
+        if ref_exists(root, &format!("refs/heads/{name}"))? {
+            return Ok(Some(name.to_string()));
+        }
+    }
+    Ok(None)
 }
 
 /// The worktrees of the repository containing `repo`, the branches a base can be chosen from, and the likely base.
 pub fn worktrees(repo: &Path) -> Result<GitWorktrees, GitError> {
-    worktrees_limited(repo, true, MAX_WORKTREES, MAX_BRANCHES)
+    worktrees_limited(repo, Some("-z"), MAX_WORKTREES, MAX_BRANCHES)
 }
 
-/// `worktrees` with the way the list is asked for (`null_separated` is the `-z` form, which git 2.36 added; when git
-/// does not know it the list is read without it whatever was asked) and the two cuts as parameters, so a test can
-/// reach the fallback and the cuts without a git that old or hundreds of worktrees.
-pub fn worktrees_limited(repo: &Path, null_separated: bool, max_worktrees: usize, max_branches: usize) -> Result<GitWorktrees, GitError> {
+/// Whether git's complaint says it does not know a switch it was given (what git before 2.36 says to `-z`, and what
+/// any git says to a switch it has never had).
+pub fn is_unknown_switch(stderr: &str) -> bool {
+    stderr.contains("unknown switch") || stderr.contains("unknown option") || stderr.contains("usage:")
+}
+
+/// `worktrees` with the switch that asks for NUL separators (`-z`, which git 2.36 added; `None` reads the line form
+/// at once) and the two cuts as parameters. When git does not know the switch the list is read in the line form with
+/// a notice, so a test can reach that fallback with a switch no git knows, and the cuts without hundreds of worktrees.
+pub fn worktrees_limited(repo: &Path, nul_switch: Option<&str>, max_worktrees: usize, max_branches: usize) -> Result<GitWorktrees, GitError> {
     check_dir(repo)?;
     let root = toplevel(repo)?;
     let mut notices = Vec::new();
-    let mut separator = if null_separated { b'\0' } else { b'\n' };
+    let mut separator = if nul_switch.is_some() { b'\0' } else { b'\n' };
     let mut args = vec!["worktree", "list", "--porcelain"];
-    if null_separated {
-        args.push("-z");
+    if let Some(switch) = nul_switch {
+        args.push(switch);
     }
     let mut out = run(&root, &args, 8 * 1024 * 1024)?;
-    if null_separated && out.code != Some(0) && (out.stderr.contains("unknown switch") || out.stderr.contains("unknown option") || out.stderr.contains("usage:")) {
+    if nul_switch.is_some() && out.code != Some(0) && is_unknown_switch(&out.stderr) {
         out = run(&root, &["worktree", "list", "--porcelain"], 8 * 1024 * 1024)?;
         separator = b'\n';
     }
@@ -272,7 +301,7 @@ pub fn worktrees_limited(repo: &Path, null_separated: bool, max_worktrees: usize
     list.truncate(max_worktrees);
     let (branches, cut) = branch_names(&root, repo, max_branches)?;
     truncated |= cut;
-    let default_base = default_base(&root);
+    let default_base = default_base(&root)?;
     Ok(GitWorktrees { worktrees: list, branches, truncated, default_base, notices })
 }
 
@@ -286,7 +315,7 @@ fn resolve_base(root: &Path, base: &str) -> Result<String, GitError> {
     // a local branch wins over a remote-tracking one of the same name
     for prefix in ["refs/heads/", "refs/remotes/"] {
         let full = format!("{prefix}{base}");
-        if ref_exists(root, &full) {
+        if ref_exists(root, &full)? {
             return Ok(full);
         }
     }
@@ -307,15 +336,30 @@ fn is_oid(text: &str) -> bool {
     (text.len() == 40 || text.len() == 64) && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn is_shallow(root: &Path) -> bool {
-    run(root, &["rev-parse", "--is-shallow-repository"], 1024).map(|out| out.code == Some(0) && text_of(&out.stdout) == "true").unwrap_or(false)
+/// What `git rev-parse --is-shallow-repository` printed: `true` or `false`. Anything else (a git that does not know the
+/// option prints it back, or fails) is an error, never an answer.
+pub fn classify_shallow(code: Option<i32>, stdout: &str, stderr: &str) -> Result<bool, GitError> {
+    match (code, stdout.trim()) {
+        (Some(0), "true") => Ok(true),
+        (Some(0), "false") => Ok(false),
+        (Some(0), printed) => Err(GitError::Failed(format!("git does not say whether this repository is shallow: it printed {printed:?}"))),
+        (other, _) => {
+            let why = first_line(stderr);
+            Err(GitError::Failed(if why.is_empty() { format!("exit code {other:?}") } else { why }))
+        }
+    }
+}
+
+fn is_shallow(root: &Path) -> Result<bool, GitError> {
+    let out = run(root, &["rev-parse", "--is-shallow-repository"], 1024)?;
+    classify_shallow(out.code, &String::from_utf8_lossy(&out.stdout), &out.stderr)
 }
 
 fn merge_base(root: &Path, repo: &Path, base_ref: &str, head: &str) -> Result<String, GitError> {
     let out = run(root, &["merge-base", base_ref, head], 4 * 1024)?;
     match out.code {
         Some(0) => Ok(text_of(&out.stdout)),
-        Some(1) if is_shallow(root) => Err(GitError::Said(
+        Some(1) if is_shallow(root)? => Err(GitError::Said(
             "no history shared with the base was found, and this repository is a shallow clone: the history that would show one may not have been fetched".into(),
         )),
         Some(1) => Err(GitError::Said("this branch and the base share no history, so there is nothing to compare".into())),
@@ -355,14 +399,17 @@ pub fn parse_counts(printed: &str) -> Option<(u64, u64)> {
     parts.next().is_none().then_some((left, right))
 }
 
-/// The rows for the changed files: at most `limit` of them, and whether any name was not valid text. A name that is not
-/// valid text is shown approximately, with no counts (the approximation could equal another file's), and cannot be
-/// opened.
+/// The notice that goes with a list that has a name which is not valid text.
+pub const NOT_TEXT_NOTICE: &str = "Some file names are not valid text: they are listed approximately, without line counts, and cannot be opened.";
+
+/// The rows for the changed files: at most `limit` of them, and the notice to give when any name was not valid text. A
+/// name that is not valid text is shown approximately, with no counts (the approximation could equal another file's),
+/// and cannot be opened.
 pub fn assemble_files(
     listed: Vec<(String, Vec<u8>)>,
     counts: &HashMap<Vec<u8>, (Option<u64>, Option<u64>)>,
     limit: usize,
-) -> (Vec<ReviewFile>, bool) {
+) -> (Vec<ReviewFile>, Option<String>) {
     let any_not_text = listed.iter().any(|(_, raw)| std::str::from_utf8(raw).is_err());
     let files = listed
         .into_iter()
@@ -383,7 +430,7 @@ pub fn assemble_files(
             },
         })
         .collect();
-    (files, any_not_text)
+    (files, any_not_text.then(|| NOT_TEXT_NOTICE.to_string()))
 }
 
 const DIFF_FLAGS: [&str; 5] = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--submodule=short"];
@@ -420,17 +467,14 @@ pub fn review_changes_at(repo: &Path, base: &str, head: &str) -> Result<ReviewCh
     let counts = parse_numstat(&git_ok(&root, &numbers, 32 * 1024 * 1024, repo)?);
 
     let total = listed.len();
-    let (files, any_not_text) = assemble_files(listed, &counts, MAX_FILES);
+    let (files, not_text_notice) = assemble_files(listed, &counts, MAX_FILES);
 
     let range = format!("{base_ref}...{head}");
     let counted = text_of(&git_ok(&root, &["rev-list", "--left-right", "--count", &range], 4 * 1024, repo)?);
     let (behind, ahead) = parse_counts(&counted)
         .ok_or_else(|| GitError::Failed(format!("could not read how far the branch is from the base: git printed {counted:?}")))?;
 
-    let mut notices = Vec::new();
-    if any_not_text {
-        notices.push("Some file names are not valid text: they are listed approximately, without line counts, and cannot be opened.".to_string());
-    }
+    let mut notices: Vec<String> = not_text_notice.into_iter().collect();
     let (uncommitted, branch) = match status(&root) {
         Ok(s) => (Some(s.total), s.branch.head),
         Err(e) => {

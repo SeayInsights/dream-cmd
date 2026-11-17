@@ -87,12 +87,17 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
 
   const markKey = changes === null ? null : `${worktree}\0${base}\0${changes.head}`;
   const marked = markKey === null ? [] : (marks[markKey] ?? []);
-  const isMarked = (path: string) => marked.includes(path);
-  const toggleMark = (path: string) => {
+  // a mark is for a row, by its place and its path: two rows can carry the same approximate path
+  const rowKey = (i: number, path: string) => `${i}\0${path}`;
+  const isMarked = (i: number, path: string) => marked.includes(rowKey(i, path));
+  // a file whose name is not text is never read here (its diff cannot be asked for), so it cannot be marked as reviewed
+  const readable = (f: ReviewFile) => f.textName;
+  const toggleMark = (i: number, path: string) => {
     if (markKey === null) return;
     setMarks((all) => {
       const now = all[markKey] ?? [];
-      return { ...all, [markKey]: now.includes(path) ? now.filter((p) => p !== path) : [...now, path] };
+      const key = rowKey(i, path);
+      return { ...all, [markKey]: now.includes(key) ? now.filter((k) => k !== key) : [...now, key] };
     });
   };
 
@@ -187,7 +192,7 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
                         </span>
                         <span className="git-path">{f.path}</span>
                         <span className="rv-counts">{countsText(f)}</span>
-                        {isMarked(f.path) && <span className="rv-done">reviewed</span>}
+                        {isMarked(i, f.path) && <span className="rv-done">reviewed</span>}
                       </button>
                     </li>
                   ))}
@@ -203,8 +208,15 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
                     <button type="button" disabled={index >= changes.files.length - 1} onClick={() => go(index + 1)}>
                       Next file
                     </button>
-                    <button type="button" aria-pressed={isMarked(file.path)} className="rv-mark" onClick={() => toggleMark(file.path)}>
-                      {isMarked(file.path) ? "Reviewed: undo" : "Mark reviewed"}
+                    <button
+                      type="button"
+                      aria-pressed={isMarked(index, file.path)}
+                      className="rv-mark"
+                      disabled={!readable(file)}
+                      title={readable(file) ? undefined : "A file whose name is not text cannot be read here, so it cannot be marked as reviewed."}
+                      onClick={() => toggleMark(index, file.path)}
+                    >
+                      {isMarked(index, file.path) ? "Reviewed: undo" : "Mark reviewed"}
                     </button>
                   </div>
                 )}
@@ -250,6 +262,8 @@ function summary(c: ReviewChanges, reviewed: number): string {
   }
   parts.push(`${plural(c.ahead, "commit", "commits")} ahead of ${c.base}, ${c.behind.toLocaleString("en-US")} behind`);
   parts.push(`at ${short(c.head)}`);
-  if (c.files.length > 0) parts.push(`${reviewed.toLocaleString("en-US")} of ${c.files.length.toLocaleString("en-US")} reviewed`);
+  // only the files that can be read count: a name that is not text can never be marked
+  const readable = c.files.filter((f) => f.textName).length;
+  if (readable > 0) parts.push(`${reviewed.toLocaleString("en-US")} of ${readable.toLocaleString("en-US")} reviewed`);
   return parts.join(" · ");
 }
