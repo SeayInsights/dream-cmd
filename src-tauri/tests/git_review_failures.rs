@@ -13,9 +13,17 @@ const SHIM: &str = r#"
 use std::process::{Command, Stdio};
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--version") {
+        if let Ok(fake) = std::env::var("DC_FAKE_VERSION") {
+            if !fake.is_empty() {
+                println!("{fake}");
+                return;
+            }
+        }
+    }
     if let Ok(needle) = std::env::var("DC_FAIL_ARG") {
         if !needle.is_empty() && args.join(" ").contains(&needle) {
-            eprintln!("fatal: injected failure");
+            eprintln!("{}", std::env::var("DC_FAIL_MESSAGE").unwrap_or_else(|_| "fatal: injected failure".to_string()));
             std::process::exit(std::env::var("DC_FAIL_CODE").ok().and_then(|c| c.parse().ok()).unwrap_or(2));
         }
     }
@@ -81,6 +89,13 @@ fn fail_when_arguments_contain(text: &str) {
 fn working() {
     std::env::set_var("DC_FAIL_ARG", "");
     std::env::set_var("DC_FAIL_CODE", "2");
+    std::env::set_var("DC_FAIL_MESSAGE", "fatal: injected failure");
+    std::env::set_var("DC_FAKE_VERSION", "");
+}
+
+fn fail_with_code_and_message_when_arguments_contain(code: i32, message: &str, text: &str) {
+    std::env::set_var("DC_FAIL_MESSAGE", message);
+    fail_with_code_when_arguments_contain(code, text);
 }
 
 fn fail_with_code_when_arguments_contain(code: i32, text: &str) {
@@ -377,4 +392,93 @@ fn a_repositorys_signature_checking_runs_no_program_when_git_is_asked_why_head_c
     let _ = std::fs::remove_file(&object);
     assert_eq!(said(&err), "git failed: git could not name this worktree's HEAD commit and did not say why");
     assert!(!ran, "a program the repository's configuration names for checking signatures was run");
+}
+
+#[test]
+fn a_merge_base_that_says_it_could_not_read_a_commit_is_a_failure_and_one_that_makes_a_remark_is_not() {
+    let _lock = setup();
+    let mut repo = Repo::new("merge-base-words");
+    let agent = repo.worktree("merge-base-words-a", "wo-3535");
+    fail_with_code_and_message_when_arguments_contain(1, "error: Could not read 1234abcd", "merge-base");
+    let damaged = review_changes(&agent, "main").expect_err("merge-base could not read a commit");
+    // a remark about grafts, or a commit-graph file git ignores, does not change an exit 1 that means no common ancestor
+    fail_with_code_and_message_when_arguments_contain(1, "hint: Support for <GIT_DIR>/info/grafts is deprecated", "merge-base");
+    let remark = review_changes(&agent, "main").expect_err("merge-base finds no common ancestor");
+    working();
+    assert_eq!(said(&damaged), "git failed: error: Could not read 1234abcd");
+    assert_eq!(said(&remark), "this branch and the base share no history, so there is nothing to compare");
+}
+
+#[test]
+fn a_partial_clone_is_read_without_fetching_the_objects_it_lacks_so_no_program_the_repository_names_runs() {
+    let _lock = setup();
+    let version = git_in(&std::env::temp_dir(), &["--version"]);
+    if !dream_command_lib::commands::git::git_stops_lazy_fetch(&version) {
+        eprintln!("skipped: this git ({}) cannot be told not to lazy-fetch (it is older than 2.44), and the review refuses a partial clone there", version.trim());
+        return;
+    }
+    // the origin: a base, and a branch that changes a file and adds one
+    let origin = Repo::new("lazy-origin");
+    origin.git(&["config", "uploadpack.allowFilter", "true"]);
+    origin.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+    origin.git(&["checkout", "-q", "-b", "wo-lazy"]);
+    std::fs::write(origin.dir.join("a.txt"), "the branch's line\nand more\n").unwrap();
+    std::fs::write(origin.dir.join("new.txt"), "new\n").unwrap();
+    origin.git(&["add", "-A"]);
+    origin.git(&["commit", "-q", "-m", "branch work"]);
+    origin.git(&["checkout", "-q", "main"]);
+    let slashed = origin.dir.display().to_string().replace('\\', "/");
+    let url = if slashed.starts_with('/') { format!("file://{slashed}") } else { format!("file:///{slashed}") };
+    let dest = std::env::temp_dir().join(format!("git-review-fail-{}-lazy-dest", std::process::id()));
+    force_remove(&dest);
+    git_in(&std::env::temp_dir(), &["clone", "-q", "--filter=blob:none", "--no-checkout", &url, &dest.to_string_lossy()]);
+    git_in(&dest, &["branch", "wo-lazy", "origin/wo-lazy"]);
+    git_in(&dest, &["symbolic-ref", "HEAD", "refs/heads/wo-lazy"]);
+    // from now on the remote is somewhere git would reach with a program the repository names
+    let marker = std::env::temp_dir().join(format!("git-review-lazy-marker-{}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    std::env::set_var("DC_TRAP_MARKER", &marker);
+    let trap = TRAP_PATH.get().expect("the trap program is built by setup").display().to_string().replace('\\', "/");
+    git_in(&dest, &["config", "remote.origin.url", "ssh://trap@invalid.example/x"]);
+    git_in(&dest, &["config", "core.sshCommand", &trap]);
+    // the control: plain git, asked for the numbers of the branch's changes, lazy-fetches and so runs the program
+    let _ = Command::new("git").current_dir(&dest).args(["diff", "--numstat", "origin/main", "HEAD"]).env("GIT_TERMINAL_PROMPT", "0").output().unwrap();
+    assert!(marker.exists(), "plain git did not run the program the repository names, so this test would prove nothing");
+    let _ = std::fs::remove_file(&marker);
+    let outcome = review_changes(&dest, "origin/main");
+    let ran = marker.exists();
+    let _ = std::fs::remove_file(&marker);
+    force_remove(&dest);
+    assert!(!ran, "the review fetched objects with a program the repository names: {outcome:?}");
+}
+
+#[test]
+fn a_partial_clone_is_refused_on_a_git_that_cannot_be_told_not_to_fetch_and_read_on_one_that_can() {
+    let _lock = setup();
+    let mut repo = Repo::new("partial-refusal");
+    let agent = repo.worktree("partial-refusal-a", "wo-3636");
+    std::fs::write(agent.join("x.txt"), "x\n").unwrap();
+    git_in(&agent, &["add", "-A"]);
+    git_in(&agent, &["commit", "-q", "-m", "agent work"]);
+    // the repository says it is a partial clone
+    repo.git(&["config", "core.repositoryformatversion", "1"]);
+    repo.git(&["config", "extensions.partialclone", "origin"]);
+    // a git that answers `--version` as git 2.39 does cannot be told not to lazy-fetch: refused, in words
+    std::env::set_var("DC_FAKE_VERSION", "git version 2.39.5");
+    let old = review_changes(&agent, "main").expect_err("refused on an old git");
+    assert!(said(&old).starts_with("This repository is a partial clone, and this git (older than 2.44)"), "{}", said(&old));
+    let head = git_in(&agent, &["rev-parse", "HEAD"]);
+    let diff_old = dream_command_lib::commands::git::review_diff(&agent, "main", head.trim(), "x.txt").expect_err("refused on an old git");
+    assert!(said(&diff_old).starts_with("This repository is a partial clone"), "{}", said(&diff_old));
+    // one that answers as 2.55 does can: read
+    std::env::set_var("DC_FAKE_VERSION", "git version 2.55.0.windows.3");
+    let new = review_changes(&agent, "main").expect("read on a git that honours GIT_NO_LAZY_FETCH");
+    working();
+    assert_eq!(new.files.len(), 1);
+    // and a repository that is not a partial clone is read on any git
+    let plain = Repo::new("partial-refusal-plain");
+    std::env::set_var("DC_FAKE_VERSION", "git version 2.15.0");
+    let ok = review_changes(&plain.dir, "main");
+    working();
+    assert!(ok.is_ok(), "{ok:?}");
 }

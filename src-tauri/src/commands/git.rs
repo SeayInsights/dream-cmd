@@ -193,6 +193,10 @@ fn base_command(dir: &Path, overrides: &[String]) -> Command {
     command
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
+        // a partial clone lacks objects that git fetches over the network, with the repository's own transport and its
+        // `core.sshCommand`, when a read needs one: that writes into the repository and starts a program the repository
+        // names. Git 2.44 and later do not do it with this set; the review refuses a partial clone on an older git.
+        .env("GIT_NO_LAZY_FETCH", "1")
         .env("LC_ALL", "C")
         .env("LANGUAGE", "C")
         .stdin(Stdio::null())

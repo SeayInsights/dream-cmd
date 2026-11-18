@@ -21,7 +21,7 @@
 //! starts git with `--no-optional-locks`, which 2.15 introduced, and says what git said when it does not know it.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -351,8 +351,17 @@ pub fn why_no_head(stderr: &str) -> GitError {
     }
     // git can complain of something else first (a commit-graph file it ignores, say) and then give its verdict, which is
     // its last `fatal:` line; without one, its first line is what it said
-    let why = stderr.lines().map(str::trim).rev().find_map(|l| l.strip_prefix("fatal: ")).map(str::to_string).unwrap_or_else(|| first_line(stderr));
-    GitError::Failed(if why.is_empty() { "git cannot read this worktree's HEAD".to_string() } else { why })
+    let verdict = stderr.lines().map(str::trim).rev().find_map(|l| l.strip_prefix("fatal: ")).map(str::to_string);
+    let cause = stderr.lines().map(str::trim).find(|l| l.starts_with("error: "));
+    match (verdict, cause) {
+        // git's verdict, and the cause it gave first when it gave one (an alternates path it cannot read, say)
+        (Some(verdict), Some(cause)) => GitError::Failed(format!("{verdict} ({cause})")),
+        (Some(verdict), None) => GitError::Failed(verdict),
+        (None, _) => {
+            let why = first_line(stderr);
+            GitError::Failed(if why.is_empty() { "git cannot read this worktree's HEAD".to_string() } else { why })
+        }
+    }
 }
 
 /// The commit the worktree is on.
@@ -396,12 +405,21 @@ fn is_shallow(root: &Path) -> Result<bool, GitError> {
     classify_shallow(out.code, &String::from_utf8_lossy(&out.stdout), &out.stderr)
 }
 
+/// Whether what git said alongside an exit 1 from `merge-base` means it could not read what it needs (a commit it could
+/// not read, a fatal error), as opposed to a remark that does not change the answer (a commit-graph file it ignores, a
+/// hint about grafts): exit 1 is "no common ancestor" and git also says 1 when it cannot tell.
+pub fn indicates_damage(stderr: &str) -> bool {
+    stderr
+        .lines()
+        .map(str::trim)
+        .any(|l| l.starts_with("fatal:") || l.contains("Could not read") || l.contains("unable to read") || l.contains("bad object") || l.contains("missing"))
+}
+
 fn merge_base(root: &Path, repo: &Path, base_ref: &str, head: &str) -> Result<String, GitError> {
-    let out = run(root, &["merge-base", base_ref, head], 4 * 1024)?;
+    let out = run(root, &[NO_REPLACE, "merge-base", base_ref, head], 4 * 1024)?;
     match out.code {
         Some(0) => Ok(text_of(&out.stdout)),
-        // exit 1 is "no common ancestor", but git also says 1 with a complaint when it cannot read a commit it needs
-        Some(1) if !out.stderr.trim().is_empty() => Err(failure(&out, repo)),
+        Some(1) if indicates_damage(&out.stderr) => Err(failure(&out, repo)),
         Some(1) if is_shallow(root)? => Err(GitError::Said(
             "no history shared with the base was found, and this repository is a shallow clone: the history that would show one may not have been fetched".into(),
         )),
@@ -476,7 +494,13 @@ pub fn assemble_files(
     (files, any_not_text.then(|| NOT_TEXT_NOTICE.to_string()))
 }
 
-const DIFF_FLAGS: [&str; 5] = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--submodule=short"];
+/// `--no-replace-objects` is a global option for every read of a review: a `refs/replace` entry (which is not pushed, so
+/// is not what merges) would otherwise change the commits, the blobs and so the diff the person reads.
+const NO_REPLACE: &str = "--no-replace-objects";
+
+/// `--ignore-submodules=none`: a `diff.ignoreSubmodules` or `submodule.<name>.ignore` setting would otherwise hide a
+/// branch that only moves a submodule.
+const DIFF_FLAGS: [&str; 6] = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--submodule=short", "--ignore-submodules=none"];
 
 /// What the branch checked out in the worktree containing `repo` changed against `base`: the files, with the kind
 /// of change and the lines added and removed, and how many uncommitted files this leaves out.
@@ -495,16 +519,17 @@ pub fn review_changes_at(repo: &Path, base: &str, head: &str) -> Result<ReviewCh
         return Err(GitError::Said("the commit to review is not a commit id".into()));
     }
     let root = toplevel(repo)?;
+    refuse_partial_clone_on_old_git(&root)?;
     let base_ref = resolve_base(&root, base)?;
     let merge_base = merge_base(&root, repo, &base_ref, head)?;
 
-    let mut names = vec!["diff", "--name-status", "-z"];
+    let mut names = vec![NO_REPLACE, "diff", "--name-status", "-z"];
     names.extend(DIFF_FLAGS);
     names.extend([merge_base.as_str(), head, "--"]);
     let name_status = git_ok(&root, &names, 32 * 1024 * 1024, repo)?;
     let listed = parse_name_status(&name_status);
 
-    let mut numbers = vec!["diff", "--numstat", "-z"];
+    let mut numbers = vec![NO_REPLACE, "diff", "--numstat", "-z"];
     numbers.extend(DIFF_FLAGS);
     numbers.extend([merge_base.as_str(), head, "--"]);
     let counts = parse_numstat(&git_ok(&root, &numbers, 32 * 1024 * 1024, repo)?);
@@ -513,7 +538,7 @@ pub fn review_changes_at(repo: &Path, base: &str, head: &str) -> Result<ReviewCh
     let (files, not_text_notice) = assemble_files(listed, &counts, MAX_FILES);
 
     let range = format!("{base_ref}...{head}");
-    let counted = text_of(&git_ok(&root, &["rev-list", "--left-right", "--count", &range], 4 * 1024, repo)?);
+    let counted = text_of(&git_ok(&root, &[NO_REPLACE, "rev-list", "--left-right", "--count", &range], 4 * 1024, repo)?);
     let (behind, ahead) = parse_counts(&counted)
         .ok_or_else(|| GitError::Failed(format!("could not read how far the branch is from the base: git printed {counted:?}")))?;
 
@@ -528,6 +553,11 @@ pub fn review_changes_at(repo: &Path, base: &str, head: &str) -> Result<ReviewCh
     if let Some(n) = uncommitted.filter(|n| *n > 0) {
         let (noun, are) = if n == 1 { ("file", "is") } else { ("files", "are") };
         notices.push(format!("{n} changed {noun} in this worktree {are} not committed and not part of this review."));
+    }
+    if let Some(what) = operation_in_progress(&root)? {
+        notices.push(format!(
+            "A {what} is in progress in this worktree: HEAD is not the branch's own tip, so what is listed is not the whole of the branch's work."
+        ));
     }
     Ok(ReviewChanges {
         base: base.to_string(),
@@ -551,13 +581,14 @@ pub fn review_diff(repo: &Path, base: &str, head: &str, path: &str) -> Result<Gi
     check_path(path)?;
     check_dir(repo)?;
     let root = toplevel(repo)?;
+    refuse_partial_clone_on_old_git(&root)?;
     let base_ref = resolve_base(&root, base)?;
     let now = head_of(&root)?;
     if now != head {
         return Err(GitError::Said("this worktree has moved on since the list was read: refresh to see its changes".into()));
     }
     let merge_base = merge_base(&root, repo, &base_ref, head)?;
-    let mut args = vec!["diff"];
+    let mut args = vec![NO_REPLACE, "diff"];
     args.extend(DIFF_FLAGS);
     args.extend([merge_base.as_str(), head, "--", path]);
     let out = run(&root, &args, MAX_DIFF_BYTES)?;
@@ -567,6 +598,70 @@ pub fn review_diff(repo: &Path, base: &str, head: &str, path: &str) -> Result<Gi
     let (text, cut) = cut_text(&out.stdout, MAX_DIFF_BYTES);
     let binary = !out.capped && is_binary(&text);
     Ok(GitDiff { text, truncated: out.capped || cut, binary, notices: Vec::new() })
+}
+
+/// Whether this git has `GIT_NO_LAZY_FETCH`, which stops it fetching the objects a partial clone lacks (git 2.44 and
+/// later), from the text of `git --version` ("git version 2.55.0.windows.3"). A text that cannot be read is no.
+pub fn git_stops_lazy_fetch(version_text: &str) -> bool {
+    let numbers: Vec<u32> = version_text
+        .trim()
+        .trim_start_matches("git version")
+        .trim()
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .take(2)
+        .filter_map(|part| part.parse().ok())
+        .collect();
+    matches!(numbers.as_slice(), [major, minor] if (*major, *minor) >= (2, 44))
+}
+
+/// A partial clone fetches the objects it lacks, over the network and with the repository's own transport, when a read
+/// needs one. Git 2.44 and later are told not to (`GIT_NO_LAZY_FETCH`); an older git cannot be, so a partial clone is
+/// refused there, in words, instead of being read.
+fn refuse_partial_clone_on_old_git(root: &Path) -> Result<(), GitError> {
+    let partial = run(root, &["config", "--get", "extensions.partialclone"], 4 * 1024)?;
+    match partial.code {
+        Some(0) if !text_of(&partial.stdout).is_empty() => {}
+        Some(0) | Some(1) => return Ok(()),
+        _ => return Err(failure(&partial, root)),
+    }
+    let version = run(root, &["--version"], 1024)?;
+    if version.code == Some(0) && git_stops_lazy_fetch(&String::from_utf8_lossy(&version.stdout)) {
+        return Ok(());
+    }
+    Err(GitError::Said(
+        "This repository is a partial clone, and this git (older than 2.44) cannot be told not to fetch the objects a partial clone lacks: reading a diff could fetch them over the network, which this panel never does, so no diff is read.".into(),
+    ))
+}
+
+/// The operation the worktree is in the middle of, if any: git leaves a file or a directory in the worktree's git
+/// directory for each, and `HEAD` is then not the branch's own tip.
+fn operation_in_progress(root: &Path) -> Result<Option<&'static str>, GitError> {
+    let marks = [
+        ("rebase-merge", "rebase"),
+        ("rebase-apply", "rebase"),
+        ("MERGE_HEAD", "merge"),
+        ("CHERRY_PICK_HEAD", "cherry-pick"),
+        ("REVERT_HEAD", "revert"),
+        ("BISECT_LOG", "bisect"),
+    ];
+    let mut args = vec!["rev-parse"];
+    for (name, _) in marks {
+        args.extend(["--git-path", name]);
+    }
+    let out = run(root, &args, 16 * 1024)?;
+    if out.code != Some(0) {
+        return Err(failure(&out, root));
+    }
+    let printed = String::from_utf8_lossy(&out.stdout).into_owned();
+    for ((_, what), line) in marks.iter().zip(printed.lines()) {
+        let path = PathBuf::from(line.trim());
+        let path = if path.is_absolute() { path } else { root.join(path) };
+        if std::fs::symlink_metadata(&path).is_ok() {
+            return Ok(Some(what));
+        }
+    }
+    Ok(None)
 }
 
 // ---- the commands the webview calls ------------------------------------------------------------------

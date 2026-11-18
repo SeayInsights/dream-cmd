@@ -6,7 +6,7 @@ use std::process::Command;
 
 use dream_command_lib::commands::git::{
     assemble_files, classify_shallow, classify_show_ref, is_unknown_switch, parse_counts, parse_name_status, parse_numstat, parse_worktrees,
-    review_changes, review_changes_at, review_diff, why_no_head, worktrees, worktrees_limited, GitError, MAX_BRANCHES, MAX_DIFF_BYTES, MAX_FILES,
+    git_stops_lazy_fetch, indicates_damage, review_changes, review_changes_at, review_diff, why_no_head, worktrees, worktrees_limited, GitError, MAX_BRANCHES, MAX_DIFF_BYTES, MAX_FILES,
     MAX_WORKTREES, NOT_TEXT_NOTICE,
 };
 
@@ -806,7 +806,9 @@ fn git_s_own_sentence_decides_between_no_commit_yet_and_something_wrong_and_is_r
     assert_eq!(why_no_head("\n  \nerror: unable to read the ref store\n").to_string(), "git failed: error: unable to read the ref store");
     assert_eq!(why_no_head("").to_string(), "git failed: git cannot read this worktree's HEAD");
     // git's verdict is its last `fatal:` line, whatever it grumbled about first; with none, the first line is what it said
-    assert_eq!(why_no_head("error: commit-graph file is too small\nfatal: bad object HEAD\n").to_string(), "git failed: bad object HEAD");
+    // ... and the cause it gave first, when it gave one, is kept with it
+    assert_eq!(why_no_head("error: commit-graph file is too small\nfatal: bad object HEAD\n").to_string(), "git failed: bad object HEAD (error: commit-graph file is too small)");
+    assert_eq!(why_no_head("hint: something\nfatal: bad object HEAD\n").to_string(), "git failed: bad object HEAD");
     assert_eq!(why_no_head("warning: one\nwarning: two\n").to_string(), "git failed: warning: one");
     assert_eq!(why_no_head("fatal: first\nfatal: second\n").to_string(), "git failed: second");
     // the unborn sentence is found wherever it is
@@ -898,4 +900,170 @@ fn a_ref_with_a_broken_name_is_left_out_of_the_base_list_and_the_list_says_so() 
     let listed = worktrees(&repo.dir).expect("the list is still made");
     assert!(!listed.branches.iter().any(|b| b.contains("a b")), "{:?}", listed.branches);
     assert!(listed.notices.iter().any(|n| n.starts_with("Git reported a problem while listing the branches:") && n.contains("a b")), "{:?}", listed.notices);
+}
+
+// ---- what the eighth round found wrong: git's behaviour that depends on configuration, replace refs and operations ----
+
+#[test]
+fn what_git_says_with_exit_1_from_merge_base_is_damage_only_when_it_says_it_could_not_read() {
+    for damage in ["error: Could not read 1234abcd\n", "fatal: bad object x", "error: unable to read 1111", "error: object abc is missing", "\n  \nfatal: whatever"] {
+        assert!(indicates_damage(damage), "{damage:?}");
+    }
+    for remark in ["", "error: commit-graph file is too small\n", "hint: Support for <GIT_DIR>/info/grafts is deprecated\n", "warning: unrelated remark\n"] {
+        assert!(!indicates_damage(remark), "{remark:?}");
+    }
+}
+
+#[test]
+fn the_git_that_can_be_told_not_to_fetch_the_objects_a_partial_clone_lacks_is_2_44_or_later() {
+    for yes in ["git version 2.55.0.windows.3\n", "git version 2.44.0", "git version 2.44.0.windows.1", "git version 2.100.1", "git version 3.0.0", "git version 10.1"] {
+        assert!(git_stops_lazy_fetch(yes), "{yes:?}");
+    }
+    for no in ["git version 2.43.5", "git version 2.39.5", "git version 2.15.0", "git version 1.99.0", "", "git version", "not git at all", "git version 2"] {
+        assert!(!git_stops_lazy_fetch(no), "{no:?}");
+    }
+}
+
+#[test]
+fn a_setting_that_asks_git_to_ignore_submodules_does_not_hide_a_branch_that_only_moves_one() {
+    let mut repo = Repo::new("ignore-submodules");
+    let inner = std::env::temp_dir().join(format!("git-review-{}-ignore-submodules-inner", std::process::id()));
+    force_remove(&inner);
+    std::fs::create_dir_all(&inner).unwrap();
+    git_in(&inner, &["init", "-q", "-b", "main"]);
+    write_in(&inner, "i.txt", "i1\n");
+    commit_all_in(&inner, "inner");
+    let agent = repo.worktree("ignore-submodules-a", "wo-4040");
+    git_in(&agent, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &slash(&inner), "vendor"]);
+    commit_all_in(&agent, "adds the submodule");
+    repo.git(&["checkout", "-q", "main"]);
+    // the branch that left the base with the submodule added, and then moves it to a newer commit
+    let vendor = agent.join("vendor");
+    write_in(&vendor, "i.txt", "i1\ni2\n");
+    commit_all_in(&vendor, "inner moves");
+    commit_all_in(&agent, "moves the submodule");
+    // the owner's setting, and the repository's own for that submodule, ask git to ignore submodules
+    repo.git(&["config", "diff.ignoreSubmodules", "all"]);
+    repo.git(&["config", "submodule.vendor.ignore", "all"]);
+    // the control: plain git then says nothing changed between the first commit and the last
+    let plain = git_in(&agent, &["diff", "--name-only", "HEAD~1", "HEAD"]);
+    assert_eq!(plain.trim(), "", "the setting does not hide the change from plain git, so this test would prove nothing");
+    let changes = review_changes(&agent, "main").expect("changes");
+    force_remove(&inner);
+    let paths: Vec<_> = changes.files.iter().map(|f| f.path.as_str()).collect();
+    assert!(paths.contains(&"vendor"), "{paths:?}");
+}
+
+#[test]
+fn a_replace_ref_does_not_change_the_diff_the_person_reads() {
+    let mut repo = Repo::new("replace-ref");
+    let agent = repo.worktree("replace-ref-a", "wo-4141");
+    write_in(&agent, "a.txt", "the agent's real change\n");
+    commit_all_in(&agent, "agent work");
+    // a replace ref (which is not pushed, so is not what merges) swaps that blob for another
+    let real = git_in(&agent, &["rev-parse", "HEAD:a.txt"]).trim().to_string();
+    let other = {
+        let mut child = Command::new("git").current_dir(&agent).args(["hash-object", "-w", "--stdin"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        use std::io::Write;
+        child.stdin.take().unwrap().write_all(b"something else entirely\nin\nthree lines\n").unwrap();
+        String::from_utf8_lossy(&child.wait_with_output().unwrap().stdout).trim().to_string()
+    };
+    git_in(&agent, &["replace", &real, &other]);
+    // the control: plain git now shows the other content
+    let plain = git_in(&agent, &["diff", "main", "HEAD", "--", "a.txt"]);
+    assert!(plain.contains("something else entirely"), "the replace ref does not change plain git's diff, so this test would prove nothing: {plain}");
+    let changes = review_changes(&agent, "main").expect("changes");
+    let diff = review_diff(&agent, "main", &changes.head, "a.txt").expect("diff");
+    assert!(diff.text.contains("the agent's real change"), "{}", diff.text);
+    assert!(!diff.text.contains("something else entirely"), "{}", diff.text);
+    // and the counts are the real change's: one line added, the base's three removed
+    let row = changes.files.iter().find(|f| f.path == "a.txt").expect("a.txt is listed");
+    assert_eq!((row.added, row.removed), (Some(1), Some(3)));
+}
+
+#[test]
+fn a_replace_ref_on_a_commit_does_not_change_which_commits_and_files_the_review_counts() {
+    let mut repo = Repo::new("replace-commit");
+    let agent = repo.worktree("replace-commit-a", "wo-4444");
+    write_in(&agent, "one.txt", "one
+");
+    commit_all_in(&agent, "agent work, first");
+    write_in(&agent, "two.txt", "two
+");
+    commit_all_in(&agent, "agent work, second");
+    let tip = git_in(&agent, &["rev-parse", "HEAD"]).trim().to_string();
+    let tree = git_in(&agent, &["rev-parse", "HEAD^{tree}"]).trim().to_string();
+    let base = git_in(&repo.dir, &["rev-parse", "main"]).trim().to_string();
+    // the tip is replaced by a commit with the same tree whose parent skips the first commit: to git there is one commit
+    let skipping = git_in(&agent, &["commit-tree", &tree, "-p", &base, "-m", "skips the first"]).trim().to_string();
+    git_in(&agent, &["replace", &tip, &skipping]);
+    let plain = git_in(&agent, &["rev-list", "--count", "main..HEAD"]);
+    assert_eq!(plain.trim(), "1", "the replace ref does not change plain git, so this test would prove nothing");
+    let changes = review_changes(&agent, "main").expect("changes");
+    assert_eq!(changes.ahead, 2);
+}
+
+#[test]
+fn a_revert_stopped_on_a_conflict_and_a_bisect_in_progress_are_said_to_be_in_progress() {
+    let mut repo = Repo::new("in-progress-revert");
+    let agent = repo.worktree("in-progress-revert-a", "wo-4545");
+    write_in(&agent, "a.txt", "first agent line\n");
+    commit_all_in(&agent, "agent changes the line");
+    let first = git_in(&agent, &["rev-parse", "HEAD"]).trim().to_string();
+    write_in(&agent, "a.txt", "second agent line\n");
+    commit_all_in(&agent, "agent changes it again");
+    // reverting the first change conflicts with the second
+    let _ = Command::new("git").current_dir(&agent).args(["revert", "--no-edit", &first]).env("GIT_EDITOR", "true").env("GIT_AUTHOR_NAME", "T").env("GIT_AUTHOR_EMAIL", "t@e").env("GIT_COMMITTER_NAME", "T").env("GIT_COMMITTER_EMAIL", "t@e").output().unwrap();
+    let changes = review_changes(&agent, "main").expect("changes");
+    let revert = "A revert is in progress in this worktree: HEAD is not the branch's own tip, so what is listed is not the whole of the branch's work.";
+    assert!(changes.notices.contains(&revert.to_string()), "{:?}", changes.notices);
+    git_in(&agent, &["revert", "--abort"]);
+    assert!(review_changes(&agent, "main").unwrap().notices.iter().all(|n| !n.contains("in progress")));
+    // a bisect
+    git_in(&agent, &["bisect", "start", "HEAD", &first]);
+    let changes = review_changes(&agent, "main").expect("changes");
+    let bisect = "A bisect is in progress in this worktree: HEAD is not the branch's own tip, so what is listed is not the whole of the branch's work.";
+    assert!(changes.notices.contains(&bisect.to_string()), "{:?}", changes.notices);
+    git_in(&agent, &["bisect", "reset"]);
+}
+
+#[test]
+fn a_rebase_a_merge_or_a_cherry_pick_stopped_on_a_conflict_is_said_to_be_in_progress() {
+    // two commits that change the same line differently, so that bringing one onto the other stops on a conflict
+    let run_allowing_failure = |dir: &Path, args: &[&str]| {
+        let _ = Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_EDITOR", "true")
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .output()
+            .unwrap();
+    };
+    let cases: [(&str, &str, &[&str]); 3] = [
+        ("rebase", "rebase", &["rebase", "main"]),
+        ("merge", "merge", &["merge", "--no-edit", "main"]),
+        ("pick", "cherry-pick", &["cherry-pick", "main"]),
+    ];
+    for (tag, what, args) in cases {
+        let mut repo = Repo::new(&format!("in-progress-{tag}"));
+        let agent = repo.worktree(&format!("in-progress-{tag}-a"), &format!("wo-43{tag}"));
+        write_in(&agent, "a.txt", "the agent's line\n");
+        commit_all_in(&agent, "agent changes the line");
+        repo.write("a.txt", "the base's line\n");
+        repo.commit_all("base changes the line");
+        run_allowing_failure(&agent, args);
+        let changes = review_changes(&agent, "main").expect("changes");
+        let said = format!("A {what} is in progress in this worktree: HEAD is not the branch's own tip, so what is listed is not the whole of the branch's work.");
+        assert!(changes.notices.contains(&said), "{what}: {:?}", changes.notices);
+    }
+    // and an ordinary worktree says nothing of the kind
+    let mut repo = Repo::new("in-progress-none");
+    let agent = repo.worktree("in-progress-none-a", "wo-4299");
+    write_in(&agent, "x.txt", "x\n");
+    commit_all_in(&agent, "agent work");
+    assert!(review_changes(&agent, "main").unwrap().notices.iter().all(|n| !n.contains("in progress")));
 }

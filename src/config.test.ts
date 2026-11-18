@@ -275,7 +275,8 @@ describe("Tauri hardening", () => {
     expect(otherProgramsOrFiles(reviewRaw)).toEqual([]);
     expect(reviewRaw).not.toContain("Command::new");
     expect(reviewRaw).not.toMatch(/#\[cfg\(test\)\]/);
-    for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "core.hooksPath=/dev/null", "--no-ext-diff", "--no-textconv"]) {
+    // GIT_NO_LAZY_FETCH keeps a partial clone from fetching the objects it lacks, with the repository's own transport
+    for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "core.hooksPath=/dev/null", "--no-ext-diff", "--no-textconv", "GIT_NO_LAZY_FETCH"]) {
       expect(gitRaw, flag).toContain(flag);
     }
     // every path from the webview goes after a `--`: the staged and unstaged diffs, the untracked list and the untracked diff
@@ -302,7 +303,9 @@ describe("Tauri hardening", () => {
     expect(reviewRaw).toMatch(/check_path\(path\)\?/);
     // `--submodule=short` keeps git from looking inside a submodule (under the submodule's own configuration, which can
     // name a program) when `diff.submodule=diff` is set, in the repository's configuration or the owner's own
-    for (const flag of ["--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--submodule=short"]) {
+    // `--no-replace-objects` and `--ignore-submodules=none` keep a replace ref and an ignore-submodules setting from
+    // changing what the person reads
+    for (const flag of ["--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--submodule=short", "--ignore-submodules=none", "--no-replace-objects"]) {
       expect(reviewRaw, flag).toContain(flag);
     }
     // no command takes a program, arguments or an environment; `path` is allowed here (it is the file to diff)
