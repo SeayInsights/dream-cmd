@@ -443,4 +443,9 @@ fn a_partial_clone_made_by_git_clone_is_read_with_every_transport_disabled_so_no
     let _ = std::fs::remove_file(&marker);
     force_remove(&dest);
     assert!(!ran, "the review fetched objects with a program the repository names: {outcome:?} {diff:?}");
+    // what the person is told: git's own words, that no transport is allowed, for the list and for the file's diff
+    let said_list = outcome.as_ref().err().map(|e| e.to_string()).unwrap_or_default();
+    let said_diff = diff.as_ref().err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(said_list.contains("not allowed"), "{said_list:?}");
+    assert!(said_diff.contains("not allowed"), "{said_diff:?}");
 }
