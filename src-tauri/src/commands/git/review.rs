@@ -520,7 +520,6 @@ pub fn review_changes_at(repo: &Path, base: &str, head: &str) -> Result<ReviewCh
         return Err(GitError::Said("the commit to review is not a commit id".into()));
     }
     let root = toplevel(repo)?;
-    refuse_partial_clone_on_old_git(&root)?;
     let base_ref = resolve_base(&root, base)?;
     let merge_base = merge_base(&root, repo, &base_ref, head)?;
 
@@ -585,7 +584,6 @@ pub fn review_diff(repo: &Path, base: &str, head: &str, path: &str) -> Result<Gi
     check_path(path)?;
     check_dir(repo)?;
     let root = toplevel(repo)?;
-    refuse_partial_clone_on_old_git(&root)?;
     let base_ref = resolve_base(&root, base)?;
     let now = head_of(&root)?;
     if now != head {
@@ -602,57 +600,6 @@ pub fn review_diff(repo: &Path, base: &str, head: &str, path: &str) -> Result<Gi
     let (text, cut) = cut_text(&out.stdout, MAX_DIFF_BYTES);
     let binary = !out.capped && is_binary(&text);
     Ok(GitDiff { text, truncated: out.capped || cut, binary, notices: Vec::new() })
-}
-
-/// Whether this git has `GIT_NO_LAZY_FETCH`, which stops it fetching the objects a partial clone lacks (git 2.45.0 and
-/// later: verified by building 2.43.0 and 2.44.0, which fetch with the variable set), from the text of `git --version`
-/// ("git version 2.55.0.windows.3"). A text that cannot be read is no. A distribution's git can have it earlier by
-/// backport, which this does not know: it is refused there all the same.
-pub fn git_stops_lazy_fetch(version_text: &str) -> bool {
-    let numbers: Vec<u32> = version_text
-        .trim()
-        .trim_start_matches("git version")
-        .trim()
-        .split(|c: char| !c.is_ascii_digit())
-        .filter(|part| !part.is_empty())
-        .take(2)
-        .filter_map(|part| part.parse().ok())
-        .collect();
-    matches!(numbers.as_slice(), [major, minor] if (*major, *minor) >= (2, 45))
-}
-
-/// Whether the output of `git config --get-regexp` (lines of `key value`) says the repository is a partial clone: a
-/// remote marked `promisor` (what `git clone --filter=...` writes), or `extensions.partialclone` with a value.
-pub fn is_partial_clone(config: &str) -> bool {
-    config.lines().any(|line| {
-        let (key, value) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-        let key = key.trim().to_ascii_lowercase();
-        let value = value.trim().to_ascii_lowercase();
-        (key == "extensions.partialclone" && !value.is_empty())
-            || (key.starts_with("remote.") && key.ends_with(".promisor") && matches!(value.as_str(), "true" | "yes" | "on" | "1" | ""))
-    })
-}
-
-/// A partial clone fetches the objects it lacks, over the network and with the repository's own transport, when a read
-/// needs one. Git 2.45 and later are told not to (`GIT_NO_LAZY_FETCH`); an older git cannot be, so a partial clone is
-/// refused there, in words, instead of being read.
-fn refuse_partial_clone_on_old_git(root: &Path) -> Result<(), GitError> {
-    let found = run(root, &["config", "--get-regexp", r"^(extensions\.partialclone|remote\..*\.promisor)$"], 64 * 1024)?;
-    match found.code {
-        Some(0) => {}
-        Some(1) => return Ok(()),
-        _ => return Err(failure(&found, root)),
-    }
-    if !is_partial_clone(&String::from_utf8_lossy(&found.stdout)) {
-        return Ok(());
-    }
-    let version = run(root, &["--version"], 1024)?;
-    if version.code == Some(0) && git_stops_lazy_fetch(&String::from_utf8_lossy(&version.stdout)) {
-        return Ok(());
-    }
-    Err(GitError::Said(
-        "This repository is a partial clone, and this git (older than 2.45) cannot be told not to fetch the objects a partial clone lacks: reading a diff could fetch them over the network, which this panel never does, so no diff is read.".into(),
-    ))
 }
 
 /// The operation the worktree is in the middle of, if any: git leaves a file or a directory in the worktree's git

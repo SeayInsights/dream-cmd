@@ -193,10 +193,13 @@ fn base_command(dir: &Path, overrides: &[String]) -> Command {
     command
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
-        // a partial clone lacks objects that git fetches over the network, with the repository's own transport and its
-        // `core.sshCommand`, when a read needs one: that writes into the repository and starts a program the repository
-        // names. Git 2.45 and later do not do it with this set; the review refuses a partial clone on an older git.
-        .env("GIT_NO_LAZY_FETCH", "1")
+        // No git the app starts may use the network. A partial clone lacks objects that git fetches over a transport, with
+        // the repository's own `core.sshCommand` or remote helper, when a read needs one: that writes into the repository
+        // and starts a program the repository names. `GIT_ALLOW_PROTOCOL` is an allow-list of transports and "none" allows
+        // no protocol at all, whatever the repository's configuration says (a `protocol.<name>.allow` setting is
+        // overridden by it, a `-c protocol.allow=never` is not, and `GIT_NO_LAZY_FETCH` is honoured only by some gits).
+        // Reading a repository needs no transport.
+        .env("GIT_ALLOW_PROTOCOL", "none")
         .env("LC_ALL", "C")
         .env("LANGUAGE", "C")
         .stdin(Stdio::null())

@@ -275,10 +275,12 @@ describe("Tauri hardening", () => {
     expect(otherProgramsOrFiles(reviewRaw)).toEqual([]);
     expect(reviewRaw).not.toContain("Command::new");
     expect(reviewRaw).not.toMatch(/#\[cfg\(test\)\]/);
-    // GIT_NO_LAZY_FETCH keeps a partial clone from fetching the objects it lacks, with the repository's own transport
-    for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "core.hooksPath=/dev/null", "--no-ext-diff", "--no-textconv", "GIT_NO_LAZY_FETCH"]) {
+    // GIT_ALLOW_PROTOCOL=none leaves git no transport to fetch with, whatever the repository's configuration says
+    for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "core.hooksPath=/dev/null", "--no-ext-diff", "--no-textconv", "GIT_ALLOW_PROTOCOL"]) {
       expect(gitRaw, flag).toContain(flag);
     }
+    // and its value: "none" allows no transport at all; any other value allows the ones it names
+    expect(gitRaw).toMatch(/\.env\("GIT_ALLOW_PROTOCOL", "none"\)/);
     // every path from the webview goes after a `--`: the staged and unstaged diffs, the untracked list and the untracked diff
     expect(gitRaw.match(/\["--", path\]/g)?.length).toBe(2);
     expect(gitRaw).toMatch(/"-z", "--", path\]/);

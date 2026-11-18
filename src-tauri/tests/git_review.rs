@@ -6,7 +6,7 @@ use std::process::Command;
 
 use dream_command_lib::commands::git::{
     assemble_files, classify_shallow, classify_show_ref, is_unknown_switch, parse_counts, parse_name_status, parse_numstat, parse_worktrees,
-    git_stops_lazy_fetch, indicates_damage, is_partial_clone, review_changes, review_changes_at, review_diff, why_no_head, worktrees, worktrees_limited, GitError, MAX_BRANCHES, MAX_DIFF_BYTES, MAX_FILES,
+    indicates_damage, review_changes, review_changes_at, review_diff, why_no_head, worktrees, worktrees_limited, GitError, MAX_BRANCHES, MAX_DIFF_BYTES, MAX_FILES,
     MAX_WORKTREES, NOT_TEXT_NOTICE,
 };
 
@@ -918,16 +918,6 @@ fn what_git_says_with_exit_1_from_merge_base_is_damage_only_when_it_says_it_coul
 }
 
 #[test]
-fn the_git_that_can_be_told_not_to_fetch_the_objects_a_partial_clone_lacks_is_2_45_or_later() {
-    for yes in ["git version 2.55.0.windows.3\n", "git version 2.45.0", "git version 2.45.2", "git version 2.100.1", "git version 3.0.0", "git version 10.1"] {
-        assert!(git_stops_lazy_fetch(yes), "{yes:?}");
-    }
-    for no in ["git version 2.44.0", "git version 2.44.4", "git version 2.43.5", "git version 2.39.5", "git version 2.15.0", "git version 1.99.0", "", "git version", "not git at all", "git version 2"] {
-        assert!(!git_stops_lazy_fetch(no), "{no:?}");
-    }
-}
-
-#[test]
 fn a_setting_that_asks_git_to_ignore_submodules_does_not_hide_a_branch_that_only_moves_one() {
     let mut repo = Repo::new("ignore-submodules");
     let inner = std::env::temp_dir().join(format!("git-review-{}-ignore-submodules-inner", std::process::id()));
@@ -1094,24 +1084,6 @@ fn a_rebase_a_merge_or_a_cherry_pick_stopped_on_a_conflict_is_said_to_be_in_prog
     write_in(&agent, "x.txt", "x\n");
     commit_all_in(&agent, "agent work");
     assert!(review_changes(&agent, "main").unwrap().notices.iter().all(|n| !n.contains("in progress")));
-}
-
-#[test]
-fn a_repository_is_a_partial_clone_when_git_wrote_it_as_one() {
-    // what `git clone --filter=blob:none` writes
-    assert!(is_partial_clone("remote.origin.promisor true\nremote.origin.partialclonefilter blob:none\n"));
-    // the other spelling, and booleans git accepts
-    assert!(is_partial_clone("extensions.partialclone origin\n"));
-    assert!(is_partial_clone("remote.up.promisor yes"));
-    assert!(is_partial_clone("remote.up.promisor on"));
-    assert!(is_partial_clone("remote.up.promisor 1"));
-    assert!(is_partial_clone("remote.up.promisor"), "a boolean key with no value is true");
-    assert!(is_partial_clone("REMOTE.Origin.PROMISOR TRUE"));
-    assert!(is_partial_clone("core.bare false\nremote.origin.promisor true"), "any line will do");
-    // not partial clones
-    for no in ["", "remote.origin.promisor false", "remote.origin.promisor no", "remote.origin.promisor 0", "extensions.partialclone", "remote.origin.url https://x", "core.repositoryformatversion 1"] {
-        assert!(!is_partial_clone(no), "{no:?}");
-    }
 }
 
 #[test]

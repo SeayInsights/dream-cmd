@@ -13,14 +13,6 @@ const SHIM: &str = r#"
 use std::process::{Command, Stdio};
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--version") {
-        if let Ok(fake) = std::env::var("DC_FAKE_VERSION") {
-            if !fake.is_empty() {
-                println!("{fake}");
-                return;
-            }
-        }
-    }
     if let Ok(needle) = std::env::var("DC_FAIL_ARG") {
         if !needle.is_empty() && args.join(" ").contains(&needle) {
             eprintln!("{}", std::env::var("DC_FAIL_MESSAGE").unwrap_or_else(|_| "fatal: injected failure".to_string()));
@@ -90,7 +82,6 @@ fn working() {
     std::env::set_var("DC_FAIL_ARG", "");
     std::env::set_var("DC_FAIL_CODE", "2");
     std::env::set_var("DC_FAIL_MESSAGE", "fatal: injected failure");
-    std::env::set_var("DC_FAKE_VERSION", "");
 }
 
 fn fail_with_code_and_message_when_arguments_contain(code: i32, message: &str, text: &str) {
@@ -410,9 +401,8 @@ fn a_merge_base_that_says_it_could_not_read_a_commit_is_a_failure_and_one_that_m
 }
 
 #[test]
-fn a_partial_clone_made_by_git_clone_is_never_fetched_into_by_a_review_with_a_program_the_repository_names() {
+fn a_partial_clone_made_by_git_clone_is_read_with_every_transport_disabled_so_no_program_the_repository_names_runs() {
     let _lock = setup();
-    let version = git_in(&std::env::temp_dir(), &["--version"]);
     // the origin: a base, and a branch that changes a file and adds one
     let origin = Repo::new("lazy-origin");
     origin.git(&["config", "uploadpack.allowFilter", "true"]);
@@ -428,7 +418,7 @@ fn a_partial_clone_made_by_git_clone_is_never_fetched_into_by_a_review_with_a_pr
     let dest = std::env::temp_dir().join(format!("git-review-fail-{}-lazy-dest", std::process::id()));
     force_remove(&dest);
     git_in(&std::env::temp_dir(), &["clone", "-q", "--filter=blob:none", "--no-checkout", &url, &dest.to_string_lossy()]);
-    // what `git clone` itself wrote is what the review must recognise: nothing here sets the key by hand
+    // what `git clone` itself wrote makes this a partial clone: nothing here sets the key by hand
     let written = git_in(&dest, &["config", "--get-regexp", "^remote\\..*\\.promisor$"]);
     assert!(!written.trim().is_empty(), "git clone --filter did not mark the remote as a promisor, so this test would prove nothing");
     git_in(&dest, &["branch", "wo-lazy", "origin/wo-lazy"]);
@@ -440,65 +430,17 @@ fn a_partial_clone_made_by_git_clone_is_never_fetched_into_by_a_review_with_a_pr
     let trap = TRAP_PATH.get().expect("the trap program is built by setup").display().to_string().replace('\\', "/");
     git_in(&dest, &["config", "remote.origin.url", "ssh://trap@invalid.example/x"]);
     git_in(&dest, &["config", "core.sshCommand", &trap]);
+    // a repository can also say that it allows the transport: the environment must beat that, which a `-c` setting does not
+    git_in(&dest, &["config", "protocol.ssh.allow", "always"]);
     // the control: plain git, asked for the numbers of the branch's changes, lazy-fetches and so runs the program
     let _ = Command::new("git").current_dir(&dest).args(["diff", "--numstat", "origin/main", "HEAD"]).env("GIT_TERMINAL_PROMPT", "0").output().unwrap();
     assert!(marker.exists(), "plain git did not run the program the repository names, so this test would prove nothing");
     let _ = std::fs::remove_file(&marker);
+    // the review reads what the clone has, and git says what it lacks: it must never run the program
     let outcome = review_changes(&dest, "origin/main");
+    let diff = dream_command_lib::commands::git::review_diff(&dest, "main", git_in(&dest, &["rev-parse", "HEAD"]).trim(), "a.txt");
     let ran = marker.exists();
     let _ = std::fs::remove_file(&marker);
     force_remove(&dest);
-    assert!(!ran, "the review fetched objects with a program the repository names: {outcome:?}");
-    if dream_command_lib::commands::git::git_stops_lazy_fetch(&version) {
-        // this git honours GIT_NO_LAZY_FETCH: the review reads what the clone has and git says what it lacks
-        assert!(outcome.is_err() || outcome.as_ref().is_ok_and(|c| !c.files.is_empty()), "{outcome:?}");
-    } else {
-        // this git does not: the review refuses the partial clone, in words
-        let said_refusal = outcome.expect_err("refused on a git that cannot be told not to lazy-fetch").to_string();
-        assert!(said_refusal.starts_with("This repository is a partial clone, and this git (older than 2.45)"), "{said_refusal}");
-    }
-}
-#[test]
-fn a_partial_clone_is_refused_on_a_git_that_cannot_be_told_not_to_fetch_and_read_on_one_that_can() {
-    let _lock = setup();
-    // a partial clone as `git clone --filter` writes it, and as the extension spells it
-    for (tag, keys) in [("promisor", vec![("remote.origin.promisor", "true")]), ("extension", vec![("core.repositoryformatversion", "1"), ("extensions.partialclone", "origin")])] {
-        let mut repo = Repo::new(&format!("partial-refusal-{tag}"));
-        let agent = repo.worktree(&format!("partial-refusal-{tag}-a"), &format!("wo-36{tag}"));
-        std::fs::write(agent.join("x.txt"), "x\n").unwrap();
-        git_in(&agent, &["add", "-A"]);
-        git_in(&agent, &["commit", "-q", "-m", "agent work"]);
-        for (key, value) in keys {
-            repo.git(&["config", key, value]);
-        }
-        let head = git_in(&agent, &["rev-parse", "HEAD"]);
-        // a git that answers `--version` as 2.39 or 2.44 does cannot be told not to lazy-fetch: refused, in words
-        for old in ["git version 2.39.5", "git version 2.43.0", "git version 2.44.0", "git version 2.44.4"] {
-            std::env::set_var("DC_FAKE_VERSION", old);
-            let refused = review_changes(&agent, "main").expect_err("refused on an old git");
-            assert!(said(&refused).starts_with("This repository is a partial clone, and this git (older than 2.45)"), "{tag} {old}: {}", said(&refused));
-            let refused = dream_command_lib::commands::git::review_diff(&agent, "main", head.trim(), "x.txt").expect_err("refused on an old git");
-            assert!(said(&refused).starts_with("This repository is a partial clone"), "{tag} {old}: {}", said(&refused));
-        }
-        // one that answers as 2.45 or later does can: read
-        for new in ["git version 2.45.0", "git version 2.55.0.windows.3"] {
-            std::env::set_var("DC_FAKE_VERSION", new);
-            let read = review_changes(&agent, "main").expect("read on a git that honours GIT_NO_LAZY_FETCH");
-            assert_eq!(read.files.len(), 1, "{tag} {new}");
-        }
-        working();
-    }
-    // and a repository that is not a partial clone is read on any git
-    let plain = Repo::new("partial-refusal-plain");
-    std::env::set_var("DC_FAKE_VERSION", "git version 2.15.0");
-    let ok = review_changes(&plain.dir, "main");
-    working();
-    assert!(ok.is_ok(), "{ok:?}");
-    // a remote that is not a promisor does not make a partial clone
-    let not = Repo::new("partial-refusal-not");
-    not.git(&["config", "remote.origin.promisor", "false"]);
-    std::env::set_var("DC_FAKE_VERSION", "git version 2.15.0");
-    let ok = review_changes(&not.dir, "main");
-    working();
-    assert!(ok.is_ok(), "{ok:?}");
+    assert!(!ran, "the review fetched objects with a program the repository names: {outcome:?} {diff:?}");
 }
