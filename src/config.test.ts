@@ -307,7 +307,9 @@ describe("Tauri hardening", () => {
     // name a program) when `diff.submodule=diff` is set, in the repository's configuration or the owner's own
     // `--no-replace-objects` and `--ignore-submodules=none` keep a replace ref and an ignore-submodules setting from
     // changing what the person reads
-    for (const flag of ["--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--submodule=short", "--ignore-submodules=none", "--no-replace-objects"]) {
+    // `core.attributesFile` and `core.bigFileThreshold` are overridden for the review's diffs: the owner's and the repository's
+    // settings for them decide whether a text file reads as binary
+    for (const flag of ["--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--submodule=short", "--ignore-submodules=none", "--no-replace-objects", "core.attributesFile=/dev/null", "core.bigFileThreshold=512m"]) {
       expect(reviewRaw, flag).toContain(flag);
     }
     // no command takes a program, arguments or an environment; `path` is allowed here (it is the file to diff)

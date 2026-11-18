@@ -1198,3 +1198,119 @@ fn an_info_attributes_that_cannot_be_read_is_said_to_be_one_that_cannot_be_read(
     assert!(changes.notices.iter().any(|n| n.contains("a .git/info/attributes that cannot be read")), "{:?}", changes.notices);
 }
 
+// ---- what the twelfth round found: more ways for a text file to read as binary, and an unbounded read ------------
+
+/// A worktree with one text file committed on the branch, so that anything that makes it read as binary shows.
+fn agent_with_a_text_file(repo: &mut Repo, tag: &str, branch: &str) -> PathBuf {
+    let agent = repo.worktree(tag, branch);
+    write_in(&agent, "t.txt", "text\nmore text\n");
+    commit_all_in(&agent, "agent work");
+    agent
+}
+
+#[test]
+fn an_attributes_file_the_configuration_names_does_not_make_text_read_as_binary() {
+    let mut repo = Repo::new("attributes-config");
+    let agent = agent_with_a_text_file(&mut repo, "attributes-config-a", "wo-5353");
+    let attributes = std::env::temp_dir().join(format!("git-review-{}-attributes-config-file.attr", std::process::id()));
+    std::fs::write(&attributes, "*.txt -diff\n").unwrap();
+    repo.git(&["config", "core.attributesFile", &slash(&attributes)]);
+    // the control: plain git then calls the text file binary
+    let plain = git_in(&agent, &["diff", "--numstat", "main", "HEAD"]);
+    assert!(plain.starts_with("-\t-\tt.txt"), "the attributes file does not make plain git call the file binary, so this test would prove nothing: {plain}");
+    let changes = review_changes(&agent, "main").expect("changes");
+    let _ = std::fs::remove_file(&attributes);
+    assert!(!changes.files[0].binary, "{:?}", changes.files[0]);
+    assert_eq!((changes.files[0].added, changes.files[0].removed), (Some(2), Some(0)));
+    let diff = review_diff(&agent, "main", &changes.head, "t.txt").expect("diff");
+    assert!(diff.text.contains("+text"), "{}", diff.text);
+}
+
+#[test]
+fn a_big_file_threshold_the_repository_lowers_does_not_make_text_read_as_binary() {
+    let mut repo = Repo::new("attributes-threshold");
+    let agent = agent_with_a_text_file(&mut repo, "attributes-threshold-a", "wo-5454");
+    repo.git(&["config", "core.bigFileThreshold", "1"]);
+    let plain = git_in(&agent, &["diff", "--numstat", "main", "HEAD"]);
+    assert!(plain.starts_with("-\t-\tt.txt"), "the threshold does not make plain git call the file binary, so this test would prove nothing: {plain}");
+    let changes = review_changes(&agent, "main").expect("changes");
+    assert!(!changes.files[0].binary, "{:?}", changes.files[0]);
+    assert_eq!((changes.files[0].added, changes.files[0].removed), (Some(2), Some(0)));
+}
+
+#[test]
+fn only_the_first_64_kib_of_info_attributes_is_read_however_large_the_file_is() {
+    let mut repo = Repo::new("attributes-large");
+    let agent = agent_with_a_text_file(&mut repo, "attributes-large-a", "wo-5555");
+    let info = repo.dir.join(".git").join("info");
+    std::fs::create_dir_all(&info).unwrap();
+    let comments = "# a comment line that does nothing at all, repeated to make the file large\n".repeat(16 * 1024);
+    assert!(comments.len() > 1024 * 1024);
+    // a setting at the start of a file of a megabyte is found, and the review is not held up or made to read it all
+    std::fs::write(info.join("attributes"), format!("*.txt binary\n{comments}")).unwrap();
+    let found = review_changes(&agent, "main").expect("changes");
+    assert!(found.notices.iter().any(|n| n.contains("settings in .git/info/attributes")), "{:?}", found.notices);
+    // one that only begins after the first 64 KiB is not read: the limit is what keeps a hostile file from being read whole
+    std::fs::write(info.join("attributes"), format!("{comments}*.txt binary\n")).unwrap();
+    let beyond = review_changes(&agent, "main").expect("changes");
+    assert!(beyond.notices.iter().all(|n| !n.contains("info/attributes")), "{:?}", beyond.notices);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_where_info_attributes_would_be_is_not_opened_and_the_review_still_answers() {
+    let mut repo = Repo::new("attributes-fifo");
+    let agent = agent_with_a_text_file(&mut repo, "attributes-fifo-a", "wo-5656");
+    let info = repo.dir.join(".git").join("info");
+    std::fs::create_dir_all(&info).unwrap();
+    let made = Command::new("mkfifo").arg(info.join("attributes")).status().expect("mkfifo");
+    assert!(made.success());
+    // the pipe has no writer: opening and reading it would never return
+    std::fs::write(agent.join("image.bin"), [0u8, 1, 2, 0, 255]).unwrap();
+    commit_all_in(&agent, "agent adds a binary file");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let path = agent.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(review_changes(&path, "main"));
+    });
+    let outcome = rx.recv_timeout(std::time::Duration::from_secs(20)).expect("the review did not answer: it opened the pipe");
+    let changes = outcome.expect("changes");
+    assert!(changes.notices.iter().any(|n| n.contains("a .git/info/attributes that cannot be read")), "{:?}", changes.notices);
+}
+
+#[test]
+fn when_the_list_of_changed_files_was_cut_the_review_says_an_attributes_file_may_have_been_missed() {
+    let mut repo = Repo::new("attributes-cut");
+    let agent = repo.worktree("attributes-cut-a", "wo-5757");
+    std::fs::write(agent.join("image.bin"), [0u8, 1, 2, 0, 255, 0, 7]).unwrap();
+    commit_all_in(&agent, "agent adds a binary file");
+    for i in 0..(MAX_FILES + 1) {
+        std::fs::write(agent.join(format!("u{i:05}.txt")), "u\n").unwrap();
+    }
+    write_in(&agent, "zzz/.gitattributes", "*.txt -diff\n");
+    let changes = review_changes(&agent, "main").expect("changes");
+    assert!(changes.notices.iter().any(|n| n.contains("The list of changed files in this worktree was cut")), "{:?}", changes.notices);
+    // no binary row, no such notice: a cut list of text changes is not about attributes
+    let mut other = Repo::new("attributes-cut-text");
+    let text_agent = agent_with_a_text_file(&mut other, "attributes-cut-text-a", "wo-5858");
+    for i in 0..(MAX_FILES + 1) {
+        std::fs::write(text_agent.join(format!("u{i:05}.txt")), "u\n").unwrap();
+    }
+    let text = review_changes(&text_agent, "main").expect("changes");
+    assert!(text.notices.iter().all(|n| !n.contains("was cut")), "{:?}", text.notices);
+}
+
+#[test]
+fn an_attributes_file_that_is_changed_but_has_no_binary_row_to_explain_says_nothing() {
+    let mut repo = Repo::new("attributes-unrelated");
+    let agent = repo.worktree("attributes-unrelated-a", "wo-5959");
+    write_in(&agent, ".gitattributes", "*.md text\n");
+    write_in(&agent, "t.txt", "text\n");
+    commit_all_in(&agent, "agent work");
+    // the attributes file is modified and not committed, but every row is text
+    write_in(&agent, ".gitattributes", "*.md text\n*.rs text\n");
+    let changes = review_changes(&agent, "main").expect("changes");
+    assert!(changes.files.iter().all(|f| !f.binary));
+    assert!(changes.notices.iter().all(|n| !n.contains("attribute settings")), "{:?}", changes.notices);
+}
+

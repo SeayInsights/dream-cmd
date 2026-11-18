@@ -499,6 +499,14 @@ pub fn assemble_files(
 /// is not what merges) would otherwise change the commits, the blobs and so the diff the person reads.
 const NO_REPLACE: &str = "--no-replace-objects";
 
+/// What decides whether a text file reads as binary, other than an attributes file in the reviewed commits or in the
+/// worktree (which a notice names): `core.attributesFile` (the owner's global attributes, by default
+/// `$XDG_CONFIG_HOME/git/attributes`, and any the repository's configuration names) is pointed at nothing, and
+/// `core.bigFileThreshold` (a repository can lower it until every file is "big", which is binary) is set to git's own
+/// default. They go before the subcommand, for the three diff reads of a review only: the git panel is the owner's own view
+/// of the owner's own attributes.
+const REVIEW_CONFIG: [&str; 4] = ["-c", "core.attributesFile=/dev/null", "-c", "core.bigFileThreshold=512m"];
+
 /// `--ignore-submodules=none`: a `diff.ignoreSubmodules` or `submodule.<name>.ignore` setting would otherwise hide a
 /// branch that only moves a submodule.
 const DIFF_FLAGS: [&str; 6] = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--submodule=short", "--ignore-submodules=none"];
@@ -523,13 +531,15 @@ pub fn review_changes_at(repo: &Path, base: &str, head: &str) -> Result<ReviewCh
     let base_ref = resolve_base(&root, base)?;
     let merge_base = merge_base(&root, repo, &base_ref, head)?;
 
-    let mut names = vec![NO_REPLACE, "diff", "--name-status", "-z"];
+    let mut names = REVIEW_CONFIG.to_vec();
+    names.extend([NO_REPLACE, "diff", "--name-status", "-z"]);
     names.extend(DIFF_FLAGS);
     names.extend([merge_base.as_str(), head, "--"]);
     let name_status = git_ok(&root, &names, 32 * 1024 * 1024, repo)?;
     let listed = parse_name_status(&name_status);
 
-    let mut numbers = vec![NO_REPLACE, "diff", "--numstat", "-z"];
+    let mut numbers = REVIEW_CONFIG.to_vec();
+    numbers.extend([NO_REPLACE, "diff", "--numstat", "-z"]);
     numbers.extend(DIFF_FLAGS);
     numbers.extend([merge_base.as_str(), head, "--"]);
     let counts = parse_numstat(&git_ok(&root, &numbers, 32 * 1024 * 1024, repo)?);
@@ -544,9 +554,11 @@ pub fn review_changes_at(repo: &Path, base: &str, head: &str) -> Result<ReviewCh
 
     let mut notices: Vec<String> = not_text_notice.into_iter().collect();
     let mut changed_paths: Vec<String> = Vec::new();
+    let mut status_was_cut = false;
     let (uncommitted, branch) = match status(&root) {
         Ok(s) => {
             changed_paths = s.files.iter().map(|f| f.path.clone()).collect();
+            status_was_cut = s.truncated;
             (Some(s.total), s.branch.head)
         }
         Err(e) => {
@@ -563,6 +575,9 @@ pub fn review_changes_at(repo: &Path, base: &str, head: &str) -> Result<ReviewCh
     if binary_rows > 0 {
         let sources = attribute_sources_outside_the_commits(&root, &changed_paths)?;
         notices.extend(attribute_notice(binary_rows, &sources));
+        if status_was_cut {
+            notices.push("The list of changed files in this worktree was cut, so an uncommitted attributes file may not have been found.".to_string());
+        }
     }
     if let Some(what) = operation_in_progress(&root)? {
         notices.push(match what {
@@ -600,7 +615,8 @@ pub fn review_diff(repo: &Path, base: &str, head: &str, path: &str) -> Result<Gi
         return Err(GitError::Said("this worktree has moved on since the list was read: refresh to see its changes".into()));
     }
     let merge_base = merge_base(&root, repo, &base_ref, head)?;
-    let mut args = vec![NO_REPLACE, "diff"];
+    let mut args = REVIEW_CONFIG.to_vec();
+    args.extend([NO_REPLACE, "diff"]);
     args.extend(DIFF_FLAGS);
     args.extend([merge_base.as_str(), head, "--", path]);
     let out = run(&root, &args, MAX_DIFF_BYTES)?;
@@ -611,6 +627,9 @@ pub fn review_diff(repo: &Path, base: &str, head: &str, path: &str) -> Result<Gi
     let binary = !out.capped && is_binary(&text);
     Ok(GitDiff { text, truncated: out.capped || cut, binary, notices: Vec::new() })
 }
+
+/// The most of `.git/info/attributes` that is read: a repository decides how large that file is.
+const INFO_ATTRIBUTES_LIMIT: u64 = 64 * 1024;
 
 /// The attribute settings this worktree has that are not part of the commits being reviewed: an uncommitted or untracked
 /// `.gitattributes`, and the repository's own `.git/info/attributes` when it has a setting in it. Git applies them to a
@@ -626,15 +645,32 @@ fn attribute_sources_outside_the_commits(root: &Path, changed_paths: &[String]) 
     }
     let path = PathBuf::from(text_of(&placed.stdout));
     let path = if path.is_absolute() { path } else { root.join(path) };
-    // a missing file is no setting; one that cannot be read is said to be one that cannot be read
-    let content = match std::fs::read_to_string(&path) {
-        Ok(content) => content,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+    // A missing file is no setting. Anything that is not a regular file (a pipe, which would never answer; a device; a
+    // directory) or cannot be read is said to be one that cannot be read, and is not opened: a repository decides what is
+    // at this path. Only the first `INFO_ATTRIBUTES_LIMIT` bytes of a regular file are read, however large it is.
+    let cannot_be_read = "a .git/info/attributes that cannot be read";
+    match std::fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(sources),
         Err(_) => {
-            sources.push("a .git/info/attributes that cannot be read");
+            sources.push(cannot_be_read);
             return Ok(sources);
         }
-    };
+        Ok(meta) if !meta.is_file() => {
+            sources.push(cannot_be_read);
+            return Ok(sources);
+        }
+        Ok(_) => {}
+    }
+    let mut bytes = Vec::new();
+    let read = std::fs::File::open(&path).and_then(|f| {
+        use std::io::Read;
+        f.take(INFO_ATTRIBUTES_LIMIT).read_to_end(&mut bytes)
+    });
+    if read.is_err() {
+        sources.push(cannot_be_read);
+        return Ok(sources);
+    }
+    let content = String::from_utf8_lossy(&bytes);
     if content.lines().map(str::trim).any(|l| !l.is_empty() && !l.starts_with('#')) {
         sources.push("settings in .git/info/attributes");
     }
