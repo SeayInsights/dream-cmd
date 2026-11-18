@@ -1219,11 +1219,12 @@ fn an_attributes_file_the_configuration_names_does_not_make_text_read_as_binary(
     let plain = git_in(&agent, &["diff", "--numstat", "main", "HEAD"]);
     assert!(plain.starts_with("-\t-\tt.txt"), "the attributes file does not make plain git call the file binary, so this test would prove nothing: {plain}");
     let changes = review_changes(&agent, "main").expect("changes");
-    let _ = std::fs::remove_file(&attributes);
     assert!(!changes.files[0].binary, "{:?}", changes.files[0]);
     assert_eq!((changes.files[0].added, changes.files[0].removed), (Some(2), Some(0)));
+    // the file has to be there for the diff too: it is the diff's own read that must not follow it
     let diff = review_diff(&agent, "main", &changes.head, "t.txt").expect("diff");
-    assert!(diff.text.contains("+text"), "{}", diff.text);
+    let _ = std::fs::remove_file(&attributes);
+    assert!(diff.text.contains("+text") && !diff.binary, "{}", diff.text);
 }
 
 #[test]
@@ -1236,6 +1237,8 @@ fn a_big_file_threshold_the_repository_lowers_does_not_make_text_read_as_binary(
     let changes = review_changes(&agent, "main").expect("changes");
     assert!(!changes.files[0].binary, "{:?}", changes.files[0]);
     assert_eq!((changes.files[0].added, changes.files[0].removed), (Some(2), Some(0)));
+    let diff = review_diff(&agent, "main", &changes.head, "t.txt").expect("diff");
+    assert!(diff.text.contains("+text") && !diff.binary, "{}", diff.text);
 }
 
 #[test]

@@ -531,8 +531,9 @@ pub fn review_changes_at(repo: &Path, base: &str, head: &str) -> Result<ReviewCh
     let base_ref = resolve_base(&root, base)?;
     let merge_base = merge_base(&root, repo, &base_ref, head)?;
 
-    let mut names = REVIEW_CONFIG.to_vec();
-    names.extend([NO_REPLACE, "diff", "--name-status", "-z"]);
+    // The settings in `REVIEW_CONFIG` decide what a diff prints and counts, not which files changed, so the list of names
+    // does not need them.
+    let mut names = vec![NO_REPLACE, "diff", "--name-status", "-z"];
     names.extend(DIFF_FLAGS);
     names.extend([merge_base.as_str(), head, "--"]);
     let name_status = git_ok(&root, &names, 32 * 1024 * 1024, repo)?;
