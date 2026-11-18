@@ -343,7 +343,7 @@ fn resolve_base(root: &Path, base: &str) -> Result<String, GitError> {
 /// broken one in its own words, which is not a distinction any one plumbing command offers, so its words are used and
 /// nothing is guessed from outside: "your current branch '...' does not have any commits yet" is a branch with no commit;
 /// anything else ("your current branch appears to be broken", "bad object HEAD") is something wrong with the
-/// repository, said as git said it (its last `fatal:` line, or its first line when it gave none). This holds for a HEAD that names a pattern, a symbolic ref that leads to a
+/// repository, said as git said it (its last `fatal:` line, or its first line when it gave none, with its first `error:` line beside it as "git also said", because that line may or may not be the cause). This holds for a HEAD that names a pattern, a symbolic ref that leads to a
 /// missing or a broken branch, an empty directory where a ref would be, and a ref naming an object that is not there.
 pub fn why_no_head(stderr: &str) -> GitError {
     if stderr.contains("does not have any commits yet") {
@@ -354,8 +354,9 @@ pub fn why_no_head(stderr: &str) -> GitError {
     let verdict = stderr.lines().map(str::trim).rev().find_map(|l| l.strip_prefix("fatal: ")).map(str::to_string);
     let cause = stderr.lines().map(str::trim).find(|l| l.starts_with("error: "));
     match (verdict, cause) {
-        // git's verdict, and the cause it gave first when it gave one (an alternates path it cannot read, say)
-        (Some(verdict), Some(cause)) => GitError::Failed(format!("{verdict} ({cause})")),
+        // git's verdict, and the first `error:` it printed, labelled as something git also said (it may or may not be the
+        // cause: an alternates path it cannot read is, a commit-graph file it ignores is not)
+        (Some(verdict), Some(also)) => GitError::Failed(format!("{verdict} (git also said: {also})")),
         (Some(verdict), None) => GitError::Failed(verdict),
         (None, _) => {
             let why = first_line(stderr);
@@ -555,9 +556,12 @@ pub fn review_changes_at(repo: &Path, base: &str, head: &str) -> Result<ReviewCh
         notices.push(format!("{n} changed {noun} in this worktree {are} not committed and not part of this review."));
     }
     if let Some(what) = operation_in_progress(&root)? {
-        notices.push(format!(
-            "A {what} is in progress in this worktree: HEAD is not the branch's own tip, so what is listed is not the whole of the branch's work."
-        ));
+        notices.push(match what {
+            // in a rebase and a bisect HEAD is a commit part way along, not the branch's tip
+            "rebase" | "bisect" => format!("A {what} is in progress in this worktree: HEAD is not the branch's own tip, so what is listed is not the whole of the branch's work."),
+            // in a merge, a cherry-pick and a revert HEAD is the tip, and the operation's result is not committed yet
+            _ => format!("A {what} is in progress in this worktree and is not part of this review: only the commits already made are."),
+        });
     }
     Ok(ReviewChanges {
         base: base.to_string(),
@@ -600,8 +604,10 @@ pub fn review_diff(repo: &Path, base: &str, head: &str, path: &str) -> Result<Gi
     Ok(GitDiff { text, truncated: out.capped || cut, binary, notices: Vec::new() })
 }
 
-/// Whether this git has `GIT_NO_LAZY_FETCH`, which stops it fetching the objects a partial clone lacks (git 2.44 and
-/// later), from the text of `git --version` ("git version 2.55.0.windows.3"). A text that cannot be read is no.
+/// Whether this git has `GIT_NO_LAZY_FETCH`, which stops it fetching the objects a partial clone lacks (git 2.45.0 and
+/// later: verified by building 2.43.0 and 2.44.0, which fetch with the variable set), from the text of `git --version`
+/// ("git version 2.55.0.windows.3"). A text that cannot be read is no. A distribution's git can have it earlier by
+/// backport, which this does not know: it is refused there all the same.
 pub fn git_stops_lazy_fetch(version_text: &str) -> bool {
     let numbers: Vec<u32> = version_text
         .trim()
@@ -612,25 +618,40 @@ pub fn git_stops_lazy_fetch(version_text: &str) -> bool {
         .take(2)
         .filter_map(|part| part.parse().ok())
         .collect();
-    matches!(numbers.as_slice(), [major, minor] if (*major, *minor) >= (2, 44))
+    matches!(numbers.as_slice(), [major, minor] if (*major, *minor) >= (2, 45))
+}
+
+/// Whether the output of `git config --get-regexp` (lines of `key value`) says the repository is a partial clone: a
+/// remote marked `promisor` (what `git clone --filter=...` writes), or `extensions.partialclone` with a value.
+pub fn is_partial_clone(config: &str) -> bool {
+    config.lines().any(|line| {
+        let (key, value) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        let key = key.trim().to_ascii_lowercase();
+        let value = value.trim().to_ascii_lowercase();
+        (key == "extensions.partialclone" && !value.is_empty())
+            || (key.starts_with("remote.") && key.ends_with(".promisor") && matches!(value.as_str(), "true" | "yes" | "on" | "1" | ""))
+    })
 }
 
 /// A partial clone fetches the objects it lacks, over the network and with the repository's own transport, when a read
-/// needs one. Git 2.44 and later are told not to (`GIT_NO_LAZY_FETCH`); an older git cannot be, so a partial clone is
+/// needs one. Git 2.45 and later are told not to (`GIT_NO_LAZY_FETCH`); an older git cannot be, so a partial clone is
 /// refused there, in words, instead of being read.
 fn refuse_partial_clone_on_old_git(root: &Path) -> Result<(), GitError> {
-    let partial = run(root, &["config", "--get", "extensions.partialclone"], 4 * 1024)?;
-    match partial.code {
-        Some(0) if !text_of(&partial.stdout).is_empty() => {}
-        Some(0) | Some(1) => return Ok(()),
-        _ => return Err(failure(&partial, root)),
+    let found = run(root, &["config", "--get-regexp", r"^(extensions\.partialclone|remote\..*\.promisor)$"], 64 * 1024)?;
+    match found.code {
+        Some(0) => {}
+        Some(1) => return Ok(()),
+        _ => return Err(failure(&found, root)),
+    }
+    if !is_partial_clone(&String::from_utf8_lossy(&found.stdout)) {
+        return Ok(());
     }
     let version = run(root, &["--version"], 1024)?;
     if version.code == Some(0) && git_stops_lazy_fetch(&String::from_utf8_lossy(&version.stdout)) {
         return Ok(());
     }
     Err(GitError::Said(
-        "This repository is a partial clone, and this git (older than 2.44) cannot be told not to fetch the objects a partial clone lacks: reading a diff could fetch them over the network, which this panel never does, so no diff is read.".into(),
+        "This repository is a partial clone, and this git (older than 2.45) cannot be told not to fetch the objects a partial clone lacks: reading a diff could fetch them over the network, which this panel never does, so no diff is read.".into(),
     ))
 }
 
