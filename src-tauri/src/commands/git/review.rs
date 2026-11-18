@@ -543,8 +543,12 @@ pub fn review_changes_at(repo: &Path, base: &str, head: &str) -> Result<ReviewCh
         .ok_or_else(|| GitError::Failed(format!("could not read how far the branch is from the base: git printed {counted:?}")))?;
 
     let mut notices: Vec<String> = not_text_notice.into_iter().collect();
+    let mut changed_paths: Vec<String> = Vec::new();
     let (uncommitted, branch) = match status(&root) {
-        Ok(s) => (Some(s.total), s.branch.head),
+        Ok(s) => {
+            changed_paths = s.files.iter().map(|f| f.path.clone()).collect();
+            (Some(s.total), s.branch.head)
+        }
         Err(e) => {
             notices.push(format!("Could not check this worktree for uncommitted changes: {e}"));
             (None, None)
@@ -553,6 +557,12 @@ pub fn review_changes_at(repo: &Path, base: &str, head: &str) -> Result<ReviewCh
     if let Some(n) = uncommitted.filter(|n| *n > 0) {
         let (noun, are) = if n == 1 { ("file", "is") } else { ("files", "are") };
         notices.push(format!("{n} changed {noun} in this worktree {are} not committed and not part of this review."));
+    }
+    // a text file can read as binary because of an attributes file that is not part of the reviewed commits
+    let binary_rows = files.iter().filter(|f| f.binary).count();
+    if binary_rows > 0 {
+        let sources = attribute_sources_outside_the_commits(&root, &changed_paths)?;
+        notices.extend(attribute_notice(binary_rows, &sources));
     }
     if let Some(what) = operation_in_progress(&root)? {
         notices.push(match what {
@@ -600,6 +610,49 @@ pub fn review_diff(repo: &Path, base: &str, head: &str, path: &str) -> Result<Gi
     let (text, cut) = cut_text(&out.stdout, MAX_DIFF_BYTES);
     let binary = !out.capped && is_binary(&text);
     Ok(GitDiff { text, truncated: out.capped || cut, binary, notices: Vec::new() })
+}
+
+/// The attribute settings this worktree has that are not part of the commits being reviewed: an uncommitted or untracked
+/// `.gitattributes`, and the repository's own `.git/info/attributes` when it has a setting in it. Git applies them to a
+/// diff of two commits, so `* -diff` or `* binary` in either makes every text file read as binary here.
+fn attribute_sources_outside_the_commits(root: &Path, changed_paths: &[String]) -> Result<Vec<&'static str>, GitError> {
+    let mut sources = Vec::new();
+    if changed_paths.iter().any(|p| p == ".gitattributes" || p.ends_with("/.gitattributes")) {
+        sources.push("a .gitattributes that is not committed");
+    }
+    let placed = run(root, &["rev-parse", "--git-path", "info/attributes"], 4 * 1024)?;
+    if placed.code != Some(0) {
+        return Err(failure(&placed, root));
+    }
+    let path = PathBuf::from(text_of(&placed.stdout));
+    let path = if path.is_absolute() { path } else { root.join(path) };
+    // a missing file is no setting; one that cannot be read is said to be one that cannot be read
+    let content = match std::fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => {
+            sources.push("a .git/info/attributes that cannot be read");
+            return Ok(sources);
+        }
+    };
+    if content.lines().map(str::trim).any(|l| !l.is_empty() && !l.starts_with('#')) {
+        sources.push("settings in .git/info/attributes");
+    }
+    Ok(sources)
+}
+
+/// The notice for rows that read as binary when the worktree has attribute settings outside the reviewed commits: none
+/// when there are no such settings (a `.gitattributes` that is committed is part of the commits, and says the same of the
+/// base) or no binary rows.
+pub fn attribute_notice(binary_rows: usize, sources: &[&str]) -> Option<String> {
+    if binary_rows == 0 || sources.is_empty() {
+        return None;
+    }
+    let (rows, read) = if binary_rows == 1 { ("row", "reads") } else { ("rows", "read") };
+    Some(format!(
+        "{binary_rows} {rows} {read} as binary here, and this worktree has attribute settings that are not part of the reviewed commits ({}): they can make text files read as binary.",
+        sources.join(" and ")
+    ))
 }
 
 /// The operation the worktree is in the middle of, if any: git leaves a file or a directory in the worktree's git

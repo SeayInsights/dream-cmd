@@ -6,7 +6,7 @@ use std::process::Command;
 
 use dream_command_lib::commands::git::{
     assemble_files, classify_shallow, classify_show_ref, is_unknown_switch, parse_counts, parse_name_status, parse_numstat, parse_worktrees,
-    indicates_damage, review_changes, review_changes_at, review_diff, why_no_head, worktrees, worktrees_limited, GitError, MAX_BRANCHES, MAX_DIFF_BYTES, MAX_FILES,
+    attribute_notice, indicates_damage, review_changes, review_changes_at, review_diff, why_no_head, worktrees, worktrees_limited, GitError, MAX_BRANCHES, MAX_DIFF_BYTES, MAX_FILES,
     MAX_WORKTREES, NOT_TEXT_NOTICE,
 };
 
@@ -1104,3 +1104,97 @@ fn a_merge_base_is_found_in_the_real_history_and_not_through_a_graft_or_replace_
     let paths: Vec<_> = changes.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, ["w.txt"]);
 }
+
+// ---- what the eleventh round left: attributes that make a text file read as binary -----------------------------
+
+#[test]
+fn the_notice_for_binary_rows_names_the_attribute_settings_outside_the_commits_and_only_then() {
+    assert_eq!(attribute_notice(0, &["a .gitattributes that is not committed"]), None);
+    assert_eq!(attribute_notice(3, &[]), None);
+    assert_eq!(
+        attribute_notice(1, &["a .gitattributes that is not committed"]).as_deref(),
+        Some("1 row reads as binary here, and this worktree has attribute settings that are not part of the reviewed commits (a .gitattributes that is not committed): they can make text files read as binary.")
+    );
+    assert_eq!(
+        attribute_notice(2, &["a .gitattributes that is not committed", "settings in .git/info/attributes"]).as_deref(),
+        Some("2 rows read as binary here, and this worktree has attribute settings that are not part of the reviewed commits (a .gitattributes that is not committed and settings in .git/info/attributes): they can make text files read as binary.")
+    );
+}
+
+#[test]
+fn an_uncommitted_attributes_file_that_makes_text_read_as_binary_is_said() {
+    let mut repo = Repo::new("attributes-uncommitted");
+    let agent = repo.worktree("attributes-uncommitted-a", "wo-4848");
+    write_in(&agent, "t.txt", "text\nmore text\n");
+    commit_all_in(&agent, "agent work");
+    // an attributes file the agent left in its worktree and did not commit
+    write_in(&agent, ".gitattributes", "*.txt -diff\n");
+    // the control: plain git then calls the text file binary
+    let plain = git_in(&agent, &["diff", "--numstat", "main", "HEAD"]);
+    assert!(plain.starts_with("-\t-\tt.txt"), "the attributes file does not make plain git call the file binary, so this test would prove nothing: {plain}");
+    let changes = review_changes(&agent, "main").expect("changes");
+    assert!(changes.files[0].binary);
+    let said = "1 row reads as binary here, and this worktree has attribute settings that are not part of the reviewed commits (a .gitattributes that is not committed): they can make text files read as binary.";
+    assert!(changes.notices.contains(&said.to_string()), "{:?}", changes.notices);
+}
+
+#[test]
+fn settings_in_the_repositorys_own_info_attributes_that_make_text_read_as_binary_are_said() {
+    let mut repo = Repo::new("attributes-info");
+    let agent = repo.worktree("attributes-info-a", "wo-4949");
+    write_in(&agent, "t.txt", "text\nmore text\n");
+    commit_all_in(&agent, "agent work");
+    let info = repo.dir.join(".git").join("info");
+    std::fs::create_dir_all(&info).unwrap();
+    std::fs::write(info.join("attributes"), "# a comment\n\n*.txt binary\n").unwrap();
+    let plain = git_in(&agent, &["diff", "--numstat", "main", "HEAD"]);
+    assert!(plain.starts_with("-\t-\tt.txt"), "info/attributes does not make plain git call the file binary, so this test would prove nothing: {plain}");
+    let changes = review_changes(&agent, "main").expect("changes");
+    let said = "1 row reads as binary here, and this worktree has attribute settings that are not part of the reviewed commits (settings in .git/info/attributes): they can make text files read as binary.";
+    assert!(changes.notices.contains(&said.to_string()), "{:?}", changes.notices);
+}
+
+#[test]
+fn no_attribute_notice_for_a_real_binary_file_a_committed_attributes_file_or_a_comment_only_info_attributes() {
+    let mut repo = Repo::new("attributes-quiet");
+    let agent = repo.worktree("attributes-quiet-a", "wo-5050");
+    std::fs::write(agent.join("image.bin"), [0u8, 1, 2, 0, 255, 0, 7]).unwrap();
+    commit_all_in(&agent, "agent adds a binary file");
+    let quiet = |agent: &Path| review_changes(agent, "main").unwrap().notices.iter().all(|n| !n.contains("attribute settings"));
+    assert!(quiet(&agent), "a real binary file, no attribute settings");
+    // a comment-only info/attributes sets nothing
+    let info = repo.dir.join(".git").join("info");
+    std::fs::create_dir_all(&info).unwrap();
+    std::fs::write(info.join("attributes"), "# nothing here\n\n   \n").unwrap();
+    assert!(quiet(&agent), "a comment-only info/attributes");
+    // a .gitattributes that is committed is part of the reviewed commits
+    write_in(&agent, ".gitattributes", "*.bin binary\n");
+    commit_all_in(&agent, "agent commits an attributes file");
+    assert!(quiet(&agent), "a committed .gitattributes");
+}
+
+#[test]
+fn an_uncommitted_attributes_file_in_a_subdirectory_is_said_too() {
+    let mut repo = Repo::new("attributes-nested");
+    let agent = repo.worktree("attributes-nested-a", "wo-5151");
+    write_in(&agent, "sub/t.txt", "text\nmore text\n");
+    commit_all_in(&agent, "agent work");
+    write_in(&agent, "sub/.gitattributes", "*.txt -diff\n");
+    let plain = git_in(&agent, &["diff", "--numstat", "main", "HEAD"]);
+    assert!(plain.starts_with("-\t-\tsub/t.txt"), "{plain}");
+    let changes = review_changes(&agent, "main").expect("changes");
+    assert!(changes.notices.iter().any(|n| n.contains("a .gitattributes that is not committed")), "{:?}", changes.notices);
+}
+
+#[test]
+fn an_info_attributes_that_cannot_be_read_is_said_to_be_one_that_cannot_be_read() {
+    let mut repo = Repo::new("attributes-unreadable");
+    let agent = repo.worktree("attributes-unreadable-a", "wo-5252");
+    std::fs::write(agent.join("image.bin"), [0u8, 1, 2, 0, 255, 0, 7]).unwrap();
+    commit_all_in(&agent, "agent adds a binary file");
+    // a directory where the file would be: git ignores it, and it cannot be read as a file
+    std::fs::create_dir_all(repo.dir.join(".git").join("info").join("attributes")).unwrap();
+    let changes = review_changes(&agent, "main").expect("changes");
+    assert!(changes.notices.iter().any(|n| n.contains("a .git/info/attributes that cannot be read")), "{:?}", changes.notices);
+}
+
