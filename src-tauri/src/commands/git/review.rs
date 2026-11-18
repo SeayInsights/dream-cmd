@@ -343,13 +343,15 @@ fn resolve_base(root: &Path, base: &str) -> Result<String, GitError> {
 /// broken one in its own words, which is not a distinction any one plumbing command offers, so its words are used and
 /// nothing is guessed from outside: "your current branch '...' does not have any commits yet" is a branch with no commit;
 /// anything else ("your current branch appears to be broken", "bad object HEAD") is something wrong with the
-/// repository, said as git said it. This holds for a HEAD that names a pattern, a symbolic ref that leads to a
+/// repository, said as git said it (its last `fatal:` line, or its first line when it gave none). This holds for a HEAD that names a pattern, a symbolic ref that leads to a
 /// missing or a broken branch, an empty directory where a ref would be, and a ref naming an object that is not there.
 pub fn why_no_head(stderr: &str) -> GitError {
     if stderr.contains("does not have any commits yet") {
         return GitError::Said("this worktree has no commit yet, so there is nothing to compare".into());
     }
-    let why = first_line(stderr);
+    // git can complain of something else first (a commit-graph file it ignores, say) and then give its verdict, which is
+    // its last `fatal:` line; without one, its first line is what it said
+    let why = stderr.lines().map(str::trim).rev().find_map(|l| l.strip_prefix("fatal: ")).map(str::to_string).unwrap_or_else(|| first_line(stderr));
     GitError::Failed(if why.is_empty() { "git cannot read this worktree's HEAD".to_string() } else { why })
 }
 
@@ -365,7 +367,7 @@ fn head_of(root: &Path) -> Result<String, GitError> {
     // `--no-show-signature`: a repository's configuration can ask `git log` to verify signatures, which runs a program
     let asked = run(root, &["log", "-1", "--format=%H", "--no-show-signature"], 4 * 1024)?;
     if asked.code == Some(0) {
-        return Err(GitError::Failed("git could list this worktree's last commit but could not name HEAD's commit".into()));
+        return Err(GitError::Failed("git could not name this worktree's HEAD commit and did not say why".into()));
     }
     Err(why_no_head(&asked.stderr))
 }
@@ -398,6 +400,8 @@ fn merge_base(root: &Path, repo: &Path, base_ref: &str, head: &str) -> Result<St
     let out = run(root, &["merge-base", base_ref, head], 4 * 1024)?;
     match out.code {
         Some(0) => Ok(text_of(&out.stdout)),
+        // exit 1 is "no common ancestor", but git also says 1 with a complaint when it cannot read a commit it needs
+        Some(1) if !out.stderr.trim().is_empty() => Err(failure(&out, repo)),
         Some(1) if is_shallow(root)? => Err(GitError::Said(
             "no history shared with the base was found, and this repository is a shallow clone: the history that would show one may not have been fetched".into(),
         )),

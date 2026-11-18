@@ -25,6 +25,16 @@ fn main() {
 }
 "#;
 
+// a program a repository's configuration can be made to name: it leaves a marker at the path in DC_TRAP_MARKER
+const TRAP: &str = r#"
+fn main() {
+    if let Ok(marker) = std::env::var("DC_TRAP_MARKER") {
+        let _ = std::fs::write(marker, "ran");
+    }
+}
+"#;
+
+static TRAP_PATH: OnceLock<PathBuf> = OnceLock::new();
 static LOCK: Mutex<()> = Mutex::new(());
 static READY: OnceLock<()> = OnceLock::new();
 
@@ -48,6 +58,12 @@ fn setup() -> MutexGuard<'static, ()> {
         let target = dir.join(if cfg!(windows) { "git.exe" } else { "git" });
         let built = Command::new("rustc").args(["--edition", "2021", "-O"]).arg(&source).arg("-o").arg(&target).output().expect("rustc must be available to run these tests");
         assert!(built.status.success(), "the stand-in git did not compile: {}", String::from_utf8_lossy(&built.stderr));
+        let trap_source = dir.join("trap.rs");
+        std::fs::write(&trap_source, TRAP).unwrap();
+        let trap = dir.join(if cfg!(windows) { "trap.exe" } else { "trap" });
+        let built = Command::new("rustc").args(["--edition", "2021", "-O"]).arg(&trap_source).arg("-o").arg(&trap).output().expect("rustc must be available to run these tests");
+        assert!(built.status.success(), "the trap program did not compile: {}", String::from_utf8_lossy(&built.stderr));
+        let _ = TRAP_PATH.set(trap);
         std::env::set_var("DC_REAL_GIT", &real);
         std::env::set_var("DC_FAIL_ARG", "");
         let mut paths = vec![dir];
@@ -312,5 +328,53 @@ fn a_head_git_says_it_cannot_name_but_can_list_is_reported_and_is_not_taken_for_
     fail_with_code_when_arguments_contain(1, "HEAD^{commit}");
     let err = review_changes(&agent, "main").expect_err("git contradicts itself");
     working();
-    assert_eq!(said(&err), "git failed: git could list this worktree's last commit but could not name HEAD's commit");
+    assert_eq!(said(&err), "git failed: git could not name this worktree's HEAD commit and did not say why");
+}
+
+#[test]
+fn a_merge_base_that_complains_with_exit_1_is_reported_and_is_not_no_shared_history() {
+    let _lock = setup();
+    let mut repo = Repo::new("merge-base-complaint");
+    let agent = repo.worktree("merge-base-complaint-a", "wo-3333");
+    // git says 1 for "no common ancestor", and also 1 when it cannot read a commit it needs: with a complaint it is the latter
+    fail_with_code_when_arguments_contain(1, "merge-base");
+    let err = review_changes(&agent, "main").expect_err("merge-base fails");
+    working();
+    assert_eq!(said(&err), "git failed: injected failure");
+}
+
+#[test]
+fn a_repositorys_signature_checking_runs_no_program_when_git_is_asked_why_head_cannot_be_read() {
+    let _lock = setup();
+    let mut repo = Repo::new("signature");
+    let agent = repo.worktree("signature-a", "wo-3434");
+    let marker = std::env::temp_dir().join(format!("git-review-gpg-marker-{}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    std::env::set_var("DC_TRAP_MARKER", &marker);
+    let trap = TRAP_PATH.get().expect("the trap program is built by setup").display().to_string().replace('\\', "/");
+    // a HEAD commit with a (bogus) signature, and a configuration that asks `git log` to check signatures with a program
+    let tree = git_in(&agent, &["rev-parse", "HEAD^{tree}"]).trim().to_string();
+    let parent = git_in(&agent, &["rev-parse", "HEAD"]).trim().to_string();
+    let body = format!(
+        "tree {tree}\nparent {parent}\nauthor T <t@example.com> 1700000000 +0000\ncommitter T <t@example.com> 1700000000 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n bogus\n -----END PGP SIGNATURE-----\n\nsigned\n"
+    );
+    let object = std::env::temp_dir().join(format!("git-review-gpg-object-{}", std::process::id()));
+    std::fs::write(&object, body).unwrap();
+    let signed = git_in(&agent, &["hash-object", "-t", "commit", "-w", &object.to_string_lossy()]).trim().to_string();
+    git_in(&agent, &["update-ref", "refs/heads/wo-3434", &signed]);
+    repo.git(&["config", "log.showSignature", "true"]);
+    repo.git(&["config", "gpg.program", &trap]);
+    // the control: plain `git log` with that configuration does run the program, so the marker below could have appeared
+    git_in(&agent, &["log", "-1", "--format=%H"]);
+    assert!(marker.exists(), "plain git did not run the signature program, so this test would prove nothing");
+    let _ = std::fs::remove_file(&marker);
+    // git is made to say there is no such revision, so the review asks it why with `git log`
+    fail_with_code_when_arguments_contain(1, "HEAD^{commit}");
+    let err = review_changes(&agent, "main").expect_err("git contradicts itself");
+    working();
+    let ran = marker.exists();
+    let _ = std::fs::remove_file(&marker);
+    let _ = std::fs::remove_file(&object);
+    assert_eq!(said(&err), "git failed: git could not name this worktree's HEAD commit and did not say why");
+    assert!(!ran, "a program the repository's configuration names for checking signatures was run");
 }

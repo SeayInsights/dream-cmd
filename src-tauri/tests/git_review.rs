@@ -805,6 +805,12 @@ fn git_s_own_sentence_decides_between_no_commit_yet_and_something_wrong_and_is_r
     // whatever else git says is relayed; nothing is made up
     assert_eq!(why_no_head("\n  \nerror: unable to read the ref store\n").to_string(), "git failed: error: unable to read the ref store");
     assert_eq!(why_no_head("").to_string(), "git failed: git cannot read this worktree's HEAD");
+    // git's verdict is its last `fatal:` line, whatever it grumbled about first; with none, the first line is what it said
+    assert_eq!(why_no_head("error: commit-graph file is too small\nfatal: bad object HEAD\n").to_string(), "git failed: bad object HEAD");
+    assert_eq!(why_no_head("warning: one\nwarning: two\n").to_string(), "git failed: warning: one");
+    assert_eq!(why_no_head("fatal: first\nfatal: second\n").to_string(), "git failed: second");
+    // the unborn sentence is found wherever it is
+    assert!(matches!(why_no_head("error: noise\nfatal: your current branch 'x' does not have any commits yet\n"), GitError::Said(_)));
     assert!(matches!(why_no_head("fatal: something unforeseen"), GitError::Failed(_)));
 }
 
