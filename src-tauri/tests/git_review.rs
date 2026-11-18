@@ -906,7 +906,8 @@ fn a_ref_with_a_broken_name_is_left_out_of_the_base_list_and_the_list_says_so() 
 
 #[test]
 fn what_git_says_with_exit_1_from_merge_base_is_damage_only_when_it_says_it_could_not_read() {
-    for damage in ["error: Could not read 1234abcd\n", "fatal: bad object x", "error: unable to read 1111", "error: object abc is missing", "\n  \nfatal: whatever"] {
+    // each phrase alone is enough
+    for damage in ["error: Could not read 1234abcd\n", "error: unable to read 1111", "error: bad object x", "error: object abc is missing", "\n  \nfatal: whatever"] {
         assert!(indicates_damage(damage), "{damage:?}");
     }
     for remark in ["", "error: commit-graph file is too small\n", "hint: Support for <GIT_DIR>/info/grafts is deprecated\n", "warning: unrelated remark\n"] {
@@ -1004,6 +1005,25 @@ fn a_replace_ref_on_a_commit_does_not_change_which_commits_and_files_the_review_
 }
 
 #[test]
+fn a_replace_ref_that_gives_a_commit_another_tree_does_not_hide_the_files_it_changed() {
+    let mut repo = Repo::new("replace-tree");
+    let agent = repo.worktree("replace-tree-a", "wo-4646");
+    write_in(&agent, "x.txt", "x\n");
+    commit_all_in(&agent, "agent work");
+    let tip = git_in(&agent, &["rev-parse", "HEAD"]).trim().to_string();
+    let base = git_in(&repo.dir, &["rev-parse", "main"]).trim().to_string();
+    let base_tree = git_in(&repo.dir, &["rev-parse", "main^{tree}"]).trim().to_string();
+    // the agent's commit is replaced by one that has the base's tree: to git it changed nothing
+    let same_as_base = git_in(&agent, &["commit-tree", &base_tree, "-p", &base, "-m", "looks like the base"]).trim().to_string();
+    git_in(&agent, &["replace", &tip, &same_as_base]);
+    let plain = git_in(&agent, &["diff", "--name-only", "main", "HEAD"]);
+    assert_eq!(plain.trim(), "", "the replace ref does not hide the change from plain git, so this test would prove nothing");
+    let changes = review_changes(&agent, "main").expect("changes");
+    let paths: Vec<_> = changes.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["x.txt"]);
+}
+
+#[test]
 fn a_revert_stopped_on_a_conflict_and_a_bisect_in_progress_are_said_to_be_in_progress() {
     let mut repo = Repo::new("in-progress-revert");
     let agent = repo.worktree("in-progress-revert-a", "wo-4545");
@@ -1043,10 +1063,12 @@ fn a_rebase_a_merge_or_a_cherry_pick_stopped_on_a_conflict_is_said_to_be_in_prog
             .output()
             .unwrap();
     };
-    let cases: [(&str, &str, &[&str]); 3] = [
+    let cases: [(&str, &str, &[&str]); 4] = [
         ("rebase", "rebase", &["rebase", "main"]),
         ("merge", "merge", &["merge", "--no-edit", "main"]),
         ("pick", "cherry-pick", &["cherry-pick", "main"]),
+        // the older, patch-based rebase keeps its state in another directory
+        ("apply", "rebase", &["rebase", "--apply", "main"]),
     ];
     for (tag, what, args) in cases {
         let mut repo = Repo::new(&format!("in-progress-{tag}"));
