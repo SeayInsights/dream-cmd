@@ -1175,6 +1175,95 @@ fn naming_a_directory_inside_the_repository_gives_paths_from_its_root() {
     assert!(fresh.text.contains("+n"), "{}", fresh.text);
 }
 
+// ---- a submodule's own configuration (work order f97bbd79) -------------------------------------------------
+
+/// A repository with a submodule `vendor` that has moved on by one commit, and whose own configuration names a program
+/// as its external diff, and the repository's `diff.submodule=diff`, which asks git to look inside submodules for a diff
+/// and so to read that configuration.
+fn a_repository_with_a_moved_submodule(tag: &str, marker: &Path) -> (Repo, PathBuf) {
+    let repo = Repo::with_one_commit(tag);
+    let inner = std::env::temp_dir().join(format!("git-test-{}-{tag}-inner", std::process::id()));
+    force_remove(&inner);
+    std::fs::create_dir_all(&inner).unwrap();
+    git_in(&inner, &["init", "-q", "-b", "main"]);
+    std::fs::write(inner.join("i.txt"), "i1\n").unwrap();
+    git_in(&inner, &["add", "-A"]);
+    git_in(&inner, &["commit", "-q", "-m", "inner"]);
+    repo.git(&["-c", "protocol.file.allow=always", "submodule", "add", "-q", &slash(&inner), "vendor"]);
+    repo.commit_all("adds the submodule");
+    let vendor = repo.dir.join("vendor");
+    std::fs::write(vendor.join("i.txt"), "i1\ni2\n").unwrap();
+    git_in(&vendor, &["add", "-A"]);
+    git_in(&vendor, &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "inner moves"]);
+    git_in(&vendor, &["config", "diff.external", &format!("touch '{}'", slash(marker))]);
+    repo.git(&["config", "diff.submodule", "diff"]);
+    (repo, inner)
+}
+
+#[test]
+fn diff_does_not_run_a_program_a_submodules_own_configuration_names_when_git_is_asked_to_look_inside_submodules() {
+    let marker = marker_in("submodule-external");
+    std::fs::remove_file(&marker).ok();
+    let (repo, inner) = a_repository_with_a_moved_submodule("sub-external", &marker);
+    // the control: plain git does look inside the submodule and does run the program its configuration names, in
+    // both areas, so the absence of the marker below means something
+    plain_git(&repo, &["diff", "--", "vendor"]);
+    assert!(marker.exists(), "the control: plain `git diff` must run the submodule's external diff when diff.submodule=diff");
+    std::fs::remove_file(&marker).unwrap();
+    repo.git(&["add", "vendor"]);
+    plain_git(&repo, &["diff", "--cached", "--", "vendor"]);
+    assert!(marker.exists(), "the control: plain `git diff --cached` must run the submodule's external diff when diff.submodule=diff");
+    std::fs::remove_file(&marker).unwrap();
+    repo.git(&["reset", "-q", "--", "vendor"]);
+
+    let mut shown = vec![(DiffArea::Unstaged, diff(&repo.dir, "vendor", DiffArea::Unstaged).unwrap())];
+    shown.push((DiffArea::Unstaged, diff_trusting(&repo.dir, "vendor", DiffArea::Unstaged, true).unwrap()));
+    repo.git(&["add", "vendor"]);
+    shown.push((DiffArea::Staged, diff(&repo.dir, "vendor", DiffArea::Staged).unwrap()));
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    force_remove(&inner);
+    assert!(!ran, "a diff ran a program a submodule's own configuration names");
+    for (area, d) in &shown {
+        assert!(d.text.contains("Subproject commit"), "{area:?}: {}", d.text);
+    }
+}
+
+#[test]
+fn a_partial_clone_made_by_git_clone_is_read_by_the_panel_with_no_transport_so_no_program_the_repository_names_runs() {
+    let origin = Repo::with_one_commit("lazy-origin");
+    origin.git(&["config", "uploadpack.allowFilter", "true"]);
+    origin.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+    let slashed = slash(&origin.dir);
+    let url = if slashed.starts_with('/') { format!("file://{slashed}") } else { format!("file:///{slashed}") };
+    let dest = std::env::temp_dir().join(format!("git-test-{}-lazy-dest", std::process::id()));
+    force_remove(&dest);
+    git_in(&std::env::temp_dir(), &["clone", "-q", "--filter=blob:none", "--no-checkout", &url, &dest.to_string_lossy()]);
+    // what `git clone` itself wrote makes this a partial clone: nothing here sets the key by hand
+    let written = git_in(&dest, &["config", "--get-regexp", "^remote\\..*\\.promisor$"]);
+    assert!(!written.trim().is_empty(), "git clone --filter did not mark the remote as a promisor, so this test would prove nothing");
+    // from now on the remote is somewhere git would reach with a program the repository names; the trailing `#` keeps the
+    // arguments git adds to the command from reaching `touch`
+    let marker = marker_in("lazy");
+    std::fs::remove_file(&marker).ok();
+    git_in(&dest, &["config", "remote.origin.url", "ssh://trap@invalid.example/x"]);
+    git_in(&dest, &["config", "core.sshCommand", &format!("touch '{}' #", slash(&marker))]);
+    // a repository can also say that it allows the transport: the environment must beat that
+    git_in(&dest, &["config", "protocol.ssh.allow", "always"]);
+    // the control: the staged diff of a file the index lacks needs its blob from the HEAD tree, which a partial clone
+    // does not have, so plain git fetches it and so runs the program
+    let _ = Command::new("git").current_dir(&dest).args(["diff", "--cached", "--", "a.txt"]).env("GIT_TERMINAL_PROMPT", "0").output().unwrap();
+    assert!(marker.exists(), "plain git did not run the program the repository names, so this test would prove nothing");
+    std::fs::remove_file(&marker).unwrap();
+
+    let status_outcome = status(&dest);
+    let diff_outcome = diff(&dest, "a.txt", DiffArea::Staged);
+    let ran = marker.exists();
+    std::fs::remove_file(&marker).ok();
+    force_remove(&dest);
+    assert!(!ran, "the panel fetched objects with a program the repository names: {status_outcome:?} {diff_outcome:?}");
+}
+
 #[test]
 fn a_diff_for_a_directory_that_is_not_a_repository_is_an_error_that_says_so() {
     let dir = std::env::temp_dir().join(format!("git-plain-diff-{}", std::process::id()));
