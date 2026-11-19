@@ -256,6 +256,7 @@ describe("Tauri hardening", () => {
     expect(code).toMatch(/args\.iter\(\)\.any\(\|arg\| arg\.contains\(token\.as_str\(\)\)\)/);
     // one token is one write: it is not `Clone`, and the function takes it by value
     expect(code).not.toMatch(/derive\([^)]*Clone[^)]*\)\]\s*pub struct Token/);
+    expect(code).not.toMatch(/impl\s+(?:std::clone::|core::clone::)?Clone\s+for\s+Token/);
     expect(fold(code)).toContain("token: Token, args: &[&str],");
     expect(code.search(/arg\.contains\(token\.as_str\(\)\)/)).toBeLessThan(code.indexOf("run_ds(ds, args"));
     // a read-back through `row_exists` gives up on a locked database in about a second, not in the dashboard's ten
