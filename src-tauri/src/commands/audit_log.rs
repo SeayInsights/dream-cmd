@@ -17,8 +17,10 @@
 //!
 //! Nothing writes to the log yet: the approval gate and the policy store that will are later work. `append` exists so that
 //! the format and the checks are tested now, against a writer, and so the first real writer has one function to call.
-//! It is not a Tauri command: the webview reads the log (`audit_log_read`, which takes a search text and no path) and
-//! never writes it.
+//! It is not a Tauri command, and the command the webview reads through (`audit_log_read`, which takes a search text and
+//! no path) writes nothing. That is all this module can promise about the webview: the file is in the app's data
+//! directory, where the file commands and the terminal (ADR 0013 and 0014) reach any file the user can, so a script in the
+//! webview could rewrite the whole log with a new chain and the check would pass. See ADR 0015.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -35,6 +37,9 @@ pub const MAX_LOG_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_ROWS: usize = 500;
 /// The longest search text.
 pub const MAX_QUERY_CHARS: usize = 200;
+/// The largest `seq` a record may carry. The page reads it as a number in JavaScript, which keeps integers exactly to 2^53 - 1;
+/// a larger one cannot come from a log of at most `MAX_LOG_BYTES`, so it is not a record.
+pub const MAX_SEQ: u64 = (1 << 53) - 1;
 /// The longest text of any one field of a record. Longer is refused, not cut.
 pub const MAX_FIELD_CHARS: usize = 16 * 1024;
 /// Records are made one at a time by this process: the chain is one sequence, so two writers must not interleave.
@@ -195,7 +200,7 @@ pub fn check(bytes: &[u8]) -> (Vec<AuditRecord>, Verification) {
         let parsed = std::str::from_utf8(line)
             .ok()
             .and_then(|text| serde_json::from_str::<AuditRecord>(text).ok())
-            .filter(|record| is_hash(&record.prev) && is_hash(&record.hash));
+            .filter(|record| is_hash(&record.prev) && is_hash(&record.hash) && record.seq <= MAX_SEQ);
         let Some(record) = parsed else {
             unreadable += 1;
             if broken.is_none() {
@@ -267,7 +272,25 @@ fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.to_string()),
     }
-    std::fs::read(path).map_err(|e| e.to_string())
+    // The size above was read before this read: a file can grow in between, and some files report a length that is not
+    // their content. So the read itself stops one byte past the limit, and a log that reaches it is too large.
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    read_limited(file, MAX_LOG_BYTES)
+}
+
+/// All of `source`, if it has at most `limit` bytes; an error saying it is too large if it has more. Reads at most one byte
+/// past the limit, whatever the source says about its own length.
+pub fn read_limited(source: impl std::io::Read, limit: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    source.take(limit.saturating_add(1)).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > limit {
+        return Err(format!(
+            "it is too large to read whole (more than {} MiB), so it is not shown as verified",
+            limit / (1024 * 1024)
+        ));
+    }
+    Ok(bytes)
 }
 
 fn matches(record: &AuditRecord, needle: &str) -> bool {

@@ -116,6 +116,44 @@ describe("AuditLogPanel", () => {
     expect(chain().textContent).toMatch(/3 lines are not records at all and are not shown/);
   });
 
+  it("shows every record the command returned, even when a damaged log has two with one number, and never leaves a stale row", async () => {
+    const dup = [record(2), record(1, { who: "first copy" }), record(1, { who: "second copy" }), record(0)];
+    const client = new FakeAuditLogClient(view(4, { records: dup, verification: { ok: false, records: 4, verified: 2, unreadableLines: 0, broken: { line: 3, reason: "records are missing or reordered here" }, newestRecordsChecked: false } }));
+    render(<AuditLogPanel client={client} />);
+    await settle();
+    expect(rows().map((row) => row.textContent?.includes("copy") ? (row as HTMLTableRowElement).cells[3].textContent : row.getAttribute("data-seq"))).toEqual(["2", "first copy", "second copy", "0"]);
+    // a search that returns fewer leaves exactly those rows, not the old ones under them
+    client.set("zzz", view(4, { records: [record(7), record(6), record(5)], matched: 3 }));
+    typeAndSearch("zzz");
+    await settle();
+    expect(seqs()).toEqual(["7", "6", "5"]);
+    expect(screen.getByLabelText("Summary").textContent).toBe('3 records match "zzz", out of 4, newest first.');
+  });
+
+  it("does not call a log of nothing but unreadable lines empty, or say nothing writes to it", async () => {
+    const junk: AuditLogView = {
+      records: [],
+      total: 0,
+      matched: 0,
+      truncated: false,
+      verification: { ok: false, records: 0, verified: 0, unreadableLines: 2, broken: { line: 1, reason: "this line is not a valid record" }, newestRecordsChecked: false }
+    };
+    render(<AuditLogPanel client={new FakeAuditLogClient(junk)} />);
+    await settle();
+    expect(screen.queryByText(/no audit records yet/i)).toBeNull();
+    expect(screen.queryByText(/nothing in dream command writes/i)).toBeNull();
+    expect(screen.getByText("No record in the log could be read.")).toBeTruthy();
+    expect(chain().textContent).toContain("Chain broken at line 1:");
+    expect(chain().textContent).toContain("no record that can be read comes after it.");
+    expect(chain().textContent).not.toMatch(/the 0 records/);
+  });
+
+  it("says the chain cannot show a log written again with a new chain either", async () => {
+    render(<AuditLogPanel client={new FakeAuditLogClient(view(2))} />);
+    await settle();
+    expect(chain().textContent).toMatch(/whether the whole log was written again with a new chain/);
+  });
+
   it("says it in the singular when one line is not a record", async () => {
     const broken: AuditLogView = {
       records: [record(0)],

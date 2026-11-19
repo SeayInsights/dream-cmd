@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use dream_command_lib::commands::audit_log::{
-    append, check, entry_hash, log_path, read_log, AuditLogView, NewEntry, GENESIS, MAX_LOG_BYTES, MAX_QUERY_CHARS, MAX_ROWS,
+    append, check, entry_hash, log_path, read_limited, read_log, AuditLogView, NewEntry, GENESIS, MAX_LOG_BYTES, MAX_QUERY_CHARS, MAX_ROWS, MAX_SEQ,
 };
 
 struct Dir(PathBuf);
@@ -341,6 +341,8 @@ fn a_record_with_a_missing_or_too_long_field_is_refused_and_nothing_is_cut() {
         ("no who", NewEntry { who: String::new(), ..entry(1) }),
         ("no what", NewEntry { what: String::new(), ..entry(1) }),
         ("no scope", NewEntry { scope: String::new(), ..entry(1) }),
+        ("a who of only spaces", NewEntry { who: "   ".into(), ..entry(1) }),
+        ("a time of only spaces", NewEntry { at: " \t ".into(), ..entry(1) }),
         ("a who of 20000 characters", NewEntry { who: "w".repeat(20_000), ..entry(1) }),
         ("a detail of 20000 characters", NewEntry { detail: Some("d".repeat(20_000)), ..entry(1) }),
     ] {
@@ -509,4 +511,73 @@ fn check_is_the_same_whether_the_bytes_come_from_a_file_or_not() {
     assert!(verification.ok);
     let (none, empty) = check(b"");
     assert!(none.is_empty() && empty.ok);
+}
+
+// ---- what the first review found --------------------------------------------------------------------
+
+#[test]
+fn a_read_stops_one_byte_past_the_limit_whatever_the_source_says_about_its_length() {
+    // a file can grow after its size was read, and some files report a length that is not their content
+    let exactly = read_limited(std::io::repeat(b'x').take(100), 100).expect("exactly the limit is allowed");
+    assert_eq!(exactly.len(), 100);
+    let error = read_limited(std::io::repeat(b'x').take(101), 100).unwrap_err();
+    assert!(error.contains("too large") && error.contains("not shown as verified"), "{error}");
+    // a source that never ends is stopped, not read for ever
+    let endless = read_limited(std::io::repeat(b'x'), 1000).unwrap_err();
+    assert!(endless.contains("too large"), "{endless}");
+    assert!(read_limited(std::io::empty(), 100).unwrap().is_empty());
+}
+
+use std::io::Read as _;
+
+#[test]
+fn a_seq_a_page_could_not_show_exactly_is_not_a_record() {
+    let dir = Dir::new("big-seq");
+    let path = log_of(&dir, 2);
+    let mut lines = lines_of(&path);
+    let mut forged: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+    // 2^53 is the first integer a JavaScript number cannot keep exactly
+    forged["seq"] = serde_json::json!(MAX_SEQ + 1);
+    lines[1] = serde_json::to_string(&forged).unwrap();
+    write_lines(&path, &lines);
+    let v = view(&path);
+    assert!(!v.verification.ok);
+    let (line, reason) = broken_at(&v);
+    assert_eq!(line, 2);
+    assert!(reason.contains("not a valid record"), "{reason}");
+    assert_eq!((v.verification.records, v.verification.unreadable_lines), (1, 1));
+    // and the largest one that can be shown is still read as a record (it breaks the chain as a seq that is not next)
+    forged["seq"] = serde_json::json!(MAX_SEQ);
+    lines[1] = serde_json::to_string(&forged).unwrap();
+    write_lines(&path, &lines);
+    let v = view(&path);
+    assert!(broken_at(&v).1.contains("missing or reordered"), "{:?}", v.verification);
+    assert_eq!(v.verification.unreadable_lines, 0);
+}
+
+#[test]
+fn exactly_the_row_limit_of_matches_is_not_a_cut_list_and_one_more_is() {
+    let dir = Dir::new("boundary");
+    let at_limit = view(&long_log(&dir, MAX_ROWS as u64));
+    assert_eq!((at_limit.records.len(), at_limit.matched, at_limit.truncated), (MAX_ROWS, MAX_ROWS as u64, false));
+    let over = Dir::new("boundary-over");
+    let one_more = view(&long_log(&over, MAX_ROWS as u64 + 1));
+    assert_eq!((one_more.records.len(), one_more.matched, one_more.truncated), (MAX_ROWS, MAX_ROWS as u64 + 1, true));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_log_another_program_holds_locked_cannot_be_read_and_is_not_taken_for_an_empty_one() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = Dir::new("locked");
+    let path = log_of(&dir, 3);
+    // share mode 0: nobody else may open the file while this handle is open
+    let holder = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+    let error = read_log(&path, None).unwrap_err();
+    assert!(!error.is_empty());
+    let appended = append(&path, entry(9)).unwrap_err();
+    assert!(appended.contains("nothing was added"), "{appended}");
+    drop(holder);
+    // and once it is let go, the log is whole and nothing was added
+    assert_eq!(read_log(&path, None).unwrap().verification.records, 3);
 }

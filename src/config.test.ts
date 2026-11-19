@@ -273,9 +273,11 @@ describe("Tauri hardening", () => {
   });
 
   it("keeps the audit command to reading one file Rust names, with a search text, and the log to appending (ADR 0015)", () => {
-    // The webview can read the audit log and can do nothing else to it: it sends a search text, and where the log is, is
-    // the app's data directory and nothing the webview names. The only code that writes the file is `append`, which no
-    // command calls, and which adds one line.
+    // Through this command the webview can read the audit log and can do nothing else to it: it sends a search text, and
+    // where the log is, is the app's data directory and nothing the webview names. The only code that writes the file is
+    // `append`, which no command calls, and which adds one line. What this does NOT hold: the file commands and the terminal
+    // (ADR 0013 and 0014) reach any file the user can, this one included, so a script in the webview could rewrite the log
+    // and its chain; ADR 0015 says so, and the page does not claim otherwise.
     const signatures = [...auditLogRaw.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)\(([^)]*)\)/g)];
     const namesOf = (params: string) => [...params.matchAll(/\b([a-z_]+)\s*:(?!:)/g)].map((m) => m[1]);
     expect(Object.fromEntries(signatures.map(([, name, list]) => [name, namesOf(list)]))).toEqual({ audit_log_read: ["app", "query"] });
@@ -295,9 +297,12 @@ describe("Tauri hardening", () => {
     expect(code.match(/OpenOptions::new\(\)/g)?.length).toBe(1);
     expect(code).toContain(".create(true).append(true).open(path)");
     expect(code).not.toMatch(/fs::write\(|File::create\(|remove_file|remove_dir|rename\(|set_len|truncate\(true\)|copy\(/);
-    // a log that is larger than the limit is refused before it is read
+    // a log that is larger than the limit is refused before it is read, and the read itself stops one byte past the limit
+    // (a file can grow after its size was read, and some files report a length that is not their content)
     expect(code.indexOf("meta.len() > MAX_LOG_BYTES")).toBeGreaterThan(-1);
-    expect(code.indexOf("meta.len() > MAX_LOG_BYTES")).toBeLessThan(code.indexOf("std::fs::read(path)"));
+    expect(code.indexOf("meta.len() > MAX_LOG_BYTES")).toBeLessThan(code.indexOf("read_limited(file, MAX_LOG_BYTES)"));
+    expect(code).toContain("source.take(limit.saturating_add(1)).read_to_end(&mut bytes)");
+    expect(code).not.toMatch(/std::fs::read\(/);
     // a log that does not verify is not added to
     expect(code).toMatch(/if let Some\(broken\) = &verification\.broken \{\s*return Err/);
     // the hash is the one the independent script computes: a fixed tag and the fields as lengths and bytes

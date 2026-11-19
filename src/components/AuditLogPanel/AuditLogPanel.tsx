@@ -27,7 +27,8 @@ function Chain({ verification, stale }: { verification: Verification; stale: boo
       <p className="al-chain al-chain-broken" role="alert" aria-label="Chain check">
         {lead}
         <strong>Chain broken at line {broken.line}:</strong> {broken.reason}. {count(verified, "record comes", "records come")} before the break and{" "}
-        {verified === 1 ? "is" : "are"} verified; {after === 1 ? "the 1 record" : `the ${num(after)} records`} from there on {after === 1 ? "is" : "are"} shown, and not vouched for.
+        {verified === 1 ? "is" : "are"} verified;{" "}
+        {after === 0 ? "no record that can be read comes after it." : `${after === 1 ? "the 1 record" : `the ${num(after)} records`} from there on ${after === 1 ? "is" : "are"} shown, and not vouched for.`}
         {unreadableLines === 1 ? " 1 line is not a record at all and is not shown." : unreadableLines > 1 ? ` ${num(unreadableLines)} lines are not records at all and are not shown.` : ""}
       </p>
     );
@@ -43,7 +44,7 @@ function Chain({ verification, stale }: { verification: Verification; stale: boo
     <p className={stale ? "al-chain" : "al-chain al-chain-ok"} role="status" aria-label="Chain check">
       {lead}
       <strong>Chain verified:</strong> all {count(records, "record is", "records are")} in order, none changed and none missing from the middle.
-      {newestRecordsChecked ? "" : " This cannot show whether the newest records were removed."}
+      {newestRecordsChecked ? "" : " This cannot show whether the newest records were removed, or whether the whole log was written again with a new chain."}
     </p>
   );
 }
@@ -141,7 +142,9 @@ export function AuditLogPanel({ client = tauriAuditLogClient }: AuditLogPanelPro
       {view !== null ? (
         <>
           <Chain verification={view.verification} stale={failure !== null} />
-          {view.total === 0 ? (
+          {view.total === 0 && view.verification.unreadableLines > 0 ? (
+            <p className="al-quiet">No record in the log could be read.</p>
+          ) : view.total === 0 ? (
             <p className="al-quiet">No audit records yet. Nothing in Dream Command writes to this log so far; policy changes and approval decisions will appear here once they exist.</p>
           ) : view.matched === 0 ? (
             <p className="al-quiet">{`No record matches "${asked ?? ""}". The log has ${count(view.total, "record", "records")}.`}</p>
@@ -165,8 +168,9 @@ export function AuditLogPanel({ client = tauriAuditLogClient }: AuditLogPanelPro
                     </tr>
                   </thead>
                   <tbody>
-                    {view.records.map((record) => (
-                      <tr key={record.seq} data-seq={record.seq} className={record.verified ? undefined : "al-unverified"}>
+                    {view.records.map((record, index) => (
+                      // keyed by place, not by `seq`: a log that has been tampered with can hold two records with one
+                      <tr key={index} data-seq={record.seq} className={record.verified ? undefined : "al-unverified"}>
                         <td>{record.seq}</td>
                         <td>{record.verified ? "verified" : "not verified"}</td>
                         <td>{record.at}</td>
