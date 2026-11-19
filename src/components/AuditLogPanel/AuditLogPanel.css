@@ -1,0 +1,169 @@
+/* Tokens from the approved workspace UI spec (docstore specs/workspace-ui/spec.md, section 10). */
+.audit-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  background: #141618;
+  color: #eef3ee;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 13px;
+  scrollbar-color: #2b3034 transparent;
+  scrollbar-width: thin;
+}
+
+.al-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.al-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #a8b4ad;
+}
+
+.al-head button,
+.al-search button {
+  flex: none;
+  padding: 4px 12px;
+  background: #101113;
+  color: #eef3ee;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.al-head button:disabled {
+  color: #8d9a93;
+  cursor: default;
+}
+
+.al-head button:focus-visible,
+.al-search button:focus-visible,
+.al-search input:focus-visible {
+  outline: 2px solid #95f5d0;
+  outline-offset: 1px;
+}
+
+.al-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.al-search label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: #a8b4ad;
+}
+
+.al-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  background: #101113;
+  color: #eef3ee;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+  font: inherit;
+}
+
+.al-quiet {
+  margin: 0 0 10px;
+  color: #a8b4ad;
+}
+
+.al-error {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  background: #612d35;
+  color: #ffc0ca;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+
+/* the chain check is a sentence first; the colour only repeats it */
+.al-chain {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+  color: #a8b4ad;
+  overflow-wrap: anywhere;
+}
+
+.al-chain-ok {
+  border-color: #1f5f49;
+  color: #bfffe7;
+}
+
+.al-chain-broken {
+  background: #612d35;
+  border-color: #612d35;
+  color: #ffc0ca;
+}
+
+.al-summary {
+  margin: 0 0 10px;
+  color: #a8b4ad;
+}
+
+.al-scroll {
+  overflow-x: auto;
+}
+
+.al-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.al-table th {
+  position: sticky;
+  top: 0;
+  padding: 4px 8px;
+  background: #141618;
+  color: #8d9a93;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid #2b3034;
+}
+
+/* words stay whole: a column that is too narrow makes the table scroll sideways in its own container, and never splits
+   a time, a name or "verified" in the middle */
+.al-table td {
+  padding: 6px 8px;
+  vertical-align: top;
+  border-top: 1px solid #191c1e;
+  overflow-wrap: break-word;
+}
+
+.al-table td:nth-child(1),
+.al-table td:nth-child(2),
+.al-table td:nth-child(3),
+.al-table td:nth-child(7) {
+  white-space: nowrap;
+}
+
+.al-table .al-detail {
+  min-width: 160px;
+  color: #a8b4ad;
+}
+
+/* a record the chain does not vouch for is in a warning colour, and says so in its own column (the second, so that a narrow panel shows it) */
+.al-unverified td {
+  color: #ffe2a2;
+}

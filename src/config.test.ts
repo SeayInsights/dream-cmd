@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import capabilitiesRaw from "../src-tauri/capabilities/default.json?raw";
 import clientRaw from "./api/TauriDreamCommandClient.ts?raw";
+import auditLogRaw from "../src-tauri/src/commands/audit_log.rs?raw";
+import tauriAuditLogRaw from "./components/AuditLogPanel/tauriAuditLog.ts?raw";
 import dbRaw from "../src-tauri/src/commands/db.rs?raw";
 import dsWriteRaw from "../src-tauri/src/commands/ds_write.rs?raw";
 import libRaw from "../src-tauri/src/lib.rs?raw";
@@ -47,7 +49,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(git(_watch)?|fs|work_orders|ds_write)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(git(_watch)?|fs|work_orders|ds_write|audit_log)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -180,6 +182,7 @@ describe("Tauri hardening", () => {
     const git = [...names(gitRaw), ...names(gitWatchRaw), ...names(reviewRaw)].sort();
     const files = names(fsRaw);
     const workOrders = names(workOrdersRaw);
+    const audit = names(auditLogRaw);
     const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
       .map((m) => m[1].split("::").pop() as string)
       .sort();
@@ -188,17 +191,20 @@ describe("Tauri hardening", () => {
     const calledGit = [...tauriGitRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g), ...tauriReviewRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledFiles = [...tauriFsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledWorkOrders = [...tauriWorkOrdersRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    const calledAudit = [...tauriAuditLogRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect(dashboard.length).toBe(9);
     expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
     expect(git).toEqual(["git_diff", "git_review_changes", "git_review_diff", "git_status", "git_unwatch", "git_watch", "git_worktrees"]);
     expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);
     expect(workOrders).toEqual(["get_work_order_graph"]);
-    expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files, ...workOrders].sort());
+    expect(audit).toEqual(["audit_log_read"]);
+    expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files, ...workOrders, ...audit].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
     expect([...new Set(calledGit)].sort()).toEqual(git);
     expect([...new Set(calledFiles)].sort()).toEqual(files);
     expect([...new Set(calledWorkOrders)].sort()).toEqual(workOrders);
+    expect([...new Set(calledAudit)].sort()).toEqual(audit);
   });
 
   it("keeps the work-order graph command to reading Dream Studio through the read-only bridge, with one argument", () => {
@@ -264,6 +270,44 @@ describe("Tauri hardening", () => {
     // (reading the process id, for the token, is the one other use of the `process` module, and starts nothing)
     expect(code.match(/std::process::id\(\)/g)?.length).toBe(1);
     expect(otherProgramsOrFiles(code.replace(/Command::new\(&ds\.program\)/g, 'Command::new("git")').replace("std::process::id()", "pid()"))).toEqual([]);
+  });
+
+  it("keeps the audit command to reading one file Rust names, with a search text, and the log to appending (ADR 0015)", () => {
+    // Through this command the webview can read the audit log and can do nothing else to it: it sends a search text, and
+    // where the log is, is the app's data directory and nothing the webview names. The only code that writes the file is
+    // `append`, which no command calls, and which adds one line. What this does NOT hold: the file commands and the terminal
+    // (ADR 0013 and 0014) reach any file the user can, this one included, so a script in the webview could rewrite the log
+    // and its chain; ADR 0015 says so, and the page does not claim otherwise.
+    const signatures = [...auditLogRaw.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)\(([^)]*)\)/g)];
+    const namesOf = (params: string) => [...params.matchAll(/\b([a-z_]+)\s*:(?!:)/g)].map((m) => m[1]);
+    expect(Object.fromEntries(signatures.map(([, name, list]) => [name, namesOf(list)]))).toEqual({ audit_log_read: ["app", "query"] });
+    expect(tauriAuditLogRaw).toMatch(/invoke\("audit_log_read", \{ query \}\)/);
+    // the path is the app's data directory's, on a worker thread, and `append` is not reachable from the command
+    expect(auditLogRaw).toContain("app.path().app_data_dir()");
+    expect(auditLogRaw).toContain("read_log(&log_path(&dir), query.as_deref())");
+    expect(auditLogRaw).toMatch(/pub async fn audit_log_read[\s\S]*?spawn_blocking/);
+    const command = auditLogRaw.slice(auditLogRaw.indexOf("pub async fn audit_log_read"));
+    expect(command).not.toMatch(/\bappend\(/);
+    // what is scanned is the code: a comment may name the product or say what the code must not do
+    const code = auditLogRaw.split("\n").filter((line) => !/^\s*\/\//.test(line)).join("\n");
+    // it starts no program and reaches no database
+    expect(otherProgramsOrFiles(code)).toEqual([]);
+    expect(code).not.toMatch(/open_db|Connection::open|rusqlite/);
+    // the file is written in one place, by appending a line; it is never rewritten, renamed, cut or deleted
+    expect(code.match(/OpenOptions::new\(\)/g)?.length).toBe(1);
+    expect(code).toContain(".create(true).append(true).open(path)");
+    expect(code).not.toMatch(/fs::write\(|File::create\(|remove_file|remove_dir|rename\(|set_len|truncate\(true\)|copy\(/);
+    // a log that is larger than the limit is refused before it is read, and the read itself stops one byte past the limit
+    // (a file can grow after its size was read, and some files report a length that is not their content)
+    expect(code.indexOf("meta.len() > MAX_LOG_BYTES")).toBeGreaterThan(-1);
+    expect(code.indexOf("meta.len() > MAX_LOG_BYTES")).toBeLessThan(code.indexOf("read_limited(file, MAX_LOG_BYTES)"));
+    expect(code).toContain("source.take(limit.saturating_add(1)).read_to_end(&mut bytes)");
+    expect(code).not.toMatch(/std::fs::read\(/);
+    // a log that does not verify is not added to
+    expect(code).toMatch(/if let Some\(broken\) = &verification\.broken \{\s*return Err/);
+    // the hash is the one the independent script computes: a fixed tag and the fields as lengths and bytes
+    expect(code).toContain('hasher.update(b"dream-command-audit-v1\\n");');
+    expect(libRaw).toMatch(/use commands::audit_log::audit_log_read;/);
   });
 
   it("keeps the file commands to reading and writing files, on the folder's terms", () => {

@@ -31,6 +31,8 @@ import { latestOpenWork } from "./api/nextAction";
 import { roomQueue } from "./api/roomQueue";
 import { AdapterList } from "./components/AdapterList";
 import { ConnectorsPanel } from "./components/ConnectorsPanel";
+import { AuditLogPanel } from "./components/AuditLogPanel";
+import type { AuditLogClient } from "./components/AuditLogPanel/auditLog";
 import { TasksPanel } from "./components/TasksPanel";
 import type { WorkOrderGraphClient } from "./components/TasksPanel/workOrderGraph";
 import { Sidebar } from "./components/Sidebar";
@@ -372,9 +374,11 @@ export interface AppProps {
   workspace?: Pick<WorkspacePanelProps, "fs" | "git" | "review" | "pty">;
   /** Where the task list's work orders come from. Defaults to the Rust command; tests pass a stand-in. */
   tasks?: WorkOrderGraphClient;
+  /** Where the audit page's records come from. Defaults to the Rust command; tests pass a stand-in. */
+  audit?: AuditLogClient;
 }
 
-export function App({ workspace, tasks }: AppProps = {}) {
+export function App({ workspace, tasks, audit }: AppProps = {}) {
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -435,12 +439,13 @@ export function App({ workspace, tasks }: AppProps = {}) {
       onSelect={setSelectedId}
       topBar={<TopBar panel={panel} onToggle={toggle} />}
       panel={
-        workspaceBuilt || panel === "connectors" || panel === "tasks" ? (
+        workspaceBuilt || panel === "connectors" || panel === "tasks" || panel === "audit" ? (
           <>
             <div className="workspace-slot" hidden={panel !== "files"}>
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files"} onRootChange={writeRoot} /> : null}
             </div>
             {panel === "tasks" ? <TasksPanel projectId={shownProject?.id ?? null} projectName={shownProject?.name} client={tasks} /> : null}
+            {panel === "audit" ? <AuditLogPanel client={audit} /> : null}
             {panel === "connectors" ? <ConnectorsPanel adapters={data.adapters} error={adaptersError} /> : null}
           </>
         ) : undefined

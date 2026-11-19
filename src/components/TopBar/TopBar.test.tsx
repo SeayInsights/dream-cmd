@@ -13,22 +13,24 @@ describe("TopBar", () => {
     expect(crumb.querySelector("[aria-current='page']")?.textContent).toBe("Main");
   });
 
-  it("has a Files, a Tasks and a Connectors button, each pressed only while its panel is open", () => {
+  it("has a Files, a Tasks, an Audit and a Connectors button, each pressed only while its panel is open", () => {
     const { rerender } = render(<TopBar panel={null} onToggle={() => {}} />);
     const pressed = (name: RegExp) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
-    const all = () => [pressed(/^files$/i), pressed(/^tasks$/i), pressed(/^connectors$/i)];
-    expect(all()).toEqual(["false", "false", "false"]);
+    const all = () => [pressed(/^files$/i), pressed(/^tasks$/i), pressed(/^audit$/i), pressed(/^connectors$/i)];
+    expect(all()).toEqual(["false", "false", "false", "false"]);
     rerender(<TopBar panel="files" onToggle={() => {}} />);
-    expect(all()).toEqual(["true", "false", "false"]);
+    expect(all()).toEqual(["true", "false", "false", "false"]);
     rerender(<TopBar panel="tasks" onToggle={() => {}} />);
-    expect(all()).toEqual(["false", "true", "false"]);
+    expect(all()).toEqual(["false", "true", "false", "false"]);
+    rerender(<TopBar panel="audit" onToggle={() => {}} />);
+    expect(all()).toEqual(["false", "false", "true", "false"]);
     rerender(<TopBar panel="connectors" onToggle={() => {}} />);
-    expect(all()).toEqual(["false", "false", "true"]);
+    expect(all()).toEqual(["false", "false", "false", "true"]);
   });
 
-  it("lists its buttons in the order Files, Tasks, Connectors", () => {
+  it("lists its buttons in the order Files, Tasks, Audit, Connectors", () => {
     render(<TopBar panel={null} onToggle={() => {}} />);
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Files", "Tasks", "Connectors"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Files", "Tasks", "Audit", "Connectors"]);
   });
 
   it("asks for the panel whose button was pressed, whether or not it is already open", () => {
@@ -37,6 +39,7 @@ describe("TopBar", () => {
     fireEvent.click(screen.getByRole("button", { name: /^files$/i }));
     fireEvent.click(screen.getByRole("button", { name: /^connectors$/i }));
     fireEvent.click(screen.getByRole("button", { name: /^tasks$/i }));
-    expect(onToggle.mock.calls).toEqual([["files"], ["connectors"], ["tasks"]]);
+    fireEvent.click(screen.getByRole("button", { name: /^audit$/i }));
+    expect(onToggle.mock.calls).toEqual([["files"], ["connectors"], ["tasks"], ["audit"]]);
   });
 });

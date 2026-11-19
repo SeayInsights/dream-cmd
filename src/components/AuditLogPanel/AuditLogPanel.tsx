@@ -1,0 +1,193 @@
+import { useEffect, useState, type FormEvent } from "react";
+import "./AuditLogPanel.css";
+import type { AuditLogClient, AuditLogView, Verification } from "./auditLog";
+import { tauriAuditLogClient } from "./tauriAuditLog";
+
+export interface AuditLogPanelProps {
+  /** Defaults to the Rust command. Tests pass a stand-in. */
+  client?: AuditLogClient;
+}
+
+/** The longest search text the command takes; the input stops there so the owner is not told it was too long afterwards. */
+const MAX_QUERY = 200;
+
+const num = (n: number) => n.toLocaleString("en-US");
+const count = (n: number, one: string, many: string) => `${num(n)} ${n === 1 ? one : many}`;
+
+/**
+ * What the chain check found, in words: never a colour alone, and the limit of the check said whenever it holds. When the
+ * last read failed, what is shown is from an earlier read, and says so: a log that could not be read now is not vouched for.
+ */
+function Chain({ verification, stale }: { verification: Verification; stale: boolean }) {
+  const { ok, records, verified, unreadableLines, broken, newestRecordsChecked } = verification;
+  const lead = stale ? "Out of date, from the last read that worked: " : "";
+  if (!ok && broken !== null) {
+    const after = records - verified;
+    return (
+      <p className="al-chain al-chain-broken" role="alert" aria-label="Chain check">
+        {lead}
+        <strong>Chain broken at line {broken.line}:</strong> {broken.reason}. {count(verified, "record comes", "records come")} before the break and{" "}
+        {verified === 1 ? "is" : "are"} verified;{" "}
+        {after === 0 ? "no record that can be read comes after it." : `${after === 1 ? "the 1 record" : `the ${num(after)} records`} from there on ${after === 1 ? "is" : "are"} shown, and not vouched for.`}
+        {unreadableLines === 1 ? " 1 line is not a record at all and is not shown." : unreadableLines > 1 ? ` ${num(unreadableLines)} lines are not records at all and are not shown.` : ""}
+      </p>
+    );
+  }
+  if (records === 0) {
+    return (
+      <p className="al-chain" role="status" aria-label="Chain check">
+        {lead}Nothing to check yet: the log has no records.
+      </p>
+    );
+  }
+  return (
+    <p className={stale ? "al-chain" : "al-chain al-chain-ok"} role="status" aria-label="Chain check">
+      {lead}
+      <strong>Chain verified:</strong> all {count(records, "record is", "records are")} in order, none changed and none missing from the middle.
+      {newestRecordsChecked ? "" : " This cannot show whether the newest records were removed, or whether the whole log was written again with a new chain."}
+    </p>
+  );
+}
+
+/** The summary line over the table: how many records, for which search, and whether the list was cut. */
+function summary(view: AuditLogView, asked: string | null): string {
+  const shown = num(view.records.length);
+  if (asked === null) {
+    return view.truncated ? `Showing the newest ${shown} of ${count(view.total, "record", "records")}.` : `${count(view.total, "record", "records")}, newest first.`;
+  }
+  return view.truncated
+    ? `Showing the newest ${shown} of ${count(view.matched, "record", "records")} that match "${asked}", out of ${num(view.total)}.`
+    : `${count(view.matched, "record matches", "records match")} "${asked}", out of ${num(view.total)}, newest first.`;
+}
+
+/**
+ * Dream Command's own audit log, read from the file the Rust command reads: who did what, to what, and when, with whether
+ * the hash chain vouches for each record. Everything shown is what the log says, as text; a read that fails says why and
+ * keeps the last view, marked out of date.
+ */
+export function AuditLogPanel({ client = tauriAuditLogClient }: AuditLogPanelProps) {
+  // what is being typed, and the search that was asked for (a search is made when it is submitted, not as it is typed)
+  const [draft, setDraft] = useState("");
+  const [submitted, setSubmitted] = useState<string | null>(null);
+  const [result, setResult] = useState<{ query: string | null; view: AuditLogView } | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    setReading(true);
+    client.read(submitted).then(
+      (view) => {
+        // an answer for a search or a read that has been replaced is not this screen's
+        if (!alive) return;
+        setResult({ query: submitted, view });
+        setFailure(null);
+        setReading(false);
+      },
+      (error: unknown) => {
+        if (!alive) return;
+        setFailure(error instanceof Error ? error.message : String(error));
+        setReading(false);
+      }
+    );
+    return () => {
+      alive = false;
+    };
+  }, [client, submitted, tick]);
+
+  const search = (event: FormEvent) => {
+    event.preventDefault();
+    const text = draft.trim();
+    setSubmitted(text === "" ? null : text);
+  };
+  const clear = () => {
+    setDraft("");
+    setSubmitted(null);
+  };
+
+  const view = result?.view ?? null;
+  const asked = result?.query ?? null;
+
+  return (
+    <section className="audit-panel" aria-label="Audit log">
+      <div className="al-head">
+        <h2>Audit log</h2>
+        <button type="button" onClick={() => setTick((n) => n + 1)} disabled={reading}>
+          Refresh
+        </button>
+      </div>
+      <form className="al-search" role="search" aria-label="Search the audit log" onSubmit={search}>
+        <label>
+          Search
+          <input type="search" value={draft} maxLength={MAX_QUERY} onChange={(event) => setDraft(event.target.value)} placeholder="who, what, scope, decision, detail or time" />
+        </label>
+        <button type="submit">Search</button>
+        {submitted !== null || draft !== "" ? (
+          <button type="button" onClick={clear}>
+            Clear
+          </button>
+        ) : null}
+      </form>
+      {reading ? (
+        <p className="al-quiet" role="status" aria-label="Reading">
+          {view === null ? "Reading the audit log…" : "Refreshing…"}
+        </p>
+      ) : null}
+      {failure !== null ? (
+        <p className="al-error" role="alert">
+          {view === null ? `Could not read the audit log: ${failure}` : `Could not refresh: ${failure}. What is shown below is out of date.`}
+        </p>
+      ) : null}
+      {view !== null ? (
+        <>
+          <Chain verification={view.verification} stale={failure !== null} />
+          {view.total === 0 && view.verification.unreadableLines > 0 ? (
+            <p className="al-quiet">No record in the log could be read.</p>
+          ) : view.total === 0 ? (
+            <p className="al-quiet">No audit records yet. Nothing in Dream Command writes to this log so far; policy changes and approval decisions will appear here once they exist.</p>
+          ) : view.matched === 0 ? (
+            <p className="al-quiet">{`No record matches "${asked ?? ""}". The log has ${count(view.total, "record", "records")}.`}</p>
+          ) : (
+            <>
+              <p className="al-summary" role="status" aria-label="Summary">
+                {summary(view, asked)}
+              </p>
+              <div className="al-scroll">
+                <table className="al-table" aria-label="Audit records">
+                  <thead>
+                    <tr>
+                      <th scope="col">Record</th>
+                      <th scope="col">Chain</th>
+                      <th scope="col">Time</th>
+                      <th scope="col">Who</th>
+                      <th scope="col">What</th>
+                      <th scope="col">Scope</th>
+                      <th scope="col">Decision</th>
+                      <th scope="col">Detail</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {view.records.map((record, index) => (
+                      // keyed by place, not by `seq`: a log that has been tampered with can hold two records with one
+                      <tr key={index} data-seq={record.seq} className={record.verified ? undefined : "al-unverified"}>
+                        <td>{record.seq}</td>
+                        <td>{record.verified ? "verified" : "not verified"}</td>
+                        <td>{record.at}</td>
+                        <td>{record.who}</td>
+                        <td>{record.what}</td>
+                        <td>{record.scope}</td>
+                        <td>{record.decision ?? "—"}</td>
+                        <td className="al-detail">{record.detail ?? "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </>
+      ) : null}
+    </section>
+  );
+}
