@@ -10,7 +10,9 @@ import fsRaw from "../src-tauri/src/commands/fs.rs?raw";
 import tauriFsRaw from "./fs/tauriFs.ts?raw";
 import gitRaw from "../src-tauri/src/commands/git.rs?raw";
 import gitWatchRaw from "../src-tauri/src/commands/git_watch.rs?raw";
+import reviewRaw from "../src-tauri/src/commands/git/review.rs?raw";
 import tauriGitRaw from "./components/GitPanel/tauriGit.ts?raw";
+import tauriReviewRaw from "./components/ReviewPanel/tauriReview.ts?raw";
 import workOrdersRaw from "../src-tauri/src/commands/work_orders.rs?raw";
 import tauriWorkOrdersRaw from "./components/TasksPanel/tauriWorkOrders.ts?raw";
 import tauriConfRaw from "../src-tauri/tauri.conf.json?raw";
@@ -40,7 +42,7 @@ function otherProgramsOrFiles(source: string): string[] {
   let rest = fold(source);
   for (const span of GIT_ONLY_SPANS) rest = rest.split(fold(span)).join(" ");
   const found = [...rest.matchAll(/\bCommand\b|process::|::process\b|\binclude!|\binclude_str!|\binclude_bytes!|#\[path|\bextern crate\b/g)].map((m) => m[0]);
-  const modules = [...rest.matchAll(/\bmod\s+(\w+)/g)].map((m) => m[1]).filter((name) => name !== "tests");
+  const modules = [...rest.matchAll(/\bmod\s+(\w+)/g)].map((m) => m[1]).filter((name) => name !== "tests" && name !== "review");
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
@@ -174,7 +176,7 @@ describe("Tauri hardening", () => {
     const names = (source: string) => [...source.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)/g)].map((m) => m[1]).sort();
     const dashboard = Object.values(databaseSources).flatMap(names).sort();
     const terminal = names(ptyCommandsRaw);
-    const git = [...names(gitRaw), ...names(gitWatchRaw)].sort();
+    const git = [...names(gitRaw), ...names(gitWatchRaw), ...names(reviewRaw)].sort();
     const files = names(fsRaw);
     const workOrders = names(workOrdersRaw);
     const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
@@ -182,12 +184,12 @@ describe("Tauri hardening", () => {
       .sort();
     const calledDashboard = [...clientRaw.matchAll(/this\.call\("([a-z_]+)"\)/g)].map((m) => m[1]).sort();
     const calledTerminal = [...tauriPtyRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
-    const calledGit = [...tauriGitRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    const calledGit = [...tauriGitRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g), ...tauriReviewRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledFiles = [...tauriFsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledWorkOrders = [...tauriWorkOrdersRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect(dashboard.length).toBe(9);
     expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
-    expect(git).toEqual(["git_diff", "git_status", "git_unwatch", "git_watch"]);
+    expect(git).toEqual(["git_diff", "git_review_changes", "git_review_diff", "git_status", "git_unwatch", "git_watch", "git_worktrees"]);
     expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);
     expect(workOrders).toEqual(["get_work_order_graph"]);
     expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files, ...workOrders].sort());
@@ -266,23 +268,53 @@ describe("Tauri hardening", () => {
     expect(otherProgramsOrFiles(gitRaw)).toEqual([]);
     expect(otherProgramsOrFiles(gitWatchRaw)).toEqual([]);
     expect(gitRaw).toContain('Command::new("git")');
-    // and the only file under commands/git/ is the tests module
-    expect(gitModuleFiles.map((file) => file.split("/").pop())).toEqual(["tests.rs"]);
-    for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "core.hooksPath=/dev/null", "--no-ext-diff", "--no-textconv"]) {
+    // and the only files under commands/git/ are the tests module and the review module, which runs no program of its
+    // own: it starts git only through the functions in git.rs, so the same flags and limits apply to it
+    expect(gitModuleFiles.map((file) => file.split("/").pop())).toEqual(["review.rs", "tests.rs"]);
+    expect(gitRaw).toMatch(/\r?\nmod review;\r?\npub use review::\*;\r?\n/);
+    expect(otherProgramsOrFiles(reviewRaw)).toEqual([]);
+    expect(reviewRaw).not.toContain("Command::new");
+    expect(reviewRaw).not.toMatch(/#\[cfg\(test\)\]/);
+    // GIT_ALLOW_PROTOCOL=none leaves git no transport to fetch with, whatever the repository's configuration says
+    for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "core.hooksPath=/dev/null", "--no-ext-diff", "--no-textconv", "GIT_ALLOW_PROTOCOL"]) {
       expect(gitRaw, flag).toContain(flag);
     }
+    // and its value: "none" allows no transport at all; any other value allows the ones it names
+    expect(gitRaw).toMatch(/\.env\("GIT_ALLOW_PROTOCOL", "none"\)/);
     // every path from the webview goes after a `--`: the staged and unstaged diffs, the untracked list and the untracked diff
     expect(gitRaw.match(/\["--", path\]/g)?.length).toBe(2);
     expect(gitRaw).toMatch(/"-z", "--", path\]/);
     expect(gitRaw).toMatch(/\["--", null, path\]/);
     // the commands are async, so a slow git runs on a worker thread and never on the thread that draws the window
-    for (const command of ["git_status", "git_diff", "git_watch"]) {
-      expect(`${gitRaw}${gitWatchRaw}`, command).toMatch(new RegExp(`#\\[tauri::command\\]\\s*pub async fn ${command}\\(`));
+    for (const command of ["git_status", "git_diff", "git_watch", "git_worktrees", "git_review_changes", "git_review_diff"]) {
+      expect(`${gitRaw}${gitWatchRaw}${reviewRaw}`, command).toMatch(new RegExp(`#\\[tauri::command\\]\\s*pub async fn ${command}\\(`));
     }
     expect(gitRaw).toMatch(/spawn_blocking/);
+    expect(reviewRaw.match(/spawn_blocking/g)?.length, "each of the three review commands runs on a worker thread").toBe(3);
+    // The review reads two commits, so it can only be given what names a branch of the repository: the base is resolved
+    // against the repository's own branch list before git sees it (an option, a revision expression or a path is
+    // refused), the diff is for the head the list was made at, and the file goes after a `--`.
+    expect(reviewRaw.match(/resolve_base\(&root, base\)\?/g)?.length, "both reads that take a base resolve it first").toBe(2);
+    // a base is checked against the repository's own refs, exactly, and not against the (cut) list the panel shows
+    expect(reviewRaw).toMatch(/"show-ref", "--verify", "--quiet", full/);
+    // every read of one review is made at the one commit it was given, never at the worktree's HEAD of the moment
+    expect(reviewRaw).toMatch(/format!\("\{base_ref\}\.\.\.\{head\}"\)/);
+    expect(reviewRaw).toMatch(/base\.starts_with\('-'\)/);
+    expect(reviewRaw).toMatch(/now != head/);
+    expect(reviewRaw.match(/"--", path\]/g)?.length, "the path from the webview goes after a --").toBe(1);
+    expect(reviewRaw).toMatch(/check_path\(path\)\?/);
+    // `--submodule=short` keeps git from looking inside a submodule (under the submodule's own configuration, which can
+    // name a program) when `diff.submodule=diff` is set, in the repository's configuration or the owner's own
+    // `--no-replace-objects` and `--ignore-submodules=none` keep a replace ref and an ignore-submodules setting from
+    // changing what the person reads
+    // `core.attributesFile` and `core.bigFileThreshold` are overridden for the review's diffs: the owner's and the repository's
+    // settings for them decide whether a text file reads as binary
+    for (const flag of ["--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--submodule=short", "--ignore-submodules=none", "--no-replace-objects", "core.attributesFile=/dev/null", "core.bigFileThreshold=512m"]) {
+      expect(reviewRaw, flag).toContain(flag);
+    }
     // no command takes a program, arguments or an environment; `path` is allowed here (it is the file to diff)
-    const signatures = [...`${gitRaw}${gitWatchRaw}`.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)\(([^)]*)\)/g)];
-    expect(signatures).toHaveLength(4);
+    const signatures = [...`${gitRaw}${gitWatchRaw}${reviewRaw}`.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)\(([^)]*)\)/g)];
+    expect(signatures).toHaveLength(7);
     const namesOf = (params: string) => [...params.matchAll(/\b([a-z_]+)\s*:(?!:)/g)].map((m) => m[1]);
     for (const [, name, params] of signatures) {
       for (const forbidden of ["program", "command", "cmd", "args", "argv", "shell", "exe", "executable", "env", "environment", "envs"]) {
@@ -295,10 +327,13 @@ describe("Tauri hardening", () => {
       git_status: ["repo", "trust_filters"],
       git_diff: ["repo", "path", "area", "trust_filters"],
       git_watch: ["state", "webview", "repo", "on_change"],
-      git_unwatch: ["state", "id"]
+      git_unwatch: ["state", "id"],
+      git_worktrees: ["repo"],
+      git_review_changes: ["repo", "base"],
+      git_review_diff: ["repo", "base", "head", "path"]
     });
     // and none of them reaches the Dream Studio database
-    expect(`${gitRaw}${gitWatchRaw}`).not.toMatch(/open_db|Connection::open|rusqlite/);
+    expect(`${gitRaw}${gitWatchRaw}${reviewRaw}`).not.toMatch(/open_db|Connection::open|rusqlite/);
   });
 
   it("ends a page's repository watchers when the page reloads, and every watcher when the window closes", () => {

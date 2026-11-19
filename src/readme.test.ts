@@ -20,6 +20,7 @@ describe("README", () => {
     for (const built of ["file tree", "terminal", "Connectors"]) expect(readme).toContain(built);
     // the task list, in the words that say what it is and what it is not
     expect(readme).toContain("the Tasks button lists the selected project's open work orders in dependency order");
+    expect(readme).toContain("a Review tab that shows what each worktree's branch committed that a base lacks, file by file (read-only, and not a merge)");
     expect(readme).toContain("read-only");
     // the adapter list is profiles with a derived state, and must not be described as a live one
     expect(readme).toContain("not a live one");

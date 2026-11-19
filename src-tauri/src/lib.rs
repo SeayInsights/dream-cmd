@@ -3,7 +3,7 @@ pub mod process_tree;
 pub mod pty;
 
 use commands::fs::{fs_list, fs_read, fs_write};
-use commands::git::{git_diff, git_status};
+use commands::git::{git_diff, git_review_changes, git_review_diff, git_status, git_worktrees};
 use commands::git_watch::{git_unwatch, git_watch, GitWatchState, Watchers};
 use commands::intelligence::{get_capabilities, get_contract_atlas, get_evidence, get_freshness};
 use commands::projects::{get_approvals, get_projects, get_work_orders};
@@ -62,6 +62,9 @@ pub fn run() {
             pty_kill,
             git_status,
             git_diff,
+            git_worktrees,
+            git_review_changes,
+            git_review_diff,
             git_watch,
             git_unwatch,
             fs_list,

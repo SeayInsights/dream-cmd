@@ -369,7 +369,7 @@ function writeRoot(root: string): void {
 
 export interface AppProps {
   /** Where the workspace's files, git and shell come from. Each defaults to the Rust commands; tests pass stand-ins. */
-  workspace?: Pick<WorkspacePanelProps, "fs" | "git" | "pty">;
+  workspace?: Pick<WorkspacePanelProps, "fs" | "git" | "review" | "pty">;
   /** Where the task list's work orders come from. Defaults to the Rust command; tests pass a stand-in. */
   tasks?: WorkOrderGraphClient;
 }

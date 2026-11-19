@@ -2,6 +2,9 @@ import { useId, useRef, useState, type KeyboardEvent } from "react";
 import "./WorkspacePanel.css";
 import { FilesPanel } from "../FilesPanel";
 import { GitPanel } from "../GitPanel";
+import { ReviewPanel } from "../ReviewPanel";
+import type { ReviewClient } from "../ReviewPanel";
+import { tauriReviewClient } from "../ReviewPanel";
 import { Terminal } from "../Terminal";
 import type { FsClient } from "../../fs/fsClient";
 import { tauriFsClient } from "../../fs/tauriFs";
@@ -10,11 +13,12 @@ import { tauriGitClient } from "../GitPanel";
 import type { PtyClient } from "../Terminal";
 import { tauriPtyClient } from "../Terminal/tauriPty";
 
-type TabId = "files" | "changes" | "terminal";
+type TabId = "files" | "changes" | "review" | "terminal";
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: "files", label: "Files" },
   { id: "changes", label: "Changes" },
+  { id: "review", label: "Review" },
   { id: "terminal", label: "Terminal" }
 ];
 
@@ -22,6 +26,7 @@ export interface WorkspacePanelProps {
   /** Each defaults to the Rust commands. Tests pass stand-ins. */
   fs?: FsClient;
   git?: GitClient;
+  review?: ReviewClient;
   pty?: PtyClient;
   /** A folder to open at the start. */
   initialRoot?: string;
@@ -37,20 +42,26 @@ export interface WorkspacePanelProps {
  * - Files stays mounted, because the open files and their unsaved text live in it.
  * - Changes is dropped, because it holds a watcher on the repository; it reads again when shown. That holds when
  *   another tab is chosen and when the whole panel is hidden (`shown` false).
+ * - Review is built when first shown and then kept hidden, because the files the owner has marked as read live in
+ *   it and would be lost by dropping it. It holds nothing running (no watcher: it reads when shown and on its
+ *   Refresh), so what it shows can be out of date until Refresh; a diff for a worktree that has moved on says so.
  * - Terminal is started when first shown and then kept, because dropping it would end the shell. It starts in
  *   the folder that is open at that moment and does not follow a later change: a changed folder would end the
  *   session, which is the shell's to keep, not this panel's to throw away.
  */
-export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, pty = tauriPtyClient, initialRoot = "", shown = true, onRootChange }: WorkspacePanelProps) {
+export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, review = tauriReviewClient, pty = tauriPtyClient, initialRoot = "", shown = true, onRootChange }: WorkspacePanelProps) {
   const [active, setActive] = useState<TabId>("files");
   const [root, setRoot] = useState(initialRoot.trim());
   // set the first time the Terminal tab is shown: the folder it starts in, or none for the shell's default
+  // set the first time the Review tab is shown
+  const [reviewOpened, setReviewOpened] = useState(false);
   const [terminalStart, setTerminalStart] = useState<{ cwd: string | undefined } | null>(null);
   const ids = useId();
-  const tabs = useRef<Record<TabId, HTMLButtonElement | null>>({ files: null, changes: null, terminal: null });
+  const tabs = useRef<Record<TabId, HTMLButtonElement | null>>({ files: null, changes: null, review: null, terminal: null });
 
   const show = (id: TabId) => {
     setActive(id);
+    if (id === "review") setReviewOpened(true);
     if (id === "terminal") setTerminalStart((started) => started ?? { cwd: root === "" ? undefined : root });
   };
 
@@ -111,6 +122,14 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, pty =
           <div className="wp-empty">Open a folder in Files first.</div>
         ) : (
           <GitPanel repo={root} client={git} />
+        )}
+      </div>
+
+      <div id={panelId("review")} role="tabpanel" aria-labelledby={tabId("review")} className="wp-panel" hidden={active !== "review"}>
+        {!reviewOpened ? null : root === "" ? (
+          <div className="wp-empty">Open a folder in Files first.</div>
+        ) : (
+          <ReviewPanel repo={root} client={review} />
         )}
       </div>
 
