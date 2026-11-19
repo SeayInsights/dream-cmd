@@ -744,7 +744,9 @@ pub fn diff_trusting(repo: &Path, path: &str, area: DiffArea, trust_filters: boo
     check_path(path)?;
     let opened = open(repo, trust_filters)?;
     let (root, overrides) = (&opened.root, &opened.overrides);
-    let common = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"];
+    // `--submodule=short`: with `diff.submodule=diff` set, git would otherwise run a diff inside the submodule, and read
+    // the configuration the submodule itself names (an external diff, a textconv), which this does not trust
+    let common = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--submodule=short"];
     let out = match area {
         DiffArea::Staged => {
             let mut args = vec!["diff", "--cached", "--ignore-submodules=dirty"];

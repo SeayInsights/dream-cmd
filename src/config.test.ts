@@ -279,6 +279,8 @@ describe("Tauri hardening", () => {
     for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "core.hooksPath=/dev/null", "--no-ext-diff", "--no-textconv", "GIT_ALLOW_PROTOCOL"]) {
       expect(gitRaw, flag).toContain(flag);
     }
+    // the panel's diffs show a submodule as the two commits it moved between, never by diffing inside it (work order f97bbd79)
+    expect(gitRaw).toMatch(/let common = \["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--submodule=short"\];/);
     // and its value: "none" allows no transport at all; any other value allows the ones it names
     expect(gitRaw).toMatch(/\.env\("GIT_ALLOW_PROTOCOL", "none"\)/);
     // every path from the webview goes after a `--`: the staged and unstaged diffs, the untracked list and the untracked diff
