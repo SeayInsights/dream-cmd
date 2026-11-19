@@ -1212,8 +1212,8 @@ fn diff_does_not_run_a_program_a_submodules_own_configuration_names_when_git_is_
     std::fs::remove_file(&marker).unwrap();
     repo.git(&["add", "vendor"]);
     plain_git(&repo, &["diff", "--cached", "--", "vendor"]);
-    let plain_staged_ran = marker.exists();
-    std::fs::remove_file(&marker).ok();
+    assert!(marker.exists(), "the control: plain `git diff --cached` must run the submodule's external diff when diff.submodule=diff");
+    std::fs::remove_file(&marker).unwrap();
     repo.git(&["reset", "-q", "--", "vendor"]);
 
     let mut shown = vec![(DiffArea::Unstaged, diff(&repo.dir, "vendor", DiffArea::Unstaged).unwrap())];
@@ -1223,7 +1223,7 @@ fn diff_does_not_run_a_program_a_submodules_own_configuration_names_when_git_is_
     let ran = marker.exists();
     std::fs::remove_file(&marker).ok();
     force_remove(&inner);
-    assert!(!ran, "a diff ran a program a submodule's own configuration names (the staged control ran it: {plain_staged_ran})");
+    assert!(!ran, "a diff ran a program a submodule's own configuration names");
     for (area, d) in &shown {
         assert!(d.text.contains("Subproject commit"), "{area:?}: {}", d.text);
     }
