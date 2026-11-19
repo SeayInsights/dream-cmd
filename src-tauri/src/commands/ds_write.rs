@@ -13,8 +13,12 @@
 //! **A read-back must identify this write.** A read-back that asks "is there a row named X" is fooled by yesterday's row
 //! named X: a `ds` that exits 0 and writes nothing would be confirmed. So every write carries a [`Token`], a value that is
 //! unique to this write, which the caller puts in the arguments (the name, the content, the key) and looks for in its
-//! read-back; `write_confirmed` refuses to start a write whose arguments do not contain it. It cannot make a read-back
-//! look for the token, only make the caller's code show where it does.
+//! read-back; `write_confirmed` refuses to start a write whose arguments do not contain it. That is all it checks: that the
+//! token's text is part of some argument. It cannot know that the caller's read-back looks for it, or that the token is
+//! in the argument that matters, so a read-back that ignores the token is still fooled by an earlier record. The token is
+//! taken by value and cannot be cloned, so a retry cannot reuse the token of a write that failed (the record the
+//! failed write left behind would confirm a retry whose `ds` lied); the caller keeps the token's text (`token.to_string()`) for its
+//! read-back.
 //!
 //! The cost of a write is a process start (the venv's `ds`, which starts Python), measured in ADR 0012: [`Confirmed`]
 //! carries what each write and each read-back took, so the cost stays visible instead of assumed.
@@ -97,8 +101,10 @@ impl DreamStudio {
 
 /// A value that is unique to one write. The caller puts it in the write's arguments and looks for it in its read-back, so
 /// an earlier record cannot be taken for this write. It is made of the clock, the process and a counter: it is unique,
-/// not secret, and nothing depends on it being unguessable.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// not secret, and nothing depends on it being unguessable. It is not `Clone` and `write_confirmed` takes it by value, so
+/// one token is one write: a write that failed after leaving its record cannot be retried under the same token, whose
+/// leftover record would confirm a retry that wrote nothing.
+#[derive(Debug, PartialEq, Eq)]
 pub struct Token(String);
 
 impl Token {
@@ -208,8 +214,8 @@ impl std::error::Error for WriteFailure {}
 ///
 /// `read_back` answers `Ok(true)` when Dream Studio's database shows the write, `Ok(false)` when it does not (yet), and
 /// `Err` when it could not be read. It is the caller's, because only the caller knows what the write should have left
-/// behind; it must read Dream Studio's database read-only (the bridge's `open_db_at`, or [`row_exists`]), and it must look
-/// for `token`, which the arguments must contain: a write whose arguments do not is not started. Reads are repeated for
+/// behind; it must read Dream Studio's database read-only (the bridge's `open_db_at`, or [`row_exists`]), and it should look
+/// for the text of `token`, which the arguments must contain: a write whose arguments do not is not started. Reads are repeated for
 /// up to `limits.read_back_wait`; a single read is not interrupted, so a read-back that blocks (a locked database) can take
 /// longer than that, and [`row_exists`] limits its own wait to one second.
 ///
@@ -218,7 +224,7 @@ impl std::error::Error for WriteFailure {}
 pub fn write_confirmed(
     ds: &DreamStudio,
     limits: &Limits,
-    token: &Token,
+    token: Token,
     args: &[&str],
     mut read_back: impl FnMut() -> Result<bool, String>,
 ) -> Result<Confirmed, WriteFailure> {

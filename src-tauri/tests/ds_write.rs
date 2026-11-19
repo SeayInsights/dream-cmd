@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use dream_command_lib::commands::ds_write::{row_exists, write_confirmed as confirmed_with_token, Confirmed, DreamStudio, Limits, Token, WriteFailure};
 
 const STANDIN: &str = r#"
-use std::io::Write;
+use std::io::{Read, Write};
 use std::process::Command;
 
 fn append(path: &str, line: &str) {
@@ -61,6 +61,13 @@ fn main() {
                 err.lock().write_all(line.as_bytes()).expect("stderr was closed on the command");
             }
             std::process::exit(text.parse().unwrap_or(0));
+        }
+        // reads its input to the end, and only then writes: with an input that never ends it never writes
+        "stdin" => {
+            let mut input = Vec::new();
+            let _ = std::io::stdin().read_to_end(&mut input);
+            append(&file, &text);
+            println!("{{\"ok\": true}}");
         }
         // says something with control characters in it: an escape sequence and a bell
         "ansi" => println!("{{\"ok\": true}} \u{1b}[31mred\u{7} bell"),
@@ -123,7 +130,7 @@ fn write_confirmed(ds: &DreamStudio, limits: &Limits, args: &[&str], read_back: 
     let carried = token.to_string();
     let mut with = args.to_vec();
     with.push(&carried);
-    confirmed_with_token(ds, limits, &token, &with, read_back)
+    confirmed_with_token(ds, limits, token, &with, read_back)
 }
 
 fn quick() -> Limits {
@@ -370,7 +377,7 @@ fn a_program_the_system_will_not_start_is_a_failure_that_says_so() {
 #[test]
 fn no_command_named_is_refused_and_starts_nothing() {
     for args in [&[][..], &[""][..]] {
-        let failure = confirmed_with_token(&dream_studio(), &quick(), &Token::new(), args, || panic!("read back a write that was never started")).expect_err("refused");
+        let failure = confirmed_with_token(&dream_studio(), &quick(), Token::new(), args, || panic!("read back a write that was never started")).expect_err("refused");
         assert_eq!(failure, WriteFailure::NotStarted("no Dream Studio command was named".into()));
     }
 }
@@ -405,17 +412,17 @@ fn an_earlier_record_with_the_same_name_confirms_a_write_that_never_happened_unl
     let token = Token::new();
     let text = format!("brief-one {token}");
     // a read-back for the name alone is fooled: the module cannot make a read-back specific, which is why it asks for a token
-    let fooled = confirmed_with_token(&dream_studio(), &quick(), &token, &["lie", &f, &text], shows(&file, "brief-one")).expect("the name-only read-back is fooled");
+    let fooled = confirmed_with_token(&dream_studio(), &quick(), token, &["lie", &f, &text], shows(&file, "brief-one")).expect("the name-only read-back is fooled");
     assert_eq!(fooled.reads, 1);
     // looking for what only this write can leave (the name and the token), the same lie is caught
     let token = Token::new();
     let text = format!("brief-one {token}");
-    let failure = confirmed_with_token(&dream_studio(), &quick(), &token, &["lie", &f, &text], shows(&file, &text)).expect_err("not confirmed");
+    let failure = confirmed_with_token(&dream_studio(), &quick(), token, &["lie", &f, &text], shows(&file, &text)).expect_err("not confirmed");
     assert!(matches!(failure, WriteFailure::NotConfirmed { .. }), "{failure:?}");
     // and the honest command, read back the same way, is confirmed
     let token = Token::new();
     let text = format!("brief-one {token}");
-    confirmed_with_token(&dream_studio(), &quick(), &token, &["write", &f, &text], shows(&file, &text)).expect("confirmed");
+    confirmed_with_token(&dream_studio(), &quick(), token, &["write", &f, &text], shows(&file, &text)).expect("confirmed");
     let _ = std::fs::remove_file(&file);
 }
 
@@ -423,13 +430,13 @@ fn an_earlier_record_with_the_same_name_confirms_a_write_that_never_happened_unl
 fn a_write_whose_arguments_do_not_carry_its_token_is_not_started() {
     let file = record("no-token");
     let f = slash(&file);
-    let failure = confirmed_with_token(&dream_studio(), &quick(), &Token::new(), &["write", &f, "the record"], || panic!("read back a write that was not started")).expect_err("refused");
+    let failure = confirmed_with_token(&dream_studio(), &quick(), Token::new(), &["write", &f, "the record"], || panic!("read back a write that was not started")).expect_err("refused");
     assert!(matches!(&failure, WriteFailure::NotStarted(why) if why.contains("token")), "{failure:?}");
     assert!(!file.exists(), "the command ran although its arguments did not carry the token");
     // a token that is part of a longer argument counts: the caller decides where it goes
     let token = Token::new();
     let text = format!("prefix-{token}-suffix");
-    confirmed_with_token(&dream_studio(), &quick(), &token, &["write", &f, &text], shows(&file, &text)).expect("confirmed");
+    confirmed_with_token(&dream_studio(), &quick(), token, &["write", &f, &text], shows(&file, &text)).expect("confirmed");
     let _ = std::fs::remove_file(&file);
 }
 
@@ -496,6 +503,73 @@ fn row_exists_on_a_locked_database_gives_up_in_about_a_second_and_says_it_is_loc
     assert!(!error.contains("not valid"), "a lock was called a bad query: {error}");
 }
 
+#[test]
+fn a_write_that_carries_another_writes_token_is_not_started() {
+    // the check is for this write's own token, not for anything that looks like one
+    let file = record("other-token");
+    let f = slash(&file);
+    let other = Token::new();
+    let mine = Token::new();
+    let text = format!("record {other}");
+    let failure = confirmed_with_token(&dream_studio(), &quick(), mine, &["write", &f, &text], || panic!("read back a write that was not started")).expect_err("refused");
+    assert!(matches!(&failure, WriteFailure::NotStarted(why) if why.contains("token")), "{failure:?}");
+    assert!(!file.exists(), "the command ran with another write's token");
+    // a made-up token of the same shape is no better
+    let failure = confirmed_with_token(&dream_studio(), &quick(), Token::new(), &["write", &f, "dc-0-0-0"], || panic!("read back a write that was not started")).expect_err("refused");
+    assert!(matches!(failure, WriteFailure::NotStarted(_)), "{failure:?}");
+    assert!(!file.exists());
+}
+
+/// The child half of `the_command_is_given_no_input_even_when_the_app_has_one`: it does something only when it is asked to,
+/// by the test that starts it with an open pipe as its own input.
+#[test]
+fn stdin_child_runs_only_when_asked() {
+    if std::env::var_os("DS_WRITE_STDIN_CHILD").is_none() {
+        return;
+    }
+    let file = record("stdin-child");
+    let f = slash(&file);
+    let limits = Limits { timeout: Duration::from_secs(4), ..quick() };
+    // a command that reads its input to the end before it writes: with the app's input it would wait for ever
+    let done = write_confirmed(&dream_studio(), &limits, &["stdin", &f, "wrote after its input ended"], shows(&file, "wrote after its input ended"));
+    let _ = std::fs::remove_file(&file);
+    done.expect("the command was given the app's own input and waited for it");
+}
+
+#[test]
+fn the_command_is_given_no_input_even_when_the_app_has_one() {
+    // The app's own input can be an open pipe, a terminal, anything that never ends. Run the write in a child test process
+    // whose input is a pipe nobody writes to or closes: a command given that input would wait for it, and one given none
+    // sees the end of its input at once.
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["stdin_child_runs_only_when_asked", "--exact", "--nocapture", "--test-threads=1"])
+        .env("DS_WRITE_STDIN_CHILD", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("start the child test");
+    let held_open = child.stdin.take();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("the child test did not finish");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    drop(held_open);
+    let mut out = String::new();
+    let mut err = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take().unwrap(), &mut out).unwrap();
+    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut err).unwrap();
+    assert!(out.contains("1 passed"), "the child test did not run: {out} {err}");
+    assert!(status.success(), "the command waited for the app's input: {out} {err}");
+}
+
 /// Writes to a real Dream Studio, in a home of its own so the owner's authority is untouched, and reads each write back
 /// from its database file. Ignored by default: it needs the installed Dream Studio, and it takes seconds. Run by hand:
 /// `cargo test --test ds_write -- --ignored --nocapture` and keep the printed costs.
@@ -513,7 +587,7 @@ fn a_real_write_is_confirmed_by_reading_the_database_and_costs_this_much() {
         let token = Token::new();
         let name = format!("write-path/probe-{n}-{token}.md");
         let content = format!("probe {n}");
-        let done = confirmed_with_token(&ds, &Limits::default(), &token, &["files", "write", &name, "--category", "planning", "--content", &content], || {
+        let done = confirmed_with_token(&ds, &Limits::default(), token, &["files", "write", &name, "--category", "planning", "--content", &content], || {
             row_exists(&database, "SELECT 1 FROM ds_files WHERE name = ?1 AND category = 'planning'", &[&name])
         })
         .unwrap_or_else(|e| panic!("write {n} was not confirmed: {e}"));
