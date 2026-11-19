@@ -250,7 +250,16 @@ describe("Tauri hardening", () => {
     // a program that runs too long is ended with everything it started, and its output is read to the end and kept short
     expect(code).toMatch(/tree\.kill\(\);[\s\S]*?WriteFailure::TimedOut/);
     expect(code).toContain("let tree = ProcessTree::adopt(&child);");
-    expect(otherProgramsOrFiles(code.replace(/Command::new\(&ds\.program\)/g, 'Command::new("git")'))).toEqual([]);
+    // `ds` gets no input (a prompt could never be answered), and a write that does not carry its own token is refused before
+    // `ds` is started, so a read-back can be made specific to it (an earlier record must not confirm this write)
+    expect(fold(code)).toContain(".stdin(Stdio::null())");
+    expect(code).toMatch(/args\.iter\(\)\.any\(\|arg\| arg\.contains\(token\.as_str\(\)\)\)/);
+    expect(code.search(/arg\.contains\(token\.as_str\(\)\)/)).toBeLessThan(code.indexOf("run_ds(ds, args"));
+    // a read-back through `row_exists` gives up on a locked database in about a second, not in the dashboard's ten
+    expect(code).toContain("connection.busy_timeout(ROW_EXISTS_BUSY_WAIT)");
+    // (reading the process id, for the token, is the one other use of the `process` module, and starts nothing)
+    expect(code.match(/std::process::id\(\)/g)?.length).toBe(1);
+    expect(otherProgramsOrFiles(code.replace(/Command::new\(&ds\.program\)/g, 'Command::new("git")').replace("std::process::id()", "pid()"))).toEqual([]);
   });
 
   it("keeps the file commands to reading and writing files, on the folder's terms", () => {

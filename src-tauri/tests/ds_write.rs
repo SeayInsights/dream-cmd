@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use dream_command_lib::commands::ds_write::{row_exists, write_confirmed, Confirmed, DreamStudio, Limits, WriteFailure};
+use dream_command_lib::commands::ds_write::{row_exists, write_confirmed as confirmed_with_token, Confirmed, DreamStudio, Limits, Token, WriteFailure};
 
 const STANDIN: &str = r#"
 use std::io::Write;
@@ -56,11 +56,14 @@ fn main() {
             let out = std::io::stdout();
             let err = std::io::stderr();
             for _ in 0..10 * 1024 {
-                let _ = out.lock().write_all(line.as_bytes());
-                let _ = err.lock().write_all(line.as_bytes());
+                // a reader that stops reading closes the pipe: that is a failure here, not something to ignore
+                out.lock().write_all(line.as_bytes()).expect("stdout was closed on the command");
+                err.lock().write_all(line.as_bytes()).expect("stderr was closed on the command");
             }
             std::process::exit(text.parse().unwrap_or(0));
         }
+        // says something with control characters in it: an escape sequence and a bell
+        "ansi" => println!("{{\"ok\": true}} \u{1b}[31mred\u{7} bell"),
         // records every argument it got
         "args" => {
             append(&file, &format!("count={}", args.len()));
@@ -112,6 +115,15 @@ fn record(tag: &str) -> PathBuf {
 
 fn slash(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
+}
+
+/// Writes with a token of its own added as the last argument: most of these tests do not care about it.
+fn write_confirmed(ds: &DreamStudio, limits: &Limits, args: &[&str], read_back: impl FnMut() -> Result<bool, String>) -> Result<Confirmed, WriteFailure> {
+    let token = Token::new();
+    let carried = token.to_string();
+    let mut with = args.to_vec();
+    with.push(&carried);
+    confirmed_with_token(ds, limits, &token, &with, read_back)
 }
 
 fn quick() -> Limits {
@@ -293,12 +305,12 @@ fn the_arguments_reach_the_command_exactly_after_home_and_no_shell_reads_them() 
     let mut args = vec!["args", f.as_str()];
     args.extend(hostile);
     let ds = DreamStudio::with_program(PathBuf::from("a-home"), standin().to_path_buf()).unwrap();
-    write_confirmed(&ds, &quick(), &args, shows(&file, "count=12")).expect("confirmed");
+    write_confirmed(&ds, &quick(), &args, shows(&file, "count=13")).expect("confirmed");
     let record_text = std::fs::read_to_string(&file).unwrap();
     let _ = std::fs::remove_file(&file);
     let lines: Vec<&str> = record_text.lines().collect();
     // `--home <home>` first, then the subcommand and its arguments, one each, as given
-    assert_eq!(&lines[..5], ["count=12", "[--home]", "[a-home]", "[args]", &format!("[{f}]")], "{lines:?}");
+    assert_eq!(&lines[..5], ["count=13", "[--home]", "[a-home]", "[args]", &format!("[{f}]")], "{lines:?}");
     for expected in &hostile[..7] {
         assert!(lines.contains(&format!("[{expected}]").as_str()), "{expected:?} did not arrive as one argument: {lines:?}");
     }
@@ -314,6 +326,8 @@ fn a_program_that_holds_the_output_open_after_the_command_exits_does_not_hold_th
     // the helper holds the pipe for eight seconds; the write waits for the output a moment, not for the helper
     assert!(began.elapsed() < Duration::from_secs(6), "{:?}", began.elapsed());
     assert_eq!(done.reads, 1);
+    // the command exited at once; the wait for its output is not part of what the command took
+    assert!(done.command_ms < 1500, "{done:?}");
 }
 
 #[test]
@@ -356,7 +370,7 @@ fn a_program_the_system_will_not_start_is_a_failure_that_says_so() {
 #[test]
 fn no_command_named_is_refused_and_starts_nothing() {
     for args in [&[][..], &[""][..]] {
-        let failure = write_confirmed(&dream_studio(), &quick(), args, || panic!("read back a write that was never started")).expect_err("refused");
+        let failure = confirmed_with_token(&dream_studio(), &quick(), &Token::new(), args, || panic!("read back a write that was never started")).expect_err("refused");
         assert_eq!(failure, WriteFailure::NotStarted("no Dream Studio command was named".into()));
     }
 }
@@ -382,6 +396,106 @@ fn row_exists_reads_a_database_file_read_only_and_cannot_write_to_it() {
     let _ = std::fs::remove_file(&path);
 }
 
+#[test]
+fn an_earlier_record_with_the_same_name_confirms_a_write_that_never_happened_unless_the_read_back_looks_for_the_token() {
+    // yesterday's record, and a command that says it created the same name and creates nothing (the shape of defect 96f43f40)
+    let file = record("stale");
+    std::fs::write(&file, "brief-one\n").unwrap();
+    let f = slash(&file);
+    let token = Token::new();
+    let text = format!("brief-one {token}");
+    // a read-back for the name alone is fooled: the module cannot make a read-back specific, which is why it asks for a token
+    let fooled = confirmed_with_token(&dream_studio(), &quick(), &token, &["lie", &f, &text], shows(&file, "brief-one")).expect("the name-only read-back is fooled");
+    assert_eq!(fooled.reads, 1);
+    // looking for what only this write can leave (the name and the token), the same lie is caught
+    let token = Token::new();
+    let text = format!("brief-one {token}");
+    let failure = confirmed_with_token(&dream_studio(), &quick(), &token, &["lie", &f, &text], shows(&file, &text)).expect_err("not confirmed");
+    assert!(matches!(failure, WriteFailure::NotConfirmed { .. }), "{failure:?}");
+    // and the honest command, read back the same way, is confirmed
+    let token = Token::new();
+    let text = format!("brief-one {token}");
+    confirmed_with_token(&dream_studio(), &quick(), &token, &["write", &f, &text], shows(&file, &text)).expect("confirmed");
+    let _ = std::fs::remove_file(&file);
+}
+
+#[test]
+fn a_write_whose_arguments_do_not_carry_its_token_is_not_started() {
+    let file = record("no-token");
+    let f = slash(&file);
+    let failure = confirmed_with_token(&dream_studio(), &quick(), &Token::new(), &["write", &f, "the record"], || panic!("read back a write that was not started")).expect_err("refused");
+    assert!(matches!(&failure, WriteFailure::NotStarted(why) if why.contains("token")), "{failure:?}");
+    assert!(!file.exists(), "the command ran although its arguments did not carry the token");
+    // a token that is part of a longer argument counts: the caller decides where it goes
+    let token = Token::new();
+    let text = format!("prefix-{token}-suffix");
+    confirmed_with_token(&dream_studio(), &quick(), &token, &["write", &f, &text], shows(&file, &text)).expect("confirmed");
+    let _ = std::fs::remove_file(&file);
+}
+
+#[test]
+fn tokens_are_unique_across_calls_and_threads() {
+    let handles: Vec<_> = (0..4).map(|_| std::thread::spawn(|| (0..500).map(|_| Token::new().to_string()).collect::<Vec<_>>())).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut total = 0;
+    for handle in handles {
+        for token in handle.join().unwrap() {
+            total += 1;
+            seen.insert(token);
+        }
+    }
+    assert_eq!(seen.len(), total);
+}
+
+#[test]
+fn a_read_back_that_never_shows_is_repeated_at_the_poll_interval_and_not_in_a_tight_loop() {
+    let file = record("poll");
+    let f = slash(&file);
+    let limits = Limits { read_back_wait: Duration::from_millis(400), read_back_poll: Duration::from_millis(50), ..quick() };
+    let mut reads = 0;
+    let failure = write_confirmed(&dream_studio(), &limits, &["write", &f, "x"], || {
+        reads += 1;
+        Ok(false)
+    })
+    .expect_err("not confirmed");
+    let _ = std::fs::remove_file(&file);
+    assert!(matches!(failure, WriteFailure::NotConfirmed { .. }), "{failure:?}");
+    // about one read every 50 ms for 400 ms: neither one read, nor thousands
+    assert!((3..=12).contains(&reads), "{reads} reads");
+}
+
+#[test]
+fn what_a_command_said_has_its_control_characters_removed() {
+    let file = record("ansi");
+    let f = slash(&file);
+    let failure = write_confirmed(&dream_studio(), &quick(), &["ansi", &f], || Ok(false)).expect_err("not confirmed");
+    match &failure {
+        WriteFailure::NotConfirmed { said } => {
+            assert!(said.contains("red") && said.contains("bell"), "{said:?}");
+            assert!(!said.chars().any(char::is_control), "{said:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(!failure.to_string().chars().any(char::is_control), "{failure}");
+}
+
+#[test]
+fn row_exists_on_a_locked_database_gives_up_in_about_a_second_and_says_it_is_locked() {
+    let path = std::env::temp_dir().join(format!("ds-write-{}-locked.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let holder = rusqlite::Connection::open(&path).unwrap();
+    holder.execute_batch("CREATE TABLE notes (name TEXT); INSERT INTO notes VALUES ('one'); BEGIN EXCLUSIVE;").unwrap();
+    let began = Instant::now();
+    let error = row_exists(&path, "SELECT 1 FROM notes WHERE name = 'one'", &[]).expect_err("the database is locked");
+    let waited = began.elapsed();
+    drop(holder);
+    let _ = std::fs::remove_file(&path);
+    // the dashboard's own connections wait ten seconds; a read-back that did would make the read-back wait mean nothing
+    assert!(waited < Duration::from_secs(5), "{waited:?}");
+    assert!(error.contains("locked"), "{error}");
+    assert!(!error.contains("not valid"), "a lock was called a bad query: {error}");
+}
+
 /// Writes to a real Dream Studio, in a home of its own so the owner's authority is untouched, and reads each write back
 /// from its database file. Ignored by default: it needs the installed Dream Studio, and it takes seconds. Run by hand:
 /// `cargo test --test ds_write -- --ignored --nocapture` and keep the printed costs.
@@ -396,9 +510,10 @@ fn a_real_write_is_confirmed_by_reading_the_database_and_costs_this_much() {
     let database = home.join("state").join("files.db");
     let mut costs: Vec<Confirmed> = Vec::new();
     for n in 0..10 {
-        let name = format!("write-path/probe-{n}.md");
+        let token = Token::new();
+        let name = format!("write-path/probe-{n}-{token}.md");
         let content = format!("probe {n}");
-        let done = write_confirmed(&ds, &Limits::default(), &["files", "write", &name, "--category", "planning", "--content", &content], || {
+        let done = confirmed_with_token(&ds, &Limits::default(), &token, &["files", "write", &name, "--category", "planning", "--content", &content], || {
             row_exists(&database, "SELECT 1 FROM ds_files WHERE name = ?1 AND category = 'planning'", &[&name])
         })
         .unwrap_or_else(|e| panic!("write {n} was not confirmed: {e}"));
@@ -411,7 +526,9 @@ fn a_real_write_is_confirmed_by_reading_the_database_and_costs_this_much() {
     assert!(matches!(refused, WriteFailure::CommandFailed { .. }), "{refused:?}");
     let mut commands: Vec<u64> = costs.iter().map(|c| c.command_ms).collect();
     commands.sort_unstable();
-    println!("command ms: min {} median {} max {}", commands[0], commands[commands.len() / 2], commands[commands.len() - 1]);
+    // ten values: the median is the mean of the middle two
+    let middle = (commands[commands.len() / 2 - 1] + commands[commands.len() / 2]) / 2;
+    println!("command ms: min {} median {} (the middle two are {} and {}) max {}", commands[0], middle, commands[commands.len() / 2 - 1], commands[commands.len() / 2], commands[commands.len() - 1]);
     let _ = std::fs::remove_dir_all(&home);
 }
 

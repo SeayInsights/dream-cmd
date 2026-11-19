@@ -10,15 +10,31 @@
 //! the webview must not be able to choose which program or which arguments, so the first write the webview can ask for
 //! will be its own typed command that builds the arguments here, in Rust, from values it checks (ADR 0012).
 //!
+//! **A read-back must identify this write.** A read-back that asks "is there a row named X" is fooled by yesterday's row
+//! named X: a `ds` that exits 0 and writes nothing would be confirmed. So every write carries a [`Token`], a value that is
+//! unique to this write, which the caller puts in the arguments (the name, the content, the key) and looks for in its
+//! read-back; `write_confirmed` refuses to start a write whose arguments do not contain it. It cannot make a read-back
+//! look for the token, only make the caller's code show where it does.
+//!
 //! The cost of a write is a process start (the venv's `ds`, which starts Python), measured in ADR 0012: [`Confirmed`]
 //! carries what each write and each read-back took, so the cost stays visible instead of assumed.
+//!
+//! Also true, and the first typed write must take them into account:
+//! - `ds` is started with the app's own environment (as a shell of the owner's would), not a scrubbed one.
+//! - No `--` is put before the caller's arguments: a value that could begin with a dash must be checked by the caller or
+//!   placed after a `--` of its own.
+//! - What happens to a helper that `ds` leaves running differs by platform: on Windows the job object that holds `ds` is
+//!   closed when the run ends, which ends the helper (a write it finishes later is lost, and so not confirmed); on Unix the
+//!   helper is left alone and may finish the write while the read-back is still trying (confirmed, correctly). A helper
+//!   that holds `ds`'s output open also leaves two reader threads behind, which end when it lets go.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::process_tree::ProcessTree;
 
@@ -35,6 +51,9 @@ const KEPT_BYTES: usize = 64 * 1024;
 const OUTPUT_WAIT: Duration = Duration::from_secs(2);
 /// The most characters of what `ds` said that go into a message.
 const SAID_CHARACTERS: usize = 400;
+/// How long [`row_exists`] waits for a database another process holds locked. The database is opened with a longer wait
+/// for the dashboard's sake; a read-back that waited that long would make `READ_BACK_WAIT` mean nothing.
+const ROW_EXISTS_BUSY_WAIT: Duration = Duration::from_millis(1000);
 
 /// Where Dream Studio is and how it is run: the home directory it keeps its state in, and the program that is its
 /// command line. Both are fixed by Dream Command (nothing from the webview), and the program is the one inside Dream
@@ -73,6 +92,36 @@ impl DreamStudio {
     /// The directory Dream Studio keeps its state in.
     pub fn home(&self) -> &Path {
         &self.home
+    }
+}
+
+/// A value that is unique to one write. The caller puts it in the write's arguments and looks for it in its read-back, so
+/// an earlier record cannot be taken for this write. It is made of the clock, the process and a counter: it is unique,
+/// not secret, and nothing depends on it being unguessable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Token(String);
+
+impl Token {
+    pub fn new() -> Token {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        Token(format!("dc-{nanos:x}-{:x}-{:x}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed)))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Default for Token {
+    fn default() -> Self {
+        Token::new()
+    }
+}
+
+impl std::fmt::Display for Token {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
     }
 }
 
@@ -159,22 +208,30 @@ impl std::error::Error for WriteFailure {}
 ///
 /// `read_back` answers `Ok(true)` when Dream Studio's database shows the write, `Ok(false)` when it does not (yet), and
 /// `Err` when it could not be read. It is the caller's, because only the caller knows what the write should have left
-/// behind; it must read Dream Studio's database read-only (the bridge's `open_db_at`, or [`row_exists`]).
+/// behind; it must read Dream Studio's database read-only (the bridge's `open_db_at`, or [`row_exists`]), and it must look
+/// for `token`, which the arguments must contain: a write whose arguments do not is not started. Reads are repeated for
+/// up to `limits.read_back_wait`; a single read is not interrupted, so a read-back that blocks (a locked database) can take
+/// longer than that, and [`row_exists`] limits its own wait to one second.
 ///
 /// A write is `Ok` only when `ds` exited with 0 **and** a read-back said `Ok(true)`. A command that failed is never read
 /// back: whatever is found would be an earlier record, not this write.
 pub fn write_confirmed(
     ds: &DreamStudio,
     limits: &Limits,
+    token: &Token,
     args: &[&str],
     mut read_back: impl FnMut() -> Result<bool, String>,
 ) -> Result<Confirmed, WriteFailure> {
     if matches!(args.first(), None | Some(&"")) {
         return Err(WriteFailure::NotStarted("no Dream Studio command was named".into()));
     }
-    let began = Instant::now();
+    if !args.iter().any(|arg| arg.contains(token.as_str())) {
+        return Err(WriteFailure::NotStarted(
+            "the write's arguments do not carry its token, so a read-back could not tell this write from an earlier one".into(),
+        ));
+    }
     let ran = run_ds(ds, args, limits.timeout)?;
-    let command_ms = millis(began.elapsed());
+    let command_ms = millis(ran.elapsed);
     if ran.code != Some(0) {
         return Err(WriteFailure::CommandFailed { code: ran.code, said: ran.said() });
     }
@@ -206,7 +263,8 @@ pub fn write_confirmed(
 /// file at `database`, read-only. `sql` is written by Dream Command, with `?` for anything that varies.
 pub fn row_exists(database: &Path, sql: &str, parameters: &[&dyn rusqlite::ToSql]) -> Result<bool, String> {
     let connection = super::db::open_db_at(database)?;
-    let mut statement = connection.prepare(sql).map_err(|e| format!("the read-back query is not valid: {e}"))?;
+    connection.busy_timeout(ROW_EXISTS_BUSY_WAIT).map_err(|e| format!("the read-back could not be set up: {e}"))?;
+    let mut statement = connection.prepare(sql).map_err(|e| format!("the read-back could not be prepared: {e}"))?;
     statement.exists(parameters).map_err(|e| format!("the read-back failed: {e}"))
 }
 
@@ -216,6 +274,8 @@ fn millis(elapsed: Duration) -> u64 {
 
 struct Ran {
     code: Option<i32>,
+    /// From starting `ds` to its exit, not counting the wait for its output.
+    elapsed: Duration,
     stdout: String,
     stderr: String,
 }
@@ -225,7 +285,8 @@ impl Ran {
     fn said(&self) -> String {
         let parts: Vec<String> = [&self.stdout, &self.stderr]
             .iter()
-            .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+            // control characters (an escape sequence in a warning, a bell) are not shown as they are
+            .map(|text| text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" "))
             .filter(|text| !text.is_empty())
             .collect();
         let joined = parts.join(" | ");
@@ -281,6 +342,7 @@ fn run_ds(ds: &DreamStudio, args: &[&str], timeout: Duration) -> Result<Ran, Wri
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console window flashes up
     }
     ProcessTree::prepare(&mut command);
+    let started = Instant::now();
     let mut child = command.spawn().map_err(|e| WriteFailure::NotStarted(format!("{}: {e}", ds.program.display())))?;
     // `ds` starts Python, and can start more: ending it alone would leave them running.
     let tree = ProcessTree::adopt(&child);
@@ -307,6 +369,7 @@ fn run_ds(ds: &DreamStudio, args: &[&str], timeout: Duration) -> Result<Ran, Wri
         }
         std::thread::sleep(Duration::from_millis(5));
     };
+    let elapsed = started.elapsed();
     let until = Instant::now() + OUTPUT_WAIT;
-    Ok(Ran { code, stdout: taken(&stdout, &stdout_ended, until), stderr: taken(&stderr, &stderr_ended, until) })
+    Ok(Ran { code, elapsed, stdout: taken(&stdout, &stdout_ended, until), stderr: taken(&stderr, &stderr_ended, until) })
 }
