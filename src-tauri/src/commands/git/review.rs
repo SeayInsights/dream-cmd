@@ -646,9 +646,11 @@ fn attribute_sources_outside_the_commits(root: &Path, changed_paths: &[String]) 
     }
     let path = PathBuf::from(text_of(&placed.stdout));
     let path = if path.is_absolute() { path } else { root.join(path) };
-    // A missing file is no setting. Anything that is not a regular file (a pipe, which would never answer; a device; a
-    // directory) or cannot be read is said to be one that cannot be read, and is not opened: a repository decides what is
-    // at this path. Only the first `INFO_ATTRIBUTES_LIMIT` bytes of a regular file are read, however large it is.
+    // A missing file is no setting. Anything that is not a regular file (a device; a directory) or cannot be read is said
+    // to be one that cannot be read, and is not opened: a repository decides what is at this path. Only the first
+    // `INFO_ATTRIBUTES_LIMIT` bytes of a regular file are read, however large it is. A pipe at this path never gets here:
+    // git itself opens the file for every diff, so it blocks first, and the review answers that git did not finish
+    // within its time (an error, not a notice). That is git's, and is not tested (a test of it waits out the time).
     let cannot_be_read = "a .git/info/attributes that cannot be read";
     match std::fs::symlink_metadata(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(sources),

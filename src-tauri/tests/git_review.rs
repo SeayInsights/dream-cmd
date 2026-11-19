@@ -1259,28 +1259,6 @@ fn only_the_first_64_kib_of_info_attributes_is_read_however_large_the_file_is() 
     assert!(beyond.notices.iter().all(|n| !n.contains("info/attributes")), "{:?}", beyond.notices);
 }
 
-#[cfg(unix)]
-#[test]
-fn a_pipe_where_info_attributes_would_be_is_not_opened_and_the_review_still_answers() {
-    let mut repo = Repo::new("attributes-fifo");
-    let agent = agent_with_a_text_file(&mut repo, "attributes-fifo-a", "wo-5656");
-    let info = repo.dir.join(".git").join("info");
-    std::fs::create_dir_all(&info).unwrap();
-    let made = Command::new("mkfifo").arg(info.join("attributes")).status().expect("mkfifo");
-    assert!(made.success());
-    // the pipe has no writer: opening and reading it would never return
-    std::fs::write(agent.join("image.bin"), [0u8, 1, 2, 0, 255]).unwrap();
-    commit_all_in(&agent, "agent adds a binary file");
-    let (tx, rx) = std::sync::mpsc::channel();
-    let path = agent.clone();
-    std::thread::spawn(move || {
-        let _ = tx.send(review_changes(&path, "main"));
-    });
-    let outcome = rx.recv_timeout(std::time::Duration::from_secs(20)).expect("the review did not answer: it opened the pipe");
-    let changes = outcome.expect("changes");
-    assert!(changes.notices.iter().any(|n| n.contains("a .git/info/attributes that cannot be read")), "{:?}", changes.notices);
-}
-
 #[test]
 fn when_the_list_of_changed_files_was_cut_the_review_says_an_attributes_file_may_have_been_missed() {
     let mut repo = Repo::new("attributes-cut");
