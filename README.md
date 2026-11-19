@@ -6,7 +6,9 @@ It is a Tauri 2 app: a Rust core with a React/Vite/TypeScript UI.
 Dream Studio's SQLite database (`~/.dream-studio/state/studio.db`) is the canonical authority.
 Dream Command reads it through the Rust core and **only ever opens it read-only**; a write through the
 bridge fails at the SQLite layer. Changes to Dream Studio go through the `ds` CLI, never through this app's
-database connection.
+database connection. The Rust core has one path for such a change (`src-tauri/src/commands/ds_write.rs`): it runs a
+`ds` command and counts the write as done only when a read-only read of the database shows it, and any other outcome is
+reported as a failure. Nothing in the interface can start it yet.
 
 ## Data modes
 

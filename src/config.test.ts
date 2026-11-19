@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import capabilitiesRaw from "../src-tauri/capabilities/default.json?raw";
 import clientRaw from "./api/TauriDreamCommandClient.ts?raw";
 import dbRaw from "../src-tauri/src/commands/db.rs?raw";
+import dsWriteRaw from "../src-tauri/src/commands/ds_write.rs?raw";
 import libRaw from "../src-tauri/src/lib.rs?raw";
 import cargoRaw from "../src-tauri/Cargo.toml?raw";
 import ptyCommandsRaw from "../src-tauri/src/pty/commands.rs?raw";
@@ -46,7 +47,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(git(_watch)?|fs|work_orders)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(git(_watch)?|fs|work_orders|ds_write)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -217,6 +218,39 @@ describe("Tauri hardening", () => {
     // and the frontend client sends only that
     expect(tauriWorkOrdersRaw).toMatch(/invoke\("get_work_order_graph", \{ projectId \}\)/);
     expect(tauriWorkOrdersRaw).not.toMatch(/@tauri-apps\/api\/event/);
+  });
+
+  it("keeps the write path to Dream Studio to one program, run without a shell, that is never reached by the webview, and to a result that is confirmed only by a read-back (ADR 0012)", () => {
+    // It starts a program, so what the webview can choose of that is held here: nothing. It is not a Tauri command, no
+    // client calls it, and it is not in the list of handlers.
+    // what is scanned is the code: a comment may say what the code must not do
+    const code = dsWriteRaw.split("\n").filter((line) => !/^\s*\/\//.test(line)).join("\n");
+    expect(code).not.toMatch(/#\[tauri::command\]/);
+    expect(libRaw).not.toMatch(/ds_write/);
+    expect(clientRaw + tauriGitRaw + tauriFsRaw + tauriWorkOrdersRaw + tauriPtyRaw).not.toMatch(/ds_write|write_confirmed/);
+    // it starts exactly one program: Dream Studio's own command line, at the path it was located at, with Dream Studio's
+    // home first and the caller's arguments after it, one each (never a command line for a shell to read)
+    const starts = [...fold(code).matchAll(/Command::new\(([^)]*)\)/g)].map((m) => m[1]);
+    expect(starts).toEqual(["&ds.program"]);
+    expect(fold(code)).toContain('command.arg("--home").arg(&ds.home).args(args)');
+    expect(code).not.toMatch(/\.arg\(&?format!|\.args\(&?format!|\bsh\b|\bcmd\b|powershell|bash|\/C\b|-c"/);
+    // the program is the one in Dream Studio's own installation, not whatever is first on the PATH
+    expect(fold(code)).toContain('home.join("app").join("current").join("venv").join(scripts)');
+    expect(code).not.toMatch(/PATH|which\(/);
+    // it never writes with SQL: it opens a database only through the read-only bridge, and has no statement that changes one
+    expect(code).toContain("super::db::open_db_at(database)?");
+    expect(code).not.toMatch(/Connection::open|OpenFlags|execute\(|execute_batch\(|\b(?:insert|update|delete|drop|alter|create)\b/i);
+    // a write is confirmed in one place, and only after the command succeeded and a read-back said yes; a command that failed
+    // returns before any read-back is made
+    expect(code.match(/Ok\(Confirmed \{/g)?.length, "Confirmed is built in one place").toBe(1);
+    expect(code).toMatch(/Ok\(true\) => return Ok\(Confirmed \{/);
+    const failedAt = code.indexOf("if ran.code != Some(0) {");
+    expect(failedAt).toBeGreaterThan(-1);
+    expect(failedAt).toBeLessThan(code.indexOf("read_back()"));
+    // a program that runs too long is ended with everything it started, and its output is read to the end and kept short
+    expect(code).toMatch(/tree\.kill\(\);[\s\S]*?WriteFailure::TimedOut/);
+    expect(code).toContain("let tree = ProcessTree::adopt(&child);");
+    expect(otherProgramsOrFiles(code.replace(/Command::new\(&ds\.program\)/g, 'Command::new("git")'))).toEqual([]);
   });
 
   it("keeps the file commands to reading and writing files, on the folder's terms", () => {

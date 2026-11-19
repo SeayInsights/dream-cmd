@@ -6,6 +6,12 @@ describe("README", () => {
     expect(readme).not.toContain("No direct SQLite access");
   });
 
+  it("says that changes to Dream Studio go through one write path that is confirmed by reading the write back", () => {
+    expect(readme).toContain("one path for such a change (`src-tauri/src/commands/ds_write.rs`)");
+    expect(readme).toContain("only when a read-only read of the database shows it");
+    expect(readme).toContain("Nothing in the interface can start it yet.");
+  });
+
   it("states that Dream Command only ever opens Dream Studio SQLite read-only", () => {
     expect(readme).toContain("only ever opens it read-only");
     expect(readme).not.toMatch(/read-write/i);
