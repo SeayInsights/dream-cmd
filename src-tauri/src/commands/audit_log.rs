@@ -258,7 +258,14 @@ pub fn log_path(app_data_dir: &Path) -> PathBuf {
 /// The log's bytes: none when it does not exist yet, an error when it cannot be read or is too large to be read whole. An
 /// error says only what is wrong: the caller names the log, so that the owner is not told twice what was being read.
 fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
-    match std::fs::metadata(path) {
+    read_bytes_given(path, std::fs::metadata(path))
+}
+
+/// `read_bytes`, given what asking about the file's metadata answered, so that every answer can be tested, including the
+/// ones a test cannot make a real file give (a folder the user may not search): only "not found" is an empty log, and any
+/// other failure to ask is an error, never an empty log.
+pub fn read_bytes_given(path: &Path, metadata: std::io::Result<std::fs::Metadata>) -> Result<Vec<u8>, String> {
+    match metadata {
         Ok(meta) if meta.is_file() => {
             if meta.len() > MAX_LOG_BYTES {
                 return Err(format!(
@@ -303,8 +310,8 @@ fn matches(record: &AuditRecord, needle: &str) -> bool {
         || record.detail.as_deref().is_some_and(has)
 }
 
-/// The log as the page shows it: the records that match `query` (any field, without regard to case, the text taken
-/// literally), newest first, at most `MAX_ROWS`, and the check of the whole log whether or not anything matched.
+/// The log as the page shows it: the records that match `query` (in the time, who, what, scope, decision or detail,
+/// without regard to case, the text taken literally), newest first, at most `MAX_ROWS`, and the check of the whole log whether or not anything matched.
 pub fn read_log(path: &Path, query: Option<&str>) -> Result<AuditLogView, String> {
     let needle = query.map(str::trim).filter(|q| !q.is_empty());
     if let Some(q) = needle {

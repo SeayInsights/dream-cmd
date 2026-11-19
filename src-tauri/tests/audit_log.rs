@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use dream_command_lib::commands::audit_log::{
-    append, check, entry_hash, log_path, read_limited, read_log, AuditLogView, NewEntry, GENESIS, MAX_LOG_BYTES, MAX_QUERY_CHARS, MAX_ROWS, MAX_SEQ,
+    append, check, entry_hash, log_path, read_bytes_given, read_limited, read_log, AuditLogView, NewEntry, GENESIS, MAX_LOG_BYTES, MAX_QUERY_CHARS, MAX_ROWS, MAX_SEQ,
 };
 
 struct Dir(PathBuf);
@@ -580,4 +580,15 @@ fn a_log_another_program_holds_locked_cannot_be_read_and_is_not_taken_for_an_emp
     drop(holder);
     // and once it is let go, the log is whole and nothing was added
     assert_eq!(read_log(&path, None).unwrap().verification.records, 3);
+}
+
+#[test]
+fn only_not_found_is_an_empty_log_and_any_other_failure_to_ask_about_the_file_is_an_error() {
+    // what a real file cannot be made to say on every platform: a folder the user may not search, a failing disk
+    let path = Path::new("a-log-that-is-not-asked-about.jsonl");
+    for kind in [std::io::ErrorKind::PermissionDenied, std::io::ErrorKind::TimedOut, std::io::ErrorKind::Other, std::io::ErrorKind::InvalidInput] {
+        let error = read_bytes_given(path, Err(std::io::Error::from(kind))).unwrap_err();
+        assert!(!error.is_empty(), "{kind:?}");
+    }
+    assert_eq!(read_bytes_given(path, Err(std::io::Error::from(std::io::ErrorKind::NotFound))), Ok(Vec::new()));
 }
