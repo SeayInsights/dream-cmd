@@ -1,3 +1,4 @@
+pub mod audit_log;
 pub mod db;
 pub mod status;
 pub mod projects;

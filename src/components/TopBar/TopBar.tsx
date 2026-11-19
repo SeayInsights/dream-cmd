@@ -1,7 +1,7 @@
-import { Files, ListChecks, Plug } from "lucide-react";
+import { Files, ListChecks, Plug, ScrollText } from "lucide-react";
 import "./TopBar.css";
 
-export type PanelId = "files" | "tasks" | "connectors";
+export type PanelId = "files" | "tasks" | "audit" | "connectors";
 
 export interface TopBarProps {
   /** The panel that is open on the right, if any. */
@@ -10,7 +10,7 @@ export interface TopBarProps {
   onToggle: (panel: PanelId) => void;
 }
 
-/** Where the owner is, and the two panels that open beside it. */
+/** Where the owner is, and the panels that open beside it. */
 export function TopBar({ panel, onToggle }: TopBarProps) {
   return (
     <header className="top-bar">
@@ -25,6 +25,10 @@ export function TopBar({ panel, onToggle }: TopBarProps) {
         <button type="button" aria-pressed={panel === "tasks"} onClick={() => onToggle("tasks")}>
           <ListChecks size={15} aria-hidden="true" />
           Tasks
+        </button>
+        <button type="button" aria-pressed={panel === "audit"} onClick={() => onToggle("audit")}>
+          <ScrollText size={15} aria-hidden="true" />
+          Audit
         </button>
         <button type="button" aria-pressed={panel === "connectors"} onClick={() => onToggle("connectors")}>
           <Plug size={15} aria-hidden="true" />

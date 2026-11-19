@@ -28,6 +28,8 @@ describe("README", () => {
     expect(readme).toContain("the Tasks button lists the selected project's open work orders in dependency order");
     expect(readme).toContain("a Review tab that shows what each worktree's branch committed that a base lacks, file by file (read-only, and not a merge)");
     expect(readme).toContain("read-only");
+    // the audit page, in the words that say what it shows and that nothing writes to it yet
+    expect(readme).toContain("the Audit button shows Dream Command's own hash-chained audit log and says whether its chain holds (nothing writes to it yet, so it is empty)");
     // the adapter list is profiles with a derived state, and must not be described as a live one
     expect(readme).toContain("not a live one");
   });

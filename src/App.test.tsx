@@ -4,6 +4,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { EditorView } from "@codemirror/view";
 import { FakeFsClient } from "./fs/fakeFs";
 import { FakeGitClient } from "./components/GitPanel/fakeGit";
+import { FakeAuditLogClient } from "./components/AuditLogPanel/fakeAuditLog";
+import type { AuditLogView } from "./components/AuditLogPanel/auditLog";
 import { FakeWorkOrderGraphClient } from "./components/TasksPanel/fakeWorkOrders";
 import type { GraphWorkOrder, WorkOrderGraph } from "./components/TasksPanel/workOrderGraph";
 import { FakePtyClient } from "./components/Terminal/fakePty";
@@ -263,6 +265,59 @@ describe("App shell", () => {
     press(/^tasks$/i);
     await settle();
     expect(tasks.calls).toEqual([id, id]);
+  });
+
+  const emptyAudit = (): AuditLogView => ({
+    records: [],
+    total: 0,
+    matched: 0,
+    truncated: false,
+    verification: { ok: true, records: 0, verified: 0, unreadableLines: 0, broken: null, newestRecordsChecked: false }
+  });
+
+  it("reads no audit log until the owner presses Audit, then reads it once with no search, and drops it when the panel is closed", async () => {
+    const audit = new FakeAuditLogClient(emptyAudit());
+    const view = render(<App workspace={stands()} audit={audit} />);
+    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await settle();
+    expect(audit.calls).toEqual([]);
+    press(/^audit$/i);
+    await settle();
+    expect(audit.calls).toEqual([null]);
+    expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
+    expect(screen.getByText(/no audit records yet/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^audit$/i }).getAttribute("aria-pressed")).toBe("true");
+    press(/^audit$/i);
+    expect(screen.queryByRole("region", { name: /^audit log$/i })).toBeNull();
+    press(/^audit$/i);
+    await settle();
+    expect(audit.calls).toEqual([null, null]);
+  });
+
+  it("shows one panel at a time: Audit closes Tasks and Connectors, and the other way", async () => {
+    const id = await defaultProjectId();
+    const tasks = new FakeWorkOrderGraphClient({ [id]: taskGraph(id, [["a", "x"]]) });
+    const audit = new FakeAuditLogClient(emptyAudit());
+    const view = render(<App workspace={stands()} tasks={tasks} audit={audit} />);
+    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    press(/^tasks$/i);
+    await settle();
+    press(/^audit$/i);
+    await settle();
+    expect(screen.queryByRole("region", { name: /^work orders$/i })).toBeNull();
+    expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
+    press(/^connectors$/i);
+    expect(screen.queryByRole("region", { name: /^audit log$/i })).toBeNull();
+    expect(screen.getByRole("region", { name: /connectors/i })).toBeTruthy();
+  });
+
+  it("says why the audit log could not be read, in the panel, when the read fails", async () => {
+    const audit = new FakeAuditLogClient(new Error("the audit log could not be read: access denied"));
+    const view = render(<App workspace={stands()} audit={audit} />);
+    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    press(/^audit$/i);
+    await settle();
+    expect(within(screen.getByRole("region", { name: /^audit log$/i })).getByRole("alert").textContent).toContain("access denied");
   });
 
   it("says why the work orders could not be read, in the panel, when the read fails", async () => {

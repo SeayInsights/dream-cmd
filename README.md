@@ -33,7 +33,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # Rust tests
 ## Scope today
 
 An operator dashboard over Dream Studio (read-only), with a workspace beside it: the Files button opens a folder's
-file tree and editor, its changed files with their diffs, a Review tab that shows what each worktree's branch committed that a base lacks, file by file (read-only, and not a merge), and a terminal; the Tasks button lists the selected project's open work orders in dependency order, as Dream Studio stores them; the Connectors button lists the adapters in Dream
+file tree and editor, its changed files with their diffs, a Review tab that shows what each worktree's branch committed that a base lacks, file by file (read-only, and not a merge), and a terminal; the Tasks button lists the selected project's open work orders in dependency order, as Dream Studio stores them; the Audit button shows Dream Command's own hash-chained audit log and says whether its chain holds (nothing writes to it yet, so it is empty); the Connectors button lists the adapters in Dream
 Studio's profiles, with a state Dream Command derives from them, not a live one. The sidebar's threads and members are empty until the conversation store and the session supervisor
 exist. Not yet built: agent sessions, threads, approvals, credential handling. They are planned in the ADRs and the
 milestone "Workspace Core".

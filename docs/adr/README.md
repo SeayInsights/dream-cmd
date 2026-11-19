@@ -25,5 +25,6 @@ Each ADR records one decision: the context, what we chose, what we rejected and 
 | [0012](0012-writes-to-dream-studio-policy-and-context.md) | Writes to Dream Studio; tool policy and Context storage | accepted |
 | [0013](0013-terminal-gives-the-webview-a-shell.md) | The terminal gives the webview a shell; the webview's own content is the boundary | proposed |
 | [0014](0014-file-access-for-the-tree-and-the-editor.md) | File access for the tree and the editor: the webview reads and writes files in a folder it names | proposed |
+| [0015](0015-audit-log-owned-by-dream-command.md) | The audit log is Dream Command's own, hash-chained, and read by an Audit page | proposed |
 
 Decided 2026-10-19. Source plan: Dream Studio docstore `workstreams/ide-direction/plan.md`.
