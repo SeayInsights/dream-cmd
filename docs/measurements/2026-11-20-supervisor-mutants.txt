@@ -1,8 +1,9 @@
 # Deliberate breakages of the supervisor's code (src-tauri/src/supervisor), each tried once against
-# supervisor_core, supervisor_event_log and supervisor_protocol; made 2026-11-20 by mutate_supervisor2.py (evidence folder),
-# after the first review round. KILLED: at least one test failed. EQUIVALENT: the break changes nothing the code can do,
-# for the reason on the line after it. A first list of 39 (mutate_supervisor.py) called two equivalent; the review killed one
-# of them (the generation count in take_backend) with a test of its own, and that count is now killed by a test of shutdown.
+# supervisor_core, supervisor_event_log and supervisor_protocol; made 2026-11-20 by mutate_supervisor4.py (evidence folder),
+# after the second review round. KILLED: at least one test failed. EQUIVALENT: the break changes nothing the code can do,
+# for the reason on the line after it. A first list of 39 called two equivalent; the review killed one of them (the generation
+# count in take_backend) with a test of its own, and that count is now killed by a test of shutdown. A second list of 63 was made
+# after the first round and a third of 80 after the second.
 KILLED	a message is never handed to the backend
 KILLED	a message is delivered even when it could not be recorded
 KILLED	events of a replaced backend are heard
@@ -67,3 +68,20 @@ KILLED	replay accepts a gap
 KILLED	any version is accepted
 KILLED	a command with an unknown field is accepted
 KILLED	a turn can end while waiting on an approval
+KILLED	an error from a replaced backend fails the session
+KILLED	a reason is cut in the middle of a character
+KILLED	a reason of exactly the limit is cut
+KILLED	the reason of a turn that ended is not cut
+KILLED	the reason of a failed send or start is not cut
+KILLED	the reason of a failure the backend reports is not cut
+KILLED	a message of exactly the limit is refused
+KILLED	a tool name has no size limit
+KILLED	a request id has no size limit
+KILLED	COM5 is not a reserved name
+KILLED	PRN is not a reserved name
+KILLED	a zero-width mark is allowed in a field
+KILLED	a bidirectional override is allowed in a field
+KILLED	a bidirectional isolate is allowed in a field
+KILLED	a byte order mark is allowed in a field
+KILLED	a damaged session is remembered as checked after it is refused
+KILLED	the log never remembers that it has checked a session

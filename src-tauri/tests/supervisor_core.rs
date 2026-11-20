@@ -86,6 +86,8 @@ struct World {
     log_checks: Mutex<Vec<bool>>,
     sync: AtomicBool,
     fail_start: AtomicBool,
+    /// A message of "stuck-hard" waits here until the test opens it: stopping the backend does not end it.
+    hard_gate: Gate,
     /// When set, every start of a backend waits at this gate until the test opens it.
     start_gate: Mutex<Option<Arc<Gate>>>,
 }
@@ -150,6 +152,13 @@ impl SessionBackend for Fake {
             self.stuck.wait();
             return Err("the backend was stopped".to_string());
         }
+        if text == "stuck-hard" {
+            self.world.hard_gate.wait();
+            return Err("pipe closed".to_string());
+        }
+        if text == "longfail" {
+            return Err("\u{20ac}".repeat(3000));
+        }
         if text == "fail" {
             return Err("the pipe broke".to_string());
         }
@@ -157,7 +166,7 @@ impl SessionBackend for Fake {
             vec![BackendEvent::Text("working".into()), BackendEvent::ApprovalRequested { request_id: "req-1".into(), tool: tool.into() }]
         } else if text == "crash" {
             vec![BackendEvent::Failed("exited with code 1".into())]
-        } else if text == "quiet" {
+        } else if text.starts_with("quiet") {
             vec![]
         } else {
             vec![BackendEvent::Text(format!("echo: {text}")), BackendEvent::TurnEnded { ok: true, reason: None }]
@@ -188,7 +197,7 @@ impl BackendFactory for Factory {
         self.0.started.lock().unwrap().push(spec.clone());
         self.0.sinks.lock().unwrap().insert(spec.session_id.clone(), sink.clone());
         self.0.all_sinks.lock().unwrap().push((spec.session_id.clone(), sink.clone()));
-        let gate = self.0.start_gate.lock().unwrap().clone();
+        let gate = self.0.start_gate.lock().unwrap().take();
         if let Some(gate) = gate {
             gate.wait();
         }
@@ -251,6 +260,15 @@ impl Rig {
     }
     fn send(&self, id: &str, text: &str) -> Vec<Event> {
         self.ok(json!({"type": "send_message", "session_id": id, "from": "owner", "text": text}))
+    }
+    /// Waits until the stand-ins have been asked `what` exactly `n` times: a backend is stopped after the supervisor's lock
+    /// is released, so a state that is already visible does not yet mean the stop has happened.
+    fn wait_for_calls(&self, what: &str, n: usize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.world.count(what) != n {
+            assert!(Instant::now() < deadline, "{what} was asked {} times, not {n}", self.world.count(what));
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
     fn sessions(&self) -> Vec<SessionSummary> {
         match self.call(json!({"type": "list_sessions"})).outcome {
@@ -550,7 +568,7 @@ fn a_backend_that_dies_leaves_a_suspended_session_with_the_reason_in_the_log() {
     let log = rig.log("s1");
     assert_eq!(types(&log), vec!["session_started", "message_sent", "backend_failed"]);
     assert_eq!(log[2].kind, EventKind::BackendFailed { reason: "exited with code 1".into() });
-    assert_eq!(rig.world.count("stop"), 1, "what is left of the process is ended");
+    rig.wait_for_calls("stop", 1); // what is left of the process is ended
     rig.ok(json!({"type": "resume", "session_id": "s1"}));
     assert_eq!(rig.state("s1"), Some(SessionState::Idle));
 }
@@ -1026,6 +1044,199 @@ fn a_second_copy_that_suspends_a_running_session_stops_the_first_but_cannot_corr
     let text = lb_c.request(&json!({"v": 1, "id": 1, "command": {"type": "replay", "session_id": "s", "after_seq": 0}}).to_string());
     let Outcome::Ok { events } = serde_json::from_str::<Response>(&text).unwrap().outcome else { panic!("{text}") };
     assert_eq!(types(&events), vec!["session_started", "suspended"]);
+}
+
+#[test]
+fn an_error_from_a_backend_that_was_replaced_does_not_fail_the_one_that_replaced_it() {
+    let rig = Arc::new(Rig::new());
+    rig.start("s1");
+    let sender = {
+        let r = rig.clone();
+        std::thread::spawn(move || r.call(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "stuck-hard"})))
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while rig.world.count("send") == 0 {
+        assert!(Instant::now() < deadline, "the message never reached the backend");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // the first backend says its turn is over (so the owner may suspend), the owner suspends and resumes, and a second backend runs
+    let first = rig.world.sinks.lock().unwrap()["s1"].clone();
+    first(BackendEvent::TurnEnded { ok: true, reason: None });
+    rig.ok(json!({"type": "suspend", "session_id": "s1"}));
+    rig.ok(json!({"type": "resume", "session_id": "s1"}));
+    assert_eq!(rig.world.started.lock().unwrap().len(), 2);
+    // now the old process dies under the send that is still waiting, and that send returns an error
+    rig.world.hard_gate.release();
+    match sender.join().unwrap().outcome {
+        Outcome::Rejected { code, .. } => assert_eq!(code, RejectCode::BackendUnavailable, "the sender is told its message was not taken"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(types(&rig.log("s1")), vec!["session_started", "message_sent", "turn_ended", "suspended", "resumed"], "the old backend's error was not written against the new one");
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle));
+    assert_eq!(rig.world.calls_of("stop"), vec!["s1/stop".to_string()], "only the first backend was stopped, by the suspend");
+    rig.send("s1", "again");
+    rig.wait_for("s1", SessionState::Idle);
+}
+
+#[test]
+fn a_slow_start_that_finishes_after_a_newer_resume_does_not_fail_it() {
+    let rig = Arc::new(Rig::new());
+    rig.start("s1");
+    rig.ok(json!({"type": "suspend", "session_id": "s1"}));
+    let gate = Arc::new(Gate::default());
+    *rig.world.start_gate.lock().unwrap() = Some(gate.clone());
+    let slow = {
+        let r = rig.clone();
+        std::thread::spawn(move || r.call(json!({"type": "resume", "session_id": "s1"})))
+    };
+    gate.wait_until_entered();
+    // while that start is still going, the owner suspends and resumes again; the second start is not held
+    rig.ok(json!({"type": "suspend", "session_id": "s1"}));
+    rig.ok(json!({"type": "resume", "session_id": "s1"}));
+    gate.release();
+    match slow.join().unwrap().outcome {
+        Outcome::Rejected { code, .. } => assert_eq!(code, RejectCode::BackendUnavailable),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(types(&rig.log("s1")), vec!["session_started", "suspended", "resumed", "suspended", "resumed"], "the slow start's refusal was not written against the second");
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle));
+    assert_eq!(rig.world.count("stop"), 2, "the first backend (by the first suspend) and the one that arrived late; not the second");
+    rig.send("s1", "hello");
+    rig.wait_for("s1", SessionState::Idle);
+}
+
+#[test]
+fn a_session_suspended_or_ended_while_its_backend_is_starting_does_not_keep_that_backend() {
+    for how in ["suspend", "end"] {
+        let rig = Arc::new(Rig::new());
+        rig.start("s1");
+        rig.ok(json!({"type": "suspend", "session_id": "s1"}));
+        let gate = Arc::new(Gate::default());
+        *rig.world.start_gate.lock().unwrap() = Some(gate.clone());
+        let resumer = {
+            let r = rig.clone();
+            std::thread::spawn(move || r.call(json!({"type": "resume", "session_id": "s1"})))
+        };
+        gate.wait_until_entered();
+        // `resumed` is in the log and the session is idle; the new backend has not been handed over yet
+        assert_eq!(rig.state("s1"), Some(SessionState::Idle), "{how}");
+        rig.ok(json!({"type": how, "session_id": "s1"}));
+        gate.release();
+        match resumer.join().unwrap().outcome {
+            Outcome::Rejected { code, .. } => assert_eq!(code, RejectCode::BackendUnavailable, "{how}"),
+            other => panic!("{how}: {other:?}"),
+        }
+        let (word, state) = if how == "end" { ("session_ended", SessionState::Ended) } else { ("suspended", SessionState::Suspended) };
+        assert_eq!(types(&rig.log("s1")), vec!["session_started", "suspended", "resumed", word], "{how}");
+        assert_eq!(rig.state("s1"), Some(state), "{how}");
+        assert_eq!(rig.world.count("stop"), 2, "{how}: the first backend and the one that arrived late are both stopped, and nothing is left running");
+    }
+}
+
+#[test]
+fn every_name_windows_reserves_for_a_device_is_refused_in_any_case_and_with_any_extension() {
+    let rig = Rig::new();
+    let mut bases: Vec<String> = ["CON", "PRN", "AUX", "NUL"].iter().map(|s| s.to_string()).collect();
+    for n in 1..=9 {
+        bases.push(format!("COM{n}"));
+        bases.push(format!("LPT{n}"));
+    }
+    assert_eq!(bases.len(), 22);
+    for base in &bases {
+        for name in [base.clone(), base.to_lowercase(), format!("{base}.txt")] {
+            assert_eq!(rig.refused(json!({"type": "start_session", "session_id": name, "backend": "claude", "cwd": "C:/work"})).0, RejectCode::MalformedRequest, "{name}");
+        }
+    }
+    assert!(rig.sessions().is_empty());
+}
+
+#[test]
+fn a_failure_reason_is_cut_to_4096_bytes_on_a_character_boundary_wherever_it_comes_from() {
+    let rig = Rig::new();
+    rig.start("s1");
+    let last_reason = |rig: &Rig| match &rig.log("s1").last().unwrap().kind {
+        EventKind::BackendFailed { reason } => reason.clone(),
+        EventKind::TurnEnded { reason: Some(reason), .. } => reason.clone(),
+        other => panic!("{other:?}"),
+    };
+    let fail_with = |rig: &Rig, reason: String| {
+        rig.send("s1", "quiet");
+        let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+        sink(BackendEvent::Failed(reason));
+        let recorded = last_reason(rig);
+        rig.ok(json!({"type": "resume", "session_id": "s1"}));
+        recorded
+    };
+    // a reason of exactly the limit is kept whole, one byte more is cut
+    let exact = "x".repeat(4096);
+    assert_eq!(fail_with(&rig, exact.clone()), exact);
+    let cut = fail_with(&rig, "x".repeat(4097));
+    assert_eq!(cut, format!("{} [cut]", "x".repeat(4096)));
+    // a three-byte character is cut before the one that would cross the limit (4095 bytes, 1365 characters)
+    let wide = fail_with(&rig, "\u{20ac}".repeat(3000));
+    assert_eq!(wide.len(), 4095 + " [cut]".len());
+    assert_eq!(wide.chars().filter(|c| *c == '\u{20ac}').count(), 1365);
+    // a turn that ended with a long reason
+    rig.send("s1", "quiet");
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    sink(BackendEvent::TurnEnded { ok: false, reason: Some("\u{20ac}".repeat(3000)) });
+    assert_eq!(last_reason(&rig).len(), 4095 + " [cut]".len(), "the reason of a turn that ended is cut too");
+    // a send that failed, with the reason both in the log and in the refusal
+    let (code, message) = rig.refused(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "longfail"}));
+    assert_eq!(code, RejectCode::BackendUnavailable);
+    assert_eq!(message.len(), 4095 + " [cut]".len(), "the refusal carries the cut reason");
+    assert_eq!(last_reason(&rig).len(), 4095 + " [cut]".len());
+    // a backend that could not be started, named at the limit so that the reason is a little longer than the limit
+    rig.world.fail_start.store(true, Ordering::SeqCst);
+    let (code, message) = rig.refused(json!({"type": "start_session", "session_id": "s2", "backend": "x".repeat(4090), "cwd": "C:/work"}));
+    assert_eq!(code, RejectCode::BackendUnavailable);
+    assert_eq!(message.len(), 4096 + " [cut]".len());
+    assert!(message.ends_with(" [cut]"));
+}
+
+#[test]
+fn a_message_of_exactly_the_limit_is_accepted_and_one_byte_more_is_not() {
+    let rig = Rig::new();
+    rig.start("s1");
+    // the stand-in stays silent for a message that begins "quiet", so the echo is not what is being measured
+    let text = format!("quiet{}", "x".repeat(4 * 1024 * 1024 - "quiet".len()));
+    assert_eq!(text.len(), 4 * 1024 * 1024);
+    rig.send("s1", &text);
+    assert_eq!(rig.state("s1"), Some(SessionState::Running));
+    assert_eq!(rig.refused(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": format!("{text}x")})).0, RejectCode::MalformedRequest);
+}
+
+#[test]
+fn an_approval_request_with_an_oversized_id_or_tool_is_a_rule_break_whichever_is_oversized_and_at_the_limit_it_is_not() {
+    for (id, tool, broke) in [("r".repeat(4097), "Bash".to_string(), true), ("r1".to_string(), "t".repeat(4097), true), ("r".repeat(4096), "t".repeat(4096), false)] {
+        let rig = Rig::new();
+        rig.start("s1");
+        rig.send("s1", "quiet");
+        let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+        sink(BackendEvent::ApprovalRequested { request_id: id.clone(), tool: tool.clone() });
+        if broke {
+            assert_eq!(rig.state("s1"), Some(SessionState::Suspended), "id {} bytes, tool {} bytes", id.len(), tool.len());
+            match &rig.log("s1").last().unwrap().kind {
+                EventKind::BackendFailed { reason } => assert!(reason.contains("larger than a backend may send"), "{reason}"),
+                other => panic!("{other:?}"),
+            }
+        } else {
+            assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval), "at the limit it is a request like any other");
+        }
+    }
+}
+
+#[test]
+fn a_field_with_a_zero_width_or_bidirectional_mark_is_refused() {
+    let rig = Rig::new();
+    for mark in ['\u{200B}', '\u{200E}', '\u{202E}', '\u{2066}', '\u{FEFF}'] {
+        let bad = format!("cl{mark}aude");
+        assert_eq!(rig.refused(json!({"type": "start_session", "session_id": "s1", "backend": bad, "cwd": "C:/work"})).0, RejectCode::MalformedRequest, "{mark:?}");
+    }
+    rig.start("s1");
+    assert_eq!(rig.refused(json!({"type": "send_message", "session_id": "s1", "from": "own\u{202E}er", "text": "x"})).0, RejectCode::MalformedRequest);
+    // ordinary non-ASCII text is fine
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "propri\u{e9}taire", "text": "bonjour \u{1F600}"}));
 }
 
 /// Not part of the suite: run by hand to measure the log's cost on this machine, with

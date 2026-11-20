@@ -15,8 +15,10 @@
 //!   open, not restarted; `Resume` starts a new process for it, told that it continues the session.
 //! - **A backend is trusted only as far as the rules.** An event the state cannot take (text from an idle agent), or a
 //!   field past its size, is a backend that has broken the rules: it is recorded as a failure, stopped, and the session
-//!   suspended. What an old, replaced or stopped process still says is dropped: the generation of the current start decides,
-//!   and it advances (in `take_backend`) in the same critical section as the event that retires the old one.
+//!   suspended. What an old, replaced or stopped process still says is dropped, and so is its error: the generation of the
+//!   current start decides, it advances (in `take_backend`) in the same critical section as the event that retires a
+//!   backend, a start reads it in the same critical section as the event that asks for the backend, and a failure of an
+//!   older start changes nothing.
 //! - **A stuck backend can be ended.** Backends are called without any lock of the supervisor's held, `stop` is called
 //!   directly and never waited on, and only message delivery keeps a per-session lock (so that the order in the log is
 //!   the order a backend is told). `end`, `interrupt` and `suspend` do not wait behind a `send` that never returns.
@@ -134,9 +136,11 @@ fn valid_session_id(id: &str) -> bool {
     !RESERVED_NAMES.contains(&stem.as_str())
 }
 
-/// A field from a command: not empty, within its size, and no control characters.
+/// A field from a command: not empty, within its size, and no control characters or characters that change how text is
+/// shown without being shown (zero-width and bidirectional marks), which a viewer of the log would be misled by.
 fn valid_field(text: &str) -> bool {
-    !text.is_empty() && text.len() <= MAX_FIELD_BYTES && !text.chars().any(char::is_control)
+    let invisible = |c: char| matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}');
+    !text.is_empty() && text.len() <= MAX_FIELD_BYTES && !text.chars().any(|c| c.is_control() || invisible(c))
 }
 
 /// Cuts a reason to the field limit, on a character boundary.
@@ -224,9 +228,17 @@ impl Inner {
         Ok(event)
     }
 
+    /// The generation of the start that the event just recorded (`session_started`, `resumed`) asks for. It is read here,
+    /// in the same critical section as the event, and not later by whoever starts the backend: whatever comes of this
+    /// start (an attach, an error) is judged against it, so anything that retires the session in between (a `suspend`, an
+    /// `end`, a failure) makes it stale. Two starts never share a generation because every event that retires a backend
+    /// advances it, in `take_backend`, and a session cannot start a backend again without one.
+    fn start_generation(&self, session: &str) -> u64 {
+        self.live.get(session).expect("the session was recorded a moment ago, under the same lock").generation
+    }
+
     /// Takes the backend away from the session, so nothing more is delivered to it and what it still says is dropped: the
-    /// generation advances here, in the same critical section as the event that retires the backend, and nowhere else but
-    /// `launch`, which advances it for the backend it is about to start.
+    /// generation advances here, in the same critical section as the event that retires the backend, and nowhere else.
     fn take_backend(&mut self, session: &str) -> Option<Backend> {
         let live = self.live.get_mut(session)?;
         live.generation += 1;
@@ -462,13 +474,14 @@ impl Supervisor {
         })
     }
 
-    /// Starts a backend for the session. The lock on the supervisor is not held while the process starts.
-    fn launch(&self, session: &str, resume: bool) -> Result<(), String> {
-        let (generation, spec) = {
-            let mut inner = self.inner();
-            let live = inner.live.get_mut(session).ok_or_else(|| "no such session".to_string())?;
-            live.generation += 1;
-            (live.generation, StartSpec { session_id: session.to_string(), backend: live.backend_name.clone(), cwd: live.cwd.clone(), resume })
+    /// Starts a backend for the session, as the start `generation` (from `start_generation`). The lock on the supervisor
+    /// is not held while the process starts. If the session is no longer at that generation when the backend has started,
+    /// it was ended, suspended or replaced meanwhile, and the backend is stopped and not kept.
+    fn launch(&self, session: &str, generation: u64, resume: bool) -> Result<(), String> {
+        let spec = {
+            let inner = self.inner();
+            let live = inner.live.get(session).ok_or_else(|| "no such session".to_string())?;
+            StartSpec { session_id: session.to_string(), backend: live.backend_name.clone(), cwd: live.cwd.clone(), resume }
         };
         let sink = self.sink_for(session, generation);
         let backend: Backend = self.shared.factory.start(&spec, sink)?;
@@ -481,16 +494,21 @@ impl Supervisor {
             _ => {
                 drop(inner);
                 backend.stop();
-                Err("the session ended or its backend failed while the backend was starting".to_string())
+                Err("the session ended, was suspended or was replaced while its backend was starting".to_string())
             }
         }
     }
 
-    /// The backend could not be started or told something: record why, stop it, and say so.
-    fn backend_error(&self, session: &str, reason: String) -> Outcome {
+    /// The backend of start `generation` could not be started or told something: record why, stop it, and say so. If the
+    /// session has moved on since (suspended and resumed, ended, a newer start), the error is that of a backend nobody is
+    /// listening to any more: it is reported to the caller and changes nothing, so it cannot fail the backend that replaced it.
+    fn backend_error(&self, session: &str, generation: u64, reason: String) -> Outcome {
         let reason = clip(reason);
         let taken = {
             let mut inner = self.inner();
+            if !matches!(inner.live.get(session), Some(live) if live.generation == generation) {
+                return rej(RejectCode::BackendUnavailable, reason);
+            }
             let _ = inner.record(session, EventKind::BackendFailed { reason: reason.clone() });
             inner.take_backend(session)
         };
@@ -504,13 +522,16 @@ impl Supervisor {
         if !valid_field(&backend) || !valid_field(&cwd) {
             return rej(RejectCode::MalformedRequest, format!("a session needs a backend and a folder, each 1 to {MAX_FIELD_BYTES} bytes with no control characters"));
         }
-        let event = match record_outcome(self.inner().record_start(&session_id, &backend, &cwd)) {
-            Ok(e) => e,
-            Err(o) => return o,
+        let (event, generation) = {
+            let mut inner = self.inner();
+            match record_outcome(inner.record_start(&session_id, &backend, &cwd)) {
+                Ok(e) => (e, inner.start_generation(&session_id)),
+                Err(o) => return o,
+            }
         };
-        match self.launch(&session_id, false) {
+        match self.launch(&session_id, generation, false) {
             Ok(()) => Outcome::Ok { events: vec![event] },
-            Err(reason) => self.backend_error(&session_id, reason),
+            Err(reason) => self.backend_error(&session_id, generation, reason),
         }
     }
 
@@ -526,7 +547,7 @@ impl Supervisor {
         let lock = self.delivery_lock(session);
         let _in_order = lock.lock().unwrap_or_else(|e| e.into_inner());
         let kind = EventKind::MessageSent { from, text: text.clone() };
-        let (event, backend) = {
+        let (event, backend, generation) = {
             let mut inner = self.inner();
             if let Some(refusal) = inner.gate(session, &kind) {
                 return refusal;
@@ -534,19 +555,20 @@ impl Supervisor {
             let Some(backend) = inner.live[session].backend.clone() else {
                 return rej(RejectCode::BackendUnavailable, "the session's backend is not running");
             };
+            let generation = inner.live[session].generation;
             match record_outcome(inner.record(session, kind)) {
-                Ok(e) => (e, backend),
+                Ok(e) => (e, backend, generation),
                 Err(o) => return o,
             }
         };
         match backend.send(&text) {
             Ok(()) => Outcome::Ok { events: vec![event] },
-            Err(reason) => self.backend_error(session, reason),
+            Err(reason) => self.backend_error(session, generation, reason),
         }
     }
 
     fn interrupt(&self, session: &str) -> Outcome {
-        let (event, backend) = {
+        let (event, backend, generation) = {
             let mut inner = self.inner();
             if let Some(refusal) = inner.gate(session, &EventKind::Interrupted {}) {
                 return refusal;
@@ -554,20 +576,21 @@ impl Supervisor {
             let Some(backend) = inner.live[session].backend.clone() else {
                 return rej(RejectCode::BackendUnavailable, "the session's backend is not running");
             };
+            let generation = inner.live[session].generation;
             match record_outcome(inner.record(session, EventKind::Interrupted {})) {
-                Ok(e) => (e, backend),
+                Ok(e) => (e, backend, generation),
                 Err(o) => return o,
             }
         };
         match backend.interrupt() {
             Ok(()) => Outcome::Ok { events: vec![event] },
-            Err(reason) => self.backend_error(session, reason),
+            Err(reason) => self.backend_error(session, generation, reason),
         }
     }
 
     fn answer_approval(&self, session: &str, request_id: &str, allow: bool) -> Outcome {
         let kind = EventKind::ApprovalAnswered { request_id: request_id.to_string(), allow };
-        let (event, backend) = {
+        let (event, backend, generation) = {
             let mut inner = self.inner();
             if let Some(refusal) = inner.gate(session, &kind) {
                 return refusal;
@@ -578,14 +601,15 @@ impl Supervisor {
             let Some(backend) = inner.live[session].backend.clone() else {
                 return rej(RejectCode::BackendUnavailable, "the session's backend is not running");
             };
+            let generation = inner.live[session].generation;
             match record_outcome(inner.record(session, kind)) {
-                Ok(e) => (e, backend),
+                Ok(e) => (e, backend, generation),
                 Err(o) => return o,
             }
         };
         match backend.answer_approval(request_id, allow) {
             Ok(()) => Outcome::Ok { events: vec![event] },
-            Err(reason) => self.backend_error(session, reason),
+            Err(reason) => self.backend_error(session, generation, reason),
         }
     }
 
@@ -611,19 +635,19 @@ impl Supervisor {
     }
 
     fn resume(&self, session: &str) -> Outcome {
-        let event = {
+        let (event, generation) = {
             let mut inner = self.inner();
             if let Some(refusal) = inner.gate(session, &EventKind::Resumed {}) {
                 return refusal;
             }
             match record_outcome(inner.record(session, EventKind::Resumed {})) {
-                Ok(e) => e,
+                Ok(e) => (e, inner.start_generation(session)),
                 Err(o) => return o,
             }
         };
-        match self.launch(session, true) {
+        match self.launch(session, generation, true) {
             Ok(()) => Outcome::Ok { events: vec![event] },
-            Err(reason) => self.backend_error(session, reason),
+            Err(reason) => self.backend_error(session, generation, reason),
         }
     }
 

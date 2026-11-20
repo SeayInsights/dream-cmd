@@ -8,10 +8,19 @@ import adrIndexRaw from "../docs/adr/README.md?raw";
 import adr14Raw from "../docs/adr/0014-file-access-for-the-tree-and-the-editor.md?raw";
 import adr12Raw from "../docs/adr/0012-writes-to-dream-studio-policy-and-context.md?raw";
 import adr17Raw from "../docs/adr/0017-session-supervisor-message-contract-and-log.md?raw";
-import supervisorProtocolRaw from "../src-tauri/src/supervisor/protocol.rs?raw";
-import supervisorEngineRaw from "../src-tauri/src/supervisor/engine.rs?raw";
+import supervisorProtocolRawAsIs from "../src-tauri/src/supervisor/protocol.rs?raw";
+import supervisorEngineRawAsIs from "../src-tauri/src/supervisor/engine.rs?raw";
+import supervisorProtocolTestsRaw from "../src-tauri/tests/supervisor_protocol.rs?raw";
+import supervisorLogTestsRaw from "../src-tauri/tests/supervisor_event_log.rs?raw";
+import supervisorCoreTestsRaw from "../src-tauri/tests/supervisor_core.rs?raw";
 import supervisorCostRaw from "../docs/measurements/2026-11-20-supervisor-log-cost.json?raw";
-import supervisorMutantsRaw from "../docs/measurements/2026-11-20-supervisor-mutants.txt?raw";
+import supervisorMutantsRawAsIs from "../docs/measurements/2026-11-20-supervisor-mutants.txt?raw";
+
+// A checkout with CRLF line endings (a Windows git with autocrlf, and the review lane's) and one with LF read the same here.
+const lf = (text: string) => text.replace(/\r\n/g, "\n");
+const supervisorProtocolRaw = lf(supervisorProtocolRawAsIs);
+const supervisorEngineRaw = lf(supervisorEngineRawAsIs);
+const supervisorMutantsRaw = lf(supervisorMutantsRawAsIs);
 
 // ADR 0013 is the one place that says what a script in the webview can reach through the app's own commands, so it
 // has to name every command that gives it something. config.test.ts holds the list of commands to what the sources
@@ -209,6 +218,9 @@ describe("ADR 0017", () => {
     // the slow kind in the long session is as slow as the appends on a new log, which is what "no longer costs more as the session grows" rests on
     expect(medianOf(slow)).toBeLessThan(1.25 * Math.max(...medians));
     expect(medianOf(slow)).toBeGreaterThan(0.75 * Math.min(...medians));
+    // the first append by a handle counts the session once: it is the long run's first timing, and the ADR says so
+    expect(adr).toContain(`it took ${ms(long[0])} ms for this one`);
+    expect(long[0]).toBeGreaterThan(3 * medianOf(slow));
     const log = record.log_of_20000_events;
     const opens = log.supervisor_open_us_first_then_four_more;
     expect(opens).toHaveLength(5);
@@ -221,17 +233,32 @@ describe("ADR 0017", () => {
   it("gives how many deliberate breakages were tried and caught, and says why the others are not", () => {
     const rows = supervisorMutantsRaw.split("\n").filter((l) => /^(KILLED|EQUIVALENT|SURVIVED|ERROR)\t/.test(l));
     const count = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
-    expect(rows).toHaveLength(63);
-    expect(count("KILLED")).toBe(62);
+    expect(rows).toHaveLength(80);
+    expect(count("KILLED")).toBe(79);
     expect(count("EQUIVALENT")).toBe(1);
     expect(count("SURVIVED") + count("ERROR")).toBe(0);
-    expect(adr).toContain("63 deliberate breakages");
-    expect(adr).toContain("a test failed for 62 of them");
+    expect(adr).toContain("80 deliberate breakages");
+    expect(adr).toContain("a test failed for 79 of them");
     expect(adr).toContain("the other one changes nothing the code can do: re-suspending a suspended session on open, which the protocol rule refuses anyway");
     // the one called equivalent is the one the record names
     expect(rows.filter((l) => l.startsWith("EQUIVALENT\t")).map((l) => l.split("\t")[1])).toEqual(["a suspended session is suspended again on open"]);
     // and the first list's mistake is owned, with what it was
     expect(adr).toContain("A first list of 39 called two breakages equivalent and the review's first round showed that one of them, the generation count in `take_backend`, was not");
+  });
+
+  it("gives the counts of tests and races it states, as the test files have them", () => {
+    const count = (raw: string, needle: string) => raw.split(needle).length - 1;
+    const core = count(supervisorCoreTestsRaw, "#[test]");
+    const ignored = count(supervisorCoreTestsRaw, "#[ignore]");
+    expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(11);
+    expect(count(supervisorLogTestsRaw, "#[test]")).toBe(23);
+    expect(ignored).toBe(1); // the cost measurement, run by hand
+    expect(adr).toContain("supervisor_protocol.rs` (11 tests)");
+    expect(adr).toContain("supervisor_event_log.rs` (23, including");
+    expect(adr).toContain(`supervisor_core.rs\` (${core - ignored}, through the loopback`);
+    // the race it names: twenty rounds of two copies beginning one name
+    expect(supervisorCoreTestsRaw).toContain("for round in 0..20 {");
+    expect(adr).toContain("a test runs 20 races");
   });
 
   it("holds the limits it declares, word for word", () => {
@@ -252,7 +279,13 @@ describe("ADR 0017", () => {
       "A hole made by hand after a handle has appended to a session is found by the next read and the next open",
       "Nothing tests a power cut or the suspend-on-open failing to write",
       "also lets any sender choose the `backend`",
-      "it does not make it supported"
+      "it does not make it supported",
+      "the error returned by a call to a replaced backend failed the backend that had replaced it",
+      "Two pieces of code that this list showed no test could need were removed instead of being called redundant",
+      "it now waits for the stop",
+      "so it cannot fail the backend that replaced it",
+      "cannot leave a process running for a session that is over",
+      "no command waits behind a delivery except another message to the same session"
     ]) {
       expect(adr, hedge).toContain(hedge);
     }

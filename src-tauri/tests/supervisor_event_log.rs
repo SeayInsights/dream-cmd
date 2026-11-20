@@ -203,6 +203,7 @@ fn a_hole_in_a_sessions_numbers_is_named_and_the_other_sessions_are_still_usable
     assert_eq!(log.damaged_sessions().unwrap(), vec!["a".to_string()]);
     assert!(matches!(log.read("a", 0), Err(LogError::Corrupt { .. })));
     assert!(matches!(log.append("a", 9, &said("x")), Err(LogError::Corrupt { .. })), "a handle that has not seen the session whole does not add to it");
+    assert!(matches!(log.append("a", 10, &said("y")), Err(LogError::Corrupt { .. })), "and a refusal is not remembered as a check that passed: the second try is refused too");
     assert_eq!(log.read("ok", 0).unwrap().len(), 1);
     log.append("ok", 2, &said("still works")).unwrap();
     assert_eq!(log.damaged_sessions().unwrap(), vec!["a".to_string()]);
@@ -219,8 +220,10 @@ fn a_hole_made_while_the_log_is_open_is_found_when_that_session_is_read_and_not_
         .unwrap();
     assert!(matches!(log.read("a", 0), Err(LogError::Corrupt { .. })), "a read must not hand back a log with a hole as though it were whole");
     assert!(log.read("b", 0).is_ok(), "damage to one session does not hide another");
-    // a handle that already appended to the session checks it once and then relies on the triggers, so it does not see a
-    // hole made by hand afterwards; the next open does
+    // a handle that already appended to the session checked it once and then relies on the triggers, so it does not see a
+    // hole made by hand afterwards and its append goes on, in one lookup of the last number and not a count of the session
+    // (as the module says; a handle that opens afterwards refuses, below)
+    assert_eq!(log.append("a", 9, &said("after the hole")).unwrap().seq, 5);
     drop(log);
     let mut reopened = EventLog::open(&dir.file()).unwrap();
     assert_eq!(reopened.damaged_sessions().unwrap(), vec!["a".to_string()]);
