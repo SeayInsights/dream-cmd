@@ -57,6 +57,7 @@ interface Run {
   stillRunningAtEnd?: boolean;
   turns?: Array<{ firstTokenMs?: number; error?: string }>;
   memory?: Array<{ atMinute: number; mib: number }>;
+  summary?: Record<string, unknown> | null;
 }
 const record = JSON.parse(read("../../docs/measurements/2026-11-19-agent-backends.json")) as { notes: { omittedAttempts: string }; runs: Run[] };
 
@@ -128,7 +129,7 @@ describe("ADR 0016 and the record of the agent-backend spike", () => {
     // the owner's other settings: no measurable time, said with their numbers, and the memory they hold
     const settingsMib = median(claude("user-no-hooks").map((r) => r.memoryAfterWarmTurns.mib)) - median(claude("isolated").map((r) => r.memoryAfterWarmTurns.mib));
     expect(adrText).toContain(
-      `added no measurable time: ${whole(coldFirst("user-no-hooks") - coldFirst("isolated"))} ms cold and ${whole(warmFirst("user-no-hooks") - warmFirst("isolated"))} ms warm against isolated, inside the spread between runs, and about ${settingsMib.toFixed(0)} MiB of memory`
+      `added no measurable time to the first text: ${whole(coldFirst("user-no-hooks") - coldFirst("isolated"))} ms cold and ${whole(warmFirst("user-no-hooks") - warmFirst("isolated"))} ms warm against isolated, inside the spread between runs, and about ${settingsMib.toFixed(0)} MiB of memory`
     );
     // "inside the spread between runs": the difference is smaller than the spread of the runs it is a difference of
     const coldSpread = (s: string) => spread(claude(s).map((r) => r.cold.firstTokenMs));
@@ -290,5 +291,90 @@ describe("ADR 0016 and the record of the agent-backend spike", () => {
     ]) {
       expect(adr).toContain(`**${missing}`);
     }
+  });
+});
+
+describe("ADR 0016: the words that carry a verdict or a hedge, and the record's own summaries", () => {
+  const stability = () => one(record.runs.filter((r) => r.mode === "codex-stability"), "a codex-stability run");
+
+  it("says the owner's other settings made Claude report ready later, by the number the record gives, and that it is not added to the first text", () => {
+    const init = (settings: string) => median(claude(settings).map((r) => r.spawnToInitMs));
+    const extra = Math.round(init("user-no-hooks") - init("isolated"));
+    expect(adrText).toContain(`start to init is about ${extra} ms later than isolated, and the ranges do not overlap, but that time is not added to the first text`);
+    const range = (settings: string) => spread(claude(settings).map((r) => r.spawnToInitMs));
+    expect(range("user-no-hooks").min).toBeGreaterThan(range("isolated").max);
+    expect(adrText).toContain("added no measurable time to the first text");
+  });
+
+  it("holds the hedges the ADR makes on purpose, each word for word", () => {
+    for (const hedge of [
+      "**this is a bounded measurement, not the week**",
+      "perhaps the Stop hooks: which one was not separated out",
+      "shown once, and it contradicts the third-party guide for this version in this mode",
+      "and why none started here (a lazy connection, or a setting that was not read) was not investigated",
+      "four isolated idle sessions would be about four times the Claude figure above, and that is arithmetic, not a measurement",
+      "is not reproduced or refuted here",
+      "That is thirty minutes of one idle-ish session: whether the rise continues is not known, and it is not stability over days.",
+      "for a reason that was not investigated",
+      "starting it through the shim was not measured here",
+      "(the review of this record counted 207)",
+      "are not distinguishable from noise",
+      "for the warm cells, of the six warm turns of the three runs"
+    ]) {
+      expect(adrText, hedge).toContain(hedge);
+    }
+    // "of the six warm turns of the three runs": three runs of two warm turns each
+    for (const settings of ["isolated", "user-no-hooks", "user"]) expect(claude(settings).flatMap((r) => r.warm).length).toBe(6);
+  });
+
+  it("holds each verdict to the data it rests on", () => {
+    // "Both backends work": every run completed, and the half hour had no failed turn and the server was still up
+    expect(adrText).toContain("**Both backends work as ADR 0009 assumed.**");
+    for (const settings of ["isolated", "user-no-hooks", "user"]) expect(claude(settings).every((r) => r.ok)).toBe(true);
+    for (const mcp of ["none", "user"]) expect(codex(mcp).every((r) => r.ok)).toBe(true);
+    expect(stability().stillRunningAtEnd).toBe(true);
+    expect(stability().turns!.every((t) => t.error === undefined)).toBe(true);
+    // "a working way to enforce a Deny on Claude": the deny scenario's tool did not run
+    expect(adrText).toContain("That is a working way to enforce a Deny on Claude (ADR 0007)");
+    const deny = one(one(record.runs.filter((r) => r.mode === "claude-hooks"), "hooks").results!.filter((r) => r.scenario === "deny"), "deny");
+    expect(deny.toolRan).toBe(false);
+    // "the owner's configured Codex default model is refused for the account": it is not among the account's models
+    expect(adrText).toContain("**The owner's configured Codex default model is refused for the account.**");
+    expect(one(record.runs.filter((r) => r.mode === "codex-models"), "models").models!.map((m) => m.id)).not.toContain("gpt-6-sol");
+    // "Codex's memory is its MCP servers": the memory with them is several times the memory without
+    expect(adrText).toContain("**Codex's memory is its MCP servers.**");
+    expect(median(codex("user").map((r) => r.memoryAfterWarmTurns.mib))).toBeGreaterThan(3 * median(codex("none").map((r) => r.memoryAfterWarmTurns.mib)));
+  });
+
+  it("gives the prose numbers the record gives: idle memory, the turns answered, and a second turn in under a second", () => {
+    expect(adrText).toContain(`stays at about ${mib(claude("isolated").map((r) => r.memoryAfterWarmTurns.mib)).split(" / ")[1]} MiB idle (isolated)`);
+    expect(adrText).toContain(`answered all ${stability().turns!.length} turns`);
+    expect(adrText).toContain("answers a second turn in well under a second");
+    expect(Math.max(...claude("isolated").flatMap((r) => r.warm.map((w) => w.resultMs)))).toBeLessThan(1000);
+  });
+
+  it("agrees with the record's own summaries, which the script computed from the same runs", () => {
+    const same = (summary: unknown, values: number[]) => expect(summary).toEqual(spread(values));
+    for (const settings of ["isolated", "user-no-hooks", "user"]) {
+      const run = one(record.runs.filter((r) => r.mode === "claude-cold" && r.settings === settings), settings);
+      const s = run.summary as Record<string, unknown>;
+      same(s.coldFirstTokenMs, claude(settings).map((r) => r.cold.firstTokenMs));
+      same(s.warmFirstTokenMs, claude(settings).flatMap((r) => r.warm.map((w) => w.firstTokenMs)));
+      same(s.memoryMiB, claude(settings).map((r) => r.memoryAfterWarmTurns.mib));
+    }
+    for (const mcp of ["none", "user"]) {
+      const run = one(record.runs.filter((r) => r.mode === "codex-cold" && r.mcp === mcp), mcp);
+      const s = run.summary as Record<string, unknown>;
+      same(s.initializeMs, codex(mcp).map((r) => r.initializeMs));
+      same(s.coldFirstTokenFromStartMs, codex(mcp).map((r) => r.coldFirstTokenFromStartMs));
+      same(s.warmFirstTokenMs, codex(mcp).flatMap((r) => r.warm.map((w) => w.firstTokenMs)));
+      same(s.memoryMiB, codex(mcp).map((r) => r.memoryAfterWarmTurns.mib));
+    }
+    const long = stability();
+    const s = long.summary as { turns: number; failedTurns: number; firstTokenMs: unknown; memoryMiB: unknown };
+    expect(s.turns).toBe(long.turns!.length);
+    expect(s.failedTurns).toBe(0);
+    same(s.firstTokenMs, long.turns!.map((t) => t.firstTokenMs!));
+    same(s.memoryMiB, long.memory!.map((m) => m.mib));
   });
 });

@@ -76,8 +76,8 @@ describe("treeMemory", () => {
   it("says what the processes are: their distinct names, lower case and sorted, with the count of all of them", () => {
     const mib = 1024 * 1024;
     const tree = treeMemory([
-      { privateWorkingSet: mib, name: "claude.exe" },
       { privateWorkingSet: mib, name: "conhost.exe" },
+      { privateWorkingSet: mib, name: "claude.exe" },
       { privateWorkingSet: null, name: "Conhost.exe" }
     ]);
     expect(tree.names).toEqual(["claude.exe", "conhost.exe"]);
