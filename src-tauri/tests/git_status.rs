@@ -1178,9 +1178,9 @@ fn naming_a_directory_inside_the_repository_gives_paths_from_its_root() {
 // ---- a submodule's own configuration (work order f97bbd79) -------------------------------------------------
 
 /// A repository with a submodule `vendor` that has moved on by one commit, and whose own configuration names a program
-/// as its external diff, and the repository's `diff.submodule=diff`, which asks git to look inside submodules for a diff
-/// and so to read that configuration.
-fn a_repository_with_a_moved_submodule(tag: &str, marker: &Path) -> (Repo, PathBuf) {
+/// (as its external diff, or as the textconv its own `.gitattributes` gives its text files), and the repository's
+/// `diff.submodule=diff`, which asks git to look inside submodules for a diff and so to read that configuration.
+fn a_repository_with_a_moved_submodule(tag: &str, marker: &Path, textconv: bool) -> (Repo, PathBuf) {
     let repo = Repo::with_one_commit(tag);
     let inner = std::env::temp_dir().join(format!("git-test-{}-{tag}-inner", std::process::id()));
     force_remove(&inner);
@@ -1193,26 +1193,45 @@ fn a_repository_with_a_moved_submodule(tag: &str, marker: &Path) -> (Repo, PathB
     repo.commit_all("adds the submodule");
     let vendor = repo.dir.join("vendor");
     std::fs::write(vendor.join("i.txt"), "i1\ni2\n").unwrap();
+    if textconv {
+        std::fs::write(vendor.join(".gitattributes"), "*.txt diff=conv\n").unwrap();
+    }
     git_in(&vendor, &["add", "-A"]);
     git_in(&vendor, &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "inner moves"]);
-    git_in(&vendor, &["config", "diff.external", &format!("touch '{}'", slash(marker))]);
+    if textconv {
+        git_in(&vendor, &["config", "diff.conv.textconv", &format!("touch '{}'; cat", slash(marker))]);
+    } else {
+        git_in(&vendor, &["config", "diff.external", &format!("touch '{}'", slash(marker))]);
+    }
     repo.git(&["config", "diff.submodule", "diff"]);
     (repo, inner)
 }
 
 #[test]
 fn diff_does_not_run_a_program_a_submodules_own_configuration_names_when_git_is_asked_to_look_inside_submodules() {
-    let marker = marker_in("submodule-external");
+    no_program_runs_for_a_moved_submodule("sub-external", false);
+}
+
+#[test]
+fn diff_does_not_run_a_textconv_program_a_submodules_own_attributes_and_configuration_name_when_git_is_asked_to_look_inside_submodules() {
+    // the same exposure by the other program git runs inside a submodule: a textconv, named by the submodule's own
+    // `.gitattributes` and configuration (work order 3a5b10f0, task 1: the gap asked for the adversarial test, and the
+    // external-diff one was made first)
+    no_program_runs_for_a_moved_submodule("sub-textconv", true);
+}
+
+fn no_program_runs_for_a_moved_submodule(tag: &str, textconv: bool) {
+    let marker = marker_in(tag);
     std::fs::remove_file(&marker).ok();
-    let (repo, inner) = a_repository_with_a_moved_submodule("sub-external", &marker);
+    let (repo, inner) = a_repository_with_a_moved_submodule(tag, &marker, textconv);
     // the control: plain git does look inside the submodule and does run the program its configuration names, in
     // both areas, so the absence of the marker below means something
     plain_git(&repo, &["diff", "--", "vendor"]);
-    assert!(marker.exists(), "the control: plain `git diff` must run the submodule's external diff when diff.submodule=diff");
+    assert!(marker.exists(), "the control: plain `git diff` must run the submodule's program when diff.submodule=diff");
     std::fs::remove_file(&marker).unwrap();
     repo.git(&["add", "vendor"]);
     plain_git(&repo, &["diff", "--cached", "--", "vendor"]);
-    assert!(marker.exists(), "the control: plain `git diff --cached` must run the submodule's external diff when diff.submodule=diff");
+    assert!(marker.exists(), "the control: plain `git diff --cached` must run the submodule's program when diff.submodule=diff");
     std::fs::remove_file(&marker).unwrap();
     repo.git(&["reset", "-q", "--", "vendor"]);
 

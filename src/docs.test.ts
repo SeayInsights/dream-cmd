@@ -6,6 +6,7 @@ import gitWatchRaw from "../src-tauri/src/commands/git_watch.rs?raw";
 import fsRaw from "../src-tauri/src/commands/fs.rs?raw";
 import adrIndexRaw from "../docs/adr/README.md?raw";
 import adr14Raw from "../docs/adr/0014-file-access-for-the-tree-and-the-editor.md?raw";
+import adr12Raw from "../docs/adr/0012-writes-to-dream-studio-policy-and-context.md?raw";
 
 // ADR 0013 is the one place that says what a script in the webview can reach through the app's own commands, so it
 // has to name every command that gives it something. config.test.ts holds the list of commands to what the sources
@@ -113,5 +114,21 @@ describe("ADR 0014", () => {
 
   it("is listed in the index of decisions", () => {
     expect(adrIndexRaw).toContain("(0014-file-access-for-the-tree-and-the-editor.md)");
+  });
+});
+
+// ADR 0012 says how the write path was tested, in numbers that were measured (review of work order 3a5b10f0, round 2: a
+// claim of test strength that did not add up was a finding). The numbers are held here so they cannot drift from the
+// sentence, and so that a claim in a pull request body is also a claim in the repository, where a test can read it.
+describe("ADR 0012 on the write path's tests", () => {
+  const one = (text: string) => text.replace(/\s+/g, " ");
+  it("gives the number of breakages and how many were caught, and says which one was not and why", () => {
+    const adr = one(adr12Raw);
+    expect(adr).toContain("breaking the module 47 ways");
+    expect(adr).toContain("a test or the guard caught 46 of them");
+    expect(adr).toContain("The 47th, removing the kill of the whole process tree on a timeout, is not caught on Windows");
+    expect(adr).toContain("where the job object ends the helper anyway, and is caught on Linux");
+    // the numbers add up: all but one
+    expect(47 - 46).toBe(1);
   });
 });

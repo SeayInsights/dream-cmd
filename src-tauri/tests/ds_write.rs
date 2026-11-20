@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use dream_command_lib::commands::ds_write::{row_exists, write_confirmed as confirmed_with_token, Confirmed, DreamStudio, Limits, Token, WriteFailure};
+use dream_command_lib::commands::ds_write::{row_exists, write_confirmed as confirmed_with_token, Confirmed, DreamStudio, Limits, WriteFailure};
 
 const STANDIN: &str = r#"
 use std::io::{Read, Write};
@@ -124,13 +124,23 @@ fn slash(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-/// Writes with a token of its own added as the last argument: most of these tests do not care about it.
-fn write_confirmed(ds: &DreamStudio, limits: &Limits, args: &[&str], read_back: impl FnMut() -> Result<bool, String>) -> Result<Confirmed, WriteFailure> {
-    let token = Token::new();
-    let carried = token.to_string();
-    let mut with = args.to_vec();
-    with.push(&carried);
-    confirmed_with_token(ds, limits, token, &with, read_back)
+/// The words of a command, as the owned strings a write is built from.
+fn words(args: &[&str]) -> Vec<String> {
+    args.iter().map(|a| a.to_string()).collect()
+}
+
+/// Writes with the write's own token added as the last argument: most of these tests do not care about it.
+fn write_confirmed(ds: &DreamStudio, limits: &Limits, args: &[&str], mut read_back: impl FnMut() -> Result<bool, String>) -> Result<Confirmed, WriteFailure> {
+    confirmed_with_token(
+        ds,
+        limits,
+        |token| {
+            let mut with = words(args);
+            with.push(token.to_string());
+            with
+        },
+        |_| read_back(),
+    )
 }
 
 fn quick() -> Limits {
@@ -377,7 +387,7 @@ fn a_program_the_system_will_not_start_is_a_failure_that_says_so() {
 #[test]
 fn no_command_named_is_refused_and_starts_nothing() {
     for args in [&[][..], &[""][..]] {
-        let failure = confirmed_with_token(&dream_studio(), &quick(), Token::new(), args, || panic!("read back a write that was never started")).expect_err("refused");
+        let failure = confirmed_with_token(&dream_studio(), &quick(), |_| words(args), |_| panic!("read back a write that was never started")).expect_err("refused");
         assert_eq!(failure, WriteFailure::NotStarted("no Dream Studio command was named".into()));
     }
 }
@@ -409,20 +419,15 @@ fn an_earlier_record_with_the_same_name_confirms_a_write_that_never_happened_unl
     let file = record("stale");
     std::fs::write(&file, "brief-one\n").unwrap();
     let f = slash(&file);
-    let token = Token::new();
-    let text = format!("brief-one {token}");
-    // a read-back for the name alone is fooled: the module cannot make a read-back specific, which is why it asks for a token
-    let fooled = confirmed_with_token(&dream_studio(), &quick(), token, &["lie", &f, &text], shows(&file, "brief-one")).expect("the name-only read-back is fooled");
+    // a read-back for the name alone is fooled: the module cannot make a read-back specific, which is why it lends a token
+    let mut name_only = shows(&file, "brief-one");
+    let fooled = confirmed_with_token(&dream_studio(), &quick(), |t| words(&["lie", &f, &format!("brief-one {t}")]), |_| name_only()).expect("the name-only read-back is fooled");
     assert_eq!(fooled.reads, 1);
     // looking for what only this write can leave (the name and the token), the same lie is caught
-    let token = Token::new();
-    let text = format!("brief-one {token}");
-    let failure = confirmed_with_token(&dream_studio(), &quick(), token, &["lie", &f, &text], shows(&file, &text)).expect_err("not confirmed");
+    let failure = confirmed_with_token(&dream_studio(), &quick(), |t| words(&["lie", &f, &format!("brief-one {t}")]), |t| shows(&file, &format!("brief-one {t}"))()).expect_err("not confirmed");
     assert!(matches!(failure, WriteFailure::NotConfirmed { .. }), "{failure:?}");
     // and the honest command, read back the same way, is confirmed
-    let token = Token::new();
-    let text = format!("brief-one {token}");
-    confirmed_with_token(&dream_studio(), &quick(), token, &["write", &f, &text], shows(&file, &text)).expect("confirmed");
+    confirmed_with_token(&dream_studio(), &quick(), |t| words(&["write", &f, &format!("brief-one {t}")]), |t| shows(&file, &format!("brief-one {t}"))()).expect("confirmed");
     let _ = std::fs::remove_file(&file);
 }
 
@@ -430,19 +435,40 @@ fn an_earlier_record_with_the_same_name_confirms_a_write_that_never_happened_unl
 fn a_write_whose_arguments_do_not_carry_its_token_is_not_started() {
     let file = record("no-token");
     let f = slash(&file);
-    let failure = confirmed_with_token(&dream_studio(), &quick(), Token::new(), &["write", &f, "the record"], || panic!("read back a write that was not started")).expect_err("refused");
+    let failure = confirmed_with_token(&dream_studio(), &quick(), |_| words(&["write", &f, "the record"]), |_| panic!("read back a write that was not started")).expect_err("refused");
     assert!(matches!(&failure, WriteFailure::NotStarted(why) if why.contains("token")), "{failure:?}");
     assert!(!file.exists(), "the command ran although its arguments did not carry the token");
     // a token that is part of a longer argument counts: the caller decides where it goes
-    let token = Token::new();
-    let text = format!("prefix-{token}-suffix");
-    confirmed_with_token(&dream_studio(), &quick(), token, &["write", &f, &text], shows(&file, &text)).expect("confirmed");
+    confirmed_with_token(&dream_studio(), &quick(), |t| words(&["write", &f, &format!("prefix-{t}-suffix")]), |t| shows(&file, &format!("prefix-{t}-suffix"))()).expect("confirmed");
     let _ = std::fs::remove_file(&file);
 }
 
 #[test]
-fn tokens_are_unique_across_calls_and_threads() {
-    let handles: Vec<_> = (0..4).map(|_| std::thread::spawn(|| (0..500).map(|_| Token::new().to_string()).collect::<Vec<_>>())).collect();
+fn tokens_are_unique_across_writes_and_threads_and_only_the_write_makes_them() {
+    // the only way to get a token is to be lent one by a write, so the tokens are collected from the writes themselves
+    let handles: Vec<_> = (0..4)
+        .map(|n| {
+            std::thread::spawn(move || {
+                let mut seen = Vec::new();
+                for i in 0..20 {
+                    let file = record(&format!("unique-{n}-{i}"));
+                    let f = slash(&file);
+                    confirmed_with_token(
+                        &dream_studio(),
+                        &quick(),
+                        |t| {
+                            seen.push(t.to_string());
+                            words(&["write", &f, &t.to_string()])
+                        },
+                        |_| Ok(true),
+                    )
+                    .expect("confirmed");
+                    let _ = std::fs::remove_file(&file);
+                }
+                seen
+            })
+        })
+        .collect();
     let mut seen = std::collections::HashSet::new();
     let mut total = 0;
     for handle in handles {
@@ -451,7 +477,42 @@ fn tokens_are_unique_across_calls_and_threads() {
             seen.insert(token);
         }
     }
-    assert_eq!(seen.len(), total);
+    assert_eq!((total, seen.len()), (80, 80));
+}
+
+#[test]
+fn thousands_of_tokens_made_as_fast_as_they_can_be_are_all_different() {
+    // a write that is not started (its arguments do not carry the token) makes a token and runs nothing, so thousands can be
+    // made in the time the clock alone would hand several of them the same reading: only the counter keeps them apart
+    let handles: Vec<_> = (0..4)
+        .map(|_| {
+            std::thread::spawn(|| {
+                let mut seen = Vec::new();
+                for _ in 0..2000 {
+                    let refused = confirmed_with_token(
+                        &dream_studio(),
+                        &quick(),
+                        |t| {
+                            seen.push(t.to_string());
+                            words(&["write", "an-argument-without-the-token"])
+                        },
+                        |_| panic!("read back a write that was not started"),
+                    );
+                    assert!(matches!(refused, Err(WriteFailure::NotStarted(_))));
+                }
+                seen
+            })
+        })
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut total = 0;
+    for handle in handles {
+        for token in handle.join().unwrap() {
+            total += 1;
+            seen.insert(token);
+        }
+    }
+    assert_eq!((total, seen.len()), (8000, 8000));
 }
 
 #[test]
@@ -508,14 +569,24 @@ fn a_write_that_carries_another_writes_token_is_not_started() {
     // the check is for this write's own token, not for anything that looks like one
     let file = record("other-token");
     let f = slash(&file);
-    let other = Token::new();
-    let mine = Token::new();
-    let text = format!("record {other}");
-    let failure = confirmed_with_token(&dream_studio(), &quick(), mine, &["write", &f, &text], || panic!("read back a write that was not started")).expect_err("refused");
+    // a first write, whose token is kept as text (the only form a caller can keep it in)
+    let mut other = String::new();
+    confirmed_with_token(
+        &dream_studio(),
+        &quick(),
+        |t| {
+            other = t.to_string();
+            words(&["write", &f, &t.to_string()])
+        },
+        |_| Ok(true),
+    )
+    .expect("the first write");
+    std::fs::remove_file(&file).unwrap();
+    let failure = confirmed_with_token(&dream_studio(), &quick(), |_| words(&["write", &f, &format!("record {other}")]), |_| panic!("read back a write that was not started")).expect_err("refused");
     assert!(matches!(&failure, WriteFailure::NotStarted(why) if why.contains("token")), "{failure:?}");
     assert!(!file.exists(), "the command ran with another write's token");
     // a made-up token of the same shape is no better
-    let failure = confirmed_with_token(&dream_studio(), &quick(), Token::new(), &["write", &f, "dc-0-0-0"], || panic!("read back a write that was not started")).expect_err("refused");
+    let failure = confirmed_with_token(&dream_studio(), &quick(), |_| words(&["write", &f, "dc-0-0-0"]), |_| panic!("read back a write that was not started")).expect_err("refused");
     assert!(matches!(failure, WriteFailure::NotStarted(_)), "{failure:?}");
     assert!(!file.exists());
 }
@@ -584,12 +655,16 @@ fn a_real_write_is_confirmed_by_reading_the_database_and_costs_this_much() {
     let database = home.join("state").join("files.db");
     let mut costs: Vec<Confirmed> = Vec::new();
     for n in 0..10 {
-        let token = Token::new();
-        let name = format!("write-path/probe-{n}-{token}.md");
         let content = format!("probe {n}");
-        let done = confirmed_with_token(&ds, &Limits::default(), token, &["files", "write", &name, "--category", "planning", "--content", &content], || {
-            row_exists(&database, "SELECT 1 FROM ds_files WHERE name = ?1 AND category = 'planning'", &[&name])
-        })
+        let done = confirmed_with_token(
+            &ds,
+            &Limits::default(),
+            |t| words(&["files", "write", &format!("write-path/probe-{n}-{t}.md"), "--category", "planning", "--content", &content]),
+            |t| {
+                let name = format!("write-path/probe-{n}-{t}.md");
+                row_exists(&database, "SELECT 1 FROM ds_files WHERE name = ?1 AND category = 'planning'", &[&name])
+            },
+        )
         .unwrap_or_else(|e| panic!("write {n} was not confirmed: {e}"));
         println!("write {n}: command {} ms, read-back {} ms after {} read(s)", done.command_ms, done.read_back_ms, done.reads);
         costs.push(done);
