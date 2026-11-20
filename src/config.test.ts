@@ -272,6 +272,8 @@ describe("Tauri hardening", () => {
     // function that makes one from text, a `From` for it or any other way to make one is a failure until it is looked at
     const tokenImpls = [...code.matchAll(/\bimpl\b[^{;()]*\bToken\s*\{/g)].map((m) => m[0].replace(/\s*\{$/, "").replace(/\s+/g, " ").trim());
     expect(tokenImpls).toEqual(["impl Token", "impl std::fmt::Display for Token"]);
+    // and nothing else in the file returns one: the private constructor is the only function with `-> Token`
+    expect(code.match(/->\s*Token\b/g)?.length).toBe(1);
     const tokenImpl = code.slice(code.indexOf("impl Token {"), code.indexOf("impl std::fmt::Display for Token"));
     expect([...tokenImpl.matchAll(/pub fn (\w+)/g)].map((m) => m[1])).toEqual(["as_str"]);
     expect(code.search(/arg\.contains\(token\.as_str\(\)\)/)).toBeLessThan(code.indexOf("run_ds(ds, &args"));
