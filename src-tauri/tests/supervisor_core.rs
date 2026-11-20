@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use dream_command_lib::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
@@ -37,6 +37,41 @@ impl Drop for Dir {
     }
 }
 
+/// A door a test holds shut and then opens: something waits at it until it is opened (or thirty seconds pass, so that a
+/// broken test fails and does not hang).
+#[derive(Default)]
+struct Gate {
+    open: Mutex<bool>,
+    changed: Condvar,
+    entered: AtomicBool,
+}
+
+impl Gate {
+    fn wait(&self) {
+        self.entered.store(true, Ordering::SeqCst);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut open = self.open.lock().unwrap();
+        while !*open {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            open = self.changed.wait_timeout(open, left).unwrap().0;
+        }
+    }
+    fn release(&self) {
+        *self.open.lock().unwrap() = true;
+        self.changed.notify_all();
+    }
+    fn wait_until_entered(&self) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !self.entered.load(Ordering::SeqCst) {
+            assert!(Instant::now() < deadline, "nothing reached the gate");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
 /// What the stand-in backends were asked, in one place for all of them.
 #[derive(Default)]
 struct World {
@@ -51,6 +86,8 @@ struct World {
     log_checks: Mutex<Vec<bool>>,
     sync: AtomicBool,
     fail_start: AtomicBool,
+    /// When set, every start of a backend waits at this gate until the test opens it.
+    start_gate: Mutex<Option<Arc<Gate>>>,
 }
 
 impl World {
@@ -68,6 +105,8 @@ struct Fake {
     world: Arc<World>,
     session: String,
     sink: BackendSink,
+    /// A message of "stuck" waits here until this backend is stopped, as a real one stuck on its pipe would.
+    stuck: Gate,
 }
 
 impl Fake {
@@ -101,11 +140,15 @@ fn last_kind_in_log(path: &Path, session: &str) -> Option<EventKind> {
 }
 
 impl SessionBackend for Fake {
-    fn send(&mut self, text: &str) -> Result<(), String> {
+    fn send(&self, text: &str) -> Result<(), String> {
         self.record(&format!("send:{text}"));
         if let Some(path) = self.world.log_path.lock().unwrap().clone() {
             let held = matches!(last_kind_in_log(&path, &self.session), Some(EventKind::MessageSent { text: t, .. }) if t == text);
             self.world.log_checks.lock().unwrap().push(held);
+        }
+        if text == "stuck" {
+            self.stuck.wait();
+            return Err("the backend was stopped".to_string());
         }
         if text == "fail" {
             return Err("the pipe broke".to_string());
@@ -122,29 +165,34 @@ impl SessionBackend for Fake {
         self.respond(events);
         Ok(())
     }
-    fn answer_approval(&mut self, request_id: &str, allow: bool) -> Result<(), String> {
+    fn answer_approval(&self, request_id: &str, allow: bool) -> Result<(), String> {
         self.record(&format!("answer:{request_id}:{allow}"));
         self.respond(vec![BackendEvent::Text(if allow { "approved" } else { "denied" }.into()), BackendEvent::TurnEnded { ok: true, reason: None }]);
         Ok(())
     }
-    fn interrupt(&mut self) -> Result<(), String> {
+    fn interrupt(&self) -> Result<(), String> {
         self.record("interrupt");
         Ok(())
     }
-    fn stop(&mut self) {
+    fn stop(&self) {
         self.record("stop");
+        self.stuck.release();
     }
 }
 
 impl BackendFactory for Factory {
-    fn start(&self, spec: &StartSpec, sink: BackendSink) -> Result<Box<dyn SessionBackend>, String> {
+    fn start(&self, spec: &StartSpec, sink: BackendSink) -> Result<Arc<dyn SessionBackend>, String> {
         if self.0.fail_start.load(Ordering::SeqCst) || spec.backend == "missing" {
             return Err(format!("no backend called {}", spec.backend));
         }
         self.0.started.lock().unwrap().push(spec.clone());
         self.0.sinks.lock().unwrap().insert(spec.session_id.clone(), sink.clone());
         self.0.all_sinks.lock().unwrap().push((spec.session_id.clone(), sink.clone()));
-        Ok(Box::new(Fake { world: self.0.clone(), session: spec.session_id.clone(), sink }))
+        let gate = self.0.start_gate.lock().unwrap().clone();
+        if let Some(gate) = gate {
+            gate.wait();
+        }
+        Ok(Arc::new(Fake { world: self.0.clone(), session: spec.session_id.clone(), sink, stuck: Gate::default() }))
     }
 }
 
@@ -348,7 +396,8 @@ fn names_and_sizes_that_are_not_acceptable_are_refused_before_anything_starts() 
     assert_eq!(rig.refused(json!({"type": "send_message", "session_id": "s-1_A.b", "from": "", "text": "x"})).0, RejectCode::MalformedRequest);
     assert_eq!(rig.refused(json!({"type": "send_message", "session_id": "s-1_A.b", "from": "owner", "text": "x".repeat(4 * 1024 * 1024 + 1)})).0, RejectCode::MalformedRequest);
     assert_eq!(rig.log("s-1_A.b").len(), 1);
-    rig.send("s-1_A.b", &"x".repeat(4 * 1024 * 1024));
+    // the largest message whose echo ("echo: " and the text) is still within what a backend may send back
+    rig.send("s-1_A.b", &"x".repeat(4 * 1024 * 1024 - "echo: ".len()));
     rig.wait_for("s-1_A.b", SessionState::Idle);
 }
 
@@ -666,6 +715,7 @@ fn a_session_whose_log_is_damaged_is_named_and_the_others_carry_on() {
         // and a session with a number missing
         log.append("holey", 4, &start).unwrap();
     }
+    raw(&dir.file()).execute_batch("DROP TRIGGER events_next_number").unwrap();
     raw(&dir.file()).execute("INSERT INTO events (session_id, seq, v, at_ms, kind_json) VALUES ('holey', 3, 1, 5, '{\"type\":\"resumed\"}')", []).unwrap();
     let world = Arc::new(World::default());
     let sup = Supervisor::open(&dir.file(), Arc::new(Factory(world.clone())), clock()).unwrap();
@@ -682,6 +732,12 @@ fn a_session_whose_log_is_damaged_is_named_and_the_others_carry_on() {
         match call(2, json!({"type": "send_message", "session_id": name, "from": "owner", "text": "x"})).outcome {
             Outcome::Rejected { code, .. } => assert_eq!(code, RejectCode::LogUnavailable, "{name}"),
             other => panic!("{other:?}"),
+        }
+    }
+    for name in ["bad", "BAD", "Holey", "GOOD"] {
+        match call(5, json!({"type": "start_session", "session_id": name, "backend": "claude", "cwd": "C:/work"})).outcome {
+            Outcome::Rejected { code, .. } => assert_eq!(code, RejectCode::SessionExists, "{name}: a damaged or existing session's name is not reused"),
+            other => panic!("{name}: {other:?}"),
         }
     }
     // "good" was left open, so reopening suspended it; it resumes and works, which is the point of carrying on
@@ -721,6 +777,257 @@ fn a_session_whose_backend_event_cannot_be_recorded_is_set_aside_and_its_process
     assert_eq!(rig.refused(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "x"})).0, RejectCode::LogUnavailable);
 }
 
+#[test]
+fn a_backend_stuck_in_send_can_still_be_interrupted_ended_and_stopped() {
+    let rig = Arc::new(Rig::new());
+    rig.start("s1");
+    let sender = {
+        let r = rig.clone();
+        std::thread::spawn(move || r.call(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "stuck"})))
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while rig.world.count("send") == 0 {
+        assert!(Instant::now() < deadline, "the message never reached the backend");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // the send is now stuck inside the backend, holding whatever it holds
+    let began = Instant::now();
+    let interrupted = rig.ok(json!({"type": "interrupt", "session_id": "s1"}));
+    assert!(matches!(interrupted[0].kind, EventKind::Interrupted {}));
+    let ended = rig.ok(json!({"type": "end", "session_id": "s1"}));
+    assert!(matches!(&ended[0].kind, EventKind::SessionEnded { .. }));
+    assert!(began.elapsed() < Duration::from_secs(5), "interrupt and end waited behind the stuck send for {:?}", began.elapsed());
+    assert_eq!(rig.world.calls_of("interrupt"), vec!["s1/interrupt".to_string()], "the interrupt reached the backend while its send was stuck");
+    assert_eq!(rig.world.calls_of("stop"), vec!["s1/stop".to_string()], "and so did the stop");
+    // the stop is what let the stuck send return, and its sender is told the backend could not take the message
+    let reply = sender.join().unwrap();
+    match reply.outcome {
+        Outcome::Rejected { code, .. } => assert_eq!(code, RejectCode::BackendUnavailable),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(types(&rig.log("s1")), vec!["session_started", "message_sent", "interrupted", "session_ended"]);
+}
+
+#[test]
+fn shutdown_ends_every_backend_and_what_they_say_afterwards_is_not_recorded() {
+    let rig = Rig::new();
+    rig.start("a");
+    rig.start("b");
+    rig.send("a", "quiet"); // a turn is running, so the end of a turn would be a valid thing to say
+    let sink_a = rig.world.sinks.lock().unwrap()["a"].clone();
+    let sink_b = rig.world.sinks.lock().unwrap()["b"].clone();
+    let before = (rig.log("a"), rig.log("b"));
+    assert_eq!(rig.world.count("stop"), 0);
+
+    rig.sup.shutdown();
+    assert_eq!(rig.world.count("stop"), 2, "both backends were told to stop");
+    sink_a(BackendEvent::TurnEnded { ok: true, reason: None });
+    sink_a(BackendEvent::Text("late".into()));
+    sink_b(BackendEvent::Text("late".into()));
+    sink_b(BackendEvent::Failed("late".into()));
+    assert_eq!((rig.log("a"), rig.log("b")), before, "a stopped backend's last words are not written");
+}
+
+#[test]
+fn dropping_the_supervisor_ends_its_backends() {
+    let dir = Dir::new();
+    let world = Arc::new(World::default());
+    let sup = Supervisor::open(&dir.file(), Arc::new(Factory(world.clone())), clock()).unwrap();
+    let lb = Loopback::new(&sup);
+    for (n, id) in ["a", "b"].iter().enumerate() {
+        lb.request(&json!({"v": 1, "id": n + 1, "command": {"type": "start_session", "session_id": id, "backend": "claude", "cwd": "C:/work"}}).to_string());
+    }
+    assert_eq!(world.count("stop"), 0);
+    drop(lb);
+    drop(sup);
+    assert_eq!(world.count("stop"), 2, "nothing is left running behind the app");
+}
+
+#[test]
+fn a_backend_that_finishes_starting_after_its_session_ended_is_stopped_and_not_kept() {
+    let rig = Arc::new(Rig::new());
+    let gate = Arc::new(Gate::default());
+    *rig.world.start_gate.lock().unwrap() = Some(gate.clone());
+    let starter = {
+        let r = rig.clone();
+        std::thread::spawn(move || r.call(json!({"type": "start_session", "session_id": "s1", "backend": "claude", "cwd": "C:/work"})))
+    };
+    gate.wait_until_entered();
+    // the session is in the log and its backend is still starting: the owner ends it
+    rig.ok(json!({"type": "end", "session_id": "s1"}));
+    assert_eq!(rig.world.count("stop"), 0, "there was no backend yet to stop");
+    gate.release();
+    match starter.join().unwrap().outcome {
+        Outcome::Rejected { code, .. } => assert_eq!(code, RejectCode::BackendUnavailable),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(rig.world.calls_of("stop"), vec!["s1/stop".to_string()], "the backend that arrived late was stopped, not kept");
+    assert_eq!(rig.state("s1"), Some(SessionState::Ended));
+}
+
+#[test]
+fn an_old_backend_cannot_speak_between_the_resume_being_recorded_and_the_new_backend_arriving() {
+    let rig = Arc::new(Rig::new());
+    rig.start("s1");
+    let first = rig.world.sinks.lock().unwrap()["s1"].clone();
+    rig.ok(json!({"type": "suspend", "session_id": "s1"}));
+    let gate = Arc::new(Gate::default());
+    *rig.world.start_gate.lock().unwrap() = Some(gate.clone());
+    let resumer = {
+        let r = rig.clone();
+        std::thread::spawn(move || r.call(json!({"type": "resume", "session_id": "s1"})))
+    };
+    gate.wait_until_entered();
+    // `resumed` is in the log, the session is idle, and the new backend has not been handed over yet
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle));
+    first(BackendEvent::Text("late".into()));
+    first(BackendEvent::TurnEnded { ok: true, reason: None });
+    first(BackendEvent::Failed("late".into()));
+    gate.release();
+    assert!(matches!(resumer.join().unwrap().outcome, Outcome::Ok { .. }));
+    assert_eq!(types(&rig.log("s1")), vec!["session_started", "suspended", "resumed"], "what the old process said in that moment was not written");
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle));
+}
+
+#[test]
+fn a_name_that_differs_only_in_case_is_the_same_session_name() {
+    let rig = Rig::new();
+    rig.start("Abc");
+    for other in ["abc", "ABC", "aBc"] {
+        assert_eq!(rig.refused(json!({"type": "start_session", "session_id": other, "backend": "claude", "cwd": "C:/work"})).0, RejectCode::SessionExists, "{other}");
+    }
+    rig.start("abd");
+}
+
+#[test]
+fn names_a_windows_file_cannot_have_are_refused_and_names_that_only_look_like_them_are_not() {
+    let rig = Rig::new();
+    for bad in ["CON", "nul", "aux.txt", "COM1", "lpt9", "Com3.log", "a.", "a.."] {
+        assert_eq!(rig.refused(json!({"type": "start_session", "session_id": bad, "backend": "claude", "cwd": "C:/work"})).0, RejectCode::MalformedRequest, "{bad}");
+    }
+    for fine in ["console", "com10", "lpt0", "a.b", "con-1", "nulled"] {
+        rig.start(fine);
+    }
+}
+
+#[test]
+fn a_folder_a_backend_and_a_sender_have_a_size_and_no_control_characters_and_a_request_has_a_size() {
+    let rig = Rig::new();
+    let start = |backend: &str, cwd: &str| rig.refused(json!({"type": "start_session", "session_id": "s1", "backend": backend, "cwd": cwd})).0;
+    let long = "x".repeat(4097);
+    assert_eq!(start("claude", &long), RejectCode::MalformedRequest);
+    assert_eq!(start(&long, "C:/work"), RejectCode::MalformedRequest);
+    assert_eq!(start("claude", "C:/a\nb"), RejectCode::MalformedRequest);
+    assert_eq!(start("cl\u{0}aude", "C:/work"), RejectCode::MalformedRequest);
+    assert!(rig.sessions().is_empty());
+    rig.ok(json!({"type": "start_session", "session_id": "s1", "backend": "claude", "cwd": "x".repeat(4096)}));
+    assert_eq!(rig.refused(json!({"type": "send_message", "session_id": "s1", "from": long, "text": "x"})).0, RejectCode::MalformedRequest);
+    assert_eq!(rig.refused(json!({"type": "send_message", "session_id": "s1", "from": "ow\tner", "text": "x"})).0, RejectCode::MalformedRequest);
+    assert_eq!(rig.log("s1").len(), 1);
+
+    // a request as text over its limit is refused before it is read, and has no number to answer with
+    let huge = format!("{{\"v\":1,\"id\":3,\"command\":{{\"type\":\"list_sessions\"}},\"pad\":\"{}\"}}", "x".repeat(5 * 1024 * 1024));
+    let response: Response = serde_json::from_str(&rig.lb.request(&huge)).unwrap();
+    assert_eq!(response.id, 0);
+    assert!(matches!(response.outcome, Outcome::Rejected { code: RejectCode::MalformedRequest, .. }));
+}
+
+#[test]
+fn a_backend_that_sends_more_than_it_may_is_stopped_and_a_long_reason_is_cut() {
+    let rig = Rig::new();
+    rig.start("s1");
+    rig.send("s1", "quiet");
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    sink(BackendEvent::Text("x".repeat(4 * 1024 * 1024 + 1)));
+    assert_eq!(rig.state("s1"), Some(SessionState::Suspended));
+    let log = rig.log("s1");
+    assert_eq!(types(&log), vec!["session_started", "message_sent", "backend_failed"], "the oversized text was not stored");
+    match &log[2].kind {
+        EventKind::BackendFailed { reason } => assert!(reason.contains("larger than a backend may send"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(rig.world.count("stop"), 1);
+
+    // a failure's reason is always recorded, cut to the field limit on a character boundary
+    rig.ok(json!({"type": "resume", "session_id": "s1"}));
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    sink(BackendEvent::Failed("\u{e9}".repeat(10_000)));
+    match &rig.log("s1").last().unwrap().kind {
+        EventKind::BackendFailed { reason } => {
+            assert!(reason.len() <= 4096 + " [cut]".len(), "{}", reason.len());
+            assert!(reason.ends_with(" [cut]"));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn two_copies_racing_to_begin_one_session_leave_one_and_a_log_that_replays() {
+    for round in 0..20 {
+        let dir = Dir::new();
+        let a = Supervisor::open(&dir.file(), Arc::new(Factory(Arc::new(World::default()))), clock()).unwrap();
+        let b = Supervisor::open(&dir.file(), Arc::new(Factory(Arc::new(World::default()))), clock()).unwrap();
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let handles: Vec<_> = [a.clone(), b.clone()]
+            .into_iter()
+            .map(|s| {
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    let text = s.handle_json(&json!({"v": 1, "id": 1, "command": {"type": "start_session", "session_id": "race", "backend": "claude", "cwd": "C:/work"}}).to_string());
+                    serde_json::from_str::<Response>(&text).unwrap().outcome
+                })
+            })
+            .collect();
+        let outcomes: Vec<Outcome> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        let ok = outcomes.iter().filter(|o| matches!(o, Outcome::Ok { .. })).count();
+        let exists = outcomes.iter().filter(|o| matches!(o, Outcome::Rejected { code: RejectCode::SessionExists, .. })).count();
+        assert_eq!((ok, exists), (1, 1), "round {round}: one copy began it and the other was told it exists: {outcomes:?}");
+        a.shutdown();
+        b.shutdown();
+        drop((a, b));
+        let c = Supervisor::open(&dir.file(), Arc::new(Factory(Arc::new(World::default()))), clock()).unwrap();
+        assert!(c.damaged().is_empty(), "round {round}: {:?}", c.damaged());
+    }
+}
+
+#[test]
+fn a_second_copy_that_suspends_a_running_session_stops_the_first_but_cannot_corrupt_the_log() {
+    let dir = Dir::new();
+    let world = Arc::new(World::default());
+    let a = Supervisor::open(&dir.file(), Arc::new(Factory(world.clone())), clock()).unwrap();
+    let lb = Loopback::new(&a);
+    let call = |id: u64, command: Value| -> Response { serde_json::from_str(&lb.request(&json!({"v": 1, "id": id, "command": command}).to_string())).unwrap() };
+    assert!(matches!(call(1, json!({"type": "start_session", "session_id": "s", "backend": "claude", "cwd": "C:/work"})).outcome, Outcome::Ok { .. }));
+
+    // a second copy opens the same log and suspends what it finds open
+    let b = Supervisor::open(&dir.file(), Arc::new(Factory(Arc::new(World::default()))), clock()).unwrap();
+    assert!(b.damaged().is_empty());
+
+    // the first, still believing the session is idle, tries to use it
+    match call(2, json!({"type": "send_message", "session_id": "s", "from": "owner", "text": "hello"})).outcome {
+        Outcome::Rejected { code, message } => {
+            assert_eq!(code, RejectCode::LogUnavailable);
+            assert!(message.contains("another writer"), "{message}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(world.count("send"), 0, "nothing was delivered on a picture the log no longer matched");
+    assert_eq!(world.calls_of("stop"), vec!["s/stop".to_string()], "the first copy's backend was stopped");
+    let damaged = a.damaged();
+    assert_eq!(damaged.len(), 1);
+    assert!(damaged[0].1.contains("another writer"), "{}", damaged[0].1);
+
+    // and the log is whole: a third open reads it and the session is suspended, with the two events that happened
+    b.shutdown();
+    let c = Supervisor::open(&dir.file(), Arc::new(Factory(Arc::new(World::default()))), clock()).unwrap();
+    assert!(c.damaged().is_empty(), "{:?}", c.damaged());
+    let lb_c = Loopback::new(&c);
+    let text = lb_c.request(&json!({"v": 1, "id": 1, "command": {"type": "replay", "session_id": "s", "after_seq": 0}}).to_string());
+    let Outcome::Ok { events } = serde_json::from_str::<Response>(&text).unwrap().outcome else { panic!("{text}") };
+    assert_eq!(types(&events), vec!["session_started", "suspended"]);
+}
+
 /// Not part of the suite: run by hand to measure the log's cost on this machine, with
 /// `cargo test --release --test supervisor_core measure_the_cost -- --ignored --nocapture`, and `DC_MEASURE_OUT` naming
 /// the file the raw timings (microseconds) are written to as JSON.
@@ -729,51 +1036,65 @@ fn a_session_whose_backend_event_cannot_be_recorded_is_set_aside_and_its_process
 fn measure_the_cost() {
     let out = std::env::var("DC_MEASURE_OUT").expect("DC_MEASURE_OUT names the file to write");
     let micros = |t: Instant| t.elapsed().as_secs_f64() * 1e6;
-
-    // one append at a time, each committed to disk before it returns
-    let dir = Dir::new();
-    let mut log = EventLog::open(&dir.file()).unwrap();
-    log.append("m", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into() }).unwrap();
     let text = "x".repeat(200);
-    let mut appends = Vec::new();
-    for n in 0..2000u64 {
-        let t = Instant::now();
-        log.append("m", 2 + n, &EventKind::MessageSent { from: "owner".into(), text: text.clone() }).unwrap();
-        appends.push(micros(t));
-    }
-    drop(log);
 
-    // a log of 10 sessions of 1000 events and one of 10000, made in one transaction (not measured), then opened
-    let dir = Dir::new();
-    {
-        EventLog::open(&dir.file()).unwrap();
-        let mut c = raw(&dir.file());
+    // one append at a time, each committed to disk before it returns, three times, each on a log of its own
+    let mut fresh_runs = Vec::new();
+    for _ in 0..3 {
+        let dir = Dir::new();
+        let mut log = EventLog::open(&dir.file()).unwrap();
+        log.append("m", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into() }).unwrap();
+        let mut appends = Vec::new();
+        for n in 0..2000u64 {
+            let t = Instant::now();
+            log.append("m", 2 + n, &EventKind::MessageSent { from: "owner".into(), text: text.clone() }).unwrap();
+            appends.push(micros(t));
+        }
+        fresh_runs.push(appends);
+    }
+
+    // a session that already holds 150,000 events (made in one transaction, not measured), then 2000 appends to it
+    let kinds = [
+        EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into() },
+        EventKind::MessageSent { from: "owner".into(), text: text.clone() },
+        EventKind::AgentText { text: text.clone() },
+        EventKind::TurnEnded { ok: true, reason: None },
+    ];
+    let fill = |path: &Path, sessions: &[(&str, u64)]| {
+        let mut c = raw(path);
         let tx = c.transaction().unwrap();
-        let mut count = 0u64;
-        let mut put = |session: &str, n: u64| {
-            let kinds = [
-                EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into() },
-                EventKind::MessageSent { from: "owner".into(), text: text.clone() },
-                EventKind::AgentText { text: text.clone() },
-                EventKind::TurnEnded { ok: true, reason: None },
-            ];
-            for seq in 1..=n {
+        for (session, n) in sessions {
+            for seq in 1..=*n {
                 let kind = if seq == 1 { &kinds[0] } else { &kinds[1 + ((seq - 2) % 3) as usize] };
                 tx.execute(
                     "INSERT INTO events (session_id, seq, v, at_ms, kind_json) VALUES (?1, ?2, 1, ?3, ?4)",
                     rusqlite::params![session, seq as i64, seq as i64, serde_json::to_string(kind).unwrap()],
                 )
                 .unwrap();
-                count += 1;
             }
-        };
-        for i in 0..10 {
-            put(&format!("s{i}"), 1000);
         }
-        put("big", 10000);
         tx.commit().unwrap();
-        assert_eq!(count, 20000);
+    };
+    let dir = Dir::new();
+    EventLog::open(&dir.file()).unwrap();
+    fill(&dir.file(), &[("long", 150_000)]);
+    let mut log = EventLog::open(&dir.file()).unwrap();
+    let mut long_appends = Vec::new();
+    for n in 0..2000u64 {
+        let t = Instant::now();
+        log.append("long", 1, &EventKind::MessageSent { from: "owner".into(), text: text.clone() }).unwrap();
+        long_appends.push(micros(t));
+        let _ = n;
     }
+    drop(log);
+
+    // a log of 20,000 events in 11 sessions: ten of 1,000 and one of 10,000
+    let dir = Dir::new();
+    EventLog::open(&dir.file()).unwrap();
+    let mut sessions: Vec<(String, u64)> = (0..10).map(|i| (format!("s{i}"), 1000)).collect();
+    sessions.push(("big".to_string(), 10_000));
+    let refs: Vec<(&str, u64)> = sessions.iter().map(|(s, n)| (s.as_str(), *n)).collect();
+    fill(&dir.file(), &refs);
     let size = std::fs::metadata(dir.file()).unwrap().len();
     let t = Instant::now();
     let log = EventLog::open(&dir.file()).unwrap();
@@ -795,8 +1116,9 @@ fn measure_the_cost() {
         assert_eq!(sup.damaged().len(), 0);
     }
     let report = json!({
-        "note": "release build, this machine, one run; every figure is microseconds; the log is on the local disk with synchronous=FULL in WAL mode",
-        "events_of_200_bytes_appended_one_at_a_time": appends,
+        "note": "release build, this machine, one session of measuring; every figure is microseconds; the log is on the local disk with synchronous=FULL in WAL mode",
+        "events_of_200_bytes_appended_one_at_a_time_three_runs_each_on_a_new_log": fresh_runs,
+        "events_of_200_bytes_appended_to_a_session_of_150000": long_appends,
         "log_of_20000_events": {"file_bytes": size, "event_log_open_us": log_open, "damaged_sessions_us": damaged, "read_10000_event_session_us": read_big, "supervisor_open_us_first_then_four_more": supervisor_opens},
     });
     std::fs::write(&out, serde_json::to_string_pretty(&report).unwrap()).unwrap();

@@ -180,6 +180,13 @@ fn an_event_cannot_be_changed_or_removed_through_the_database() {
     assert_eq!(log.read("a", 0).unwrap(), before, "nothing changed");
 }
 
+/// Drops the trigger that keeps numbers whole, as someone with the file could, so that a hole can be made by hand.
+fn tamper_with_numbers(path: &Path) -> Connection {
+    let c = raw(path);
+    c.execute_batch("DROP TRIGGER events_next_number").unwrap();
+    c
+}
+
 #[test]
 fn a_hole_in_a_sessions_numbers_is_named_and_the_other_sessions_are_still_usable() {
     let dir = Dir::new();
@@ -189,13 +196,13 @@ fn a_hole_in_a_sessions_numbers_is_named_and_the_other_sessions_are_still_usable
         log.append("ok", 1, &started()).unwrap();
     }
     // the numbering is the log's own; a row put in by hand with a number skipped is damage
-    raw(&dir.file())
+    tamper_with_numbers(&dir.file())
         .execute("INSERT INTO events (session_id, seq, v, at_ms, kind_json) VALUES ('a', 3, 1, 5, '{\"type\":\"resumed\"}')", [])
         .unwrap();
     let mut log = EventLog::open(&dir.file()).expect("one damaged session does not stop the log opening");
     assert_eq!(log.damaged_sessions().unwrap(), vec!["a".to_string()]);
     assert!(matches!(log.read("a", 0), Err(LogError::Corrupt { .. })));
-    assert!(matches!(log.append("a", 9, &said("x")), Err(LogError::Corrupt { .. })));
+    assert!(matches!(log.append("a", 9, &said("x")), Err(LogError::Corrupt { .. })), "a handle that has not seen the session whole does not add to it");
     assert_eq!(log.read("ok", 0).unwrap().len(), 1);
     log.append("ok", 2, &said("still works")).unwrap();
     assert_eq!(log.damaged_sessions().unwrap(), vec!["a".to_string()]);
@@ -207,12 +214,56 @@ fn a_hole_made_while_the_log_is_open_is_found_when_that_session_is_read_and_not_
     let mut log = EventLog::open(&dir.file()).unwrap();
     log.append("a", 1, &started()).unwrap();
     log.append("b", 1, &started()).unwrap();
-    raw(&dir.file())
+    tamper_with_numbers(&dir.file())
         .execute("INSERT INTO events (session_id, seq, v, at_ms, kind_json) VALUES ('a', 4, 1, 5, '{\"type\":\"resumed\"}')", [])
         .unwrap();
     assert!(matches!(log.read("a", 0), Err(LogError::Corrupt { .. })), "a read must not hand back a log with a hole as though it were whole");
     assert!(log.read("b", 0).is_ok(), "damage to one session does not hide another");
-    assert!(matches!(log.append("a", 6, &said("x")), Err(LogError::Corrupt { .. })), "and nothing is added after a hole");
+    // a handle that already appended to the session checks it once and then relies on the triggers, so it does not see a
+    // hole made by hand afterwards; the next open does
+    drop(log);
+    let mut reopened = EventLog::open(&dir.file()).unwrap();
+    assert_eq!(reopened.damaged_sessions().unwrap(), vec!["a".to_string()]);
+    assert!(matches!(reopened.append("a", 6, &said("x")), Err(LogError::Corrupt { .. })), "and nothing is added after a hole by a handle that opens it");
+}
+
+#[test]
+fn a_tail_read_of_a_session_with_a_hole_inside_the_part_it_returns_is_refused() {
+    let dir = Dir::new();
+    let mut log = EventLog::open(&dir.file()).unwrap();
+    log.append("a", 1, &started()).unwrap();
+    log.append("a", 2, &said("two")).unwrap();
+    tamper_with_numbers(&dir.file())
+        .execute("INSERT INTO events (session_id, seq, v, at_ms, kind_json) VALUES ('a', 5, 1, 5, '{\"type\":\"resumed\"}')", [])
+        .unwrap();
+    assert!(matches!(log.read("a", 2), Err(LogError::Corrupt { seq: Some(5), .. })), "after 2 the next must be 3");
+    assert!(matches!(log.read("a", 1), Err(LogError::Corrupt { .. })));
+}
+
+#[test]
+fn an_insert_that_is_not_the_next_number_is_refused_including_one_that_replaces_a_stored_event() {
+    let dir = Dir::new();
+    let mut log = EventLog::open(&dir.file()).unwrap();
+    log.append("s", 1, &started()).unwrap();
+    log.append("s", 2, &said("approve the deploy")).unwrap();
+    let before = log.read("s", 0).unwrap();
+    let other = raw(&dir.file());
+    for sql in [
+        // a rewrite of event 2 by conflict resolution, which a trigger on DELETE alone does not see
+        "INSERT OR REPLACE INTO events (session_id, seq, v, at_ms, kind_json) VALUES ('s', 2, 1, 9, '{\"type\":\"message_sent\",\"from\":\"owner\",\"text\":\"deny the deploy\"}')",
+        "REPLACE INTO events (session_id, seq, v, at_ms, kind_json) VALUES ('s', 1, 1, 9, '{\"type\":\"resumed\"}')",
+        "INSERT OR IGNORE INTO events (session_id, seq, v, at_ms, kind_json) VALUES ('s', 2, 1, 9, '{\"type\":\"resumed\"}')",
+        // a number skipped, a number repeated, a session that does not begin at 1
+        "INSERT INTO events (session_id, seq, v, at_ms, kind_json) VALUES ('s', 4, 1, 9, '{\"type\":\"resumed\"}')",
+        "INSERT INTO events (session_id, seq, v, at_ms, kind_json) VALUES ('s', 2, 1, 9, '{\"type\":\"resumed\"}')",
+        "INSERT INTO events (session_id, seq, v, at_ms, kind_json) VALUES ('new', 2, 1, 9, '{\"type\":\"resumed\"}')",
+    ] {
+        let err = other.execute(sql, []).expect_err(sql);
+        assert!(err.to_string().contains("append-only"), "{sql}: {err}");
+    }
+    assert_eq!(log.read("s", 0).unwrap(), before, "nothing changed, and replay still says what it said");
+    // the next number is still accepted
+    other.execute("INSERT INTO events (session_id, seq, v, at_ms, kind_json) VALUES ('s', 3, 1, 9, '{\"type\":\"resumed\"}')", []).unwrap();
 }
 
 #[test]
@@ -225,6 +276,90 @@ fn a_row_that_is_not_an_event_is_reported_not_skipped() {
         Err(LogError::Corrupt { session_id, seq, .. }) => assert_eq!((session_id.as_str(), seq), ("a", Some(2))),
         other => panic!("expected the bad row to be reported, got {:?}", other.map(|v| v.len())),
     }
+}
+
+#[test]
+fn an_event_written_by_another_protocol_version_is_reported_and_not_served_as_this_one() {
+    let dir = Dir::new();
+    let mut log = EventLog::open(&dir.file()).unwrap();
+    log.append("a", 1, &started()).unwrap();
+    raw(&dir.file()).execute("INSERT INTO events (session_id, seq, v, at_ms, kind_json) VALUES ('a', 2, 2, 5, '{\"type\":\"resumed\"}')", []).unwrap();
+    match log.read("a", 0) {
+        Err(LogError::Corrupt { seq, why, .. }) => {
+            assert_eq!(seq, Some(2));
+            assert!(why.contains("version 2"), "{why}");
+        }
+        other => panic!("expected the other version to be reported, got {:?}", other.map(|v| v.len())),
+    }
+}
+
+#[test]
+fn a_database_that_is_not_the_log_is_refused_without_a_byte_changed_even_when_it_has_a_table_called_events() {
+    for setup in ["CREATE TABLE events (x INTEGER); INSERT INTO events VALUES (1);", "CREATE TABLE notes (body TEXT);"] {
+        let dir = Dir::new();
+        {
+            let c = raw(&dir.file());
+            c.execute_batch(setup).unwrap();
+        }
+        let before = std::fs::read(dir.file()).unwrap();
+        assert!(matches!(EventLog::open(&dir.file()), Err(LogError::NotALog(_))), "{setup}");
+        assert_eq!(std::fs::read(dir.file()).unwrap(), before, "{setup}: the file was left as it was");
+        assert!(!dir.0.join("sessions.db-wal").exists(), "and no write-ahead file was made");
+    }
+}
+
+#[test]
+fn a_session_can_be_appended_to_only_where_the_writer_last_saw_it() {
+    let dir = Dir::new();
+    let mut a = EventLog::open(&dir.file()).unwrap();
+    let mut b = EventLog::open(&dir.file()).unwrap();
+    // two writers each believe the session does not exist: exactly one gets to start it
+    let first = a.append_after("s", 0, 1, &started()).unwrap();
+    assert_eq!(first.seq, 1);
+    assert_eq!(b.append_after("s", 0, 2, &started()), Err(LogError::Conflict { session_id: "s".into(), expected: 0, found: 1 }));
+    assert_eq!(a.read("s", 0).unwrap().len(), 1, "the refused append wrote nothing");
+    // and one that has seen what the other added may go on
+    assert_eq!(b.append_after("s", 1, 3, &said("x")).unwrap().seq, 2);
+    assert_eq!(a.append_after("s", 1, 4, &said("stale")), Err(LogError::Conflict { session_id: "s".into(), expected: 1, found: 2 }));
+    assert_eq!(a.append_after("s", 2, 5, &said("current")).unwrap().seq, 3);
+    assert_eq!(a.read("s", 0).unwrap().len(), 3);
+}
+
+#[test]
+fn two_writers_racing_to_begin_one_session_leave_one_start_and_a_log_that_replays() {
+    for round in 0..25 {
+        let dir = Dir::new();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        // opened here, so that a failure to open cannot leave the other thread waiting at the barrier for ever
+        let logs: Vec<EventLog> = (0..2).map(|_| EventLog::open(&dir.file()).unwrap()).collect();
+        let handles: Vec<_> = logs
+            .into_iter()
+            .enumerate()
+            .map(|(w, mut log)| {
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    log.append_after("s", 0, w as u64, &started()).is_ok()
+                })
+            })
+            .collect();
+        let wins: usize = handles.into_iter().map(|h| h.join().unwrap() as usize).sum();
+        assert_eq!(wins, 1, "round {round}: exactly one writer began the session");
+        let log = EventLog::open(&dir.file()).unwrap();
+        assert!(log.damaged_sessions().unwrap().is_empty());
+        assert_eq!(log.read("s", 0).unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn the_log_says_what_it_writes_with_so_a_claim_about_durability_can_be_tested() {
+    let dir = Dir::new();
+    let log = EventLog::open(&dir.file()).unwrap();
+    // write-ahead logging, and every commit synced to disk (synchronous = FULL is 2)
+    assert_eq!(log.durability().unwrap(), ("wal".to_string(), 2));
+    // the journal mode is kept in the file, so another connection sees it too
+    let mode: String = raw(&dir.file()).query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+    assert_eq!(mode, "wal");
 }
 
 #[test]

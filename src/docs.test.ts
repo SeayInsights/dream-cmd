@@ -169,22 +169,46 @@ describe("ADR 0017", () => {
   it("gives the limits the code has: the size of a message and the name of a session", () => {
     expect(supervisorEngineRaw).toContain("pub const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;");
     expect(supervisorEngineRaw).toContain("const MAX_ID_BYTES: usize = 128;");
-    expect(adr).toContain("at most 4 MiB");
+    expect(supervisorEngineRaw).toContain("pub const MAX_FIELD_BYTES: usize = 4096;");
+    expect(supervisorEngineRaw).toContain("pub const MAX_REQUEST_BYTES: usize = MAX_MESSAGE_BYTES + 64 * 1024;");
+    expect(adr).toContain("a request is at most 4 MiB and 64 KiB; a message is at most 4 MiB");
+    expect(adr).toContain("1 to 4096 bytes with no control character");
     expect(adr).toContain("1 to 128 letters, digits, dots, dashes or underscores");
+    expect(adr).toContain("or text over 4 MiB, or a request id or tool name over 4096 bytes");
+    expect(adr).toContain("A failure's reason is cut to 4096 bytes");
   });
 
   it("gives the cost it measured, as the committed timings give it", () => {
     const record = JSON.parse(supervisorCostRaw) as {
-      events_of_200_bytes_appended_one_at_a_time: number[];
+      events_of_200_bytes_appended_one_at_a_time_three_runs_each_on_a_new_log: number[][];
+      events_of_200_bytes_appended_to_a_session_of_150000: number[];
       log_of_20000_events: { file_bytes: number; event_log_open_us: number; read_10000_event_session_us: number; supervisor_open_us_first_then_four_more: number[] };
     };
     const ms = (us: number) => (Math.round(us / 100) / 10).toFixed(1);
-    const appends = [...record.events_of_200_bytes_appended_one_at_a_time].sort((a, b) => a - b);
-    expect(appends).toHaveLength(2000);
-    const median = (appends[999] + appends[1000]) / 2;
-    const at = (q: number) => appends[Math.floor(appends.length * q)];
-    expect(adr).toContain(`the median is ${ms(median)} ms, the 95th percentile ${ms(at(0.95))} ms, the 99th ${ms(at(0.99))} ms and the slowest ${ms(appends[appends.length - 1])} ms`);
-    expect(adr).toContain(`about ${Math.round(1e6 / median / 10) * 10} events a second`);
+    const medianOf = (values: number[]) => {
+      const sorted = [...values].sort((a, b) => a - b);
+      const mid = sorted.length / 2;
+      return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[Math.floor(mid)];
+    };
+    const fresh = record.events_of_200_bytes_appended_one_at_a_time_three_runs_each_on_a_new_log;
+    expect(fresh).toHaveLength(3);
+    for (const run of fresh) expect(run).toHaveLength(2000);
+    const medians = fresh.map(medianOf);
+    const slowest = Math.max(...fresh.flat());
+    expect(adr).toContain(`the medians are ${ms(medians[0])} ms, ${ms(medians[1])} ms and ${ms(medians[2])} ms and the slowest of the 6000 is ${ms(slowest)} ms`);
+    expect(adr).toContain(`about ${Math.round(1e6 / Math.max(...medians) / 10) * 10} to ${Math.round(1e6 / Math.min(...medians) / 10) * 10} events a second`);
+    // a session that already held 150,000 events: two kinds of append, split at a millisecond
+    const long = record.events_of_200_bytes_appended_to_a_session_of_150000;
+    expect(long).toHaveLength(2000);
+    const slow = long.filter((x) => x >= 1000);
+    const fast = long.filter((x) => x < 1000);
+    const firstFast = long.findIndex((x) => x < 1000);
+    expect(adr).toContain(`${slow.length} of 2000 appends took 1 ms or more (median ${ms(medianOf(slow))} ms, as slow as on a new log) and the other ${fast.length.toLocaleString("en-US")} took a median of ${ms(medianOf(fast))} ms`);
+    expect(adr).toContain(`(the first ${firstFast} were all slow)`);
+    expect(long.slice(0, firstFast).every((x) => x >= 1000)).toBe(true);
+    // the slow kind in the long session is as slow as the appends on a new log, which is what "no longer costs more as the session grows" rests on
+    expect(medianOf(slow)).toBeLessThan(1.25 * Math.max(...medians));
+    expect(medianOf(slow)).toBeGreaterThan(0.75 * Math.min(...medians));
     const log = record.log_of_20000_events;
     const opens = log.supervisor_open_us_first_then_four_more;
     expect(opens).toHaveLength(5);
@@ -197,15 +221,17 @@ describe("ADR 0017", () => {
   it("gives how many deliberate breakages were tried and caught, and says why the others are not", () => {
     const rows = supervisorMutantsRaw.split("\n").filter((l) => /^(KILLED|EQUIVALENT|SURVIVED|ERROR)\t/.test(l));
     const count = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
-    expect(rows).toHaveLength(39);
-    expect(count("KILLED")).toBe(37);
-    expect(count("EQUIVALENT")).toBe(2);
+    expect(rows).toHaveLength(63);
+    expect(count("KILLED")).toBe(62);
+    expect(count("EQUIVALENT")).toBe(1);
     expect(count("SURVIVED") + count("ERROR")).toBe(0);
-    expect(adr).toContain("39 deliberate breakages");
-    expect(adr).toContain("a test failed for 37 of them");
-    expect(adr).toContain("the other two change nothing the code can do");
-    expect(adr).toContain("re-suspending a suspended session on open, which the protocol rule refuses anyway");
-    expect(adr).toContain("dropping the generation count in `take_backend`, which the state checks already make redundant");
+    expect(adr).toContain("63 deliberate breakages");
+    expect(adr).toContain("a test failed for 62 of them");
+    expect(adr).toContain("the other one changes nothing the code can do: re-suspending a suspended session on open, which the protocol rule refuses anyway");
+    // the one called equivalent is the one the record names
+    expect(rows.filter((l) => l.startsWith("EQUIVALENT\t")).map((l) => l.split("\t")[1])).toEqual(["a suspended session is suspended again on open"]);
+    // and the first list's mistake is owned, with what it was
+    expect(adr).toContain("A first list of 39 called two breakages equivalent and the review's first round showed that one of them, the generation count in `take_backend`, was not");
   });
 
   it("holds the limits it declares, word for word", () => {
@@ -219,7 +245,14 @@ describe("ADR 0017", () => {
       "Nothing but the loopback reaches it",
       "A backend must not record every streamed text delta",
       "The figures are for the synchronous setting and were not compared with a faster one",
-      "Measured once, in a release build, on this machine"
+      "Measured in a release build, on this machine (Windows 11, local disk), in one sitting",
+      "why the machine got faster was not investigated",
+      "Sessions share one lock across the log's append, so a log another writer holds stalls every command",
+      "a review measured 9.7 s for `list_sessions`",
+      "A hole made by hand after a handle has appended to a session is found by the next read and the next open",
+      "Nothing tests a power cut or the suspend-on-open failing to write",
+      "also lets any sender choose the `backend`",
+      "it does not make it supported"
     ]) {
       expect(adr, hedge).toContain(hedge);
     }

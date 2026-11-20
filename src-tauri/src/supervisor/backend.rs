@@ -32,17 +32,20 @@ pub enum BackendEvent {
 /// stopped, what it is given is dropped. It may be called from any thread, including from inside `send`.
 pub type BackendSink = Arc<dyn Fn(BackendEvent) + Send + Sync + 'static>;
 
-pub trait SessionBackend: Send {
-    /// Hand over a user turn. An error means the backend could not take it.
-    fn send(&mut self, text: &str) -> Result<(), String>;
-    fn answer_approval(&mut self, request_id: &str, allow: bool) -> Result<(), String>;
-    fn interrupt(&mut self) -> Result<(), String>;
-    /// End the process and what it started. Safe to call twice. It must not wait for a `send` that is stuck: a backend
-    /// keeps its own way to kill the process.
-    fn stop(&mut self);
+/// A running backend. Every method takes `&self` and may be called from a different thread while another is still
+/// running, `send` included: a backend that is stuck in `send` must still be stoppable and interruptible, because that
+/// is the case the owner needs `end` and `interrupt` for. A backend synchronises itself and keeps its own way to kill
+/// its process that does not wait for a call.
+pub trait SessionBackend: Send + Sync {
+    /// Hand over a user turn. An error means the backend could not take it. It may take a long time and may be stuck.
+    fn send(&self, text: &str) -> Result<(), String>;
+    fn answer_approval(&self, request_id: &str, allow: bool) -> Result<(), String>;
+    fn interrupt(&self) -> Result<(), String>;
+    /// End the process and what it started, at once and without waiting for any other call to return. Safe to call twice.
+    fn stop(&self);
 }
 
 pub trait BackendFactory: Send + Sync {
     /// Start a process for a session. An error is why it could not.
-    fn start(&self, spec: &StartSpec, sink: BackendSink) -> Result<Box<dyn SessionBackend>, String>;
+    fn start(&self, spec: &StartSpec, sink: BackendSink) -> Result<Arc<dyn SessionBackend>, String>;
 }

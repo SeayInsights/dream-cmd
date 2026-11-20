@@ -6,20 +6,28 @@
 //!   is told. One that cannot be recorded is refused and never delivered, so the log never lacks something a backend acted on.
 //! - **State comes from the log's rule.** A session's state is kept by applying `protocol::next_state` to each event as it
 //!   is appended, and rebuilt by `protocol::replay` when the supervisor opens, so memory and log cannot disagree.
+//! - **A stale picture cannot corrupt the log.** Every append says which event of the session it expects to follow; if
+//!   another writer has added to the session since, the append is refused and the session is set aside (its backend
+//!   stopped, its commands refused) until the supervisor is opened again and reads the log afresh. Two copies of the app
+//!   on one log are still not supported (one supervisor per log file is not enforced), but they cannot make a log that
+//!   replay refuses; they can stop each other's sessions.
 //! - **Nothing starts behind the owner's back.** A session that was open when the app closed is suspended on the next
 //!   open, not restarted; `Resume` starts a new process for it, told that it continues the session.
-//! - **A backend is trusted only as far as the rules.** An event the state cannot take (text from an idle agent) is a
-//!   backend that has broken the rules: it is recorded as a failure, stopped, and the session suspended. What an old,
-//!   replaced process still says is dropped.
-//! - **One command at a time per session**, so the order the log holds is the order a backend is told; sessions do not
-//!   wait on each other. Starting a backend holds up that session's other commands, not the others'.
+//! - **A backend is trusted only as far as the rules.** An event the state cannot take (text from an idle agent), or a
+//!   field past its size, is a backend that has broken the rules: it is recorded as a failure, stopped, and the session
+//!   suspended. What an old, replaced or stopped process still says is dropped: the generation of the current start decides,
+//!   and it advances (in `take_backend`) in the same critical section as the event that retires the old one.
+//! - **A stuck backend can be ended.** Backends are called without any lock of the supervisor's held, `stop` is called
+//!   directly and never waited on, and only message delivery keeps a per-session lock (so that the order in the log is
+//!   the order a backend is told). `end`, `interrupt` and `suspend` do not wait behind a `send` that never returns.
 //!
-//! Not in this first version (ADR 0009 says to keep it small): a cap on warm sessions and suspending idle ones, a
-//! backend's environment (each backend's own work order), and any transport but the loopback.
+//! What it does not do (ADR 0017): sessions do share one lock across the log's append, so a log that another writer is
+//! holding stalls every command for up to the busy timeout; there is no cap on warm sessions; nothing but the loopback
+//! reaches it; a backend's environment is each backend's own work order.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, TryLockError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
@@ -28,9 +36,17 @@ use super::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, 
 use super::event_log::{EventLog, LogError};
 use super::protocol::{check_version, next_state, replay, Command, Event, EventKind, Outcome, RejectCode, ReplayError, Request, Response, SessionState, SessionSummary, PROTOCOL_VERSION};
 
-/// The most text one message may carry. The log keeps whole events, and a backend reads a turn in one go.
+/// The most text one message, or one piece of agent text, may carry. The log keeps whole events, and a backend reads a turn in one go.
 pub const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
+/// The most a backend's name, a folder, a sender, a request id or a tool name may be. A failure's reason is cut to this.
+pub const MAX_FIELD_BYTES: usize = 4096;
+/// The most a request as text may be: a message at its limit and room for the rest of the request.
+pub const MAX_REQUEST_BYTES: usize = MAX_MESSAGE_BYTES + 64 * 1024;
 const MAX_ID_BYTES: usize = 128;
+/// Names a Windows file cannot have, whatever follows the first dot.
+const RESERVED_NAMES: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
 
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
@@ -39,7 +55,7 @@ pub fn system_clock() -> Clock {
     Arc::new(|| SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0))
 }
 
-type Backend = Arc<Mutex<Box<dyn SessionBackend>>>;
+type Backend = Arc<dyn SessionBackend>;
 
 struct Live {
     backend_name: String,
@@ -60,11 +76,14 @@ struct Inner {
     damaged: Vec<(String, String)>,
     subs: Vec<Sender<Event>>,
     clock: Clock,
+    /// Backends taken from sessions that were set aside, to be stopped once the lock is released.
+    pending_stops: Vec<Backend>,
 }
 
 struct Shared {
     inner: Mutex<Inner>,
-    session_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// One lock per session, held only while a message is recorded and delivered, so the log's order is the delivery order.
+    delivery_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     factory: Arc<dyn BackendFactory>,
 }
 
@@ -77,6 +96,8 @@ enum Rec {
     NotAllowed(String),
     Exists,
     Log(LogError),
+    /// Another writer added to the session: it has been set aside.
+    Conflict(String),
 }
 
 fn state_word(s: SessionState) -> &'static str {
@@ -101,10 +122,34 @@ fn log_rej(e: LogError) -> Outcome {
     rej(RejectCode::LogUnavailable, e.to_string())
 }
 
+/// A name that is safe as a key and as a file name on any platform the app runs on.
 fn valid_session_id(id: &str) -> bool {
-    id.len() <= MAX_ID_BYTES
-        && id.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
-        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    if id.len() > MAX_ID_BYTES || id.ends_with('.') {
+        return false;
+    }
+    if !id.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+        return false;
+    }
+    let stem = id.split('.').next().unwrap_or(id).to_ascii_uppercase();
+    !RESERVED_NAMES.contains(&stem.as_str())
+}
+
+/// A field from a command: not empty, within its size, and no control characters.
+fn valid_field(text: &str) -> bool {
+    !text.is_empty() && text.len() <= MAX_FIELD_BYTES && !text.chars().any(char::is_control)
+}
+
+/// Cuts a reason to the field limit, on a character boundary.
+fn clip(mut text: String) -> String {
+    if text.len() > MAX_FIELD_BYTES {
+        let mut end = MAX_FIELD_BYTES;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+        text.push_str(" [cut]");
+    }
+    text
 }
 
 fn describe(e: &ReplayError) -> String {
@@ -119,18 +164,6 @@ fn describe(e: &ReplayError) -> String {
     }
 }
 
-/// Ends a backend without ever waiting for it: if a call is in flight on it, the stop is made when that call returns.
-fn stop_backend(backend: &Backend) {
-    match backend.try_lock() {
-        Ok(mut guard) => guard.stop(),
-        Err(TryLockError::Poisoned(p)) => p.into_inner().stop(),
-        Err(TryLockError::WouldBlock) => {
-            let backend = backend.clone();
-            std::thread::spawn(move || backend.lock().unwrap_or_else(|e| e.into_inner()).stop());
-        }
-    }
-}
-
 impl Inner {
     fn publish(&mut self, event: &Event) {
         self.subs.retain(|tx| tx.send(event.clone()).is_ok());
@@ -138,11 +171,23 @@ impl Inner {
 
     /// Appends `kind` to the session's log if the state allows it, and moves the state. The one place either happens.
     fn record(&mut self, session: &str, kind: EventKind) -> Result<Event, Rec> {
-        let live = self.live.get_mut(session).ok_or_else(|| Rec::NotAllowed("no such session".to_string()))?;
-        let after = next_state(Some(live.state), &kind)
-            .ok_or_else(|| Rec::NotAllowed(format!("{} is not possible while the session is {}", kind_word(&kind), state_word(live.state))))?;
+        let (after, last) = {
+            let live = self.live.get(session).ok_or_else(|| Rec::NotAllowed("no such session".to_string()))?;
+            let after = next_state(Some(live.state), &kind)
+                .ok_or_else(|| Rec::NotAllowed(format!("{} is not possible while the session is {}", kind_word(&kind), state_word(live.state))))?;
+            (after, live.last_seq)
+        };
         let at = (self.clock)();
-        let event = self.log.append(session, at, &kind).map_err(Rec::Log)?;
+        let event = match self.log.append_after(session, last, at, &kind) {
+            Ok(event) => event,
+            Err(LogError::Conflict { found, .. }) => {
+                let why = format!("another writer added to this session's log: it was at event {last} and is at {found}");
+                self.set_aside(session, why.clone());
+                return Err(Rec::Conflict(why));
+            }
+            Err(e) => return Err(Rec::Log(e)),
+        };
+        let live = self.live.get_mut(session).expect("the session was there a moment ago, under the same lock");
         live.state = after;
         live.last_seq = event.seq;
         match &kind {
@@ -157,16 +202,19 @@ impl Inner {
     }
 
     fn record_start(&mut self, session: &str, backend: &str, cwd: &str) -> Result<Event, Rec> {
-        if self.live.contains_key(session) || self.damaged.iter().any(|d| d.0 == session) {
-            return Err(Rec::Exists);
-        }
-        if !self.log.read(session, 0).map_err(Rec::Log)?.is_empty() {
+        let taken = |name: &String| name.eq_ignore_ascii_case(session);
+        if self.live.keys().any(taken) || self.damaged.iter().any(|d| taken(&d.0)) {
             return Err(Rec::Exists);
         }
         let kind = EventKind::SessionStarted { backend: backend.to_string(), cwd: cwd.to_string() };
         let state = next_state(None, &kind).expect("a start can begin a session");
         let at = (self.clock)();
-        let event = self.log.append(session, at, &kind).map_err(Rec::Log)?;
+        // expecting the session not to exist: if another writer began it a moment ago, this one is refused, not doubled
+        let event = match self.log.append_after(session, 0, at, &kind) {
+            Ok(event) => event,
+            Err(LogError::Conflict { .. }) => return Err(Rec::Exists),
+            Err(e) => return Err(Rec::Log(e)),
+        };
         self.live.insert(
             session.to_string(),
             Live { backend_name: backend.to_string(), cwd: cwd.to_string(), state, last_seq: event.seq, generation: 0, backend: None, pending_request: None },
@@ -176,16 +224,21 @@ impl Inner {
         Ok(event)
     }
 
-    /// Takes the backend away from the session, so nothing more is delivered to it and what it still says is dropped.
+    /// Takes the backend away from the session, so nothing more is delivered to it and what it still says is dropped: the
+    /// generation advances here, in the same critical section as the event that retires the backend, and nowhere else but
+    /// `launch`, which advances it for the backend it is about to start.
     fn take_backend(&mut self, session: &str) -> Option<Backend> {
         let live = self.live.get_mut(session)?;
         live.generation += 1;
         live.backend.take()
     }
 
-    /// A session the log can no longer be trusted for: it is set aside and every command to it is refused until the
-    /// supervisor is opened again and reads the log afresh.
-    fn mark_damaged(&mut self, session: &str, why: String) {
+    /// A session the log can no longer be trusted for: its backend is stopped (once the lock is released), it is set aside
+    /// and every command to it is refused until the supervisor is opened again and reads the log afresh.
+    fn set_aside(&mut self, session: &str, why: String) {
+        if let Some(backend) = self.take_backend(session) {
+            self.pending_stops.push(backend);
+        }
         self.live.remove(session);
         self.order.retain(|s| s != session);
         self.damaged.push((session.to_string(), why));
@@ -214,6 +267,7 @@ fn record_outcome(r: Result<Event, Rec>) -> Result<Event, Outcome> {
         Rec::NotAllowed(m) => rej(RejectCode::WrongState, m),
         Rec::Exists => rej(RejectCode::SessionExists, "a session with that name already exists"),
         Rec::Log(e) => log_rej(e),
+        Rec::Conflict(m) => rej(RejectCode::LogUnavailable, m),
     })
 }
 
@@ -236,7 +290,7 @@ impl Supervisor {
     /// outlived the app); one whose log breaks the rules is named in `damaged` and left alone.
     pub fn open(path: &std::path::Path, factory: Arc<dyn BackendFactory>, clock: Clock) -> Result<Supervisor, LogError> {
         let log = EventLog::open(path)?;
-        let mut inner = Inner { log, live: HashMap::new(), order: Vec::new(), damaged: Vec::new(), subs: Vec::new(), clock };
+        let mut inner = Inner { log, live: HashMap::new(), order: Vec::new(), damaged: Vec::new(), subs: Vec::new(), clock, pending_stops: Vec::new() };
         let holes = inner.log.damaged_sessions()?;
         for session in inner.log.sessions()? {
             if holes.contains(&session) {
@@ -267,45 +321,57 @@ impl Supervisor {
         }
         let open: Vec<String> = inner.order.iter().filter(|s| matches!(inner.live[*s].state, SessionState::Idle | SessionState::Running | SessionState::WaitingApproval)).cloned().collect();
         for session in open {
-            if let Err(Rec::Log(e)) = inner.record(&session, EventKind::Suspended { reason: "the app was closed or restarted".to_string() }) {
-                inner.mark_damaged(&session, e.to_string());
+            match inner.record(&session, EventKind::Suspended { reason: "the app was closed or restarted".to_string() }) {
+                Ok(_) | Err(Rec::NotAllowed(_)) | Err(Rec::Exists) | Err(Rec::Conflict(_)) => {}
+                Err(Rec::Log(e)) => inner.set_aside(&session, e.to_string()),
             }
         }
-        Ok(Supervisor { shared: Arc::new(Shared { inner: Mutex::new(inner), session_locks: Mutex::new(HashMap::new()), factory }) })
+        Ok(Supervisor { shared: Arc::new(Shared { inner: Mutex::new(inner), delivery_locks: Mutex::new(HashMap::new()), factory }) })
     }
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
         self.shared.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Stops the backends of sessions that were set aside. Called with no lock held, at the end of every command and
+    /// every backend event.
+    fn flush_stops(&self) {
+        let stops = std::mem::take(&mut self.inner().pending_stops);
+        for backend in stops {
+            backend.stop();
+        }
+    }
+
     /// Every event the supervisor appends from now on, as it is appended, from commands and from backends alike. A
-    /// reply to a command also carries the events that command appended, so a consumer tells them apart by
-    /// `(session_id, seq)`.
+    /// reply to a command also carries the events that command appended when it succeeded, so a consumer tells them
+    /// apart by `(session_id, seq)`.
     pub fn subscribe(&self) -> Receiver<Event> {
         let (tx, rx) = channel();
         self.inner().subs.push(tx);
         rx
     }
 
-    /// Sessions whose log breaks the rules or has a number missing, with why. They are not listed and take no commands.
+    /// Sessions whose log breaks the rules, has a number missing, was changed by another writer, or could not be
+    /// written, with why. They are not listed and take no commands.
     pub fn damaged(&self) -> Vec<(String, String)> {
         self.inner().damaged.clone()
     }
 
-    /// Ends every backend. The log keeps the sessions; the next open suspends them.
+    /// Ends every backend, at once, without waiting for any call in flight. The log keeps the sessions; the next open
+    /// suspends them. Nothing a stopped backend says afterwards is recorded.
     pub fn shutdown(&self) {
         let backends: Vec<Backend> = {
             let mut inner = self.inner();
             let names: Vec<String> = inner.live.keys().cloned().collect();
             names.iter().filter_map(|n| inner.take_backend(n)).collect()
         };
-        for b in backends {
-            stop_backend(&b);
+        for backend in backends {
+            backend.stop();
         }
     }
 
-    fn session_lock(&self, session: &str) -> Arc<Mutex<()>> {
-        self.shared.session_locks.lock().unwrap_or_else(|e| e.into_inner()).entry(session.to_string()).or_default().clone()
+    fn delivery_lock(&self, session: &str) -> Arc<Mutex<()>> {
+        self.shared.delivery_locks.lock().unwrap_or_else(|e| e.into_inner()).entry(session.to_string()).or_default().clone()
     }
 
     /// One request as text, one response as text: the boundary every transport uses.
@@ -313,6 +379,9 @@ impl Supervisor {
         let reject = |id: u64, code: RejectCode, message: String| {
             serde_json::to_string(&Response { v: PROTOCOL_VERSION, id, outcome: rej(code, message) }).expect("a response is always JSON")
         };
+        if text.len() > MAX_REQUEST_BYTES {
+            return reject(0, RejectCode::MalformedRequest, format!("a request is at most {MAX_REQUEST_BYTES} bytes"));
+        }
         let value: Value = match serde_json::from_str(text) {
             Ok(v) => v,
             Err(e) => return reject(0, RejectCode::MalformedRequest, format!("not JSON: {e}")),
@@ -341,18 +410,25 @@ impl Supervisor {
     fn execute(&self, command: Command) -> Outcome {
         if let Some(session) = session_of(&command) {
             if !valid_session_id(session) {
-                return rej(RejectCode::MalformedRequest, "a session name is 1 to 128 letters, digits, dots, dashes or underscores, and begins with a letter or digit");
+                return rej(
+                    RejectCode::MalformedRequest,
+                    "a session name is 1 to 128 letters, digits, dots, dashes or underscores, begins with a letter or digit, does not end with a dot and is not a name Windows reserves for a device",
+                );
             }
         }
-        match command {
+        let outcome = match command {
             Command::ListSessions {} => self.list(),
             Command::Replay { session_id, after_seq } => self.replay(&session_id, after_seq),
-            other => {
-                let lock = self.session_lock(session_of(&other).expect("every other command names a session"));
-                let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
-                self.execute_locked(other)
-            }
-        }
+            Command::StartSession { session_id, backend, cwd } => self.start_session(session_id, backend, cwd),
+            Command::SendMessage { session_id, from, text } => self.send_message(&session_id, from, text),
+            Command::Interrupt { session_id } => self.interrupt(&session_id),
+            Command::AnswerApproval { session_id, request_id, allow } => self.answer_approval(&session_id, &request_id, allow),
+            Command::Suspend { session_id } => self.suspend(&session_id),
+            Command::Resume { session_id } => self.resume(&session_id),
+            Command::End { session_id } => self.end(&session_id),
+        };
+        self.flush_stops();
+        outcome
     }
 
     fn list(&self) -> Outcome {
@@ -376,19 +452,6 @@ impl Supervisor {
         }
     }
 
-    fn execute_locked(&self, command: Command) -> Outcome {
-        match command {
-            Command::StartSession { session_id, backend, cwd } => self.start_session(session_id, backend, cwd),
-            Command::SendMessage { session_id, from, text } => self.send_message(&session_id, from, text),
-            Command::Interrupt { session_id } => self.interrupt(&session_id),
-            Command::AnswerApproval { session_id, request_id, allow } => self.answer_approval(&session_id, &request_id, allow),
-            Command::Suspend { session_id } => self.suspend(&session_id),
-            Command::Resume { session_id } => self.resume(&session_id),
-            Command::End { session_id } => self.end(&session_id),
-            Command::Replay { .. } | Command::ListSessions {} => unreachable!("answered before the session's lock"),
-        }
-    }
-
     fn sink_for(&self, session: &str, generation: u64) -> BackendSink {
         let weak: Weak<Shared> = Arc::downgrade(&self.shared);
         let session = session.to_string();
@@ -408,16 +471,16 @@ impl Supervisor {
             (live.generation, StartSpec { session_id: session.to_string(), backend: live.backend_name.clone(), cwd: live.cwd.clone(), resume })
         };
         let sink = self.sink_for(session, generation);
-        let backend: Backend = Arc::new(Mutex::new(self.shared.factory.start(&spec, sink)?));
+        let backend: Backend = self.shared.factory.start(&spec, sink)?;
         let mut inner = self.inner();
         match inner.live.get_mut(session) {
-            Some(live) if live.generation == generation && live.state != SessionState::Ended => {
+            Some(live) if live.generation == generation => {
                 live.backend = Some(backend);
                 Ok(())
             }
             _ => {
                 drop(inner);
-                stop_backend(&backend);
+                backend.stop();
                 Err("the session ended or its backend failed while the backend was starting".to_string())
             }
         }
@@ -425,20 +488,21 @@ impl Supervisor {
 
     /// The backend could not be started or told something: record why, stop it, and say so.
     fn backend_error(&self, session: &str, reason: String) -> Outcome {
+        let reason = clip(reason);
         let taken = {
             let mut inner = self.inner();
             let _ = inner.record(session, EventKind::BackendFailed { reason: reason.clone() });
             inner.take_backend(session)
         };
         if let Some(b) = taken {
-            stop_backend(&b);
+            b.stop();
         }
         rej(RejectCode::BackendUnavailable, reason)
     }
 
     fn start_session(&self, session_id: String, backend: String, cwd: String) -> Outcome {
-        if backend.is_empty() || cwd.is_empty() {
-            return rej(RejectCode::MalformedRequest, "a session needs a backend and a folder");
+        if !valid_field(&backend) || !valid_field(&cwd) {
+            return rej(RejectCode::MalformedRequest, format!("a session needs a backend and a folder, each 1 to {MAX_FIELD_BYTES} bytes with no control characters"));
         }
         let event = match record_outcome(self.inner().record_start(&session_id, &backend, &cwd)) {
             Ok(e) => e,
@@ -451,12 +515,16 @@ impl Supervisor {
     }
 
     fn send_message(&self, session: &str, from: String, text: String) -> Outcome {
-        if from.is_empty() || text.is_empty() {
-            return rej(RejectCode::MalformedRequest, "a message needs a sender and some text");
+        if !valid_field(&from) || text.is_empty() {
+            return rej(RejectCode::MalformedRequest, format!("a message needs a sender (1 to {MAX_FIELD_BYTES} bytes, no control characters) and some text"));
         }
         if text.len() > MAX_MESSAGE_BYTES {
             return rej(RejectCode::MalformedRequest, format!("a message is at most {MAX_MESSAGE_BYTES} bytes"));
         }
+        // held while the message is recorded and delivered, so the log's order is the order the backend is told; nothing
+        // else takes it, so `end`, `interrupt` and `suspend` are not held up by a delivery that does not return
+        let lock = self.delivery_lock(session);
+        let _in_order = lock.lock().unwrap_or_else(|e| e.into_inner());
         let kind = EventKind::MessageSent { from, text: text.clone() };
         let (event, backend) = {
             let mut inner = self.inner();
@@ -471,8 +539,7 @@ impl Supervisor {
                 Err(o) => return o,
             }
         };
-        let delivered = backend.lock().unwrap_or_else(|e| e.into_inner()).send(&text);
-        match delivered {
+        match backend.send(&text) {
             Ok(()) => Outcome::Ok { events: vec![event] },
             Err(reason) => self.backend_error(session, reason),
         }
@@ -492,8 +559,7 @@ impl Supervisor {
                 Err(o) => return o,
             }
         };
-        let told = backend.lock().unwrap_or_else(|e| e.into_inner()).interrupt();
-        match told {
+        match backend.interrupt() {
             Ok(()) => Outcome::Ok { events: vec![event] },
             Err(reason) => self.backend_error(session, reason),
         }
@@ -517,8 +583,7 @@ impl Supervisor {
                 Err(o) => return o,
             }
         };
-        let told = backend.lock().unwrap_or_else(|e| e.into_inner()).answer_approval(request_id, allow);
-        match told {
+        match backend.answer_approval(request_id, allow) {
             Ok(()) => Outcome::Ok { events: vec![event] },
             Err(reason) => self.backend_error(session, reason),
         }
@@ -540,7 +605,7 @@ impl Supervisor {
             }
         };
         if let Some(b) = taken {
-            stop_backend(&b);
+            b.stop();
         }
         Outcome::Ok { events: vec![event] }
     }
@@ -575,7 +640,7 @@ impl Supervisor {
             }
         };
         if let Some(b) = taken {
-            stop_backend(&b);
+            b.stop();
         }
         Outcome::Ok { events: vec![event] }
     }
@@ -585,34 +650,44 @@ impl Supervisor {
         let to_stop = {
             let mut inner = self.inner();
             let current = match inner.live.get(session) {
-                Some(live) if live.generation == generation && live.state != SessionState::Ended => live.state,
-                _ => return, // an old process, or a session that is over
+                Some(live) if live.generation == generation => live.state,
+                _ => return, // an old process, a stopped one, or a session that is over
             };
             let (kind, ends_backend) = match event {
                 BackendEvent::Text(text) => (EventKind::AgentText { text }, false),
-                BackendEvent::TurnEnded { ok, reason } => (EventKind::TurnEnded { ok, reason }, false),
+                BackendEvent::TurnEnded { ok, reason } => (EventKind::TurnEnded { ok, reason: reason.map(clip) }, false),
                 BackendEvent::ApprovalRequested { request_id, tool } => (EventKind::ApprovalRequested { request_id, tool }, false),
-                BackendEvent::Failed(reason) => (EventKind::BackendFailed { reason }, true),
+                BackendEvent::Failed(reason) => (EventKind::BackendFailed { reason: clip(reason) }, true),
             };
-            match inner.record(session, kind.clone()) {
+            let too_big = match &kind {
+                EventKind::AgentText { text } => text.len() > MAX_MESSAGE_BYTES,
+                EventKind::ApprovalRequested { request_id, tool } => request_id.len() > MAX_FIELD_BYTES || tool.len() > MAX_FIELD_BYTES,
+                _ => false,
+            };
+            let recorded = if too_big {
+                Err(Rec::NotAllowed(format!("{} is larger than a backend may send", kind_word(&kind))))
+            } else {
+                inner.record(session, kind.clone())
+            };
+            match recorded {
                 Ok(_) if ends_backend => inner.take_backend(session),
-                Ok(_) | Err(Rec::Exists) => None,
-                Err(Rec::NotAllowed(_)) => {
-                    let reason = format!("unexpected {} from the backend while the session was {}", kind_word(&kind), state_word(current));
-                    let _ = inner.record(session, EventKind::BackendFailed { reason });
+                Ok(_) | Err(Rec::Exists) | Err(Rec::Conflict(_)) => None,
+                Err(Rec::NotAllowed(why)) => {
+                    let reason = if too_big { format!("{why} (the session was {})", state_word(current)) } else { format!("unexpected {} from the backend while the session was {}", kind_word(&kind), state_word(current)) };
+                    let _ = inner.record(session, EventKind::BackendFailed { reason: clip(reason) });
                     inner.take_backend(session)
                 }
                 Err(Rec::Log(e)) => {
                     // what the backend did cannot be recorded, so the session is set aside rather than carried on without a record
-                    let taken = inner.take_backend(session);
-                    inner.mark_damaged(session, format!("the log could not be written: {e}"));
-                    taken
+                    inner.set_aside(session, format!("the log could not be written: {e}"));
+                    None
                 }
             }
         };
-        if let Some(b) = to_stop {
-            stop_backend(&b);
+        if let Some(backend) = to_stop {
+            backend.stop();
         }
+        self.flush_stops();
     }
 }
 
@@ -620,8 +695,10 @@ impl Drop for Shared {
     fn drop(&mut self) {
         let inner = self.inner.get_mut().unwrap_or_else(|e| e.into_inner());
         let names: Vec<String> = inner.live.keys().cloned().collect();
-        for backend in names.iter().filter_map(|n| inner.take_backend(n)) {
-            stop_backend(&backend);
+        let mut backends: Vec<Backend> = names.iter().filter_map(|n| inner.take_backend(n)).collect();
+        backends.append(&mut inner.pending_stops);
+        for backend in backends {
+            backend.stop();
         }
     }
 }
