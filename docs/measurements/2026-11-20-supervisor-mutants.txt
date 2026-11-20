@@ -1,0 +1,46 @@
+# Deliberate breakages of the supervisor's code (src-tauri/src/supervisor), each tried once against
+# supervisor_core, supervisor_event_log and supervisor_protocol; made 2026-11-20 by mutate_supervisor.py (evidence folder).
+# KILLED: at least one test failed. EQUIVALENT: the break changes nothing the code can do, for the reason on the line after it.
+# Two were first reported as survived or unusable (a missing test case; a break that did not compile); a test was added
+# and the break tried again, and is KILLED here.
+KILLED	a message is delivered even when it could not be recorded
+KILLED	events of a replaced backend are heard
+KILLED	sessions left open are not suspended on open
+EQUIVALENT	a suspended session is suspended again on open
+# a suspended session is suspended again on open: the protocol rule refuses Suspended after Suspended, so the extra attempt changes nothing
+KILLED	a running session can be suspended
+KILLED	an answer to the wrong request is delivered
+KILLED	a backend that speaks out of turn is ignored
+KILLED	a failed backend is not stopped
+KILLED	an empty message is accepted
+KILLED	an oversized message is accepted
+KILLED	a slash is allowed in a session name
+KILLED	a session name may begin with a dot
+KILLED	another version is not refused as that
+KILLED	the number of a refused request is lost
+KILLED	a resumed backend is not told it resumes
+KILLED	a name already in the log can be started again
+KILLED	commands to one session are not serialised
+KILLED	events are not published
+KILLED	the last number is not kept
+EQUIVALENT	taking a backend does not retire its sink
+# taking a backend does not retire its sink: every state a session is in once its backend is taken (suspended, ended) already refuses what an old backend says; the generation count is a second guard
+KILLED	ending a session does not end its process
+KILLED	a backend event that cannot be recorded is carried on
+KILLED	the gate before a message is removed
+KILLED	two writers can take the same number
+KILLED	an event can be changed
+KILLED	an event can be removed
+KILLED	an event is added after a hole
+KILLED	a session with a hole is read as whole
+KILLED	a newer layout is opened
+KILLED	sessions are listed by name, not by when they began
+KILLED	the time is not kept
+KILLED	a hole is not reported
+KILLED	a row that is not an event is read as one
+KILLED	a message is allowed while waiting on an approval
+KILLED	an idle session can be resumed
+KILLED	replay accepts a gap
+KILLED	any version is accepted
+KILLED	a command with an unknown field is accepted
+KILLED	a turn can end while waiting on an approval

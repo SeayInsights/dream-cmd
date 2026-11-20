@@ -1,6 +1,7 @@
 pub mod commands;
 pub mod process_tree;
 pub mod pty;
+pub mod supervisor;
 
 use commands::audit_log::audit_log_read;
 use commands::fs::{fs_list, fs_read, fs_write};
