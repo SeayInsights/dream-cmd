@@ -1,0 +1,1876 @@
+{
+  "notes": {
+    "omittedAttempts": "the first three Codex runs (the owner's configured model was refused and each waited out its timeout because the script did not yet notice a failed turn), the Codex runs made with `mcp_servers={}` (which did not disable the servers), the first batch of Claude runs (replaced by the batch here, made with the final script), and the probe runs made while the script was written."
+  },
+  "runs": [
+    {
+      "at": "2026-11-20T02:23:14.189Z",
+      "mode": "claude-hooks",
+      "versions": {
+        "claude": "2.1.322 (Claude Code)",
+        "codex": "codex-cli 0.154.0",
+        "node": "v26.7.0"
+      },
+      "scrubbedVariables": [
+        "CLAUDECODE",
+        "CLAUDE_AGENT_SDK_VERSION",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+        "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+        "CLAUDE_CODE_ENABLE_TASKS",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
+        "CLAUDE_EFFORT",
+        "CLAUDE_PID"
+      ],
+      "model": "haiku",
+      "results": [
+        {
+          "scenario": "allow",
+          "ok": true,
+          "hooksThatRan": [
+            "PostToolUse",
+            "PreToolUse",
+            "SessionStart",
+            "Stop",
+            "UserPromptSubmit"
+          ],
+          "toolRan": true,
+          "toolUseSeen": true,
+          "toolResultWasError": false,
+          "systemSubtypes": [
+            "hook_response",
+            "hook_started",
+            "init",
+            "status"
+          ]
+        },
+        {
+          "scenario": "deny",
+          "ok": true,
+          "hooksThatRan": [
+            "PreToolUse",
+            "SessionStart",
+            "Stop",
+            "UserPromptSubmit"
+          ],
+          "toolRan": false,
+          "toolUseSeen": true,
+          "toolResultWasError": true,
+          "systemSubtypes": [
+            "hook_response",
+            "hook_started",
+            "init",
+            "status",
+            "thinking_tokens"
+          ]
+        }
+      ]
+    },
+    {
+      "at": "2026-11-20T02:36:11.732Z",
+      "mode": "codex-models",
+      "versions": {
+        "claude": "2.1.322 (Claude Code)",
+        "codex": "codex-cli 0.154.0",
+        "node": "v26.7.0"
+      },
+      "scrubbedVariables": [
+        "CLAUDECODE",
+        "CLAUDE_AGENT_SDK_VERSION",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+        "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+        "CLAUDE_CODE_ENABLE_TASKS",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
+        "CLAUDE_EFFORT",
+        "CLAUDE_PID"
+      ],
+      "ok": true,
+      "models": [
+        {
+          "id": "gpt-6-astra",
+          "hidden": false,
+          "isDefault": true
+        },
+        {
+          "id": "gpt-5.6-sol",
+          "hidden": false,
+          "isDefault": false
+        },
+        {
+          "id": "gpt-5.6-terra",
+          "hidden": false,
+          "isDefault": false
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "hidden": false,
+          "isDefault": false
+        }
+      ]
+    },
+    {
+      "at": "2026-11-20T02:36:50.497Z",
+      "mode": "codex-cold",
+      "versions": {
+        "claude": "2.1.322 (Claude Code)",
+        "codex": "codex-cli 0.154.0",
+        "node": "v26.7.0"
+      },
+      "scrubbedVariables": [
+        "CLAUDECODE",
+        "CLAUDE_AGENT_SDK_VERSION",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+        "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+        "CLAUDE_CODE_ENABLE_TASKS",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
+        "CLAUDE_EFFORT",
+        "CLAUDE_PID"
+      ],
+      "prompt": "Reply with exactly the one word: OK",
+      "effort": "low",
+      "model": "gpt-6-astra",
+      "mcp": "user",
+      "runs": [
+        {
+          "n": 1,
+          "ok": true,
+          "initializeMs": 67.5,
+          "threadStartMs": 181.7,
+          "cold": {
+            "acceptedMs": 14.5,
+            "firstTokenMs": 6309,
+            "resultMs": 6486.5,
+            "serverRequests": []
+          },
+          "coldFirstTokenFromStartMs": 6490.7,
+          "memoryAfterFirstTurn": {
+            "mib": 431.1,
+            "processes": 10,
+            "unreadable": 0
+          },
+          "warm": [
+            {
+              "acceptedMs": 13.8,
+              "firstTokenMs": 4184.6,
+              "resultMs": 4310.6,
+              "serverRequests": []
+            },
+            {
+              "acceptedMs": 7.1,
+              "firstTokenMs": 2053.4,
+              "resultMs": 2211.1,
+              "serverRequests": []
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 448.5,
+            "processes": 10,
+            "unreadable": 0
+          },
+          "notificationMethods": [
+            "account/rateLimits/updated",
+            "item/agentMessage/delta",
+            "item/completed",
+            "item/started",
+            "mcpServer/startupStatus/updated",
+            "remoteControl/status/changed",
+            "thread/started",
+            "thread/status/changed",
+            "thread/tokenUsage/updated",
+            "turn/completed",
+            "turn/started"
+          ],
+          "mcpServers": {
+            "blender-mcp": "ready",
+            "cloudflare-mcp": "failed",
+            "codex_apps": "ready",
+            "dream-studio": "failed",
+            "filesystem-mcp": "ready",
+            "firecrawl-mcp": "ready",
+            "github": "failed",
+            "godot-mcp": "ready",
+            "magic": "failed",
+            "microsoft-mcp": "ready",
+            "notion-studio": "ready",
+            "scraper-mcp": "ready",
+            "shell-mcp": "ready"
+          }
+        },
+        {
+          "n": 2,
+          "ok": true,
+          "initializeMs": 71.2,
+          "threadStartMs": 187.3,
+          "cold": {
+            "acceptedMs": 17.9,
+            "firstTokenMs": 5429.5,
+            "resultMs": 5546.7,
+            "serverRequests": []
+          },
+          "coldFirstTokenFromStartMs": 5616.8,
+          "memoryAfterFirstTurn": {
+            "mib": 431.4,
+            "processes": 10,
+            "unreadable": 0
+          },
+          "warm": [
+            {
+              "acceptedMs": 15.6,
+              "firstTokenMs": 2019.8,
+              "resultMs": 2113,
+              "serverRequests": []
+            },
+            {
+              "acceptedMs": 5.6,
+              "firstTokenMs": 1719.6,
+              "resultMs": 1822.5,
+              "serverRequests": []
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 439.3,
+            "processes": 10,
+            "unreadable": 0
+          },
+          "notificationMethods": [
+            "account/rateLimits/updated",
+            "item/agentMessage/delta",
+            "item/completed",
+            "item/started",
+            "mcpServer/startupStatus/updated",
+            "remoteControl/status/changed",
+            "thread/started",
+            "thread/status/changed",
+            "thread/tokenUsage/updated",
+            "turn/completed",
+            "turn/started"
+          ],
+          "mcpServers": {
+            "blender-mcp": "ready",
+            "cloudflare-mcp": "failed",
+            "codex_apps": "ready",
+            "dream-studio": "failed",
+            "filesystem-mcp": "ready",
+            "firecrawl-mcp": "ready",
+            "github": "failed",
+            "godot-mcp": "ready",
+            "magic": "failed",
+            "microsoft-mcp": "ready",
+            "notion-studio": "ready",
+            "scraper-mcp": "ready",
+            "shell-mcp": "ready"
+          }
+        },
+        {
+          "n": 3,
+          "ok": true,
+          "initializeMs": 68.9,
+          "threadStartMs": 187.9,
+          "cold": {
+            "acceptedMs": 17.1,
+            "firstTokenMs": 4795.5,
+            "resultMs": 4932.4,
+            "serverRequests": []
+          },
+          "coldFirstTokenFromStartMs": 4983.4,
+          "memoryAfterFirstTurn": {
+            "mib": 431,
+            "processes": 10,
+            "unreadable": 0
+          },
+          "warm": [
+            {
+              "acceptedMs": 14.9,
+              "firstTokenMs": 2000.8,
+              "resultMs": 2121.4,
+              "serverRequests": []
+            },
+            {
+              "acceptedMs": 5.2,
+              "firstTokenMs": 1732.8,
+              "resultMs": 2088.9,
+              "serverRequests": []
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 437.1,
+            "processes": 10,
+            "unreadable": 0
+          },
+          "notificationMethods": [
+            "account/rateLimits/updated",
+            "item/agentMessage/delta",
+            "item/completed",
+            "item/started",
+            "mcpServer/startupStatus/updated",
+            "remoteControl/status/changed",
+            "thread/started",
+            "thread/status/changed",
+            "thread/tokenUsage/updated",
+            "turn/completed",
+            "turn/started"
+          ],
+          "mcpServers": {
+            "blender-mcp": "ready",
+            "cloudflare-mcp": "failed",
+            "codex_apps": "ready",
+            "dream-studio": "failed",
+            "filesystem-mcp": "ready",
+            "firecrawl-mcp": "ready",
+            "github": "failed",
+            "godot-mcp": "ready",
+            "magic": "failed",
+            "microsoft-mcp": "ready",
+            "notion-studio": "ready",
+            "scraper-mcp": "ready",
+            "shell-mcp": "ready"
+          }
+        }
+      ],
+      "summary": {
+        "initializeMs": {
+          "n": 3,
+          "min": 67.5,
+          "median": 68.9,
+          "max": 71.2
+        },
+        "coldFirstTokenFromStartMs": {
+          "n": 3,
+          "min": 4983.4,
+          "median": 5616.8,
+          "max": 6490.7
+        },
+        "warmFirstTokenMs": {
+          "n": 6,
+          "min": 1719.6,
+          "median": 2010.3,
+          "max": 4184.6
+        },
+        "memoryMiB": {
+          "n": 3,
+          "min": 437.1,
+          "median": 439.3,
+          "max": 448.5
+        }
+      }
+    },
+    {
+      "at": "2026-11-20T02:37:24.479Z",
+      "mode": "codex-cold",
+      "versions": {
+        "claude": "2.1.322 (Claude Code)",
+        "codex": "codex-cli 0.154.0",
+        "node": "v26.7.0"
+      },
+      "scrubbedVariables": [
+        "CLAUDECODE",
+        "CLAUDE_AGENT_SDK_VERSION",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+        "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+        "CLAUDE_CODE_ENABLE_TASKS",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
+        "CLAUDE_EFFORT",
+        "CLAUDE_PID"
+      ],
+      "prompt": "Reply with exactly the one word: OK",
+      "effort": "low",
+      "model": "gpt-6-astra",
+      "mcp": "none",
+      "runs": [
+        {
+          "n": 1,
+          "ok": true,
+          "initializeMs": 75.1,
+          "threadStartMs": 186.4,
+          "cold": {
+            "acceptedMs": 14.6,
+            "firstTokenMs": 3516.7,
+            "resultMs": 3667.7,
+            "serverRequests": []
+          },
+          "coldFirstTokenFromStartMs": 3703.1,
+          "memoryAfterFirstTurn": {
+            "mib": 60,
+            "processes": 2,
+            "unreadable": 0
+          },
+          "warm": [
+            {
+              "acceptedMs": 12.3,
+              "firstTokenMs": 2556.4,
+              "resultMs": 2783.4,
+              "serverRequests": []
+            },
+            {
+              "acceptedMs": 4.6,
+              "firstTokenMs": 3199.9,
+              "resultMs": 3334.4,
+              "serverRequests": []
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 71.5,
+            "processes": 2,
+            "unreadable": 0
+          },
+          "notificationMethods": [
+            "account/rateLimits/updated",
+            "item/agentMessage/delta",
+            "item/completed",
+            "item/started",
+            "mcpServer/startupStatus/updated",
+            "remoteControl/status/changed",
+            "thread/started",
+            "thread/status/changed",
+            "thread/tokenUsage/updated",
+            "turn/completed",
+            "turn/started"
+          ],
+          "mcpServers": {
+            "codex_apps": "ready"
+          }
+        },
+        {
+          "n": 2,
+          "ok": true,
+          "initializeMs": 65.5,
+          "threadStartMs": 183,
+          "cold": {
+            "acceptedMs": 21.8,
+            "firstTokenMs": 4450.9,
+            "resultMs": 4578.6,
+            "serverRequests": []
+          },
+          "coldFirstTokenFromStartMs": 4633.9,
+          "memoryAfterFirstTurn": {
+            "mib": 63,
+            "processes": 2,
+            "unreadable": 0
+          },
+          "warm": [
+            {
+              "acceptedMs": 11.9,
+              "firstTokenMs": 1781.2,
+              "resultMs": 1892.6,
+              "serverRequests": []
+            },
+            {
+              "acceptedMs": 6.1,
+              "firstTokenMs": 3489.6,
+              "resultMs": 3597.8,
+              "serverRequests": []
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 77.7,
+            "processes": 2,
+            "unreadable": 0
+          },
+          "notificationMethods": [
+            "account/rateLimits/updated",
+            "item/agentMessage/delta",
+            "item/completed",
+            "item/started",
+            "mcpServer/startupStatus/updated",
+            "remoteControl/status/changed",
+            "thread/started",
+            "thread/status/changed",
+            "thread/tokenUsage/updated",
+            "turn/completed",
+            "turn/started"
+          ],
+          "mcpServers": {
+            "codex_apps": "ready"
+          }
+        },
+        {
+          "n": 3,
+          "ok": true,
+          "initializeMs": 63.5,
+          "threadStartMs": 168.4,
+          "cold": {
+            "acceptedMs": 14.8,
+            "firstTokenMs": 2935.2,
+            "resultMs": 3026.6,
+            "serverRequests": []
+          },
+          "coldFirstTokenFromStartMs": 3103.6,
+          "memoryAfterFirstTurn": {
+            "mib": 57.7,
+            "processes": 2,
+            "unreadable": 0
+          },
+          "warm": [
+            {
+              "acceptedMs": 11.7,
+              "firstTokenMs": 2263.3,
+              "resultMs": 2379.1,
+              "serverRequests": []
+            },
+            {
+              "acceptedMs": 5.2,
+              "firstTokenMs": 1646.7,
+              "resultMs": 1764,
+              "serverRequests": []
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 71.3,
+            "processes": 2,
+            "unreadable": 0
+          },
+          "notificationMethods": [
+            "account/rateLimits/updated",
+            "item/agentMessage/delta",
+            "item/completed",
+            "item/started",
+            "mcpServer/startupStatus/updated",
+            "remoteControl/status/changed",
+            "thread/started",
+            "thread/status/changed",
+            "thread/tokenUsage/updated",
+            "turn/completed",
+            "turn/started"
+          ],
+          "mcpServers": {
+            "codex_apps": "ready"
+          }
+        }
+      ],
+      "summary": {
+        "initializeMs": {
+          "n": 3,
+          "min": 63.5,
+          "median": 65.5,
+          "max": 75.1
+        },
+        "coldFirstTokenFromStartMs": {
+          "n": 3,
+          "min": 3103.6,
+          "median": 3703.1,
+          "max": 4633.9
+        },
+        "warmFirstTokenMs": {
+          "n": 6,
+          "min": 1646.7,
+          "median": 2409.8500000000004,
+          "max": 3489.6
+        },
+        "memoryMiB": {
+          "n": 3,
+          "min": 71.3,
+          "median": 71.5,
+          "max": 77.7
+        }
+      }
+    },
+    {
+      "at": "2026-11-20T03:07:44.629Z",
+      "mode": "codex-stability",
+      "versions": {
+        "claude": "2.1.322 (Claude Code)",
+        "codex": "codex-cli 0.154.0",
+        "node": "v26.7.0"
+      },
+      "scrubbedVariables": [
+        "CLAUDECODE",
+        "CLAUDE_AGENT_SDK_VERSION",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+        "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+        "CLAUDE_CODE_ENABLE_TASKS",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
+        "CLAUDE_EFFORT",
+        "CLAUDE_PID"
+      ],
+      "minutes": 30,
+      "everySeconds": 120,
+      "model": "gpt-6-astra",
+      "mcp": "none",
+      "ok": true,
+      "turns": [
+        {
+          "atMinute": 0,
+          "acceptedMs": 20.2,
+          "firstTokenMs": 2645.2,
+          "resultMs": 2742.5,
+          "serverRequests": []
+        },
+        {
+          "atMinute": 2.1,
+          "acceptedMs": 5.7,
+          "firstTokenMs": 3309.4,
+          "resultMs": 3418.3,
+          "serverRequests": []
+        },
+        {
+          "atMinute": 4.2,
+          "acceptedMs": 7.4,
+          "firstTokenMs": 4652.8,
+          "resultMs": 4755.6,
+          "serverRequests": []
+        },
+        {
+          "atMinute": 6.4,
+          "acceptedMs": 6.6,
+          "firstTokenMs": 2562.7,
+          "resultMs": 2714.8,
+          "serverRequests": []
+        },
+        {
+          "atMinute": 8.5,
+          "acceptedMs": 5.2,
+          "firstTokenMs": 6592,
+          "resultMs": 6689.9,
+          "serverRequests": []
+        },
+        {
+          "atMinute": 10.7,
+          "acceptedMs": 12.5,
+          "firstTokenMs": 3519.7,
+          "resultMs": 3623.5,
+          "serverRequests": []
+        },
+        {
+          "atMinute": 12.8,
+          "acceptedMs": 6.9,
+          "firstTokenMs": 1992.5,
+          "resultMs": 2100.5,
+          "serverRequests": []
+        },
+        {
+          "atMinute": 14.9,
+          "acceptedMs": 6.2,
+          "firstTokenMs": 2699,
+          "resultMs": 2805.4,
+          "serverRequests": []
+        },
+        {
+          "atMinute": 17,
+          "acceptedMs": 5.2,
+          "firstTokenMs": 1761.2,
+          "resultMs": 2051.5,
+          "serverRequests": []
+        },
+        {
+          "atMinute": 19.1,
+          "acceptedMs": 5.8,
+          "firstTokenMs": 3028.2,
+          "resultMs": 3135.6,
+          "serverRequests": []
+        },
+        {
+          "atMinute": 21.2,
+          "acceptedMs": 16.7,
+          "firstTokenMs": 2080.3,
+          "resultMs": 2186.6,
+          "serverRequests": []
+        },
+        {
+          "atMinute": 23.3,
+          "acceptedMs": 5.2,
+          "firstTokenMs": 1629.9,
+          "resultMs": 1726.1,
+          "serverRequests": []
+        },
+        {
+          "atMinute": 25.4,
+          "acceptedMs": 5.4,
+          "firstTokenMs": 1527.8,
+          "resultMs": 1736.9,
+          "serverRequests": []
+        },
+        {
+          "atMinute": 27.5,
+          "acceptedMs": 5.4,
+          "firstTokenMs": 2077.9,
+          "resultMs": 2185,
+          "serverRequests": []
+        },
+        {
+          "atMinute": 29.6,
+          "acceptedMs": 6.4,
+          "firstTokenMs": 2310.6,
+          "resultMs": 2408.2,
+          "serverRequests": []
+        }
+      ],
+      "memory": [
+        {
+          "atMinute": 0,
+          "mib": 41.8,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 0.1,
+          "mib": 58.8,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 0.6,
+          "mib": 105.6,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 1.1,
+          "mib": 126.6,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 1.6,
+          "mib": 48.9,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 2.1,
+          "mib": 48.9,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 2.2,
+          "mib": 51.8,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 2.7,
+          "mib": 51.6,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 3.2,
+          "mib": 51.6,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 3.7,
+          "mib": 51.6,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 4.2,
+          "mib": 51.6,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 4.3,
+          "mib": 54.1,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 4.8,
+          "mib": 54.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 5.4,
+          "mib": 54.3,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 5.9,
+          "mib": 54.3,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 6.4,
+          "mib": 54.3,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 6.4,
+          "mib": 55,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 6.9,
+          "mib": 54.8,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 7.5,
+          "mib": 54.8,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 8,
+          "mib": 54.8,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 8.5,
+          "mib": 54.8,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 8.6,
+          "mib": 55.7,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 9.1,
+          "mib": 55.9,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 9.6,
+          "mib": 55.8,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 10.1,
+          "mib": 55.9,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 10.7,
+          "mib": 55.8,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 10.7,
+          "mib": 56.6,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 11.2,
+          "mib": 56.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 11.8,
+          "mib": 56.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 12.3,
+          "mib": 56.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 12.8,
+          "mib": 56.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 12.8,
+          "mib": 56.5,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 13.3,
+          "mib": 56.3,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 13.8,
+          "mib": 56.5,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 14.4,
+          "mib": 56.5,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 14.9,
+          "mib": 56.5,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 14.9,
+          "mib": 56.8,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 15.4,
+          "mib": 56.7,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 16,
+          "mib": 56.7,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 16.5,
+          "mib": 56.7,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 17,
+          "mib": 56.7,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 17,
+          "mib": 57.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 17.5,
+          "mib": 57.1,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 18.1,
+          "mib": 57.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 18.6,
+          "mib": 57.1,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 19.1,
+          "mib": 57.1,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 19.1,
+          "mib": 57.4,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 19.7,
+          "mib": 57.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 20.2,
+          "mib": 57.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 20.7,
+          "mib": 57.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 21.2,
+          "mib": 57.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 21.2,
+          "mib": 58.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 21.8,
+          "mib": 57.5,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 22.3,
+          "mib": 57.5,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 22.8,
+          "mib": 57.5,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 23.3,
+          "mib": 57.5,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 23.3,
+          "mib": 57.8,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 23.8,
+          "mib": 57.6,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 24.4,
+          "mib": 57.6,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 24.9,
+          "mib": 57.6,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 25.4,
+          "mib": 57.6,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 25.4,
+          "mib": 57.9,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 25.9,
+          "mib": 58,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 26.4,
+          "mib": 58,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 27,
+          "mib": 58,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 27.5,
+          "mib": 58,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 27.5,
+          "mib": 58.3,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 28,
+          "mib": 58.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 28.5,
+          "mib": 58.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 29.1,
+          "mib": 58.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 29.6,
+          "mib": 58.2,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 29.6,
+          "mib": 58.8,
+          "processes": 2,
+          "unreadable": 0
+        },
+        {
+          "atMinute": 30.1,
+          "mib": 49.8,
+          "processes": 2,
+          "unreadable": 0
+        }
+      ],
+      "initializeMs": 68.5,
+      "threadStartMs": 177.3,
+      "stillRunningAtEnd": true,
+      "exited": null,
+      "notificationMethods": [
+        "account/rateLimits/updated",
+        "item/agentMessage/delta",
+        "item/completed",
+        "item/started",
+        "mcpServer/startupStatus/updated",
+        "remoteControl/status/changed",
+        "skills/changed",
+        "thread/started",
+        "thread/status/changed",
+        "thread/tokenUsage/updated",
+        "turn/completed",
+        "turn/started"
+      ],
+      "mcpServers": {
+        "codex_apps": "ready"
+      },
+      "summary": {
+        "turns": 15,
+        "failedTurns": 0,
+        "firstTokenMs": {
+          "n": 15,
+          "min": 1527.8,
+          "median": 2562.7,
+          "max": 6592
+        },
+        "memoryMiB": {
+          "n": 73,
+          "min": 41.8,
+          "median": 56.7,
+          "max": 126.6
+        }
+      }
+    },
+    {
+      "at": "2026-11-20T13:40:00.259Z",
+      "mode": "claude-cold",
+      "versions": {
+        "claude": "2.1.322 (Claude Code)",
+        "codex": "codex-cli 0.154.0",
+        "node": "v26.7.0"
+      },
+      "scrubbedVariables": [
+        "CLAUDECODE",
+        "CLAUDE_AGENT_SDK_VERSION",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+        "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+        "CLAUDE_CODE_ENABLE_TASKS",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
+        "CLAUDE_EFFORT",
+        "CLAUDE_PID"
+      ],
+      "settings": "isolated",
+      "model": "haiku",
+      "prompt": "Reply with exactly the one word: OK",
+      "runs": [
+        {
+          "n": 1,
+          "ok": true,
+          "spawnToInitMs": 362.9,
+          "cold": {
+            "firstTokenMs": 1172.8,
+            "resultMs": 1187.4,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 802,
+            "costUsd": 0.0019937500000000003
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 160.7,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 700.1,
+              "resultMs": 712.8,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1496,
+              "costUsd": 0.0030614900000000005
+            },
+            {
+              "firstTokenMs": 648.7,
+              "resultMs": 659.3,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2142,
+              "costUsd": 0.0033390700000000004
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 161.7,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "init",
+            "status"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 551.4
+        },
+        {
+          "n": 2,
+          "ok": true,
+          "spawnToInitMs": 345.5,
+          "cold": {
+            "firstTokenMs": 1072,
+            "resultMs": 1082,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 719,
+            "costUsd": 0.0019937500000000003
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 162.8,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 712.9,
+              "resultMs": 724.3,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1416,
+              "costUsd": 0.0030614900000000005
+            },
+            {
+              "firstTokenMs": 672.3,
+              "resultMs": 678.5,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2082,
+              "costUsd": 0.0033390700000000004
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 162,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "init",
+            "status"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 459.7
+        },
+        {
+          "n": 3,
+          "ok": true,
+          "spawnToInitMs": 366.3,
+          "cold": {
+            "firstTokenMs": 1178.9,
+            "resultMs": 1195.1,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 804,
+            "costUsd": 0.00199335
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 158.3,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 630.3,
+              "resultMs": 642.6,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1427,
+              "costUsd": 0.00306088
+            },
+            {
+              "firstTokenMs": 696.5,
+              "resultMs": 707.8,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2124,
+              "costUsd": 0.0033384400000000002
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 160.4,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "init",
+            "status"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 620.8
+        }
+      ],
+      "summary": {
+        "coldFirstTokenMs": {
+          "n": 3,
+          "min": 1072,
+          "median": 1172.8,
+          "max": 1178.9
+        },
+        "warmFirstTokenMs": {
+          "n": 6,
+          "min": 630.3,
+          "median": 684.4,
+          "max": 712.9
+        },
+        "memoryMiB": {
+          "n": 3,
+          "min": 160.4,
+          "median": 161.7,
+          "max": 162
+        }
+      }
+    },
+    {
+      "at": "2026-11-20T13:40:14.445Z",
+      "mode": "claude-cold",
+      "versions": {
+        "claude": "2.1.322 (Claude Code)",
+        "codex": "codex-cli 0.154.0",
+        "node": "v26.7.0"
+      },
+      "scrubbedVariables": [
+        "CLAUDECODE",
+        "CLAUDE_AGENT_SDK_VERSION",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+        "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+        "CLAUDE_CODE_ENABLE_TASKS",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
+        "CLAUDE_EFFORT",
+        "CLAUDE_PID"
+      ],
+      "settings": "user-no-hooks",
+      "model": "haiku",
+      "prompt": "Reply with exactly the one word: OK",
+      "runs": [
+        {
+          "n": 1,
+          "ok": true,
+          "spawnToInitMs": 483.3,
+          "cold": {
+            "firstTokenMs": 1118.2,
+            "resultMs": 1135.7,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 635,
+            "costUsd": 0.003965550000000001
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 185.5,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 823.4,
+              "resultMs": 835.3,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1450,
+              "costUsd": 0.00786498
+            },
+            {
+              "firstTokenMs": 577.6,
+              "resultMs": 588.7,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2024,
+              "costUsd": 0.0083309
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 180.7,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "commands_changed",
+            "init",
+            "status",
+            "thinking_tokens"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 522.6
+        },
+        {
+          "n": 2,
+          "ok": true,
+          "spawnToInitMs": 520.8,
+          "cold": {
+            "firstTokenMs": 1120.4,
+            "resultMs": 1130.8,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 591,
+            "costUsd": 0.00396595
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 188.1,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 803.9,
+              "resultMs": 813.4,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1385,
+              "costUsd": 0.00786159
+            },
+            {
+              "firstTokenMs": 575.4,
+              "resultMs": 583.9,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1954,
+              "costUsd": 0.00832593
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 181.6,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "commands_changed",
+            "init",
+            "status",
+            "thinking_tokens"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 576.4
+        },
+        {
+          "n": 3,
+          "ok": true,
+          "spawnToInitMs": 510.4,
+          "cold": {
+            "firstTokenMs": 1280.3,
+            "resultMs": 1300,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 768,
+            "costUsd": 0.003965550000000001
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 186.1,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 694.5,
+              "resultMs": 710.6,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1452,
+              "costUsd": 0.00785098
+            },
+            {
+              "firstTokenMs": 568,
+              "resultMs": 575,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2013,
+              "costUsd": 0.0083113
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 182.8,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "commands_changed",
+            "init",
+            "status"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 532.4
+        }
+      ],
+      "summary": {
+        "coldFirstTokenMs": {
+          "n": 3,
+          "min": 1118.2,
+          "median": 1120.4,
+          "max": 1280.3
+        },
+        "warmFirstTokenMs": {
+          "n": 6,
+          "min": 568,
+          "median": 636.05,
+          "max": 823.4
+        },
+        "memoryMiB": {
+          "n": 3,
+          "min": 180.7,
+          "median": 181.6,
+          "max": 182.8
+        }
+      }
+    },
+    {
+      "at": "2026-11-20T13:41:21.056Z",
+      "mode": "claude-cold",
+      "versions": {
+        "claude": "2.1.322 (Claude Code)",
+        "codex": "codex-cli 0.154.0",
+        "node": "v26.7.0"
+      },
+      "scrubbedVariables": [
+        "CLAUDECODE",
+        "CLAUDE_AGENT_SDK_VERSION",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+        "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+        "CLAUDE_CODE_ENABLE_TASKS",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
+        "CLAUDE_EFFORT",
+        "CLAUDE_PID"
+      ],
+      "settings": "user",
+      "model": "haiku",
+      "prompt": "Reply with exactly the one word: OK",
+      "runs": [
+        {
+          "n": 1,
+          "ok": true,
+          "spawnToInitMs": 1513.9,
+          "cold": {
+            "firstTokenMs": 2270.6,
+            "resultMs": 31208.5,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 753,
+            "costUsd": 0.00401675
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 176.8,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 1869.9,
+              "resultMs": 4651.8,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1795,
+              "costUsd": 0.00802458
+            },
+            {
+              "firstTokenMs": 1476.1,
+              "resultMs": 3529.1,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2405,
+              "costUsd": 0.00854922
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 181,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "commands_changed",
+            "init",
+            "status",
+            "thinking_tokens"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 251.2
+        },
+        {
+          "n": 2,
+          "ok": true,
+          "spawnToInitMs": 1321.3,
+          "cold": {
+            "firstTokenMs": 2072,
+            "resultMs": 4058.3,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 746,
+            "costUsd": 0.00401675
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 176.9,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 1347,
+              "resultMs": 3212.9,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1423,
+              "costUsd": 0.00799058
+            },
+            {
+              "firstTokenMs": 1355.7,
+              "resultMs": 3260.5,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2134,
+              "costUsd": 0.01013371
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 180,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "commands_changed",
+            "init",
+            "status"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 536.7
+        },
+        {
+          "n": 3,
+          "ok": true,
+          "spawnToInitMs": 1269.7,
+          "cold": {
+            "firstTokenMs": 2042.3,
+            "resultMs": 3922.7,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 770,
+            "costUsd": 0.00401675
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 178,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 1646.4,
+              "resultMs": 3464.3,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1760,
+              "costUsd": 0.00802658
+            },
+            {
+              "firstTokenMs": 1292.1,
+              "resultMs": 3178.1,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2386,
+              "costUsd": 0.00855202
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 181.4,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "commands_changed",
+            "init",
+            "status",
+            "thinking_tokens"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 448.3
+        }
+      ],
+      "summary": {
+        "coldFirstTokenMs": {
+          "n": 3,
+          "min": 2042.3,
+          "median": 2072,
+          "max": 2270.6
+        },
+        "warmFirstTokenMs": {
+          "n": 6,
+          "min": 1292.1,
+          "median": 1415.9,
+          "max": 1869.9
+        },
+        "memoryMiB": {
+          "n": 3,
+          "min": 180,
+          "median": 181,
+          "max": 181.4
+        }
+      }
+    }
+  ]
+}
