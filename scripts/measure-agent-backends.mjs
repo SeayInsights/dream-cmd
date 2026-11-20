@@ -1,7 +1,7 @@
 // The agent-backend spike (work order 8245b799, ADR 0009 and ADR 0016): starts the real Claude and Codex command lines the
 // way a session supervisor would, over their long-lived stdio protocols, and measures them.
 //
-//   node scripts/measure-agent-backends.mjs claude-cold   --repeat 3 [--settings isolated|user] [--model haiku] --out FILE
+//   node scripts/measure-agent-backends.mjs claude-cold   --repeat 3 [--settings isolated|user|user-no-hooks] [--model haiku] --out FILE
 //   node scripts/measure-agent-backends.mjs claude-hooks  --out FILE            (do hooks run, and can one refuse a tool, in stream-json mode)
 //   node scripts/measure-agent-backends.mjs codex-models  --out FILE            (which models this account can use)
 //   node scripts/measure-agent-backends.mjs codex-cold    --repeat 3 [--model NAME] [--mcp user|none] --out FILE
@@ -17,8 +17,8 @@
 // working set of the whole process tree (the memory tools of the memory work order). A time includes everything the CLI
 // does on the machine, hooks included. Windows only.
 import { spawn, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { collectProcesses } from "../src/tools/collectProcesses.ts";
 import { selectTree } from "../src/tools/memoryMeasure.ts";
@@ -32,7 +32,7 @@ for (let i = 0; i < rest.length; i += 2) {
 }
 function usage(message) {
   if (message) console.error(message);
-  console.error("usage: node scripts/measure-agent-backends.mjs (claude-cold | claude-hooks | codex-models | codex-cold | codex-stability) --out FILE [--repeat N] [--settings isolated|user] [--model NAME] [--mcp user|none] [--minutes M] [--every SECONDS]");
+  console.error("usage: node scripts/measure-agent-backends.mjs (claude-cold | claude-hooks | codex-models | codex-cold | codex-stability) --out FILE [--repeat N] [--settings isolated|user|user-no-hooks] [--model NAME] [--mcp user|none] [--minutes M] [--every SECONDS]");
   process.exit(2);
 }
 if (!["claude-cold", "claude-hooks", "codex-models", "codex-cold", "codex-stability"].includes(mode ?? "")) usage("give a mode");
@@ -122,6 +122,13 @@ async function cleanUp(p, cwd) {
   } catch (error) {
     console.error(`could not remove ${cwd}: ${error.message}`);
   }
+  // Claude makes a folder for the working directory under ~/.claude/projects, even with no session kept: remove it when it holds no file
+  const made = join(homedir(), ".claude", "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
+  if (made.includes("agent-spike") && existsSync(made) && !holdsAFile(made)) rmSync(made, { recursive: true, force: true });
+}
+
+function holdsAFile(dir) {
+  return readdirSync(dir, { withFileTypes: true }).some((entry) => (entry.isDirectory() ? holdsAFile(join(dir, entry.name)) : true));
 }
 
 function memoryOf(p) {
@@ -178,6 +185,8 @@ function record(run) {
 function claudeArgs(settingsMode, model, extra = []) {
   const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", model, "--no-session-persistence"];
   if (settingsMode === "isolated") args.push("--setting-sources", "project", "--strict-mcp-config");
+  // the owner's own settings with every hook switched off: what the hooks alone cost is the difference from `user`
+  if (settingsMode === "user-no-hooks") args.push("--settings", JSON.stringify({ disableAllHooks: true }));
   return [...args, ...extra];
 }
 
@@ -185,8 +194,11 @@ const userMessage = (text) => ({ type: "user", message: { role: "user", content:
 
 async function claudeTurn(p, text, from, t0 = performance.now()) {
   p.send(userMessage(text));
-  const first = await p.waitFor(isClaude("first-token"), from, "first token");
-  const result = await p.waitFor(isClaude("result"), from, "end of the turn");
+  // a turn that fails ends with a `result` and no text: say why at once, and do not wait for text
+  const firstOrEnd = await p.waitFor((e) => isClaude("first-token")(e) || isClaude("result")(e), from, "first token");
+  if (isClaude("result")(firstOrEnd) && firstOrEnd.line.value.is_error === true) throw new Error(`the turn failed: ${JSON.stringify(firstOrEnd.line.value.result ?? firstOrEnd.line.value.subtype ?? null).slice(0, 400)}`);
+  const first = isClaude("first-token")(firstOrEnd) ? firstOrEnd : await p.waitFor(isClaude("first-token"), from, "text of the reply", 1000);
+  const result = isClaude("result")(firstOrEnd) ? firstOrEnd : await p.waitFor(isClaude("result"), from, "end of the turn");
   const r = result.line.value;
   return {
     firstTokenMs: round(first.t - t0),
@@ -200,7 +212,7 @@ async function claudeTurn(p, text, from, t0 = performance.now()) {
 
 async function claudeCold() {
   const settingsMode = options.get("settings") ?? "isolated";
-  if (!["isolated", "user"].includes(settingsMode)) usage("--settings is isolated or user");
+  if (!["isolated", "user", "user-no-hooks"].includes(settingsMode)) usage("--settings is isolated, user or user-no-hooks");
   const model = options.get("model") ?? "haiku";
   const repeats = Math.floor(number("repeat", 3));
   const warmTurns = Math.floor(number("warm-turns", 2));

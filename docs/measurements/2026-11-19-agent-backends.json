@@ -1,396 +1,8 @@
 {
+  "notes": {
+    "omittedAttempts": "the first three Codex runs (the owner's configured model was refused and each waited out its timeout because the script did not yet notice a failed turn), the Codex runs made with `mcp_servers={}` (which did not disable the servers), the first batch of Claude runs (replaced by the batch here, made with the final script), and the probe runs made while the script was written."
+  },
   "runs": [
-    {
-      "at": "2026-11-20T02:22:23.376Z",
-      "mode": "claude-cold",
-      "versions": {
-        "claude": "2.1.322 (Claude Code)",
-        "codex": "codex-cli 0.154.0",
-        "node": "v26.7.0"
-      },
-      "scrubbedVariables": [
-        "CLAUDECODE",
-        "CLAUDE_AGENT_SDK_VERSION",
-        "CLAUDE_CODE_CHILD_SESSION",
-        "CLAUDE_CODE_EMIT_STARTUP_TIMING",
-        "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
-        "CLAUDE_CODE_ENABLE_TASKS",
-        "CLAUDE_CODE_ENTRYPOINT",
-        "CLAUDE_CODE_EXECPATH",
-        "CLAUDE_CODE_MESSAGING_SOCKET",
-        "CLAUDE_CODE_MESSAGING_TOKEN",
-        "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
-        "CLAUDE_CODE_SESSION_ATTENDED",
-        "CLAUDE_CODE_SESSION_ID",
-        "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
-        "CLAUDE_EFFORT",
-        "CLAUDE_PID"
-      ],
-      "settings": "isolated",
-      "model": "haiku",
-      "prompt": "Reply with exactly the one word: OK",
-      "runs": [
-        {
-          "n": 1,
-          "ok": true,
-          "spawnToInitMs": 336.4,
-          "cold": {
-            "firstTokenMs": 964.8,
-            "resultMs": 980.7,
-            "isError": false,
-            "subtype": "success",
-            "modelDurationMs": 627,
-            "costUsd": 0.0019937500000000003
-          },
-          "memoryAfterFirstTurn": {
-            "mib": 163.8,
-            "processes": 2,
-            "unreadable": 0
-          },
-          "warm": [
-            {
-              "firstTokenMs": 615.9,
-              "resultMs": 626.3,
-              "isError": false,
-              "subtype": "success",
-              "modelDurationMs": 1229,
-              "costUsd": 0.0030614900000000005
-            },
-            {
-              "firstTokenMs": 613.2,
-              "resultMs": 619.6,
-              "isError": false,
-              "subtype": "success",
-              "modelDurationMs": 1837,
-              "costUsd": 0.0033390700000000004
-            }
-          ],
-          "memoryAfterWarmTurns": {
-            "mib": 164.1,
-            "processes": 2,
-            "unreadable": 0
-          },
-          "systemSubtypes": [
-            "init",
-            "status"
-          ],
-          "exitedOnStdinClose": true,
-          "exitMs": 721.7
-        },
-        {
-          "n": 2,
-          "ok": true,
-          "spawnToInitMs": 349.2,
-          "cold": {
-            "firstTokenMs": 988.6,
-            "resultMs": 1003.5,
-            "isError": false,
-            "subtype": "success",
-            "modelDurationMs": 637,
-            "costUsd": 0.0019937500000000003
-          },
-          "memoryAfterFirstTurn": {
-            "mib": 163,
-            "processes": 2,
-            "unreadable": 0
-          },
-          "warm": [
-            {
-              "firstTokenMs": 559.6,
-              "resultMs": 568.4,
-              "isError": false,
-              "subtype": "success",
-              "modelDurationMs": 1179,
-              "costUsd": 0.0030614900000000005
-            },
-            {
-              "firstTokenMs": 531,
-              "resultMs": 535.7,
-              "isError": false,
-              "subtype": "success",
-              "modelDurationMs": 1703,
-              "costUsd": 0.0033390700000000004
-            }
-          ],
-          "memoryAfterWarmTurns": {
-            "mib": 162.6,
-            "processes": 2,
-            "unreadable": 0
-          },
-          "systemSubtypes": [
-            "init",
-            "status"
-          ],
-          "exitedOnStdinClose": true,
-          "exitMs": 695.5
-        },
-        {
-          "n": 3,
-          "ok": true,
-          "spawnToInitMs": 344.7,
-          "cold": {
-            "firstTokenMs": 974.4,
-            "resultMs": 990,
-            "isError": false,
-            "subtype": "success",
-            "modelDurationMs": 624,
-            "costUsd": 0.00199335
-          },
-          "memoryAfterFirstTurn": {
-            "mib": 162.2,
-            "processes": 2,
-            "unreadable": 0
-          },
-          "warm": [
-            {
-              "firstTokenMs": 602,
-              "resultMs": 611.9,
-              "isError": false,
-              "subtype": "success",
-              "modelDurationMs": 1203,
-              "costUsd": 0.00306088
-            },
-            {
-              "firstTokenMs": 571.5,
-              "resultMs": 579.6,
-              "isError": false,
-              "subtype": "success",
-              "modelDurationMs": 1772,
-              "costUsd": 0.0033384400000000002
-            }
-          ],
-          "memoryAfterWarmTurns": {
-            "mib": 163.6,
-            "processes": 2,
-            "unreadable": 0
-          },
-          "systemSubtypes": [
-            "init",
-            "status"
-          ],
-          "exitedOnStdinClose": true,
-          "exitMs": 700.8
-        }
-      ],
-      "summary": {
-        "coldFirstTokenMs": {
-          "n": 3,
-          "min": 964.8,
-          "median": 974.4,
-          "max": 988.6
-        },
-        "warmFirstTokenMs": {
-          "n": 6,
-          "min": 531,
-          "median": 586.75,
-          "max": 615.9
-        },
-        "memoryMiB": {
-          "n": 3,
-          "min": 162.6,
-          "median": 163.6,
-          "max": 164.1
-        }
-      }
-    },
-    {
-      "at": "2026-11-20T02:22:59.741Z",
-      "mode": "claude-cold",
-      "versions": {
-        "claude": "2.1.322 (Claude Code)",
-        "codex": "codex-cli 0.154.0",
-        "node": "v26.7.0"
-      },
-      "scrubbedVariables": [
-        "CLAUDECODE",
-        "CLAUDE_AGENT_SDK_VERSION",
-        "CLAUDE_CODE_CHILD_SESSION",
-        "CLAUDE_CODE_EMIT_STARTUP_TIMING",
-        "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
-        "CLAUDE_CODE_ENABLE_TASKS",
-        "CLAUDE_CODE_ENTRYPOINT",
-        "CLAUDE_CODE_EXECPATH",
-        "CLAUDE_CODE_MESSAGING_SOCKET",
-        "CLAUDE_CODE_MESSAGING_TOKEN",
-        "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
-        "CLAUDE_CODE_SESSION_ATTENDED",
-        "CLAUDE_CODE_SESSION_ID",
-        "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
-        "CLAUDE_EFFORT",
-        "CLAUDE_PID"
-      ],
-      "settings": "user",
-      "model": "haiku",
-      "prompt": "Reply with exactly the one word: OK",
-      "runs": [
-        {
-          "n": 1,
-          "ok": true,
-          "spawnToInitMs": 1201.4,
-          "cold": {
-            "firstTokenMs": 1836.2,
-            "resultMs": 3962.5,
-            "isError": false,
-            "subtype": "success",
-            "modelDurationMs": 628,
-            "costUsd": 0.00404975
-          },
-          "memoryAfterFirstTurn": {
-            "mib": 177,
-            "processes": 2,
-            "unreadable": 0
-          },
-          "warm": [
-            {
-              "firstTokenMs": 1355.5,
-              "resultMs": 3221.3,
-              "isError": false,
-              "subtype": "success",
-              "modelDurationMs": 1487,
-              "costUsd": 0.00808208
-            },
-            {
-              "firstTokenMs": 1190.8,
-              "resultMs": 3006,
-              "isError": false,
-              "subtype": "success",
-              "modelDurationMs": 2040,
-              "costUsd": 0.00860497
-            }
-          ],
-          "memoryAfterWarmTurns": {
-            "mib": 178.6,
-            "processes": 2,
-            "unreadable": 0
-          },
-          "systemSubtypes": [
-            "commands_changed",
-            "init",
-            "status",
-            "thinking_tokens"
-          ],
-          "exitedOnStdinClose": true,
-          "exitMs": 461.7
-        },
-        {
-          "n": 2,
-          "ok": true,
-          "spawnToInitMs": 1148.2,
-          "cold": {
-            "firstTokenMs": 1766.9,
-            "resultMs": 3561.4,
-            "isError": false,
-            "subtype": "success",
-            "modelDurationMs": 614,
-            "costUsd": 0.00401675
-          },
-          "memoryAfterFirstTurn": {
-            "mib": 178.9,
-            "processes": 2,
-            "unreadable": 0
-          },
-          "warm": [
-            {
-              "firstTokenMs": 1675.3,
-              "resultMs": 3422.3,
-              "isError": false,
-              "subtype": "success",
-              "modelDurationMs": 1669,
-              "costUsd": 0.008043580000000002
-            },
-            {
-              "firstTokenMs": 1248.4,
-              "resultMs": 3006.9,
-              "isError": false,
-              "subtype": "success",
-              "modelDurationMs": 2256,
-              "costUsd": 0.008575820000000001
-            }
-          ],
-          "memoryAfterWarmTurns": {
-            "mib": 182.1,
-            "processes": 2,
-            "unreadable": 0
-          },
-          "systemSubtypes": [
-            "commands_changed",
-            "init",
-            "status",
-            "thinking_tokens"
-          ],
-          "exitedOnStdinClose": true,
-          "exitMs": 654.2
-        },
-        {
-          "n": 3,
-          "ok": true,
-          "spawnToInitMs": 1216.9,
-          "cold": {
-            "firstTokenMs": 1862.3,
-            "resultMs": 3819.8,
-            "isError": false,
-            "subtype": "success",
-            "modelDurationMs": 638,
-            "costUsd": 0.00401675
-          },
-          "memoryAfterFirstTurn": {
-            "mib": 176.2,
-            "processes": 2,
-            "unreadable": 0
-          },
-          "warm": [
-            {
-              "firstTokenMs": 1244.5,
-              "resultMs": 2982.8,
-              "isError": false,
-              "subtype": "success",
-              "modelDurationMs": 1239,
-              "costUsd": 0.00799058
-            },
-            {
-              "firstTokenMs": 1202.3,
-              "resultMs": 2956.8,
-              "isError": false,
-              "subtype": "success",
-              "modelDurationMs": 1806,
-              "costUsd": 0.01013371
-            }
-          ],
-          "memoryAfterWarmTurns": {
-            "mib": 179.7,
-            "processes": 2,
-            "unreadable": 0
-          },
-          "systemSubtypes": [
-            "commands_changed",
-            "init",
-            "status"
-          ],
-          "exitedOnStdinClose": true,
-          "exitMs": 671.3
-        }
-      ],
-      "summary": {
-        "coldFirstTokenMs": {
-          "n": 3,
-          "min": 1766.9,
-          "median": 1836.2,
-          "max": 1862.3
-        },
-        "warmFirstTokenMs": {
-          "n": 6,
-          "min": 1190.8,
-          "median": 1246.45,
-          "max": 1675.3
-        },
-        "memoryMiB": {
-          "n": 3,
-          "min": 178.6,
-          "median": 179.7,
-          "max": 182.1
-        }
-      }
-    },
     {
       "at": "2026-11-20T02:23:14.189Z",
       "mode": "claude-hooks",
@@ -1596,6 +1208,667 @@
           "min": 41.8,
           "median": 56.7,
           "max": 126.6
+        }
+      }
+    },
+    {
+      "at": "2026-11-20T13:40:00.259Z",
+      "mode": "claude-cold",
+      "versions": {
+        "claude": "2.1.322 (Claude Code)",
+        "codex": "codex-cli 0.154.0",
+        "node": "v26.7.0"
+      },
+      "scrubbedVariables": [
+        "CLAUDECODE",
+        "CLAUDE_AGENT_SDK_VERSION",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+        "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+        "CLAUDE_CODE_ENABLE_TASKS",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
+        "CLAUDE_EFFORT",
+        "CLAUDE_PID"
+      ],
+      "settings": "isolated",
+      "model": "haiku",
+      "prompt": "Reply with exactly the one word: OK",
+      "runs": [
+        {
+          "n": 1,
+          "ok": true,
+          "spawnToInitMs": 362.9,
+          "cold": {
+            "firstTokenMs": 1172.8,
+            "resultMs": 1187.4,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 802,
+            "costUsd": 0.0019937500000000003
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 160.7,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 700.1,
+              "resultMs": 712.8,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1496,
+              "costUsd": 0.0030614900000000005
+            },
+            {
+              "firstTokenMs": 648.7,
+              "resultMs": 659.3,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2142,
+              "costUsd": 0.0033390700000000004
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 161.7,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "init",
+            "status"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 551.4
+        },
+        {
+          "n": 2,
+          "ok": true,
+          "spawnToInitMs": 345.5,
+          "cold": {
+            "firstTokenMs": 1072,
+            "resultMs": 1082,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 719,
+            "costUsd": 0.0019937500000000003
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 162.8,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 712.9,
+              "resultMs": 724.3,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1416,
+              "costUsd": 0.0030614900000000005
+            },
+            {
+              "firstTokenMs": 672.3,
+              "resultMs": 678.5,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2082,
+              "costUsd": 0.0033390700000000004
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 162,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "init",
+            "status"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 459.7
+        },
+        {
+          "n": 3,
+          "ok": true,
+          "spawnToInitMs": 366.3,
+          "cold": {
+            "firstTokenMs": 1178.9,
+            "resultMs": 1195.1,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 804,
+            "costUsd": 0.00199335
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 158.3,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 630.3,
+              "resultMs": 642.6,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1427,
+              "costUsd": 0.00306088
+            },
+            {
+              "firstTokenMs": 696.5,
+              "resultMs": 707.8,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2124,
+              "costUsd": 0.0033384400000000002
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 160.4,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "init",
+            "status"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 620.8
+        }
+      ],
+      "summary": {
+        "coldFirstTokenMs": {
+          "n": 3,
+          "min": 1072,
+          "median": 1172.8,
+          "max": 1178.9
+        },
+        "warmFirstTokenMs": {
+          "n": 6,
+          "min": 630.3,
+          "median": 684.4,
+          "max": 712.9
+        },
+        "memoryMiB": {
+          "n": 3,
+          "min": 160.4,
+          "median": 161.7,
+          "max": 162
+        }
+      }
+    },
+    {
+      "at": "2026-11-20T13:40:14.445Z",
+      "mode": "claude-cold",
+      "versions": {
+        "claude": "2.1.322 (Claude Code)",
+        "codex": "codex-cli 0.154.0",
+        "node": "v26.7.0"
+      },
+      "scrubbedVariables": [
+        "CLAUDECODE",
+        "CLAUDE_AGENT_SDK_VERSION",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+        "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+        "CLAUDE_CODE_ENABLE_TASKS",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
+        "CLAUDE_EFFORT",
+        "CLAUDE_PID"
+      ],
+      "settings": "user-no-hooks",
+      "model": "haiku",
+      "prompt": "Reply with exactly the one word: OK",
+      "runs": [
+        {
+          "n": 1,
+          "ok": true,
+          "spawnToInitMs": 483.3,
+          "cold": {
+            "firstTokenMs": 1118.2,
+            "resultMs": 1135.7,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 635,
+            "costUsd": 0.003965550000000001
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 185.5,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 823.4,
+              "resultMs": 835.3,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1450,
+              "costUsd": 0.00786498
+            },
+            {
+              "firstTokenMs": 577.6,
+              "resultMs": 588.7,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2024,
+              "costUsd": 0.0083309
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 180.7,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "commands_changed",
+            "init",
+            "status",
+            "thinking_tokens"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 522.6
+        },
+        {
+          "n": 2,
+          "ok": true,
+          "spawnToInitMs": 520.8,
+          "cold": {
+            "firstTokenMs": 1120.4,
+            "resultMs": 1130.8,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 591,
+            "costUsd": 0.00396595
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 188.1,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 803.9,
+              "resultMs": 813.4,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1385,
+              "costUsd": 0.00786159
+            },
+            {
+              "firstTokenMs": 575.4,
+              "resultMs": 583.9,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1954,
+              "costUsd": 0.00832593
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 181.6,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "commands_changed",
+            "init",
+            "status",
+            "thinking_tokens"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 576.4
+        },
+        {
+          "n": 3,
+          "ok": true,
+          "spawnToInitMs": 510.4,
+          "cold": {
+            "firstTokenMs": 1280.3,
+            "resultMs": 1300,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 768,
+            "costUsd": 0.003965550000000001
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 186.1,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 694.5,
+              "resultMs": 710.6,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1452,
+              "costUsd": 0.00785098
+            },
+            {
+              "firstTokenMs": 568,
+              "resultMs": 575,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2013,
+              "costUsd": 0.0083113
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 182.8,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "commands_changed",
+            "init",
+            "status"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 532.4
+        }
+      ],
+      "summary": {
+        "coldFirstTokenMs": {
+          "n": 3,
+          "min": 1118.2,
+          "median": 1120.4,
+          "max": 1280.3
+        },
+        "warmFirstTokenMs": {
+          "n": 6,
+          "min": 568,
+          "median": 636.05,
+          "max": 823.4
+        },
+        "memoryMiB": {
+          "n": 3,
+          "min": 180.7,
+          "median": 181.6,
+          "max": 182.8
+        }
+      }
+    },
+    {
+      "at": "2026-11-20T13:41:21.056Z",
+      "mode": "claude-cold",
+      "versions": {
+        "claude": "2.1.322 (Claude Code)",
+        "codex": "codex-cli 0.154.0",
+        "node": "v26.7.0"
+      },
+      "scrubbedVariables": [
+        "CLAUDECODE",
+        "CLAUDE_AGENT_SDK_VERSION",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+        "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+        "CLAUDE_CODE_ENABLE_TASKS",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
+        "CLAUDE_EFFORT",
+        "CLAUDE_PID"
+      ],
+      "settings": "user",
+      "model": "haiku",
+      "prompt": "Reply with exactly the one word: OK",
+      "runs": [
+        {
+          "n": 1,
+          "ok": true,
+          "spawnToInitMs": 1513.9,
+          "cold": {
+            "firstTokenMs": 2270.6,
+            "resultMs": 31208.5,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 753,
+            "costUsd": 0.00401675
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 176.8,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 1869.9,
+              "resultMs": 4651.8,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1795,
+              "costUsd": 0.00802458
+            },
+            {
+              "firstTokenMs": 1476.1,
+              "resultMs": 3529.1,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2405,
+              "costUsd": 0.00854922
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 181,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "commands_changed",
+            "init",
+            "status",
+            "thinking_tokens"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 251.2
+        },
+        {
+          "n": 2,
+          "ok": true,
+          "spawnToInitMs": 1321.3,
+          "cold": {
+            "firstTokenMs": 2072,
+            "resultMs": 4058.3,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 746,
+            "costUsd": 0.00401675
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 176.9,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 1347,
+              "resultMs": 3212.9,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1423,
+              "costUsd": 0.00799058
+            },
+            {
+              "firstTokenMs": 1355.7,
+              "resultMs": 3260.5,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2134,
+              "costUsd": 0.01013371
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 180,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "commands_changed",
+            "init",
+            "status"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 536.7
+        },
+        {
+          "n": 3,
+          "ok": true,
+          "spawnToInitMs": 1269.7,
+          "cold": {
+            "firstTokenMs": 2042.3,
+            "resultMs": 3922.7,
+            "isError": false,
+            "subtype": "success",
+            "modelDurationMs": 770,
+            "costUsd": 0.00401675
+          },
+          "memoryAfterFirstTurn": {
+            "mib": 178,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "warm": [
+            {
+              "firstTokenMs": 1646.4,
+              "resultMs": 3464.3,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 1760,
+              "costUsd": 0.00802658
+            },
+            {
+              "firstTokenMs": 1292.1,
+              "resultMs": 3178.1,
+              "isError": false,
+              "subtype": "success",
+              "modelDurationMs": 2386,
+              "costUsd": 0.00855202
+            }
+          ],
+          "memoryAfterWarmTurns": {
+            "mib": 181.4,
+            "processes": 2,
+            "unreadable": 0,
+            "names": [
+              "claude.exe",
+              "conhost.exe"
+            ]
+          },
+          "systemSubtypes": [
+            "commands_changed",
+            "init",
+            "status",
+            "thinking_tokens"
+          ],
+          "exitedOnStdinClose": true,
+          "exitMs": 448.3
+        }
+      ],
+      "summary": {
+        "coldFirstTokenMs": {
+          "n": 3,
+          "min": 2042.3,
+          "median": 2072,
+          "max": 2270.6
+        },
+        "warmFirstTokenMs": {
+          "n": 6,
+          "min": 1292.1,
+          "median": 1415.9,
+          "max": 1869.9
+        },
+        "memoryMiB": {
+          "n": 3,
+          "min": 180,
+          "median": 181,
+          "max": 181.4
         }
       }
     }

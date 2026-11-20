@@ -64,14 +64,24 @@ describe("spread", () => {
 describe("treeMemory", () => {
   it("sums the private working set in MiB and counts the processes, rounded to a tenth", () => {
     const mib = 1024 * 1024;
-    expect(treeMemory([{ privateWorkingSet: 100 * mib }, { privateWorkingSet: 50.55 * mib }])).toEqual({ mib: 150.6, processes: 2, unreadable: 0 });
+    expect(treeMemory([{ privateWorkingSet: 100 * mib }, { privateWorkingSet: 50.55 * mib }])).toEqual({ mib: 150.6, processes: 2, unreadable: 0, names: [] });
   });
   it("counts a process it could not read as unreadable and adds nothing for it: a lower bound, said", () => {
     const mib = 1024 * 1024;
-    expect(treeMemory([{ privateWorkingSet: 10 * mib }, { privateWorkingSet: null }, { privateWorkingSet: null }])).toEqual({ mib: 10, processes: 3, unreadable: 2 });
+    expect(treeMemory([{ privateWorkingSet: 10 * mib }, { privateWorkingSet: null }, { privateWorkingSet: null }])).toEqual({ mib: 10, processes: 3, unreadable: 2, names: [] });
   });
   it("is zero for no processes", () => {
-    expect(treeMemory([])).toEqual({ mib: 0, processes: 0, unreadable: 0 });
+    expect(treeMemory([])).toEqual({ mib: 0, processes: 0, unreadable: 0, names: [] });
+  });
+  it("says what the processes are: their distinct names, lower case and sorted, with the count of all of them", () => {
+    const mib = 1024 * 1024;
+    const tree = treeMemory([
+      { privateWorkingSet: mib, name: "claude.exe" },
+      { privateWorkingSet: mib, name: "conhost.exe" },
+      { privateWorkingSet: null, name: "Conhost.exe" }
+    ]);
+    expect(tree.names).toEqual(["claude.exe", "conhost.exe"]);
+    expect(tree.processes).toBe(3);
   });
 });
 

@@ -64,10 +64,13 @@ export interface TreeMemory {
   mib: number;
   processes: number;
   unreadable: number;
+  /** The distinct names of the processes, lower case and sorted: what the count is made of. */
+  names: string[];
 }
 
 interface Measured {
   privateWorkingSet: number | null;
+  name?: string;
 }
 
 /**
@@ -77,11 +80,13 @@ interface Measured {
 export function treeMemory(members: Measured[]): TreeMemory {
   let bytes = 0;
   let unreadable = 0;
+  const names = new Set<string>();
   for (const m of members) {
     if (m.privateWorkingSet === null) unreadable++;
     else bytes += m.privateWorkingSet;
+    if (m.name !== undefined) names.add(m.name.toLowerCase());
   }
-  return { mib: Math.round((bytes / (1024 * 1024)) * 10) / 10, processes: members.length, unreadable };
+  return { mib: Math.round((bytes / (1024 * 1024)) * 10) / 10, processes: members.length, unreadable, names: [...names].sort() };
 }
 
 /**
