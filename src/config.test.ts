@@ -268,6 +268,12 @@ describe("Tauri hardening", () => {
     expect(code).toMatch(/\n    fn new\(\) -> Token \{/);
     expect(code).not.toMatch(/pub fn new\(\) -> Token|impl Default for Token/);
     expect(code).toContain("let token = Token::new();");
+    // everything that can be done with a token is in two impl blocks: the private constructor and `as_str`, and `Display`; a
+    // function that makes one from text, a `From` for it or any other way to make one is a failure until it is looked at
+    const tokenImpls = [...code.matchAll(/\bimpl\b[^{;()]*\bToken\s*\{/g)].map((m) => m[0].replace(/\s*\{$/, "").replace(/\s+/g, " ").trim());
+    expect(tokenImpls).toEqual(["impl Token", "impl std::fmt::Display for Token"]);
+    const tokenImpl = code.slice(code.indexOf("impl Token {"), code.indexOf("impl std::fmt::Display for Token"));
+    expect([...tokenImpl.matchAll(/pub fn (\w+)/g)].map((m) => m[1])).toEqual(["as_str"]);
     expect(code.search(/arg\.contains\(token\.as_str\(\)\)/)).toBeLessThan(code.indexOf("run_ds(ds, &args"));
     // a read-back through `row_exists` gives up on a locked database in about a second, not in the dashboard's ten
     expect(code).toContain("connection.busy_timeout(ROW_EXISTS_BUSY_WAIT)");

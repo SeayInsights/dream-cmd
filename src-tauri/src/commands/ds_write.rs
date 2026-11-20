@@ -20,6 +20,8 @@
 //! that reads the write back; it cannot be cloned and is never handed out as a value, so a caller cannot choose a token,
 //! and a retry (a new call) can never reuse the token of a write that failed (the record the failed write left behind
 //! would confirm a retry whose `ds` lied).
+//! A caller can still keep a token's text and look for it in a later write's read-back; that reaches a stale record by another
+//! door, and is the same limit: a read-back that does not look for its own write's token.
 //!
 //! The cost of a write is a process start (the venv's `ds`, which starts Python), measured in ADR 0012: [`Confirmed`]
 //! carries what each write and each read-back took, so the cost stays visible instead of assumed.

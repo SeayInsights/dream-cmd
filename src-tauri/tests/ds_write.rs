@@ -481,6 +481,41 @@ fn tokens_are_unique_across_writes_and_threads_and_only_the_write_makes_them() {
 }
 
 #[test]
+fn thousands_of_tokens_made_as_fast_as_they_can_be_are_all_different() {
+    // a write that is not started (its arguments do not carry the token) makes a token and runs nothing, so thousands can be
+    // made in the time the clock alone would hand several of them the same reading: only the counter keeps them apart
+    let handles: Vec<_> = (0..4)
+        .map(|_| {
+            std::thread::spawn(|| {
+                let mut seen = Vec::new();
+                for _ in 0..2000 {
+                    let refused = confirmed_with_token(
+                        &dream_studio(),
+                        &quick(),
+                        |t| {
+                            seen.push(t.to_string());
+                            words(&["write", "an-argument-without-the-token"])
+                        },
+                        |_| panic!("read back a write that was not started"),
+                    );
+                    assert!(matches!(refused, Err(WriteFailure::NotStarted(_))));
+                }
+                seen
+            })
+        })
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut total = 0;
+    for handle in handles {
+        for token in handle.join().unwrap() {
+            total += 1;
+            seen.insert(token);
+        }
+    }
+    assert_eq!((total, seen.len()), (8000, 8000));
+}
+
+#[test]
 fn a_read_back_that_never_shows_is_repeated_at_the_poll_interval_and_not_in_a_tight_loop() {
     let file = record("poll");
     let f = slash(&file);
