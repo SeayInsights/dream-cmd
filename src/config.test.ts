@@ -252,7 +252,7 @@ describe("Tauri hardening", () => {
     expect(code).toMatch(/Ok\(true\) => return Ok\(Confirmed \{/);
     const failedAt = code.indexOf("if ran.code != Some(0) {");
     expect(failedAt).toBeGreaterThan(-1);
-    expect(failedAt).toBeLessThan(code.indexOf("read_back()"));
+    expect(failedAt).toBeLessThan(code.indexOf("read_back(&token)"));
     // a program that runs too long is ended with everything it started, and its output is read to the end and kept short
     expect(code).toMatch(/tree\.kill\(\);[\s\S]*?WriteFailure::TimedOut/);
     expect(code).toContain("let tree = ProcessTree::adopt(&child);");
@@ -260,11 +260,15 @@ describe("Tauri hardening", () => {
     // `ds` is started, so a read-back can be made specific to it (an earlier record must not confirm this write)
     expect(fold(code)).toContain(".stdin(Stdio::null())");
     expect(code).toMatch(/args\.iter\(\)\.any\(\|arg\| arg\.contains\(token\.as_str\(\)\)\)/);
-    // one token is one write: it is not `Clone`, and the function takes it by value
+    // one token is one write: the function makes it and lends it to the two closures it is given, it is not `Clone`, and
+    // it has no public constructor and no `Default`, so a caller can neither choose a token nor keep one for another write
     expect(code).not.toMatch(/derive\([^)]*Clone[^)]*\)\]\s*pub struct Token/);
     expect(code).not.toMatch(/impl\s+(?:std::clone::|core::clone::)?Clone\s+for\s+Token/);
-    expect(fold(code)).toContain("token: Token, args: &[&str],");
-    expect(code.search(/arg\.contains\(token\.as_str\(\)\)/)).toBeLessThan(code.indexOf("run_ds(ds, args"));
+    expect(fold(code)).toContain("build_args: impl FnOnce(&Token) -> Vec<String>, mut read_back: impl FnMut(&Token) -> Result<bool, String>,");
+    expect(code).toMatch(/\n    fn new\(\) -> Token \{/);
+    expect(code).not.toMatch(/pub fn new\(\) -> Token|impl Default for Token/);
+    expect(code).toContain("let token = Token::new();");
+    expect(code.search(/arg\.contains\(token\.as_str\(\)\)/)).toBeLessThan(code.indexOf("run_ds(ds, &args"));
     // a read-back through `row_exists` gives up on a locked database in about a second, not in the dashboard's ten
     expect(code).toContain("connection.busy_timeout(ROW_EXISTS_BUSY_WAIT)");
     // (reading the process id, for the token, is the one other use of the `process` module, and starts nothing)

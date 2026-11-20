@@ -16,9 +16,10 @@
 //! read-back; `write_confirmed` refuses to start a write whose arguments do not contain it. That is all it checks: that the
 //! token's text is part of some argument. It cannot know that the caller's read-back looks for it, or that the token is
 //! in the argument that matters, so a read-back that ignores the token is still fooled by an earlier record. The token is
-//! taken by value and cannot be cloned, so a retry cannot reuse the token of a write that failed (the record the
-//! failed write left behind would confirm a retry whose `ds` lied); the caller keeps the token's text (`token.to_string()`) for its
-//! read-back.
+//! made by `write_confirmed` itself and lent to the two closures the caller gives it, one that builds the arguments and one
+//! that reads the write back; it cannot be cloned and is never handed out as a value, so a caller cannot choose a token,
+//! and a retry (a new call) can never reuse the token of a write that failed (the record the failed write left behind
+//! would confirm a retry whose `ds` lied).
 //!
 //! The cost of a write is a process start (the venv's `ds`, which starts Python), measured in ADR 0012: [`Confirmed`]
 //! carries what each write and each read-back took, so the cost stays visible instead of assumed.
@@ -101,14 +102,15 @@ impl DreamStudio {
 
 /// A value that is unique to one write. The caller puts it in the write's arguments and looks for it in its read-back, so
 /// an earlier record cannot be taken for this write. It is made of the clock, the process and a counter: it is unique,
-/// not secret, and nothing depends on it being unguessable. It is not `Clone` and `write_confirmed` takes it by value, so
-/// one token is one write: a write that failed after leaving its record cannot be retried under the same token, whose
-/// leftover record would confirm a retry that wrote nothing.
+/// not secret, and nothing depends on it being unguessable. It is made only by `write_confirmed` (there is no public
+/// constructor), is not `Clone`, and is lent to the caller's closures as a reference: one token is one write, so a write
+/// that failed after leaving its record cannot be retried under the same token, whose leftover record would confirm a
+/// retry that wrote nothing.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Token(String);
 
 impl Token {
-    pub fn new() -> Token {
+    fn new() -> Token {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         Token(format!("dc-{nanos:x}-{:x}-{:x}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed)))
@@ -116,12 +118,6 @@ impl Token {
 
     pub fn as_str(&self) -> &str {
         &self.0
-    }
-}
-
-impl Default for Token {
-    fn default() -> Self {
-        Token::new()
     }
 }
 
@@ -209,8 +205,8 @@ impl std::fmt::Display for WriteFailure {
 
 impl std::error::Error for WriteFailure {}
 
-/// Runs the Dream Studio command `args` (everything after `ds`: a subcommand and its arguments, never a shell line), and
-/// then reads the write back with `read_back` until it shows or `limits.read_back_wait` has passed.
+/// Runs the Dream Studio command that `build_args` builds (everything after `ds`: a subcommand and its arguments, never a
+/// shell line), and then reads the write back with `read_back` until it shows or `limits.read_back_wait` has passed.
 ///
 /// `read_back` answers `Ok(true)` when Dream Studio's database shows the write, `Ok(false)` when it does not (yet), and
 /// `Err` when it could not be read. It is the caller's, because only the caller knows what the write should have left
@@ -224,10 +220,13 @@ impl std::error::Error for WriteFailure {}
 pub fn write_confirmed(
     ds: &DreamStudio,
     limits: &Limits,
-    token: Token,
-    args: &[&str],
-    mut read_back: impl FnMut() -> Result<bool, String>,
+    build_args: impl FnOnce(&Token) -> Vec<String>,
+    mut read_back: impl FnMut(&Token) -> Result<bool, String>,
 ) -> Result<Confirmed, WriteFailure> {
+    // the token of this write, made here: the caller is lent it, and can neither choose it nor keep it for another write
+    let token = Token::new();
+    let owned = build_args(&token);
+    let args: Vec<&str> = owned.iter().map(String::as_str).collect();
     if matches!(args.first(), None | Some(&"")) {
         return Err(WriteFailure::NotStarted("no Dream Studio command was named".into()));
     }
@@ -236,7 +235,7 @@ pub fn write_confirmed(
             "the write's arguments do not carry its token, so a read-back could not tell this write from an earlier one".into(),
         ));
     }
-    let ran = run_ds(ds, args, limits.timeout)?;
+    let ran = run_ds(ds, &args, limits.timeout)?;
     let command_ms = millis(ran.elapsed);
     if ran.code != Some(0) {
         return Err(WriteFailure::CommandFailed { code: ran.code, said: ran.said() });
@@ -248,7 +247,7 @@ pub fn write_confirmed(
     let mut last_error: Option<String>;
     loop {
         reads += 1;
-        match read_back() {
+        match read_back(&token) {
             Ok(true) => return Ok(Confirmed { command_ms, read_back_ms: millis(first_read.elapsed()), reads }),
             Ok(false) => last_error = None,
             Err(error) => last_error = Some(error),
