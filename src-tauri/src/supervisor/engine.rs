@@ -136,10 +136,11 @@ fn valid_session_id(id: &str) -> bool {
     !RESERVED_NAMES.contains(&stem.as_str())
 }
 
-/// A field from a command: not empty, within its size, and no control characters or characters that change how text is
-/// shown without being shown (zero-width and bidirectional marks), which a viewer of the log would be misled by.
+/// A field from a command: not empty, within its size, and no control characters or marks that mislead a viewer of the
+/// log without being shown: the zero-width space, the byte order mark, and the bidirectional overrides and isolates. The
+/// joiners and direction marks that real names need (U+200C to U+200F: Persian, emoji sequences, Hebrew) are allowed.
 fn valid_field(text: &str) -> bool {
-    let invisible = |c: char| matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}');
+    let invisible = |c: char| matches!(c, '\u{200B}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}');
     !text.is_empty() && text.len() <= MAX_FIELD_BYTES && !text.chars().any(|c| c.is_control() || invisible(c))
 }
 
@@ -494,7 +495,7 @@ impl Supervisor {
             _ => {
                 drop(inner);
                 backend.stop();
-                Err("the session ended, was suspended or was replaced while its backend was starting".to_string())
+                Err("the session ended, was suspended or was replaced, or its backend failed, while its backend was starting".to_string())
             }
         }
     }

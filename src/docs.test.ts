@@ -233,12 +233,12 @@ describe("ADR 0017", () => {
   it("gives how many deliberate breakages were tried and caught, and says why the others are not", () => {
     const rows = supervisorMutantsRaw.split("\n").filter((l) => /^(KILLED|EQUIVALENT|SURVIVED|ERROR)\t/.test(l));
     const count = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
-    expect(rows).toHaveLength(80);
-    expect(count("KILLED")).toBe(79);
+    expect(rows).toHaveLength(90);
+    expect(count("KILLED")).toBe(89);
     expect(count("EQUIVALENT")).toBe(1);
     expect(count("SURVIVED") + count("ERROR")).toBe(0);
-    expect(adr).toContain("80 deliberate breakages");
-    expect(adr).toContain("a test failed for 79 of them");
+    expect(adr).toContain("90 deliberate breakages");
+    expect(adr).toContain("a test failed for 89 of them");
     expect(adr).toContain("the other one changes nothing the code can do: re-suspending a suspended session on open, which the protocol rule refuses anyway");
     // the one called equivalent is the one the record names
     expect(rows.filter((l) => l.startsWith("EQUIVALENT\t")).map((l) => l.split("\t")[1])).toEqual(["a suspended session is suspended again on open"]);
@@ -285,7 +285,11 @@ describe("ADR 0017", () => {
       "it now waits for the stop",
       "so it cannot fail the backend that replaced it",
       "cannot leave a process running for a session that is over",
-      "no command waits behind a delivery except another message to the same session"
+      "no command waits behind a delivery except another message to the same session",
+      "while the joiners and direction marks that real names need (U+200C to U+200F: Persian, emoji sequences, Hebrew) are allowed",
+      "so a process may be started and stopped at once for a session that changed in the moment before its start",
+      "my test harness left a temporary directory behind for every test on Windows",
+      "the rule for invisible marks is narrowed to the ones that mislead a viewer"
     ]) {
       expect(adr, hedge).toContain(hedge);
     }

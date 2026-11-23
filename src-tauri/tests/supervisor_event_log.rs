@@ -16,10 +16,20 @@ static NEXT: AtomicU32 = AtomicU32::new(0);
 struct Dir(PathBuf);
 
 impl Dir {
+    /// A directory that did not exist a moment ago. The name carries the process id, the time and a count, and the directory
+    /// is made exclusively: a process id is reused by Windows, and a directory left by an earlier process with the same id must
+    /// never be taken for a new one (it would hold that run's database).
     fn new() -> Dir {
-        let path = std::env::temp_dir().join(format!("dc-event-log-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
-        std::fs::create_dir_all(&path).unwrap();
-        Dir(path)
+        loop {
+            let n = NEXT.fetch_add(1, Ordering::SeqCst);
+            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+            let path = std::env::temp_dir().join(format!("dc-event-log-{}-{}-{}", std::process::id(), stamp, n));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Dir(path),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("cannot make a test directory: {e}"),
+            }
+        }
     }
     fn file(&self) -> PathBuf {
         self.0.join("sessions.db")
@@ -28,7 +38,14 @@ impl Dir {
 
 impl Drop for Dir {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        // Windows keeps a file open until its last handle is gone, which can be a moment after the owner is dropped
+        for _ in 0..40 {
+            if std::fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        eprintln!("test directory left behind: {}", self.0.display());
     }
 }
 

@@ -1,9 +1,9 @@
 # Deliberate breakages of the supervisor's code (src-tauri/src/supervisor), each tried once against
-# supervisor_core, supervisor_event_log and supervisor_protocol; made 2026-11-20 by mutate_supervisor4.py (evidence folder),
-# after the second review round. KILLED: at least one test failed. EQUIVALENT: the break changes nothing the code can do,
+# supervisor_core, supervisor_event_log and supervisor_protocol; made 2026-11-20 by mutate_supervisor5.py (evidence folder),
+# after the third review round. KILLED: at least one test failed. EQUIVALENT: the break changes nothing the code can do,
 # for the reason on the line after it. A first list of 39 called two equivalent; the review killed one of them (the generation
-# count in take_backend) with a test of its own, and that count is now killed by a test of shutdown. A second list of 63 was made
-# after the first round and a third of 80 after the second.
+# count in take_backend) with a test of its own, and that count is now killed by a test of shutdown. Later lists: 63 after the
+# first round, 80 after the second, 90 after the third.
 KILLED	a message is never handed to the backend
 KILLED	a message is delivered even when it could not be recorded
 KILLED	events of a replaced backend are heard
@@ -79,9 +79,19 @@ KILLED	a tool name has no size limit
 KILLED	a request id has no size limit
 KILLED	COM5 is not a reserved name
 KILLED	PRN is not a reserved name
-KILLED	a zero-width mark is allowed in a field
 KILLED	a bidirectional override is allowed in a field
 KILLED	a bidirectional isolate is allowed in a field
 KILLED	a byte order mark is allowed in a field
 KILLED	a damaged session is remembered as checked after it is refused
 KILLED	the log never remembers that it has checked a session
+KILLED	a zero-width space is allowed in a field
+KILLED	the joiners real names need are refused
+KILLED	the direction marks real names need are refused
+KILLED	the bidirectional override at the end of its range is allowed
+KILLED	the bidirectional embedding at the start of its range is allowed
+KILLED	the bidirectional isolate at the end of its range is allowed
+KILLED	the bidirectional isolate at the start of its range is allowed
+KILLED	a separator before the overrides is refused
+KILLED	a character after the isolates is refused
+KILLED	an interrupt the backend cannot take is not recorded as a failure
+KILLED	an approval answer the backend cannot take is not recorded as a failure

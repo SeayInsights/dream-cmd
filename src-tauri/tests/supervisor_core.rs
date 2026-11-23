@@ -21,10 +21,20 @@ static NEXT: AtomicU32 = AtomicU32::new(0);
 struct Dir(PathBuf);
 
 impl Dir {
+    /// A directory that did not exist a moment ago. The name carries the process id, the time and a count, and the directory
+    /// is made exclusively: a process id is reused by Windows, and a directory left by an earlier process with the same id must
+    /// never be taken for a new one (it would hold that run's database).
     fn new() -> Dir {
-        let path = std::env::temp_dir().join(format!("dc-supervisor-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
-        std::fs::create_dir_all(&path).unwrap();
-        Dir(path)
+        loop {
+            let n = NEXT.fetch_add(1, Ordering::SeqCst);
+            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+            let path = std::env::temp_dir().join(format!("dc-supervisor-{}-{}-{}", std::process::id(), stamp, n));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Dir(path),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("cannot make a test directory: {e}"),
+            }
+        }
     }
     fn file(&self) -> PathBuf {
         self.0.join("sessions.db")
@@ -33,7 +43,14 @@ impl Dir {
 
 impl Drop for Dir {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        // Windows keeps a file open until its last handle is gone, which can be a moment after the owner is dropped
+        for _ in 0..40 {
+            if std::fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        eprintln!("test directory left behind: {}", self.0.display());
     }
 }
 
@@ -86,6 +103,9 @@ struct World {
     log_checks: Mutex<Vec<bool>>,
     sync: AtomicBool,
     fail_start: AtomicBool,
+    /// When set, the stand-ins fail an interrupt, or an approval's answer, with a reason.
+    fail_interrupt: AtomicBool,
+    fail_answer: AtomicBool,
     /// A message of "stuck-hard" waits here until the test opens it: stopping the backend does not end it.
     hard_gate: Gate,
     /// When set, every start of a backend waits at this gate until the test opens it.
@@ -176,11 +196,17 @@ impl SessionBackend for Fake {
     }
     fn answer_approval(&self, request_id: &str, allow: bool) -> Result<(), String> {
         self.record(&format!("answer:{request_id}:{allow}"));
+        if self.world.fail_answer.load(Ordering::SeqCst) {
+            return Err("the answer could not be written".to_string());
+        }
         self.respond(vec![BackendEvent::Text(if allow { "approved" } else { "denied" }.into()), BackendEvent::TurnEnded { ok: true, reason: None }]);
         Ok(())
     }
     fn interrupt(&self) -> Result<(), String> {
         self.record("interrupt");
+        if self.world.fail_interrupt.load(Ordering::SeqCst) {
+            return Err("the interrupt could not be delivered".to_string());
+        }
         Ok(())
     }
     fn stop(&self) {
@@ -206,11 +232,12 @@ impl BackendFactory for Factory {
 }
 
 struct Rig {
-    dir: Dir,
     world: Arc<World>,
     sup: Supervisor,
     lb: Loopback,
     ids: AtomicU64,
+    /// Last, so that it is dropped last: the log's files are still open until the supervisor above it is gone.
+    dir: Dir,
 }
 
 fn clock() -> Arc<dyn Fn() -> u64 + Send + Sync> {
@@ -1227,16 +1254,54 @@ fn an_approval_request_with_an_oversized_id_or_tool_is_a_rule_break_whichever_is
 }
 
 #[test]
-fn a_field_with_a_zero_width_or_bidirectional_mark_is_refused() {
+fn a_field_with_a_mark_that_misleads_a_viewer_is_refused_and_the_joiners_real_names_need_are_not() {
     let rig = Rig::new();
-    for mark in ['\u{200B}', '\u{200E}', '\u{202E}', '\u{2066}', '\u{FEFF}'] {
+    // each end of each range: the zero-width space, the bidirectional overrides and isolates, the byte order mark
+    for mark in ['\u{200B}', '\u{202A}', '\u{202E}', '\u{2066}', '\u{2069}', '\u{FEFF}'] {
         let bad = format!("cl{mark}aude");
         assert_eq!(rig.refused(json!({"type": "start_session", "session_id": "s1", "backend": bad, "cwd": "C:/work"})).0, RejectCode::MalformedRequest, "{mark:?}");
     }
-    rig.start("s1");
-    assert_eq!(rig.refused(json!({"type": "send_message", "session_id": "s1", "from": "own\u{202E}er", "text": "x"})).0, RejectCode::MalformedRequest);
+    // just outside the ranges
+    for (n, fine) in ['\u{2029}', '\u{202F}', '\u{2065}', '\u{206A}'].into_iter().enumerate() {
+        let name = format!("cl{fine}aude");
+        let reply = rig.call(json!({"type": "start_session", "session_id": format!("probe{n}"), "backend": name, "cwd": "C:/work"}));
+        assert!(matches!(reply.outcome, Outcome::Ok { .. }), "{fine:?} is not one of the marks, so the session starts: {:?}", reply.outcome);
+    }
+    // a Persian folder (zero-width non-joiner), an emoji family (zero-width joiners), a Hebrew folder (right-to-left mark)
+    for folder in ["C:/\u{646}\u{6cc}\u{200c}\u{6a9}\u{627}", "C:/\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", "C:/\u{5e9}\u{5dc}\u{5d5}\u{5dd}\u{200F}"] {
+        let id = format!("s{}", rig.sessions().len() + 1);
+        rig.ok(json!({"type": "start_session", "session_id": id, "backend": "claude", "cwd": folder}));
+    }
+    rig.start("s9");
+    assert_eq!(rig.refused(json!({"type": "send_message", "session_id": "s9", "from": "own\u{202E}er", "text": "x"})).0, RejectCode::MalformedRequest);
     // ordinary non-ASCII text is fine
-    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "propri\u{e9}taire", "text": "bonjour \u{1F600}"}));
+    rig.ok(json!({"type": "send_message", "session_id": "s9", "from": "propri\u{e9}taire", "text": "bonjour \u{1F600}"}));
+}
+
+#[test]
+fn an_interrupt_or_an_approval_answer_the_backend_cannot_take_is_recorded_and_the_backend_stopped() {
+    let rig = Rig::new();
+    rig.start("s1");
+    rig.send("s1", "quiet");
+    rig.world.fail_interrupt.store(true, Ordering::SeqCst);
+    let (code, message) = rig.refused(json!({"type": "interrupt", "session_id": "s1"}));
+    assert_eq!(code, RejectCode::BackendUnavailable);
+    assert!(message.contains("the interrupt could not be delivered"), "{message}");
+    assert_eq!(types(&rig.log("s1")), vec!["session_started", "message_sent", "interrupted", "backend_failed"], "the interrupt was recorded first, then the failure");
+    assert_eq!(rig.state("s1"), Some(SessionState::Suspended));
+    assert_eq!(rig.world.calls_of("stop"), vec!["s1/stop".to_string()]);
+
+    rig.world.fail_interrupt.store(false, Ordering::SeqCst);
+    rig.start("s2");
+    rig.send("s2", "ask:Bash");
+    rig.wait_for("s2", SessionState::WaitingApproval);
+    rig.world.fail_answer.store(true, Ordering::SeqCst);
+    let (code, message) = rig.refused(json!({"type": "answer_approval", "session_id": "s2", "request_id": "req-1", "allow": true}));
+    assert_eq!(code, RejectCode::BackendUnavailable);
+    assert!(message.contains("the answer could not be written"), "{message}");
+    assert_eq!(types(&rig.log("s2")).last().unwrap(), "backend_failed");
+    assert_eq!(rig.state("s2"), Some(SessionState::Suspended));
+    assert_eq!(rig.world.calls_of("stop"), vec!["s1/stop".to_string(), "s2/stop".to_string()]);
 }
 
 /// Not part of the suite: run by hand to measure the log's cost on this machine, with
