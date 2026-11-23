@@ -136,12 +136,37 @@ fn valid_session_id(id: &str) -> bool {
     !RESERVED_NAMES.contains(&stem.as_str())
 }
 
-/// A field from a command: not empty, within its size, and no control characters or marks that mislead a viewer of the
-/// log without being shown: the zero-width space, the byte order mark, and the bidirectional overrides and isolates. The
-/// joiners and direction marks that real names need (U+200C to U+200F: Persian, emoji sequences, Hebrew) are allowed.
+/// Characters that show nothing, or change how the text around them is shown, so that a viewer of the log would be misled
+/// by them (a name that looks like another, a sentence hidden in a name). This is a list of ranges and not a property: a
+/// character Unicode adds later passes until it is added here. The joiners, direction marks and emoji presentation
+/// selectors that real names need are allowed: U+200C to U+200F (Persian, emoji sequences, Hebrew), U+061C (Arabic) and
+/// U+FE0E and U+FE0F.
+fn misleading(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}' // zero-width space
+            | '\u{00AD}' // soft hyphen
+            | '\u{034F}' // combining grapheme joiner
+            | '\u{115F}' | '\u{1160}' // Hangul fillers
+            | '\u{17B4}' | '\u{17B5}' // Khmer inherent vowels
+            | '\u{180B}'..='\u{180F}' // Mongolian variation selectors and vowel separator
+            | '\u{2028}' | '\u{2029}' // line and paragraph separators
+            | '\u{202A}'..='\u{202E}' // bidirectional embeddings and overrides
+            | '\u{2060}'..='\u{2064}' // word joiner and invisible operators
+            | '\u{2066}'..='\u{206F}' // bidirectional isolates and the deprecated format controls
+            | '\u{2800}' // braille pattern blank
+            | '\u{3164}' | '\u{FFA0}' // Hangul fillers
+            | '\u{FE00}'..='\u{FE0D}' // variation selectors, except the two emoji presentation selectors
+            | '\u{FEFF}' // byte order mark
+            | '\u{FFF9}'..='\u{FFFB}' // interlinear annotation
+            | '\u{E0001}' | '\u{E0020}'..='\u{E007F}' // tag characters, which carry text that is not shown
+            | '\u{E0100}'..='\u{E01EF}' // variation selectors supplement
+    )
+}
+
+/// A field from a command: not empty, within its size, and no control characters and none of the `misleading` marks.
 fn valid_field(text: &str) -> bool {
-    let invisible = |c: char| matches!(c, '\u{200B}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}');
-    !text.is_empty() && text.len() <= MAX_FIELD_BYTES && !text.chars().any(|c| c.is_control() || invisible(c))
+    !text.is_empty() && text.len() <= MAX_FIELD_BYTES && !text.chars().any(|c| c.is_control() || misleading(c))
 }
 
 /// Cuts a reason to the field limit, on a character boundary.
@@ -521,7 +546,7 @@ impl Supervisor {
 
     fn start_session(&self, session_id: String, backend: String, cwd: String) -> Outcome {
         if !valid_field(&backend) || !valid_field(&cwd) {
-            return rej(RejectCode::MalformedRequest, format!("a session needs a backend and a folder, each 1 to {MAX_FIELD_BYTES} bytes with no control characters"));
+            return rej(RejectCode::MalformedRequest, format!("a session needs a backend and a folder, each 1 to {MAX_FIELD_BYTES} bytes with no control characters or invisible formatting marks"));
         }
         let (event, generation) = {
             let mut inner = self.inner();
@@ -538,7 +563,7 @@ impl Supervisor {
 
     fn send_message(&self, session: &str, from: String, text: String) -> Outcome {
         if !valid_field(&from) || text.is_empty() {
-            return rej(RejectCode::MalformedRequest, format!("a message needs a sender (1 to {MAX_FIELD_BYTES} bytes, no control characters) and some text"));
+            return rej(RejectCode::MalformedRequest, format!("a message needs a sender (1 to {MAX_FIELD_BYTES} bytes, no control characters or invisible formatting marks) and some text"));
         }
         if text.len() > MAX_MESSAGE_BYTES {
             return rej(RejectCode::MalformedRequest, format!("a message is at most {MAX_MESSAGE_BYTES} bytes"));

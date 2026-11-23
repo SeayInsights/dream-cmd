@@ -233,12 +233,12 @@ describe("ADR 0017", () => {
   it("gives how many deliberate breakages were tried and caught, and says why the others are not", () => {
     const rows = supervisorMutantsRaw.split("\n").filter((l) => /^(KILLED|EQUIVALENT|SURVIVED|ERROR)\t/.test(l));
     const count = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
-    expect(rows).toHaveLength(90);
-    expect(count("KILLED")).toBe(89);
+    expect(rows).toHaveLength(112);
+    expect(count("KILLED")).toBe(111);
     expect(count("EQUIVALENT")).toBe(1);
     expect(count("SURVIVED") + count("ERROR")).toBe(0);
-    expect(adr).toContain("90 deliberate breakages");
-    expect(adr).toContain("a test failed for 89 of them");
+    expect(adr).toContain("112 deliberate breakages");
+    expect(adr).toContain("a test failed for 111 of them");
     expect(adr).toContain("the other one changes nothing the code can do: re-suspending a suspended session on open, which the protocol rule refuses anyway");
     // the one called equivalent is the one the record names
     expect(rows.filter((l) => l.startsWith("EQUIVALENT\t")).map((l) => l.split("\t")[1])).toEqual(["a suspended session is suspended again on open"]);
@@ -286,10 +286,14 @@ describe("ADR 0017", () => {
       "so it cannot fail the backend that replaced it",
       "cannot leave a process running for a session that is over",
       "no command waits behind a delivery except another message to the same session",
-      "while the joiners and direction marks that real names need (U+200C to U+200F: Persian, emoji sequences, Hebrew) are allowed",
+      "while the joiners, direction marks and emoji presentation selectors that real names need (U+200C to U+200F, U+061C, U+FE0E and U+FE0F: Persian, emoji sequences, Hebrew, Arabic) are allowed",
+      "the marks are a list of ranges and not a property, so a character Unicode adds later passes until it is added",
+      "the variation selectors other than the two emoji presentation selectors, and the tag characters, which carry text that is not shown), while the joiners",
       "so a process may be started and stopped at once for a session that changed in the moment before its start",
       "my test harness left a temporary directory behind for every test on Windows",
-      "the rule for invisible marks is narrowed to the ones that mislead a viewer"
+      "the rule for invisible marks is narrowed to the ones that mislead a viewer",
+      "showed that the sentence about invisible marks promised more than the code did",
+      "and the allowed marks are held as firmly as the refused ones"
     ]) {
       expect(adr, hedge).toContain(hedge);
     }

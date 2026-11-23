@@ -1254,26 +1254,38 @@ fn an_approval_request_with_an_oversized_id_or_tool_is_a_rule_break_whichever_is
 }
 
 #[test]
-fn a_field_with_a_mark_that_misleads_a_viewer_is_refused_and_the_joiners_real_names_need_are_not() {
+fn a_field_with_a_mark_that_misleads_a_viewer_is_refused_and_the_marks_real_names_need_are_not() {
     let rig = Rig::new();
-    // each end of each range: the zero-width space, the bidirectional overrides and isolates, the byte order mark
-    for mark in ['\u{200B}', '\u{202A}', '\u{202E}', '\u{2066}', '\u{2069}', '\u{FEFF}'] {
-        let bad = format!("cl{mark}aude");
-        assert_eq!(rig.refused(json!({"type": "start_session", "session_id": "s1", "backend": bad, "cwd": "C:/work"})).0, RejectCode::MalformedRequest, "{mark:?}");
+    // every family, at its ends: invisible or layout-changing characters that show nothing or change what is shown
+    let refused = [
+        '\u{200B}', '\u{00AD}', '\u{034F}', '\u{115F}', '\u{1160}', '\u{17B4}', '\u{17B5}', '\u{180B}', '\u{180E}', '\u{180F}', '\u{2028}', '\u{2029}', '\u{202A}', '\u{202E}', '\u{2060}', '\u{2064}', '\u{2066}', '\u{2069}', '\u{206A}',
+        '\u{206F}', '\u{2800}', '\u{3164}', '\u{FFA0}', '\u{FE00}', '\u{FE0D}', '\u{FEFF}', '\u{FFF9}', '\u{FFFB}', '\u{E0001}', '\u{E0020}', '\u{E0041}', '\u{E007F}', '\u{E0100}', '\u{E01EF}',
+    ];
+    for mark in refused {
+        for (backend, cwd) in [(format!("cl{mark}aude"), "C:/work".to_string()), ("claude".to_string(), format!("C:/w{mark}ork"))] {
+            assert_eq!(rig.refused(json!({"type": "start_session", "session_id": "s1", "backend": backend, "cwd": cwd})).0, RejectCode::MalformedRequest, "{mark:?}");
+        }
     }
-    // just outside the ranges
-    for (n, fine) in ['\u{2029}', '\u{202F}', '\u{2065}', '\u{206A}'].into_iter().enumerate() {
-        let name = format!("cl{fine}aude");
-        let reply = rig.call(json!({"type": "start_session", "session_id": format!("probe{n}"), "backend": name, "cwd": "C:/work"}));
-        assert!(matches!(reply.outcome, Outcome::Ok { .. }), "{fine:?} is not one of the marks, so the session starts: {:?}", reply.outcome);
+    assert!(rig.sessions().is_empty(), "none of them started a session");
+    // allowed, including the characters just outside each refused range
+    let allowed = [
+        '\u{200C}', '\u{200D}', '\u{200E}', '\u{200F}', '\u{061C}', '\u{FE0E}', '\u{FE0F}', '\u{202F}', '\u{2065}', '\u{2027}', '\u{2030}', '\u{180A}', '\u{FFF8}', '\u{FFFC}', '\u{E0000}', '\u{E0002}', '\u{E001F}', '\u{E0080}',
+        '\u{E00FF}', '\u{E01F0}',
+    ];
+    let mut started = 0;
+    for (n, fine) in allowed.into_iter().enumerate() {
+        let reply = rig.call(json!({"type": "start_session", "session_id": format!("probe{n}"), "backend": format!("cl{fine}aude"), "cwd": "C:/work"}));
+        assert!(matches!(reply.outcome, Outcome::Ok { .. }), "{fine:?} is allowed, so the session starts: {:?}", reply.outcome);
+        started += 1;
     }
-    // a Persian folder (zero-width non-joiner), an emoji family (zero-width joiners), a Hebrew folder (right-to-left mark)
-    for folder in ["C:/\u{646}\u{6cc}\u{200c}\u{6a9}\u{627}", "C:/\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", "C:/\u{5e9}\u{5dc}\u{5d5}\u{5dd}\u{200F}"] {
-        let id = format!("s{}", rig.sessions().len() + 1);
-        rig.ok(json!({"type": "start_session", "session_id": id, "backend": "claude", "cwd": folder}));
+    assert_eq!(started, 20);
+    // a Persian folder (zero-width non-joiner), an emoji family (zero-width joiners), a Hebrew folder (right-to-left mark), an emoji with its presentation selector
+    for (n, folder) in ["C:/\u{646}\u{6cc}\u{200c}\u{6a9}\u{627}", "C:/\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", "C:/\u{5e9}\u{5dc}\u{5d5}\u{5dd}\u{200F}", "C:/\u{2764}\u{FE0F}"].into_iter().enumerate() {
+        rig.ok(json!({"type": "start_session", "session_id": format!("folder{n}"), "backend": "claude", "cwd": folder}));
     }
     rig.start("s9");
     assert_eq!(rig.refused(json!({"type": "send_message", "session_id": "s9", "from": "own\u{202E}er", "text": "x"})).0, RejectCode::MalformedRequest);
+    assert_eq!(rig.refused(json!({"type": "send_message", "session_id": "s9", "from": "own\u{E0041}er", "text": "x"})).0, RejectCode::MalformedRequest, "a tag character carries text that is not shown");
     // ordinary non-ASCII text is fine
     rig.ok(json!({"type": "send_message", "session_id": "s9", "from": "propri\u{e9}taire", "text": "bonjour \u{1F600}"}));
 }

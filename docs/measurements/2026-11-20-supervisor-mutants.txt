@@ -1,9 +1,9 @@
 # Deliberate breakages of the supervisor's code (src-tauri/src/supervisor), each tried once against
-# supervisor_core, supervisor_event_log and supervisor_protocol; made 2026-11-20 by mutate_supervisor5.py (evidence folder),
-# after the third review round. KILLED: at least one test failed. EQUIVALENT: the break changes nothing the code can do,
+# supervisor_core, supervisor_event_log and supervisor_protocol; made 2026-11-23 by mutate_supervisor6.py (evidence folder),
+# after the fourth review round. KILLED: at least one test failed. EQUIVALENT: the break changes nothing the code can do,
 # for the reason on the line after it. A first list of 39 called two equivalent; the review killed one of them (the generation
 # count in take_backend) with a test of its own, and that count is now killed by a test of shutdown. Later lists: 63 after the
-# first round, 80 after the second, 90 after the third.
+# first round, 80 after the second, 90 after the third, 112 after the fourth.
 KILLED	a message is never handed to the backend
 KILLED	a message is delivered even when it could not be recorded
 KILLED	events of a replaced backend are heard
@@ -36,7 +36,6 @@ KILLED	a backend event that cannot be recorded is carried on
 KILLED	the gate before a message is removed
 KILLED	shutdown does not stop the backends
 KILLED	dropping the supervisor does not stop the backends
-KILLED	a control character is allowed in a field
 KILLED	a field has no size limit
 KILLED	a request has no size limit
 KILLED	a backend's text has no size limit
@@ -79,19 +78,42 @@ KILLED	a tool name has no size limit
 KILLED	a request id has no size limit
 KILLED	COM5 is not a reserved name
 KILLED	PRN is not a reserved name
-KILLED	a bidirectional override is allowed in a field
-KILLED	a bidirectional isolate is allowed in a field
-KILLED	a byte order mark is allowed in a field
 KILLED	a damaged session is remembered as checked after it is refused
 KILLED	the log never remembers that it has checked a session
-KILLED	a zero-width space is allowed in a field
-KILLED	the joiners real names need are refused
-KILLED	the direction marks real names need are refused
-KILLED	the bidirectional override at the end of its range is allowed
-KILLED	the bidirectional embedding at the start of its range is allowed
-KILLED	the bidirectional isolate at the end of its range is allowed
-KILLED	the bidirectional isolate at the start of its range is allowed
-KILLED	a separator before the overrides is refused
-KILLED	a character after the isolates is refused
 KILLED	an interrupt the backend cannot take is not recorded as a failure
 KILLED	an approval answer the backend cannot take is not recorded as a failure
+KILLED	a zero-width space is allowed in a field
+KILLED	a soft hyphen is allowed in a field
+KILLED	a combining grapheme joiner is allowed in a field
+KILLED	the Hangul jungseong fillers are allowed in a field
+KILLED	the Khmer inherent vowels are allowed in a field
+KILLED	the Mongolian variation selectors are allowed in a field
+KILLED	the line and paragraph separators are allowed in a field
+KILLED	the bidirectional embeddings and overrides are allowed in a field
+KILLED	the word joiner and invisible operators are allowed in a field
+KILLED	the bidirectional isolates and deprecated format controls are allowed in a field
+KILLED	the braille blank is allowed in a field
+KILLED	the halfwidth and fullwidth Hangul fillers are allowed in a field
+KILLED	the variation selectors are allowed in a field
+KILLED	a byte order mark is allowed in a field
+KILLED	the interlinear annotation marks are allowed in a field
+KILLED	the tag characters are allowed in a field
+KILLED	the variation selectors supplement is allowed in a field
+KILLED	a control character is allowed in a field
+KILLED	no mark is refused in a field
+KILLED	the fourth Mongolian variation selector is allowed
+KILLED	the Mongolian nirugu is refused
+KILLED	the last deprecated format control is allowed
+KILLED	the unassigned code point before the isolates is refused
+KILLED	the code point after the invisible operators is refused
+KILLED	the narrow no-break space is refused
+KILLED	the left-to-right embedding is allowed
+KILLED	the cancel tag is allowed
+KILLED	the code point before the tags is refused
+KILLED	the emoji presentation selectors are refused
+KILLED	the last text variation selector before the emoji ones is allowed
+KILLED	the object replacement character is refused
+KILLED	the code point after the variation selectors supplement is refused
+KILLED	the zero-width non-joiner and joiner are refused
+KILLED	the direction marks are refused
+KILLED	the Arabic letter mark is refused
