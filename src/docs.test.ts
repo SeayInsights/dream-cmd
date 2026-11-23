@@ -15,6 +15,18 @@ import supervisorLogTestsRaw from "../src-tauri/tests/supervisor_event_log.rs?ra
 import supervisorCoreTestsRaw from "../src-tauri/tests/supervisor_core.rs?raw";
 import supervisorCostRaw from "../docs/measurements/2026-11-20-supervisor-log-cost.json?raw";
 import supervisorMutantsRawAsIs from "../docs/measurements/2026-11-20-supervisor-mutants.txt?raw";
+import adr18Raw from "../docs/adr/0018-claude-backend-over-stream-json.md?raw";
+import claudeStreamSrcAsIs from "../src-tauri/src/supervisor/claude/stream.rs?raw";
+import claudeLaunchSrcAsIs from "../src-tauri/src/supervisor/claude/launch.rs?raw";
+import claudeBatchSrcAsIs from "../src-tauri/src/supervisor/claude/batch.rs?raw";
+import claudeBackendSrcAsIs from "../src-tauri/src/supervisor/claude/backend.rs?raw";
+import claudeStreamTestsRaw from "../src-tauri/tests/claude_stream.rs?raw";
+import claudeLaunchTestsRaw from "../src-tauri/tests/claude_launch.rs?raw";
+import claudeBackendTestsRaw from "../src-tauri/tests/claude_backend.rs?raw";
+import claudeDeathTestsRaw from "../src-tauri/tests/claude_app_death.rs?raw";
+import claudeRealTestsRaw from "../src-tauri/tests/claude_real.rs?raw";
+import claudeRecordRaw from "../docs/measurements/2026-11-23-claude-backend.json?raw";
+import claudeMutantsRawAsIs from "../docs/measurements/2026-11-23-claude-backend-mutants.txt?raw";
 
 // A checkout with CRLF line endings (a Windows git with autocrlf, and the review lane's) and one with LF read the same here.
 const lf = (text: string) => text.replace(/\r\n/g, "\n");
@@ -303,5 +315,128 @@ describe("ADR 0017", () => {
     expect(adrIndexRaw).toContain("[0017](0017-session-supervisor-message-contract-and-log.md)");
     expect(adr).toContain("Status: proposed (2026-11-20)");
     expect(adr).toContain("Dream Command's own database");
+  });
+});
+
+// ADR 0018 states constants, figures and counts. Each is held to the file it comes from, and the limits it declares are
+// held word for word so that none is dropped quietly.
+describe("ADR 0018", () => {
+  const adr = lf(adr18Raw).replace(/\s+/g, " ");
+  const stream = lf(claudeStreamSrcAsIs);
+  const launch = lf(claudeLaunchSrcAsIs);
+  const batch = lf(claudeBatchSrcAsIs);
+  const backend = lf(claudeBackendSrcAsIs);
+  const count = (raw: string, needle: string) => raw.split(needle).length - 1;
+
+  it("gives the constants the code has", () => {
+    expect(stream).toContain("pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;");
+    expect(adr).toContain("A line over 16 MiB fails the session");
+    expect(stream).toContain("pub const MAX_REASON_BYTES: usize = 1000;");
+    expect(adr).toContain("cut to 1000 bytes on a character boundary");
+    expect(batch).toContain("pub const WINDOW: Duration = Duration::from_millis(50);");
+    expect(batch).toContain("pub const MAX_BATCH_BYTES: usize = 16 * 1024;");
+    expect(adr).toContain("words that follow within 50 ms are held and go out together when the window ends, or when they reach 16 KiB");
+    expect(backend).toContain("const CONTROL_WAIT: Duration = Duration::from_secs(5);");
+    expect(adr).toContain("waits 5 s for its line to be taken");
+    expect(backend).toContain("const STDERR_TAIL: usize = 4096;");
+    expect(adr).toContain("the last 4 KiB of what it wrote to stderr");
+    expect(launch).toContain('b"dream-command/claude-session/v1/"');
+    expect(adr).toContain("`dream-command/claude-session/v1/`");
+    expect(backend).toContain('pub const BACKEND_NAME: &str = "claude";');
+  });
+
+  it("gives the arguments the code builds, and none that loosens a check", () => {
+    for (const flag of ["-p", "--input-format", "--output-format", "--verbose", "--include-partial-messages", "--session-id", "--resume", "--permission-prompts", "--permission-prompt-tool"]) {
+      expect(launch, flag).toContain(`"${flag}"`);
+      expect(adr, flag).toContain(flag);
+    }
+    expect(launch).not.toMatch(/dangerously|bypass|no-session-persistence|"--permission-mode"/);
+  });
+
+  it("gives the figures it measured, as the committed record gives them", () => {
+    const record = JSON.parse(claudeRecordRaw) as { claude_version: string; runs: { start_ms: number; resume_with_history_ms: number; resume_without_history_ms: number; long_reply_ms: number; long_reply_bytes: number; long_reply_agent_text_events: number }[] };
+    const runs = record.runs;
+    expect(runs).toHaveLength(3);
+    const range = (pick: (r: (typeof runs)[number]) => number) => `${Math.min(...runs.map(pick))} to ${Math.max(...runs.map(pick))}`;
+    expect(record.claude_version).toBe("2.1.330 (Claude Code)");
+    expect(adr).toContain(`A start** (the process is spawned; the CLI prints nothing until it has input) took ${range((r) => r.start_ms)} ms`);
+    expect(adr).toContain(`${range((r) => r.resume_with_history_ms)} ms for a session with history and ${range((r) => r.resume_without_history_ms)} ms for one without`);
+    const bytes = new Set(runs.map((r) => r.long_reply_bytes));
+    expect(bytes.size).toBe(1);
+    expect(adr).toContain(`(${[...bytes][0].toLocaleString("en-US")} bytes), took ${Math.min(...runs.map((r) => r.long_reply_ms)).toLocaleString("en-US")} to ${Math.max(...runs.map((r) => r.long_reply_ms)).toLocaleString("en-US")} ms and reached the log as ${range((r) => r.long_reply_agent_text_events)} \`agent_text\` events`);
+    // about one event every 60 ms
+    for (const r of runs) {
+      const every = r.long_reply_ms / r.long_reply_agent_text_events;
+      expect(every).toBeGreaterThan(55);
+      expect(every).toBeLessThan(65);
+      expect(r.long_reply_agent_text_events).toBeLessThanOrEqual(r.long_reply_ms / 50 + 3);
+    }
+    expect(adr).toContain("about one event every 60 ms");
+  });
+
+  it("gives how many deliberate breakages were tried and how each was caught", () => {
+    const rows = lf(claudeMutantsRawAsIs).split("\n").filter((l) => /^(KILLED|KILLED-TIMEOUT|SURVIVED|ERROR)\t/.test(l));
+    const n = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
+    expect(rows).toHaveLength(74);
+    expect(n("KILLED")).toBe(64);
+    expect(n("KILLED-TIMEOUT")).toBe(10);
+    expect(n("SURVIVED") + n("ERROR")).toBe(0);
+    expect(adr).toContain("**74 deliberate breakages**");
+    expect(adr).toContain("A test failed for 64 of them; for the other 10 the tests hung");
+    // the two that survived the first run are named, with what the tests lacked
+    expect(rows.filter((l) => l.includes("[first survived")).map((l) => l.split("\t")[1].split(" [")[0])).toEqual(["a cut can fall inside a character", "a tool with an empty name is asked about"]);
+    expect(adr).toContain("a cut inside a character and a tool request with an empty name");
+  });
+
+  it("gives the counts of tests it states, as the test files have them", () => {
+    expect(count(claudeStreamTestsRaw, "#[test]")).toBe(22);
+    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(19);
+    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(36);
+    expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
+    expect(count(claudeRealTestsRaw, "#[test]")).toBe(9);
+    expect(count(claudeRealTestsRaw, "#[ignore")).toBe(9);
+    expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(11);
+    expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(43);
+    for (const sentence of ["`claude_stream.rs` (22,", "`claude_launch.rs` (19,", "`claude_backend.rs` (36,", "`claude_app_death.rs` (2,", "`claude_real.rs` (9, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 43"]) {
+      expect(adr, sentence).toContain(sentence);
+    }
+  });
+
+  it("changes ADR 0017's rule where ADR 0017 says it changed", () => {
+    expect(lf(supervisorProtocolRawAsIs)).toContain("(EventKind::MessageSent { .. }, Idle) => Some(Running),");
+    expect(adr).toContain("**only an idle session takes a message**");
+    expect(lf(adr17Raw)).toContain("**Only an idle session takes a message.**");
+    expect(lf(adr17Raw)).toContain("which is why that file has 43 tests");
+  });
+
+  it("holds the limits it declares, word for word", () => {
+    for (const hedge of [
+      "Each scenario was run once, so each is one observation and not a distribution",
+      "That is a fact about the process list on this machine, not about a contract the vendor has published",
+      "Nothing of the backend was run on Linux or macOS",
+      "The job object's guarantee (death of the app) does not exist there",
+      "a machine with only the shim gets",
+      "Only the native `claude.exe` was run",
+      "A grandchild that keeps the CLI's output open",
+      "The deny-by-hook proof is work order b9e78b4d",
+      "What the CLI prints then was not recorded (work order d505509d)",
+      "A tool result larger than 16 MiB",
+      "The pid-reuse window on Unix",
+      "are still open (ADR 0017)",
+      "A cap on warm sessions waits for a measurement under work",
+      "which is after them",
+      "is a limit and not a tested property",
+      "it says nothing about whether that model is right, which only the real tests can",
+      "so those are caught by a hang and not by an assertion",
+      "This was a defect of the earlier work order's design that only a real backend could show",
+      "The 112 breakages above were tried before the change and were not tried again for it"
+    ]) {
+      expect(adr + " " + lf(adr17Raw).replace(/\s+/g, " "), hedge).toContain(hedge);
+    }
+  });
+
+  it("is listed in the index of decisions", () => {
+    expect(adrIndexRaw).toContain("[0018](0018-claude-backend-over-stream-json.md)");
+    expect(adr).toContain("Status: proposed (2026-11-23)");
   });
 });

@@ -256,20 +256,29 @@ fn a_result_is_ok_unless_it_says_it_is_an_error_and_then_it_says_why() {
     let Incoming::Result { ok, reason } = classify(r#"{"type":"result","subtype":"success","is_error":true,"result":"API Error: 400 model_not_found","terminal_reason":"completed"}"#) else { panic!() };
     assert!(!ok);
     let reason = reason.unwrap();
-    assert!(reason.contains("API Error: 400 model_not_found"), "{reason}");
+    assert_eq!(reason, "API Error: 400 model_not_found", "no `success` and no `completed` in front of what the CLI said");
     let Incoming::Result { ok, reason } = classify(r#"{"type":"result","is_error":true}"#) else { panic!() };
     assert!(!ok);
     assert_eq!(reason.as_deref(), Some("the turn failed"));
+    // what names the failure goes in front of what the CLI said, and only what says something
+    let Incoming::Result { reason, .. } = classify(r#"{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming","result":"stopped by the owner"}"#) else { panic!() };
+    assert_eq!(reason.as_deref(), Some("error_during_execution (aborted_streaming): stopped by the owner"));
+    let Incoming::Result { reason, .. } = classify(r#"{"type":"result","subtype":"error_max_turns","is_error":true}"#) else { panic!() };
+    assert_eq!(reason.as_deref(), Some("error_max_turns"));
 }
 
 #[test]
 fn a_very_long_error_text_is_cut_on_a_character_boundary() {
-    let long = "é".repeat(5000);
+    // one byte of ASCII first, so that byte 1000 is the middle of a two-byte character and a cut there would split it
+    let long = format!("a{}", "é".repeat(5000));
     let line = format!(r#"{{"type":"result","is_error":true,"result":"{long}"}}"#);
     let Incoming::Result { reason, .. } = classify(&line) else { panic!() };
     let reason = reason.unwrap();
-    assert!(reason.len() <= 1100, "{}", reason.len());
-    assert!(reason.is_char_boundary(reason.len()));
+    assert_eq!(reason.len(), 999, "the longest whole-character cut at or under 1000 bytes");
+    assert!(reason.starts_with('a') && reason.ends_with('é'));
+    // a short one is not touched, and one of exactly the limit is not cut
+    assert_eq!(dream_command_lib::supervisor::claude::stream::clip("abc", 3), "abc");
+    assert_eq!(dream_command_lib::supervisor::claude::stream::clip("abcd", 3), "abc");
 }
 
 #[test]
@@ -281,6 +290,7 @@ fn a_request_for_anything_but_a_tool_is_reported_so_that_it_can_be_refused_and_n
 #[test]
 fn a_permission_request_without_an_id_or_a_tool_is_unreadable_and_not_a_guess() {
     for line in [
+        r#"{"type":"control_request","request_id":"r-1","request":{"subtype":"can_use_tool","tool_name":"","input":{}}}"#,
         r#"{"type":"control_request","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}"#,
         r#"{"type":"control_request","request_id":"r-1","request":{"subtype":"can_use_tool","input":{}}}"#,
         r#"{"type":"control_request","request_id":"","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}"#,

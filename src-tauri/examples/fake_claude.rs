@@ -146,8 +146,13 @@ fn main() {
                 }
                 emit(&ok_result(&session, "flooded"));
             }
-            "ask" => {
+            "ask" | "say-then-ask" => {
                 let tool = rest.first().copied().unwrap_or("Bash");
+                if command == "say-then-ask" {
+                    // two deltas in a row, so the second is held by the host's batching when the request follows
+                    emit(&delta(&session, "first "));
+                    emit(&delta(&session, "second "));
+                }
                 if !asks_host {
                     emit(&delta(&session, "auto-denied"));
                     emit(&ok_result(&session, "auto-denied"));
@@ -158,6 +163,12 @@ fn main() {
                     // wait for the answer; a request of the host (an interrupt) is answered too
                     loop {
                         let Some(answer) = input.next() else { std::process::exit(0) };
+                        if answer["type"] == "control_request" && answer["request"]["subtype"] == "interrupt" {
+                            let int_id = answer["request_id"].as_str().unwrap_or("");
+                            emit(&json!({"type":"control_response","response":{"subtype":"success","request_id":int_id,"response":{"still_queued":[]}}}));
+                            emit(&aborted_result(&session));
+                            break;
+                        }
                         if answer["type"] == "control_response" && answer["response"]["request_id"] == json!(id) {
                             let behavior = answer["response"]["response"]["behavior"].as_str().unwrap_or("?").to_string();
                             if behavior == "allow" {
@@ -185,8 +196,13 @@ fn main() {
                     }
                 }
             }
-            "hang" => {
-                emit(&delta(&session, "working "));
+            "hang" | "hang2" => {
+                if command == "hang2" {
+                    emit(&delta(&session, "one "));
+                    emit(&delta(&session, "two "));
+                } else {
+                    emit(&delta(&session, "working "));
+                }
                 // the turn goes on until an interrupt arrives; other lines are queued and ignored
                 loop {
                     let Some(next) = input.next() else { std::process::exit(0) };
@@ -197,6 +213,12 @@ fn main() {
                         break;
                     }
                 }
+            }
+            "slowread" => {
+                // the turn ends, and the next line is read only after seven seconds: a write waits that long, and goes through
+                emit(&delta(&session, "slow "));
+                emit(&ok_result(&session, "slow"));
+                std::thread::sleep(Duration::from_secs(7));
             }
             "stuck" => {
                 // the turn ends, and then nothing more is ever read: the pipe fills and a writer blocks

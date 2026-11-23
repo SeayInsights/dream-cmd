@@ -429,11 +429,15 @@ fn two_sessions_at_once_have_two_processes_and_do_not_disturb_each_other() {
 type Events = Arc<Mutex<Vec<BackendEvent>>>;
 
 fn direct_backend(session: &str, resume: bool) -> (Arc<dyn dream_command_lib::supervisor::backend::SessionBackend>, Events, Dir) {
+    direct_backend_with(ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() }, session, resume)
+}
+
+fn direct_backend_with(options: ClaudeOptions, session: &str, resume: bool) -> (Arc<dyn dream_command_lib::supervisor::backend::SessionBackend>, Events, Dir) {
     let dir = Dir::new();
     let events: Events = Arc::new(Mutex::new(Vec::new()));
     let sink_events = events.clone();
     let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(move |e| sink_events.lock().unwrap().push(e));
-    let factory = ClaudeFactory::new(ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() });
+    let factory = ClaudeFactory::new(options);
     let spec = StartSpec { session_id: session.to_string(), backend: "claude".to_string(), cwd: dir.text(), resume };
     let backend = factory.start(&spec, sink).unwrap_or_else(|e| panic!("did not start: {e}"));
     (backend, events, dir)
@@ -488,4 +492,84 @@ fn the_text_of_a_turn_comes_before_its_end_whatever_the_batching() {
     let said: String = log[..end].iter().map(|e| if let BackendEvent::Text(t) = e { t.as_str() } else { panic!("{e:?}") }).collect();
     assert_eq!(said, (0..500).map(|i| format!("w{i} ")).collect::<String>());
     backend.stop();
+}
+
+fn requests_so_far(events: &Events) -> Vec<String> {
+    events.lock().unwrap().iter().filter_map(|e| if let BackendEvent::ApprovalRequested { request_id, .. } = e { Some(request_id.clone()) } else { None }).collect()
+}
+
+fn turns_ended(events: &Events) -> usize {
+    events.lock().unwrap().iter().filter(|e| matches!(e, BackendEvent::TurnEnded { .. })).count()
+}
+
+#[test]
+fn a_request_is_answered_once_and_not_after_its_turn_has_ended() {
+    let asking = ClaudeOptions { program: fake_claude(), approvals: Approvals::AskHost, ..ClaudeOptions::default() };
+    let (backend, events, _dir) = direct_backend_with(asking, "d5", false);
+    backend.send("ask Bash").unwrap();
+    wait_until("the first request", WAIT, || requests_so_far(&events).len() == 1);
+    backend.answer_approval("fake-req-1", true).unwrap();
+    assert!(backend.answer_approval("fake-req-1", true).is_err(), "a request cannot be answered twice");
+    wait_until("the first turn to end", WAIT, || turns_ended(&events) == 1);
+
+    // a request the turn ended without (the owner interrupted instead of answering) is no longer waiting
+    backend.send("ask Bash").unwrap();
+    wait_until("the second request", WAIT, || requests_so_far(&events).len() == 2);
+    backend.interrupt().unwrap();
+    wait_until("the aborted turn to end", WAIT, || turns_ended(&events) == 2);
+    let err = backend.answer_approval("fake-req-2", true).unwrap_err();
+    assert!(err.contains("fake-req-2"), "{err}");
+    backend.stop();
+}
+
+#[test]
+fn what_was_said_before_a_request_is_recorded_before_it() {
+    let rig = Rig::fake_asking();
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "say-then-ask Bash"}));
+    let log = rig.wait_log_20("s1", "the request", |l| count(l, "approval_requested") == 1 || count(l, "backend_failed") == 1);
+    assert_eq!(count(&log, "backend_failed"), 0, "the words held back came after the request, which the log refuses: {:?}", types(&log));
+    let request_at = types(&log).iter().position(|t| t == "approval_requested").unwrap();
+    assert_eq!(words(&log[..request_at]), "first second ", "{:?}", types(&log));
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval));
+}
+
+#[test]
+fn words_that_are_held_go_out_when_their_window_ends_and_not_only_when_something_else_happens() {
+    let rig = Rig::fake();
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "hang2"}));
+    // the second word was held by the batching; nothing else is said until the turn is interrupted, so only the window can send it
+    rig.wait_log_20("s1", "the held word", |l| words(l) == "one two ");
+    assert_eq!(rig.state("s1"), Some(SessionState::Running));
+    rig.ok(json!({"type": "interrupt", "session_id": "s1"}));
+    rig.wait_log_20("s1", "the turn to end", |l| count(l, "turn_ended") == 1);
+}
+
+#[test]
+fn a_backend_that_has_failed_has_ended_its_process_without_waiting_to_be_stopped() {
+    let (backend, events, _dir) = direct_backend("d6", false);
+    backend.send("pid").unwrap();
+    wait_until("the process to answer", WAIT, || text_so_far(&events).contains("pid="));
+    let pid = pid_in(&text_so_far(&events), "pid=");
+    backend.send("huge 17000000").unwrap();
+    wait_until("the failure", WAIT, || events.lock().unwrap().iter().any(|e| matches!(e, BackendEvent::Failed(_))));
+    // nobody called stop: the backend ended the process itself
+    wait_gone(pid);
+}
+
+#[test]
+fn a_message_that_takes_longer_to_write_than_a_control_request_may_wait_is_not_failed_for_it() {
+    let rig = Rig::fake();
+    rig.start("s1");
+    rig.said("s1", "slowread");
+    // the process reads nothing for seven seconds; a turn's message is written when it does, and is not given up on at five
+    let began = Instant::now();
+    match rig.send_raw("s1", &format!("say {}", "x".repeat(1024 * 1024))) {
+        Outcome::Ok { .. } => {}
+        other => panic!("the message was failed after {:?}: {other:?}", began.elapsed()),
+    }
+    assert!(began.elapsed() > Duration::from_secs(6), "the write did not have to wait: {:?}", began.elapsed());
+    rig.wait_log_20("s1", "the turn to end", |l| count(l, "turn_ended") == 2);
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle));
 }

@@ -181,3 +181,36 @@ fn a_real_cli_that_is_given_a_model_it_does_not_have_fails_the_turn_with_its_own
         other => panic!("a turn on a model that does not exist ended as {other:?}"),
     }
 }
+
+#[test]
+#[ignore = "starts the real claude CLI"]
+fn a_real_start_a_resume_and_a_long_reply_are_measured() {
+    let rig = rig(Approvals::Refuse, Settings::Isolated);
+    let started = Instant::now();
+    rig.start("real-cost");
+    let start_ms = started.elapsed().as_millis();
+    rig.turn_within("real-cost", "Reply with exactly the one word: OK", TURN);
+
+    // a resume of a session that has history, and of one that has none: each asks the CLI first
+    rig.ok(json!({"type": "suspend", "session_id": "real-cost"}));
+    let began = Instant::now();
+    rig.ok(json!({"type": "resume", "session_id": "real-cost"}));
+    let resume_with_history_ms = began.elapsed().as_millis();
+    rig.start("real-empty");
+    rig.ok(json!({"type": "suspend", "session_id": "real-empty"}));
+    let began = Instant::now();
+    rig.ok(json!({"type": "resume", "session_id": "real-empty"}));
+    let resume_without_history_ms = began.elapsed().as_millis();
+
+    // a long reply, to its end: how many events the log got for it
+    let began = Instant::now();
+    let turn = rig.turn_within("real-cost", "Write every whole number from 1 to 1500 separated by commas, with no other text.", TURN);
+    let took_ms = began.elapsed().as_millis();
+    let events = count(&turn, "agent_text");
+    let bytes = words(&turn).len();
+    println!("MEASURE {}", json!({"start_ms": start_ms, "resume_with_history_ms": resume_with_history_ms, "resume_without_history_ms": resume_without_history_ms, "long_reply_ms": took_ms, "long_reply_bytes": bytes, "long_reply_agent_text_events": events}));
+    assert!(matches!(turn_end(&turn), EventKind::TurnEnded { ok: true, .. }));
+    assert!(bytes > 4000, "the reply was {bytes} bytes");
+    // one event per 50 ms at most, plus the first and the last: the log is not appended to once per delta
+    assert!(events as u128 <= took_ms / 50 + 3, "{events} events in {took_ms} ms");
+}
