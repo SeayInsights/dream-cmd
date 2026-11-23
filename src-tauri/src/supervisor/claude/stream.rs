@@ -1,0 +1,214 @@
+//! Reading what `claude -p --output-format stream-json` prints: lines, and what each line means to a session.
+//!
+//! Nothing here starts a process or reads a clock. The shapes were recorded from the real CLI (2.1.330, ADR 0018) and
+//! are kept as fixtures in `tests/fixtures/claude/`; a line this module does not know is `Other`, never a guess,
+//! because a vendor adds line kinds without notice and a reader that stopped at the first new one would end the session.
+
+use serde_json::Value;
+
+/// The longest line taken. The CLI prints a whole tool result on one line, and its own limits on a result are far below
+/// this; a line over it is refused by its size and the lines after it are still read.
+pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
+
+/// The longest reason a failed turn is given, in bytes (the supervisor cuts again to its own limit).
+pub const MAX_REASON_BYTES: usize = 1000;
+
+/// What the framer found at a line ending.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Frame {
+    /// A complete line, without its line ending, and not blank.
+    Line(String),
+    /// A line over `MAX_LINE_BYTES`, of this many bytes. None of it was kept.
+    TooLong { bytes: usize },
+}
+
+/// Cuts the bytes of a program's output into lines as they arrive. A chunk may end in the middle of a line and in the
+/// middle of a character, so a line is decoded only when its end has arrived.
+#[derive(Debug, Default)]
+pub struct LineFramer {
+    pending: Vec<u8>,
+    /// Set once the line being read has passed the limit: its bytes are counted and dropped.
+    skipped: Option<usize>,
+}
+
+impl LineFramer {
+    pub fn new() -> LineFramer {
+        LineFramer::default()
+    }
+
+    pub fn push(&mut self, chunk: &[u8]) -> Vec<Frame> {
+        let mut out = Vec::new();
+        let mut rest = chunk;
+        while !rest.is_empty() {
+            match rest.iter().position(|b| *b == b'\n') {
+                Some(end) => {
+                    self.take(&rest[..end]);
+                    out.extend(self.line_ended());
+                    rest = &rest[end + 1..];
+                }
+                None => {
+                    self.take(rest);
+                    break;
+                }
+            }
+        }
+        out
+    }
+
+    /// The end of the output: what was left without a line ending is a line of its own, so nothing a program printed is lost.
+    pub fn finish(&mut self) -> Vec<Frame> {
+        self.line_ended().into_iter().collect()
+    }
+
+    fn take(&mut self, bytes: &[u8]) {
+        match &mut self.skipped {
+            Some(n) => *n += bytes.len(),
+            None => {
+                if self.pending.len() + bytes.len() > MAX_LINE_BYTES {
+                    self.skipped = Some(self.pending.len() + bytes.len());
+                    self.pending = Vec::new();
+                } else {
+                    self.pending.extend_from_slice(bytes);
+                }
+            }
+        }
+    }
+
+    fn line_ended(&mut self) -> Option<Frame> {
+        if let Some(bytes) = self.skipped.take() {
+            self.pending.clear();
+            return Some(Frame::TooLong { bytes });
+        }
+        let mut bytes = std::mem::take(&mut self.pending);
+        if bytes.last() == Some(&b'\r') {
+            bytes.pop();
+        }
+        let line = String::from_utf8_lossy(&bytes).into_owned();
+        if line.trim().is_empty() {
+            None
+        } else {
+            Some(Frame::Line(line))
+        }
+    }
+}
+
+/// What one line means to a session.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Incoming {
+    /// The process says a turn has begun, and under which session id.
+    Init { session_id: String },
+    /// Words of the main agent's reply, as they stream.
+    Text(String),
+    /// The CLI's own word that a turn is over. `ok` is false for a failed or aborted turn, with the reason.
+    Result { ok: bool, reason: Option<String> },
+    /// The CLI asks the host whether a tool may run, and waits for the answer.
+    PermissionRequest { request_id: String, tool: String, input: Value },
+    /// A request of the CLI that is not about a tool. It waits for an answer too, so it has to be refused by name.
+    UnknownRequest { request_id: String, subtype: String },
+    /// The CLI's answer to a request this host made (an interrupt, for one).
+    ControlResponse { request_id: String, ok: bool, error: Option<String> },
+    /// Understood, and nothing a session needs from it.
+    Other,
+    /// Not a line this reader can use, and why.
+    Unreadable { why: String },
+}
+
+pub fn classify(line: &str) -> Incoming {
+    let value: Value = match serde_json::from_str(line) {
+        Ok(v) => v,
+        Err(e) => return Incoming::Unreadable { why: format!("not JSON: {e}") },
+    };
+    let Some(object) = value.as_object() else {
+        return Incoming::Unreadable { why: "not a JSON object".to_string() };
+    };
+    let kind = object.get("type").and_then(Value::as_str).unwrap_or("");
+    match kind {
+        "system" => match (object.get("subtype").and_then(Value::as_str), object.get("session_id").and_then(Value::as_str)) {
+            (Some("init"), Some(id)) if !id.is_empty() => Incoming::Init { session_id: id.to_string() },
+            _ => Incoming::Other,
+        },
+        "stream_event" => text_of(&value).map_or(Incoming::Other, Incoming::Text),
+        "result" => result_of(&value),
+        "control_request" => request_of(&value),
+        "control_response" => response_of(&value),
+        _ => Incoming::Other,
+    }
+}
+
+/// The text of a `text_delta` of the main agent. A subagent's words carry the id of the tool call that started it;
+/// they are not the session's.
+fn text_of(value: &Value) -> Option<String> {
+    let event = value.get("event")?;
+    if event.get("type")?.as_str()? != "content_block_delta" {
+        return None;
+    }
+    let delta = event.get("delta")?;
+    if delta.get("type")?.as_str()? != "text_delta" {
+        return None;
+    }
+    if !matches!(value.get("parent_tool_use_id"), None | Some(Value::Null)) {
+        return None;
+    }
+    let text = delta.get("text")?.as_str()?;
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+fn result_of(value: &Value) -> Incoming {
+    if value.get("is_error").and_then(Value::as_bool) != Some(true) {
+        return Incoming::Result { ok: true, reason: None };
+    }
+    let subtype = value.get("subtype").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "success");
+    let terminal = value.get("terminal_reason").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "completed");
+    let said = value.get("result").and_then(Value::as_str).filter(|s| !s.trim().is_empty());
+    let head = match (subtype, terminal) {
+        (Some(s), Some(t)) => format!("{s} ({t})"),
+        (Some(s), None) => s.to_string(),
+        (None, Some(t)) => t.to_string(),
+        (None, None) => String::new(),
+    };
+    let reason = match (head.is_empty(), said) {
+        (false, Some(text)) => format!("{head}: {text}"),
+        (false, None) => head,
+        (true, Some(text)) => text.to_string(),
+        (true, None) => "the turn failed".to_string(),
+    };
+    Incoming::Result { ok: false, reason: Some(clip(&reason, MAX_REASON_BYTES)) }
+}
+
+fn request_of(value: &Value) -> Incoming {
+    let id = value.get("request_id").and_then(Value::as_str).filter(|s| !s.is_empty());
+    let request = value.get("request");
+    let subtype = request.and_then(|r| r.get("subtype")).and_then(Value::as_str).unwrap_or("");
+    let Some(id) = id else {
+        return Incoming::Unreadable { why: "a request of the CLI has no id, so it cannot be answered".to_string() };
+    };
+    if subtype != "can_use_tool" {
+        return Incoming::UnknownRequest { request_id: id.to_string(), subtype: subtype.to_string() };
+    }
+    let tool = request.and_then(|r| r.get("tool_name")).and_then(Value::as_str).filter(|s| !s.is_empty());
+    let Some(tool) = tool else {
+        return Incoming::Unreadable { why: "a request to use a tool does not name the tool".to_string() };
+    };
+    let input = request.and_then(|r| r.get("input")).cloned().unwrap_or(Value::Null);
+    Incoming::PermissionRequest { request_id: id.to_string(), tool: tool.to_string(), input }
+}
+
+fn response_of(value: &Value) -> Incoming {
+    let Some(response) = value.get("response") else { return Incoming::Other };
+    let Some(id) = response.get("request_id").and_then(Value::as_str).filter(|s| !s.is_empty()) else { return Incoming::Other };
+    let ok = response.get("subtype").and_then(Value::as_str) == Some("success");
+    let error = if ok { None } else { Some(clip(response.get("error").and_then(Value::as_str).unwrap_or("the CLI refused the request"), MAX_REASON_BYTES)) };
+    Incoming::ControlResponse { request_id: id.to_string(), ok, error }
+}
+
+/// At most `max` bytes, cut on a character boundary.
+pub fn clip(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_string()
+}

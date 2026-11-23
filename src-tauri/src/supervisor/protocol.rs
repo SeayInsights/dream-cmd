@@ -155,7 +155,9 @@ pub fn next_state(state: Option<SessionState>, kind: &EventKind) -> Option<Sessi
     }
     match (kind, state) {
         (EventKind::SessionStarted { .. }, _) => None,
-        (EventKind::MessageSent { .. }, Idle | Running) => Some(Running),
+        // Only an idle session takes a message. The CLI runs a message sent during a turn as a turn of its own after this
+        // one (ADR 0018), and one `turn_ended` would then make the session look idle while the second turn is still said.
+        (EventKind::MessageSent { .. }, Idle) => Some(Running),
         (EventKind::AgentText { .. }, Running) => Some(Running),
         (EventKind::TurnEnded { .. }, Running) => Some(Idle),
         (EventKind::ApprovalRequested { .. }, Running) => Some(WaitingApproval),

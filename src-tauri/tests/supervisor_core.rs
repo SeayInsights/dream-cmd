@@ -486,6 +486,25 @@ fn an_interrupt_reaches_the_backend_and_is_recorded_while_a_turn_runs_and_not_ot
 }
 
 #[test]
+fn a_message_to_a_session_whose_turn_is_running_is_refused_and_reaches_nobody() {
+    let rig = Rig::new();
+    rig.start("s1");
+    rig.send("s1", "quiet");
+    assert_eq!(rig.state("s1"), Some(SessionState::Running));
+    let (code, message) = rig.refused(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "meanwhile"}));
+    assert_eq!(code, RejectCode::WrongState);
+    assert!(message.contains("turn") || message.contains("running"), "{message}");
+    assert_eq!(rig.world.count("send"), 1, "the second message reached no backend");
+    assert_eq!(types(&rig.log("s1")), vec!["session_started", "message_sent"], "and left nothing in the log");
+    // once the backend says the turn is over, the next message is accepted
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    sink(BackendEvent::TurnEnded { ok: true, reason: None });
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle));
+    rig.send("s1", "now");
+    assert_eq!(rig.world.count("send"), 2);
+}
+
+#[test]
 fn an_idle_session_can_be_suspended_and_resumed_by_its_id_and_a_running_one_cannot_be_suspended() {
     let rig = Rig::new();
     rig.start("s1");

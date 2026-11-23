@@ -1,0 +1,296 @@
+//! Reading what `claude -p --output-format stream-json` prints (work order 5180c9e9, ADR 0018).
+//!
+//! The fixtures in `tests/fixtures/claude/` are lines the real CLI (2.1.330) printed, recorded by
+//! `scripts/record-claude-stream.mjs` with the machine's and the account's details removed. A reader that only
+//! worked on lines somebody imagined would prove nothing, so every fixture line goes through it.
+
+use dream_command_lib::supervisor::claude::stream::{classify, Frame, Incoming, LineFramer, MAX_LINE_BYTES};
+
+const PLAIN: &str = include_str!("fixtures/claude/plain-turn.jsonl");
+const INTERRUPT: &str = include_str!("fixtures/claude/interrupt.jsonl");
+const DENIED: &str = include_str!("fixtures/claude/tool-denied.jsonl");
+const ALLOWED: &str = include_str!("fixtures/claude/tool-allowed.jsonl");
+const NO_PROMPT_TOOL: &str = include_str!("fixtures/claude/tool-no-prompt-tool.jsonl");
+const RESUME_MISSING: &str = include_str!("fixtures/claude/resume-missing.jsonl");
+
+fn all_fixtures() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("plain-turn", PLAIN),
+        ("interrupt", INTERRUPT),
+        ("tool-denied", DENIED),
+        ("tool-allowed", ALLOWED),
+        ("tool-no-prompt-tool", NO_PROMPT_TOOL),
+        ("resume-missing", RESUME_MISSING),
+    ]
+}
+
+fn classify_all(fixture: &str) -> Vec<Incoming> {
+    fixture.lines().filter(|l| !l.trim().is_empty()).map(classify).collect()
+}
+
+fn lines_of(frames: Vec<Frame>) -> Vec<String> {
+    frames
+        .into_iter()
+        .map(|f| match f {
+            Frame::Line(l) => l,
+            Frame::TooLong { bytes } => panic!("a line of {bytes} bytes was refused"),
+        })
+        .collect()
+}
+
+fn text_of(incoming: &[Incoming]) -> String {
+    incoming.iter().filter_map(|i| if let Incoming::Text(t) = i { Some(t.as_str()) } else { None }).collect()
+}
+
+// ---- the real lines -----------------------------------------------------------------------------------------------
+
+#[test]
+fn every_line_the_real_cli_printed_is_understood_as_json() {
+    for (name, fixture) in all_fixtures() {
+        let lines = classify_all(fixture);
+        assert!(!lines.is_empty(), "{name} has no lines");
+        for (n, l) in lines.iter().enumerate() {
+            assert!(!matches!(l, Incoming::Unreadable { .. }), "{name} line {} was not read: {l:?}", n + 1);
+        }
+    }
+}
+
+#[test]
+fn a_plain_turn_is_an_init_then_its_text_then_an_ok_result() {
+    let incoming = classify_all(PLAIN);
+    let inits: Vec<_> = incoming.iter().filter(|i| matches!(i, Incoming::Init { .. })).collect();
+    assert_eq!(inits.len(), 1);
+    if let Incoming::Init { session_id } = inits[0] {
+        assert_eq!(session_id.len(), 36, "a session id is a UUID");
+    }
+    assert_eq!(text_of(&incoming), "OK");
+    let results: Vec<_> = incoming.iter().filter(|i| matches!(i, Incoming::Result { .. })).collect();
+    assert_eq!(results, vec![&Incoming::Result { ok: true, reason: None }]);
+    // the result is the last thing said of the turn that matters: nothing after it is text
+    let at = incoming.iter().position(|i| matches!(i, Incoming::Result { .. })).unwrap();
+    assert!(incoming[at + 1..].iter().all(|i| !matches!(i, Incoming::Text(_))));
+}
+
+#[test]
+fn an_interrupted_turn_ends_with_a_failed_result_that_says_why_and_the_next_turn_is_ok() {
+    let incoming = classify_all(INTERRUPT);
+    let results: Vec<_> = incoming
+        .iter()
+        .filter_map(|i| if let Incoming::Result { ok, reason } = i { Some((*ok, reason.clone())) } else { None })
+        .collect();
+    assert_eq!(results.len(), 2, "the aborted turn and the turn after it");
+    assert!(!results[0].0);
+    let reason = results[0].1.as_deref().expect("a failed turn says why");
+    assert!(reason.contains("aborted_streaming"), "{reason}");
+    assert!(reason.contains("error_during_execution"), "{reason}");
+    assert_eq!(results[1], (true, None));
+    // the CLI answers the interrupt request, by the id it was sent
+    assert!(incoming.contains(&Incoming::ControlResponse { request_id: "int-1".to_string(), ok: true, error: None }));
+    assert_eq!(incoming.iter().filter(|i| matches!(i, Incoming::Init { .. })).count(), 2, "each turn of this CLI prints its own init");
+}
+
+#[test]
+fn a_message_sent_during_a_turn_is_a_second_turn_of_its_own_after_the_first_one_ends() {
+    // This is why the supervisor refuses a message while a turn runs (ADR 0018): the first `result` would make the session
+    // look idle while the second turn is still being said.
+    let incoming = classify_all(include_str!("fixtures/claude/queued-turns.jsonl"));
+    let results = incoming.iter().filter(|i| matches!(i, Incoming::Result { .. })).count();
+    let inits = incoming.iter().filter(|i| matches!(i, Incoming::Init { .. })).count();
+    assert_eq!((inits, results), (2, 2), "two turns, each with its own init and its own result");
+    let first_result = incoming.iter().position(|i| matches!(i, Incoming::Result { .. })).unwrap();
+    let second_init = incoming.iter().rposition(|i| matches!(i, Incoming::Init { .. })).unwrap();
+    assert!(second_init > first_result, "the second turn began after the first one ended");
+    assert!(text_of(&incoming[second_init..]).contains("SECOND"));
+}
+
+#[test]
+fn a_permission_request_names_the_tool_and_carries_the_input_to_hand_back() {
+    for (name, fixture) in [("tool-denied", DENIED), ("tool-allowed", ALLOWED)] {
+        let incoming = classify_all(fixture);
+        let requests: Vec<_> = incoming.iter().filter(|i| matches!(i, Incoming::PermissionRequest { .. })).collect();
+        assert_eq!(requests.len(), 1, "{name}");
+        let Incoming::PermissionRequest { request_id, tool, input } = requests[0] else { unreachable!() };
+        assert_eq!(tool, "Bash", "{name}");
+        assert!(request_id.len() >= 8, "{name}: {request_id}");
+        assert!(input["command"].as_str().unwrap().contains("writeFileSync"), "{name}: {input}");
+        assert!(incoming.iter().any(|i| matches!(i, Incoming::Result { ok: true, .. })), "{name}: the turn still ends ok");
+    }
+}
+
+#[test]
+fn a_refused_tool_does_not_end_the_turn_in_failure_and_the_allowed_one_says_its_word() {
+    assert_eq!(text_of(&classify_all(ALLOWED)), "DONE");
+    // the denied turn ends with the model explaining the refusal, in text
+    assert!(text_of(&classify_all(DENIED)).contains("refused"));
+}
+
+#[test]
+fn without_a_prompt_tool_the_cli_never_asks() {
+    let incoming = classify_all(NO_PROMPT_TOOL);
+    assert!(incoming.iter().all(|i| !matches!(i, Incoming::PermissionRequest { .. })));
+    assert!(incoming.iter().any(|i| matches!(i, Incoming::Result { ok: true, .. })));
+}
+
+#[test]
+fn resuming_a_session_that_has_no_history_is_a_failed_result_that_says_so() {
+    let incoming = classify_all(RESUME_MISSING);
+    assert_eq!(incoming.len(), 1);
+    let Incoming::Result { ok, reason } = &incoming[0] else { panic!("{incoming:?}") };
+    assert!(!ok);
+    assert!(reason.as_deref().unwrap().contains("error_during_execution"));
+}
+
+#[test]
+fn thinking_and_tool_input_fragments_are_not_text() {
+    // 30 text deltas are in the denied fixture; the thinking and the streamed tool input are not among the text
+    let incoming = classify_all(DENIED);
+    let text = text_of(&incoming);
+    assert!(!text.contains("writeFileSync"), "streamed tool input leaked into the text: {text}");
+    assert!(!text.contains("partial_json"));
+}
+
+// ---- framing --------------------------------------------------------------------------------------------------------
+
+fn frame_in_chunks(bytes: &[u8], size: usize) -> Vec<String> {
+    let mut framer = LineFramer::new();
+    let mut out = Vec::new();
+    for chunk in bytes.chunks(size) {
+        out.extend(lines_of(framer.push(chunk)));
+    }
+    out.extend(lines_of(framer.finish()));
+    out
+}
+
+#[test]
+fn lines_come_out_the_same_however_the_bytes_were_cut() {
+    for (name, fixture) in all_fixtures() {
+        let expected: Vec<String> = fixture.lines().filter(|l| !l.trim().is_empty()).map(|l| l.to_string()).collect();
+        for size in [1usize, 2, 3, 7, 64, 1000, 4096, fixture.len()] {
+            assert_eq!(frame_in_chunks(fixture.as_bytes(), size), expected, "{name} in chunks of {size}");
+        }
+    }
+}
+
+#[test]
+fn a_character_cut_in_the_middle_is_not_broken() {
+    let line = "{\"text\":\"héllo wörld 🦜 ok\"}\n";
+    for size in 1..=8 {
+        let got = frame_in_chunks(line.as_bytes(), size);
+        assert_eq!(got, vec!["{\"text\":\"héllo wörld 🦜 ok\"}".to_string()], "chunks of {size}");
+    }
+}
+
+#[test]
+fn line_endings_blank_lines_and_a_last_line_without_one() {
+    let got = frame_in_chunks(b"one\r\n\r\n  \ntwo\nthree", 5);
+    assert_eq!(got, vec!["one", "two", "three"]);
+}
+
+#[test]
+fn nothing_is_lost_when_the_stream_ends_in_the_middle_of_a_line() {
+    let mut framer = LineFramer::new();
+    assert!(framer.push(b"{\"type\":\"res").is_empty());
+    let rest = lines_of(framer.finish());
+    assert_eq!(rest, vec!["{\"type\":\"res"]);
+    assert!(framer.finish().is_empty(), "finish leaves nothing behind");
+}
+
+#[test]
+fn a_line_over_the_limit_is_refused_by_its_size_and_the_next_line_still_comes() {
+    let mut framer = LineFramer::new();
+    let mut frames = Vec::new();
+    // push the long line in pieces so that it is never held whole
+    let piece = vec![b'x'; 1024 * 1024];
+    for _ in 0..(MAX_LINE_BYTES / piece.len() + 2) {
+        frames.extend(framer.push(&piece));
+    }
+    frames.extend(framer.push(b"\nnext line\n"));
+    let too_long: Vec<_> = frames.iter().filter(|f| matches!(f, Frame::TooLong { .. })).collect();
+    assert_eq!(too_long.len(), 1, "{} frames", frames.len());
+    if let Frame::TooLong { bytes } = too_long[0] {
+        assert!(*bytes > MAX_LINE_BYTES);
+    }
+    assert_eq!(frames.last(), Some(&Frame::Line("next line".to_string())));
+}
+
+#[test]
+fn a_line_that_is_exactly_the_limit_is_taken() {
+    let mut framer = LineFramer::new();
+    let mut line = vec![b'a'; MAX_LINE_BYTES];
+    line.push(b'\n');
+    let frames = framer.push(&line);
+    assert_eq!(frames.len(), 1);
+    assert!(matches!(&frames[0], Frame::Line(l) if l.len() == MAX_LINE_BYTES));
+}
+
+// ---- classifying -----------------------------------------------------------------------------------------------------
+
+#[test]
+fn what_is_not_json_is_unreadable_and_says_what_it_was() {
+    for (line, expect) in [("not json at all", "not JSON"), ("[1,2]", "not a JSON object"), ("42", "not a JSON object"), ("{\"type\":", "not JSON")] {
+        let Incoming::Unreadable { why } = classify(line) else { panic!("{line}") };
+        assert!(why.contains(expect), "{line}: {why}");
+    }
+}
+
+fn delta(text: &str, parent: &str) -> String {
+    format!(r#"{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":{}}}}},"parent_tool_use_id":{parent}}}"#, serde_json::to_string(text).unwrap())
+}
+
+#[test]
+fn only_the_main_agent_s_non_empty_text_is_text() {
+    assert_eq!(classify(&delta("hi", "null")), Incoming::Text("hi".to_string()));
+    assert_eq!(classify(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"no parent key"}}}"#), Incoming::Text("no parent key".to_string()));
+    assert_eq!(classify(&delta("", "null")), Incoming::Other);
+    assert_eq!(classify(&delta("a subagent's words", "\"toolu_1\"")), Incoming::Other, "a subagent's text is not the session's");
+    assert_eq!(classify(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hm"}}}"#), Incoming::Other);
+    assert_eq!(classify(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"a\""}}}"#), Incoming::Other);
+    // the whole assistant message repeats what the deltas said; it must not be said twice
+    assert_eq!(classify(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"OK"}]}}"#), Incoming::Other);
+}
+
+#[test]
+fn a_result_is_ok_unless_it_says_it_is_an_error_and_then_it_says_why() {
+    assert_eq!(classify(r#"{"type":"result","subtype":"success","is_error":false,"result":"OK"}"#), Incoming::Result { ok: true, reason: None });
+    assert_eq!(classify(r#"{"type":"result","subtype":"success"}"#), Incoming::Result { ok: true, reason: None });
+    let Incoming::Result { ok, reason } = classify(r#"{"type":"result","subtype":"success","is_error":true,"result":"API Error: 400 model_not_found","terminal_reason":"completed"}"#) else { panic!() };
+    assert!(!ok);
+    let reason = reason.unwrap();
+    assert!(reason.contains("API Error: 400 model_not_found"), "{reason}");
+    let Incoming::Result { ok, reason } = classify(r#"{"type":"result","is_error":true}"#) else { panic!() };
+    assert!(!ok);
+    assert_eq!(reason.as_deref(), Some("the turn failed"));
+}
+
+#[test]
+fn a_very_long_error_text_is_cut_on_a_character_boundary() {
+    let long = "é".repeat(5000);
+    let line = format!(r#"{{"type":"result","is_error":true,"result":"{long}"}}"#);
+    let Incoming::Result { reason, .. } = classify(&line) else { panic!() };
+    let reason = reason.unwrap();
+    assert!(reason.len() <= 1100, "{}", reason.len());
+    assert!(reason.is_char_boundary(reason.len()));
+}
+
+#[test]
+fn a_request_for_anything_but_a_tool_is_reported_so_that_it_can_be_refused_and_not_waited_on() {
+    let Incoming::UnknownRequest { request_id, subtype } = classify(r#"{"type":"control_request","request_id":"r-9","request":{"subtype":"hook_callback","callback_id":"x"}}"#) else { panic!() };
+    assert_eq!((request_id.as_str(), subtype.as_str()), ("r-9", "hook_callback"));
+}
+
+#[test]
+fn a_permission_request_without_an_id_or_a_tool_is_unreadable_and_not_a_guess() {
+    for line in [
+        r#"{"type":"control_request","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}"#,
+        r#"{"type":"control_request","request_id":"r-1","request":{"subtype":"can_use_tool","input":{}}}"#,
+        r#"{"type":"control_request","request_id":"","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}"#,
+    ] {
+        assert!(matches!(classify(line), Incoming::Unreadable { .. }), "{line}");
+    }
+}
+
+#[test]
+fn an_error_answer_to_a_control_request_carries_its_error() {
+    let got = classify(r#"{"type":"control_response","response":{"subtype":"error","request_id":"int-2","error":"no turn is running"}}"#);
+    assert_eq!(got, Incoming::ControlResponse { request_id: "int-2".to_string(), ok: false, error: Some("no turn is running".to_string()) });
+}

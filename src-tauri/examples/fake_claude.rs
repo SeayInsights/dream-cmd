@@ -1,0 +1,270 @@
+//! A stand-in for `claude -p --input-format stream-json --output-format stream-json`, for the backend's tests (ADR 0018).
+//!
+//! It speaks the lines the real CLI 2.1.330 printed (see `tests/fixtures/claude/`), and does what the probes of
+//! work order 5180c9e9 saw the real one do: a turn begins with its own `system` `init`; `--resume` of a session with no
+//! history prints a failed `result`, says so on stderr and exits 1; an interrupt aborts the turn and the process goes on;
+//! with `--permission-prompt-tool stdio` a tool asks over the stream and waits, and without it nothing is asked.
+//! What it does is chosen by the first word of the user message, so that a test reads as a story.
+//!
+//! This is a test double, not a claim about the CLI: `tests/claude_real.rs` is what runs the real one.
+
+use std::io::{BufRead, Write};
+use std::sync::mpsc;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+fn emit(line: &Value) {
+    let out = std::io::stdout();
+    let mut out = out.lock();
+    let _ = writeln!(out, "{line}");
+    let _ = out.flush();
+}
+
+fn emit_raw(text: &str) {
+    let out = std::io::stdout();
+    let mut out = out.lock();
+    let _ = writeln!(out, "{text}");
+    let _ = out.flush();
+}
+
+fn delta(session: &str, text: &str) -> Value {
+    json!({"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":text}},"session_id":session,"parent_tool_use_id":null})
+}
+
+fn ok_result(session: &str, text: &str) -> Value {
+    json!({"type":"result","subtype":"success","is_error":false,"result":text,"session_id":session,"terminal_reason":"completed"})
+}
+
+fn aborted_result(session: &str) -> Value {
+    json!({"type":"result","subtype":"error_during_execution","is_error":true,"result":null,"session_id":session,"terminal_reason":"aborted_streaming"})
+}
+
+fn sleep_forever() -> ! {
+    loop {
+        std::thread::sleep(Duration::from_secs(3600));
+    }
+}
+
+/// The lines of stdin, handed over one at a time and only when asked for, so that a turn that does not ask leaves the
+/// pipe unread (the way a hung CLI does) and the writer fills it.
+struct Input {
+    permit: mpsc::Sender<()>,
+    lines: mpsc::Receiver<Option<Value>>,
+}
+
+impl Input {
+    fn new() -> Input {
+        let (permit, wanted) = mpsc::channel::<()>();
+        let (send, lines) = mpsc::channel::<Option<Value>>();
+        std::thread::spawn(move || {
+            let stdin = std::io::stdin();
+            let mut stdin = stdin.lock();
+            while wanted.recv().is_ok() {
+                let mut line = String::new();
+                match stdin.read_line(&mut line) {
+                    Ok(0) | Err(_) => {
+                        let _ = send.send(None);
+                        return;
+                    }
+                    Ok(_) => {
+                        let value = serde_json::from_str::<Value>(line.trim()).unwrap_or(Value::Null);
+                        let _ = send.send(Some(value));
+                    }
+                }
+            }
+        });
+        Input { permit, lines }
+    }
+
+    /// The next line, or None when stdin has been closed.
+    fn next(&self) -> Option<Value> {
+        let _ = self.permit.send(());
+        self.lines.recv().ok().flatten()
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--sleep-forever") {
+        sleep_forever();
+    }
+    let value_of = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    let resume = value_of("--resume");
+    let session = resume.clone().or_else(|| value_of("--session-id")).unwrap_or_else(|| "00000000-0000-4000-8000-000000000000".to_string());
+    let asks_host = args.iter().any(|a| a == "--permission-prompt-tool");
+    // what the stand-in remembers lives in the session's own folder, so that tests running side by side do not share it:
+    // `.fake-claude/<session id>` is the transcript a turn leaves, and `.fake-claude-resume-broken` makes a resume fail
+    // for a reason other than a missing history
+    let cwd = std::env::current_dir().unwrap();
+    let store = cwd.join(".fake-claude");
+    let transcript = store.join(&session);
+
+    if resume.is_some() && cwd.join(".fake-claude-resume-broken").exists() {
+        eprintln!("authentication failed: please log in again");
+        std::process::exit(1);
+    }
+    if resume.is_some() && !transcript.exists() {
+        eprintln!("No conversation found with session ID: {session}");
+        emit(&json!({"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"session_id":session}));
+        std::process::exit(1);
+    }
+
+    let input = Input::new();
+    let mut turns = 0u32;
+    let mut requests = 0u32;
+    while let Some(line) = input.next() {
+        let kind = line["type"].as_str().unwrap_or("");
+        if kind == "control_request" {
+            // an interrupt with no turn running
+            let id = line["request_id"].as_str().unwrap_or("");
+            emit(&json!({"type":"control_response","response":{"subtype":"success","request_id":id,"response":{"still_queued":[]}}}));
+            continue;
+        }
+        if kind != "user" {
+            continue;
+        }
+        let content = line["message"]["content"].as_str().unwrap_or("").to_string();
+        turns += 1;
+        let _ = std::fs::create_dir_all(&store);
+        let _ = std::fs::write(&transcript, format!("{turns}"));
+        emit(&json!({"type":"system","subtype":"init","session_id":session}));
+        let mut words = content.split_whitespace();
+        let command = words.next().unwrap_or("");
+        let rest: Vec<&str> = words.collect();
+        match command {
+            "say" => {
+                for w in &rest {
+                    emit(&delta(&session, &format!("{w} ")));
+                }
+                emit(&ok_result(&session, &rest.join(" ")));
+            }
+            "flood" => {
+                let n: usize = rest.first().and_then(|s| s.parse().ok()).unwrap_or(100);
+                for i in 0..n {
+                    emit(&delta(&session, &format!("w{i} ")));
+                }
+                emit(&ok_result(&session, "flooded"));
+            }
+            "ask" => {
+                let tool = rest.first().copied().unwrap_or("Bash");
+                if !asks_host {
+                    emit(&delta(&session, "auto-denied"));
+                    emit(&ok_result(&session, "auto-denied"));
+                } else {
+                    requests += 1;
+                    let id = format!("fake-req-{requests}");
+                    emit(&json!({"type":"control_request","request_id":id,"request":{"subtype":"can_use_tool","tool_name":tool,"input":{"command":"echo hi"}}}));
+                    // wait for the answer; a request of the host (an interrupt) is answered too
+                    loop {
+                        let Some(answer) = input.next() else { std::process::exit(0) };
+                        if answer["type"] == "control_response" && answer["response"]["request_id"] == json!(id) {
+                            let behavior = answer["response"]["response"]["behavior"].as_str().unwrap_or("?").to_string();
+                            if behavior == "allow" {
+                                let echoed = answer["response"]["response"]["updatedInput"]["command"].as_str().unwrap_or("none").to_string();
+                                emit(&delta(&session, &format!("ran {tool} input={echoed}")));
+                            } else {
+                                let why = answer["response"]["response"]["message"].as_str().unwrap_or("").to_string();
+                                emit(&delta(&session, &format!("refused {tool}: {why}")));
+                            }
+                            emit(&ok_result(&session, &behavior));
+                            break;
+                        }
+                    }
+                }
+            }
+            "unknown-request" => {
+                emit(&json!({"type":"control_request","request_id":"fake-u1","request":{"subtype":"hook_callback","callback_id":"x"}}));
+                loop {
+                    let Some(answer) = input.next() else { std::process::exit(0) };
+                    if answer["type"] == "control_response" && answer["response"]["request_id"] == json!("fake-u1") {
+                        let subtype = answer["response"]["subtype"].as_str().unwrap_or("?").to_string();
+                        emit(&delta(&session, &format!("answered:{subtype}")));
+                        emit(&ok_result(&session, "answered"));
+                        break;
+                    }
+                }
+            }
+            "hang" => {
+                emit(&delta(&session, "working "));
+                // the turn goes on until an interrupt arrives; other lines are queued and ignored
+                loop {
+                    let Some(next) = input.next() else { std::process::exit(0) };
+                    if next["type"] == "control_request" && next["request"]["subtype"] == "interrupt" {
+                        let id = next["request_id"].as_str().unwrap_or("");
+                        emit(&json!({"type":"control_response","response":{"subtype":"success","request_id":id,"response":{"still_queued":[]}}}));
+                        emit(&aborted_result(&session));
+                        break;
+                    }
+                }
+            }
+            "stuck" => {
+                // the turn ends, and then nothing more is ever read: the pipe fills and a writer blocks
+                emit(&delta(&session, "stuck "));
+                emit(&ok_result(&session, "stuck"));
+                sleep_forever();
+            }
+            "crash" => {
+                eprintln!("boom: something broke");
+                std::process::exit(3);
+            }
+            "exit-clean" => std::process::exit(0),
+            "spawn-child" => {
+                let me = std::env::current_exe().unwrap();
+                let child = std::process::Command::new(me).arg("--sleep-forever").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).spawn().unwrap();
+                emit(&delta(&session, &format!("child={} self={}", child.id(), std::process::id())));
+                emit(&ok_result(&session, "spawned"));
+                std::mem::forget(child);
+            }
+            "huge" => {
+                let n: usize = rest.first().and_then(|s| s.parse().ok()).unwrap_or(1000);
+                let out = std::io::stdout();
+                let mut out = out.lock();
+                let chunk = vec![b'x'; 1024 * 1024];
+                let mut left = n;
+                while left > 0 {
+                    let k = left.min(chunk.len());
+                    let _ = out.write_all(&chunk[..k]);
+                    left -= k;
+                }
+                let _ = out.write_all(b"\n");
+                let _ = out.flush();
+            }
+            "garbage" => {
+                emit_raw("this is not json at all");
+                emit_raw("{\"type\":\"future_kind_of_line\",\"x\":1}");
+                emit(&delta(&session, "after-garbage"));
+                emit(&ok_result(&session, "ok"));
+            }
+            "fail" => {
+                emit(&json!({"type":"result","subtype":"success","is_error":true,"result":"API Error: 400 model_not_found","session_id":session,"terminal_reason":"completed"}));
+            }
+            "env" => {
+                let mut names: Vec<String> = std::env::vars().map(|(k, _)| k).filter(|k| k.to_uppercase().starts_with("CLAUDE")).collect();
+                names.sort();
+                emit(&delta(&session, &format!("env:{}", names.join(","))));
+                emit(&ok_result(&session, "env"));
+            }
+            "args" => {
+                emit(&delta(&session, &format!("args:{}", args.join(" "))));
+                emit(&ok_result(&session, "args"));
+            }
+            "cwd" => {
+                emit(&delta(&session, &format!("cwd:{}", std::env::current_dir().unwrap().display())));
+                emit(&ok_result(&session, "cwd"));
+            }
+            "pid" => {
+                emit(&delta(&session, &format!("pid={}", std::process::id())));
+                emit(&ok_result(&session, "pid"));
+            }
+            "length" => {
+                emit(&delta(&session, &format!("length={}", content.len())));
+                emit(&ok_result(&session, "length"));
+            }
+            _ => {
+                emit(&delta(&session, &format!("echo:{content}")));
+                emit(&ok_result(&session, &content));
+            }
+        }
+    }
+}

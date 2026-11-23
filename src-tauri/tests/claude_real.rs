@@ -1,0 +1,183 @@
+//! The Claude backend against the installed `claude` CLI (work order 5180c9e9, ADR 0018).
+//!
+//! Every test here is ignored by default: it starts the real CLI, which needs the owner's sign-in, takes seconds and costs
+//! a fraction of a cent a turn (the cheapest model, one-word answers). Run them with
+//!
+//!     cargo test --test claude_real -- --ignored --test-threads=1
+//!
+//! They are the proof that the stand-in `claude` of the other tests is not the only thing the backend has met.
+
+mod support;
+
+use std::time::{Duration, Instant};
+
+use dream_command_lib::supervisor::claude::{Approvals, ClaudeOptions, Settings};
+use dream_command_lib::supervisor::protocol::{EventKind, SessionState};
+use serde_json::json;
+use support::{count, types, words, Rig};
+
+/// A turn of the real CLI: seconds, and longer with the owner's hooks.
+const TURN: Duration = Duration::from_secs(120);
+
+fn options(approvals: Approvals, settings: Settings) -> ClaudeOptions {
+    ClaudeOptions { model: Some("haiku".to_string()), approvals, settings, ..ClaudeOptions::default() }
+}
+
+fn rig(approvals: Approvals, settings: Settings) -> Rig {
+    let version = std::process::Command::new("claude").arg("--version").output().expect("these tests need the installed `claude` on the PATH");
+    assert!(version.status.success(), "`claude --version` failed");
+    eprintln!("claude {}", String::from_utf8_lossy(&version.stdout).trim());
+    Rig::with(options(approvals, settings))
+}
+
+fn turn_end(turn: &[dream_command_lib::supervisor::protocol::Event]) -> &EventKind {
+    &turn.iter().rev().find(|e| matches!(e.kind, EventKind::TurnEnded { .. } | EventKind::BackendFailed { .. })).expect("the turn ended").kind
+}
+
+#[test]
+#[ignore = "starts the real claude CLI"]
+fn a_real_turn_streams_its_text_and_ends_and_the_same_process_takes_the_next() {
+    let rig = rig(Approvals::Refuse, Settings::Isolated);
+    rig.start("real-1");
+    let turn = rig.turn_within("real-1", "Reply with exactly the one word: OK", TURN);
+    assert!(words(&turn).contains("OK"), "{:?}", words(&turn));
+    assert!(matches!(turn_end(&turn), EventKind::TurnEnded { ok: true, reason: None }), "{:?}", turn_end(&turn));
+    assert_eq!(rig.state("real-1"), Some(SessionState::Idle));
+    let again = rig.turn_within("real-1", "Reply with exactly the one word: AGAIN", TURN);
+    assert!(words(&again).contains("AGAIN"), "{:?}", words(&again));
+}
+
+#[test]
+#[ignore = "starts the real claude CLI"]
+fn a_real_turn_ends_with_the_owner_s_own_settings_and_hooks() {
+    let rig = rig(Approvals::Refuse, Settings::Owner);
+    rig.start("real-owner");
+    let began = Instant::now();
+    let turn = rig.turn_within("real-owner", "Reply with exactly the one word: OK", TURN);
+    eprintln!("a turn with the owner's settings took {:?}", began.elapsed());
+    assert!(matches!(turn_end(&turn), EventKind::TurnEnded { ok: true, .. }), "{:?}", turn_end(&turn));
+    assert!(words(&turn).contains("OK"), "{:?}", words(&turn));
+}
+
+#[test]
+#[ignore = "starts the real claude CLI"]
+fn a_real_interrupt_aborts_the_turn_and_the_session_takes_another() {
+    let rig = rig(Approvals::Refuse, Settings::Isolated);
+    rig.start("real-int");
+    rig.ok(json!({"type": "send_message", "session_id": "real-int", "from": "owner", "text": "Write every whole number from 1 to 5000, separated by commas, with no other text."}));
+    rig.wait_log("real-int", "the first words", TURN, |l| !words(l).is_empty());
+    rig.ok(json!({"type": "interrupt", "session_id": "real-int"}));
+    let log = rig.wait_log("real-int", "the aborted turn to end", TURN, |l| count(l, "turn_ended") == 1);
+    match &log.last().unwrap().kind {
+        EventKind::TurnEnded { ok: false, reason: Some(why) } => assert!(why.contains("aborted"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(rig.state("real-int"), Some(SessionState::Idle));
+    let after = rig.turn_within("real-int", "Reply with exactly the one word: AGAIN", TURN);
+    assert!(words(&after).contains("AGAIN"), "{:?}", words(&after));
+}
+
+fn bash_turn(rig: &Rig, id: &str, file: &str) {
+    let command = format!("node -e \"require('fs').writeFileSync('{file}','ran')\"");
+    rig.ok(json!({"type": "send_message", "session_id": id, "from": "owner", "text": format!("Run exactly this bash command, then reply with the one word DONE: {command}")}));
+}
+
+#[test]
+#[ignore = "starts the real claude CLI"]
+fn a_real_tool_asks_and_a_deny_stops_it_and_an_allow_runs_it() {
+    let rig = rig(Approvals::AskHost, Settings::Isolated);
+    let marker = rig.work.join("ran-denied.txt");
+    rig.start("real-deny");
+    bash_turn(&rig, "real-deny", &marker.to_string_lossy().replace('\\', "/"));
+    let log = rig.wait_log("real-deny", "the request", TURN, |l| count(l, "approval_requested") == 1);
+    let request_id = match &log.last().unwrap().kind {
+        EventKind::ApprovalRequested { request_id, tool } => {
+            assert_eq!(tool, "Bash");
+            request_id.clone()
+        }
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(rig.state("real-deny"), Some(SessionState::WaitingApproval));
+    rig.ok(json!({"type": "answer_approval", "session_id": "real-deny", "request_id": request_id, "allow": false}));
+    rig.wait_log("real-deny", "the turn to end", TURN, |l| count(l, "turn_ended") == 1);
+    assert!(!marker.exists(), "a tool the owner refused ran");
+
+    let marker = rig.work.join("ran-allowed.txt");
+    rig.start("real-allow");
+    bash_turn(&rig, "real-allow", &marker.to_string_lossy().replace('\\', "/"));
+    let log = rig.wait_log("real-allow", "the request", TURN, |l| count(l, "approval_requested") == 1);
+    let request_id = match &log.last().unwrap().kind {
+        EventKind::ApprovalRequested { request_id, .. } => request_id.clone(),
+        other => panic!("{other:?}"),
+    };
+    rig.ok(json!({"type": "answer_approval", "session_id": "real-allow", "request_id": request_id, "allow": true}));
+    rig.wait_log("real-allow", "the turn to end", TURN, |l| count(l, "turn_ended") == 1);
+    assert!(marker.exists(), "a tool the owner allowed did not run");
+}
+
+#[test]
+#[ignore = "starts the real claude CLI"]
+fn a_real_session_with_nobody_to_ask_refuses_a_tool_for_itself_and_asks_nobody() {
+    let rig = rig(Approvals::Refuse, Settings::Isolated);
+    let marker = rig.work.join("ran-refused.txt");
+    rig.start("real-none");
+    bash_turn(&rig, "real-none", &marker.to_string_lossy().replace('\\', "/"));
+    let log = rig.wait_log("real-none", "the turn to end", TURN, |l| count(l, "turn_ended") == 1);
+    assert_eq!(count(&log, "approval_requested"), 0, "{:?}", types(&log));
+    assert!(!marker.exists(), "a tool nobody was asked about ran");
+    assert!(matches!(&log.last().unwrap().kind, EventKind::TurnEnded { ok: true, .. }), "the turn ends normally: {:?}", log.last().unwrap().kind);
+}
+
+#[test]
+#[ignore = "starts the real claude CLI"]
+fn a_real_session_is_resumed_with_its_history_and_one_with_no_history_is_started_again() {
+    let rig = rig(Approvals::Refuse, Settings::Isolated);
+    rig.start("real-had");
+    rig.turn_within("real-had", "Remember this word: PELICAN. Reply with exactly the one word: OK", TURN);
+    rig.ok(json!({"type": "suspend", "session_id": "real-had"}));
+    rig.ok(json!({"type": "resume", "session_id": "real-had"}));
+    let recalled = rig.turn_within("real-had", "What was the word I asked you to remember? Reply with only that word.", TURN);
+    assert!(words(&recalled).contains("PELICAN"), "the resumed session did not remember: {:?}", words(&recalled));
+
+    rig.start("real-never");
+    rig.ok(json!({"type": "suspend", "session_id": "real-never"}));
+    rig.ok(json!({"type": "resume", "session_id": "real-never"}));
+    let turn = rig.turn_within("real-never", "Reply with exactly the one word: OK", TURN);
+    assert!(words(&turn).contains("OK"), "{:?}", words(&turn));
+    assert!(matches!(turn_end(&turn), EventKind::TurnEnded { ok: true, .. }));
+}
+
+#[test]
+#[ignore = "starts the real claude CLI"]
+fn a_real_session_that_is_ended_lets_go_of_its_folder() {
+    let rig = rig(Approvals::Refuse, Settings::Isolated);
+    rig.start("real-end");
+    rig.turn_within("real-end", "Reply with exactly the one word: OK", TURN);
+    // a running program holds its working folder on Windows: while the process is there, the folder cannot be removed
+    let held = std::fs::remove_dir(&rig.work);
+    rig.ok(json!({"type": "end", "session_id": "real-end"}));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match std::fs::remove_dir_all(&rig.work) {
+            Ok(()) => break,
+            Err(e) => {
+                assert!(Instant::now() < deadline, "the folder is still held after the session ended: {e}");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+    eprintln!("before the end the folder could be removed: {}", held.is_ok());
+}
+
+#[test]
+#[ignore = "starts the real claude CLI"]
+fn a_real_cli_that_is_given_a_model_it_does_not_have_fails_the_turn_with_its_own_words() {
+    let rig = Rig::with(ClaudeOptions { model: Some("no-such-model-5180".to_string()), settings: Settings::Isolated, ..ClaudeOptions::default() });
+    rig.start("real-model");
+    let turn = rig.turn_within("real-model", "Reply with exactly the one word: OK", TURN);
+    match turn_end(&turn) {
+        EventKind::TurnEnded { ok: false, reason: Some(why) } => eprintln!("the CLI's words for a model it does not have: {why}"),
+        EventKind::BackendFailed { reason } => eprintln!("the backend failed, with: {reason}"),
+        other => panic!("a turn on a model that does not exist ended as {other:?}"),
+    }
+}
