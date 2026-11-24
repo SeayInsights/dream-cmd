@@ -23,7 +23,7 @@ ADR 0018). One JSON object per line, in the order the CLI printed them. `tests/c
 The machine's and the account's details, and nothing else: the `system` `init` line (which lists the tools, plugins, MCP
 servers and paths of the machine) is cut to its type, session id, model, permission mode and version; `rate_limit_event`
 lines (account limits) are cut to their type; the temporary working folder is written `<cwd>`; and the machine's user name,
-where it was left in a path fragment, is written `user`. Every cut line says so in a `_redacted` field. Nothing else was
+where it was left in a path fragment, is written `user`; a name that the model streamed in pieces (`dan` in one text event and `ni` in the next, which a replacement made line by line misses, and which one fixture had) is found in the whole stream of a recording and replaced where it lies, with `x`, so that the pieces keep their lengths. Every cut line says so in a `_redacted` field. Nothing else was
 edited, so the key order and the values are the CLI's.
 
 ## When the CLI changes

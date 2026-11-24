@@ -406,3 +406,29 @@ fn a_request_with_no_input_hands_back_an_empty_object_and_an_id_that_is_not_text
         assert!(matches!(classify(line), Incoming::UnanswerableRequest { .. }), "{line}");
     }
 }
+
+#[test]
+fn what_looks_like_a_secret_is_masked_and_what_does_not_is_left_alone() {
+    use dream_command_lib::supervisor::claude::stream::plain;
+    for (said, kept) in [
+        ("sk-ant-api03-ABCDEFGHIJKLMNOP1234", "[redacted]"),
+        ("died: ANTHROPIC_API_KEY=sk-ant-api03-ABCDEFGHIJKLMNOP1234 and so on", "died: ANTHROPIC_API_KEY=[redacted] and so on"),
+        ("CLAUDE_CODE_OAUTH_TOKEN=abc", "CLAUDE_CODE_OAUTH_TOKEN=[redacted]"),
+        ("token=ghp_0123456789abcdefghij", "token=[redacted]"),
+        ("Authorization: Bearer abc.def.ghi rest", "Authorization: Bearer [redacted] rest"),
+        ("key AKIAIOSFODNN7EXAMPLE here", "key [redacted] here"),
+        ("{\"api_key\":\"sk-ABCDEFGHIJKLMNOPQRSTUV\"}", "{\"api_key\":\"[redacted]\"}"),
+        ("ANTHROPIC_MODEL=sonnet", "ANTHROPIC_MODEL=sonnet"),
+        ("PATH=C:\\bin;C:\\tools", "PATH=C:\\bin;C:\\tools"),
+        ("MY_KEYBOARD=us monkey=1", "MY_KEYBOARD=us monkey=1"),
+        ("sk-learn is short, and so is sk-1234", "sk-learn is short, and so is sk-1234"),
+        ("No conversation found with session ID: 11111111-2222-4333-8444-555555555555", "No conversation found with session ID: 11111111-2222-4333-8444-555555555555"),
+        ("two\nlines and a\ttab", "two\nlines and a\ttab"),
+    ] {
+        assert_eq!(plain(said), kept, "{said}");
+    }
+    // and in the reason of a failed turn
+    let Incoming::Result { reason, .. } = classify(r#"{"type":"result","is_error":true,"result":"died with ANTHROPIC_API_KEY=sk-ant-api03-ABCDEFGHIJKLMNOP1234"}"#) else { panic!() };
+    let reason = reason.unwrap();
+    assert!(reason.contains("ANTHROPIC_API_KEY=[redacted]") && !reason.contains("sk-ant-api03"), "{reason}");
+}

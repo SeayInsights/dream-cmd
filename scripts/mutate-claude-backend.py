@@ -200,6 +200,13 @@ m("backend", "            Incoming::UnanswerableRequest { why } => self.fail(for
 m("stream", "unwrap_or_else(|| Value::Object(Default::default()));", "unwrap_or(Value::Null);", "an allow of a request with no input hands back null")
 
 
+# ---- the fixes after the second grader run at close
+m("stream", "    redact(&controls)\n}", "    controls\n}", "a secret in what the CLI said is kept")
+m("stream", "        *after_bearer = true;\n        return word.to_string();", "        *after_bearer = false;\n        return word.to_string();", "the word after Bearer is kept")
+m("stream", "        if !value.is_empty() && is_secret_name(name) {", "        if false && !value.is_empty() && is_secret_name(name) {", "the value of a key assignment is kept")
+m("stream", "value.len() >= p.len() + 16", "value.len() >= p.len() + 1600", "a key that begins like one is kept")
+
+
 def main():
     out = sys.argv[1]
     only = set(int(x) for x in sys.argv[2].split(',')) if len(sys.argv) > 2 and ',' in sys.argv[2] else None

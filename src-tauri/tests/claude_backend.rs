@@ -912,3 +912,16 @@ fn a_request_with_no_id_cannot_be_answered_and_fails_the_session_and_is_not_drop
     // the process that waits for an answer nothing can give is ended, and not left to wait
     wait_gone(pid);
 }
+
+#[test]
+fn a_secret_the_cli_echoes_when_it_dies_is_masked_in_the_log() {
+    let rig = Rig::fake();
+    rig.start("s1");
+    let turn = rig.turn("s1", "secret-crash");
+    let reason = reason_of(&turn);
+    assert!(reason.contains("FINAL-LINE: the reason the CLI died"), "{reason}");
+    assert!(reason.contains("ANTHROPIC_API_KEY=[redacted]") && reason.contains("Bearer [redacted]"), "{reason}");
+    for secret in ["sk-ant-api03-ABCDEFGHIJKLMNOP1234", "abc.def.ghi-secret-bearer"] {
+        assert!(!reason.contains(secret), "the log holds {secret}");
+    }
+}

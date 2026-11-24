@@ -345,6 +345,12 @@ fn main() {
                 eprintln!("\u{1b}[31mFINAL-LINE: the reason the CLI died\u{1b}[0m");
                 std::process::exit(3);
             }
+            "secret-crash" => {
+                eprintln!("startup: ANTHROPIC_API_KEY=sk-ant-api03-ABCDEFGHIJKLMNOP1234");
+                eprintln!("request failed: Authorization: Bearer abc.def.ghi-secret-bearer");
+                eprintln!("FINAL-LINE: the reason the CLI died");
+                std::process::exit(3);
+            }
             "coloured-crash" => {
                 // an escape sequence every few bytes, so that once each is three bytes of replacement text the tail is far over 4096
                 let style = "\u{1b}[0m".repeat(30);

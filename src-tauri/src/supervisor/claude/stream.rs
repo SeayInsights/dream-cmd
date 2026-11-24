@@ -214,9 +214,70 @@ fn response_of(value: &Value) -> Incoming {
 }
 
 /// Text the CLI or a program wrote, made safe to keep in the log and show: a control character (an escape sequence's
-/// first byte, a backspace, a bell) becomes the replacement character, and a line break and a tab stay.
+/// first byte, a backspace, a bell) becomes the replacement character, a line break and a tab stay, and what looks like a
+/// secret is masked (`redact`). The words of the agent itself are not passed through this: the log keeps what the agent says.
 pub fn plain(text: &str) -> String {
-    text.chars().map(|c| if c.is_control() && c != '\n' && c != '\t' { '\u{fffd}' } else { c }).collect()
+    let controls: String = text.chars().map(|c| if c.is_control() && c != '\n' && c != '\t' { '\u{fffd}' } else { c }).collect();
+    redact(&controls)
+}
+
+const MASK: &str = "[redacted]";
+/// Keys and tokens that can be told by how they begin.
+const SECRET_PREFIXES: [&str; 11] = ["sk-ant-", "sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];
+/// Parts of a variable's name (split at underscores) that say it holds a secret.
+const SECRET_NAME_PARTS: [&str; 6] = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIALS"];
+
+fn is_secret_name(name: &str) -> bool {
+    name.to_uppercase().split('_').any(|part| SECRET_NAME_PARTS.contains(&part))
+}
+
+fn has_secret_prefix(value: &str) -> bool {
+    SECRET_PREFIXES.iter().any(|p| value.starts_with(p) && value.len() >= p.len() + 16)
+}
+
+/// Masks what looks like a secret in text that is about to be kept: a key or token that begins like one (`sk-ant-…`,
+/// `ghp_…`, `AKIA…`), the value of `NAME=value` where the name says it holds one (`ANTHROPIC_API_KEY=…`), and the word that
+/// follows `Bearer`. It is a list of shapes and not a promise: a secret of another shape is kept, and so are paths.
+pub fn redact(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut word = String::new();
+    let mut after_bearer = false;
+    for c in text.chars() {
+        let in_word = !(c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '`'));
+        if in_word {
+            word.push(c);
+        } else {
+            out.push_str(&mask_word(&word, &mut after_bearer));
+            word.clear();
+            out.push(c);
+        }
+    }
+    out.push_str(&mask_word(&word, &mut after_bearer));
+    out
+}
+
+fn mask_word(word: &str, after_bearer: &mut bool) -> String {
+    if word.is_empty() {
+        return String::new();
+    }
+    if *after_bearer {
+        *after_bearer = false;
+        return MASK.to_string();
+    }
+    if word.eq_ignore_ascii_case("bearer") {
+        *after_bearer = true;
+        return word.to_string();
+    }
+    if let Some((name, value)) = word.split_once('=') {
+        if !value.is_empty() && is_secret_name(name) {
+            return format!("{name}={MASK}");
+        }
+    }
+    let value = word.rsplit(['=', ':']).next().unwrap_or(word);
+    if has_secret_prefix(value) {
+        return format!("{}{MASK}", &word[..word.len() - value.len()]);
+    }
+    word.to_string()
 }
 
 /// At most the last `max` bytes, cut on a character boundary: for text whose end is what matters.
