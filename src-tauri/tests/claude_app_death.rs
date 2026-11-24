@@ -11,7 +11,7 @@ use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use support::{example, fake_claude, process_alive, wait_gone, wait_until, Dir};
+use support::{example, fake_claude, in_thread, process_alive, wait_gone, wait_until, within, Dir};
 
 fn pid_in(said: &str, key: &str) -> u32 {
     let at = said.find(key).unwrap_or_else(|| panic!("no {key} in {said:?}")) + key.len();
@@ -25,13 +25,27 @@ fn kill_by_id(pid: u32) {
     let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
 }
 
+/// The stand-in app, ended when the test is over whatever the test did.
+struct Host(std::process::Child);
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// Starts the stand-in app, waits until it has a backend with a grandchild, and returns the app and the two process ids.
-fn app_with_a_session() -> (std::process::Child, u32, u32, Dir) {
+/// The wait has a limit: a backend that never says anything is a test that fails, and not one that waits for ever.
+fn app_with_a_session() -> (Host, u32, u32, Dir) {
     let dir = Dir::new();
-    let mut host = Command::new(example("claude_host")).arg(fake_claude()).arg(dir.path()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().expect("the stand-in app starts");
-    let mut lines = BufReader::new(host.stdout.take().unwrap());
-    let mut line = String::new();
-    lines.read_line(&mut line).expect("the app prints the process ids");
+    let mut host = Host(Command::new(example("claude_host")).arg(fake_claude()).arg(dir.path()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().expect("the stand-in app starts"));
+    let stdout = host.0.stdout.take().unwrap();
+    let first_line = in_thread(move || {
+        let mut line = String::new();
+        BufReader::new(stdout).read_line(&mut line).map(|_| line)
+    });
+    let line = within(&first_line, Duration::from_secs(30), "the stand-in app to print the process ids").expect("the app prints the process ids");
     assert!(line.contains("child=") && line.contains("self="), "{line:?}");
     let (child, claude) = (pid_in(&line, "child="), pid_in(&line, "self="));
     (host, claude, child, dir)
@@ -42,8 +56,8 @@ fn app_with_a_session() -> (std::process::Child, u32, u32, Dir) {
 fn when_the_app_is_killed_the_process_of_its_session_and_what_that_started_go_with_it() {
     let (mut app, claude, child, _dir) = app_with_a_session();
     assert!(process_alive(claude) && process_alive(child), "both were running before the app was killed");
-    app.kill().expect("the app is killed, as the system or a crash would");
-    let _ = app.wait();
+    app.0.kill().expect("the app is killed, as the system or a crash would");
+    let _ = app.0.wait();
     wait_gone(claude);
     wait_gone(child);
 }

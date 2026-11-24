@@ -24,24 +24,35 @@ FILES = {
     "engine": SRC + r"\engine.rs",
 }
 TESTS = "--test claude_stream --test claude_launch --test supervisor_protocol --test supervisor_core --test claude_backend --test claude_app_death"
-LIMIT = 150
+LIMIT = 600
 
 
 def run():
-    p = subprocess.Popen(f"cargo test {TESTS}", cwd=R + r"\src-tauri", shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
-    try:
-        out, _ = p.communicate(timeout=LIMIT)
-    except subprocess.TimeoutExpired:
-        subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
+    # Output goes to a file and the run is waited for by its process, not by the end of a pipe: on Windows a child inherits the
+    # parent's open output, so a stand-in process that a breakage left running would hold a pipe open and make a run that had
+    # long failed look like a hang.
+    import tempfile
+    with tempfile.NamedTemporaryFile("w+", encoding="utf-8", errors="replace", suffix=".txt", delete=False) as sink:
+        sink_path = sink.name
+    with io.open(sink_path, "w", encoding="utf-8", errors="replace") as sink:
+        p = subprocess.Popen(f"cargo test {TESTS}", cwd=R + r"\src-tauri", shell=True, stdout=sink, stderr=subprocess.STDOUT, text=True)
         try:
-            out, _ = p.communicate(timeout=30)
-        except Exception:
-            out = ""
-        time.sleep(3)
-        return "KILLED-TIMEOUT", out or ""
+            p.wait(timeout=LIMIT)
+            timed_out = False
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
+            time.sleep(3)
+    out = io.open(sink_path, encoding="utf-8", errors="replace").read()
+    try:
+        os.remove(sink_path)
+    except OSError:
+        pass
+    if timed_out:
+        return "KILLED-TIMEOUT", out
     if p.returncode == 0:
         return "SURVIVED", out
-    if "could not compile" in out or "error[E" in out or "error: " in out and "test result: FAILED" not in out:
+    if "could not compile" in out or "error[E" in out or ("error: " in out and "test result: FAILED" not in out):
         return "ERROR", out
     if "test result: FAILED" in out:
         return "KILLED", out
@@ -144,7 +155,7 @@ m("backend", "                if announce {\n                    self.flush_text
 
 # ---- the fixes of the review's first round
 m("protocol", "(EventKind::TurnEnded { .. }, Running | WaitingApproval) => Some(Idle),", "(EventKind::TurnEnded { .. }, Running) => Some(Idle),", "a turn cannot end while an approval waits")
-m("backend", "            Incoming::CancelRequest { request_id } => lock(&self.shared.approvals).forget(&request_id),", "            Incoming::CancelRequest { request_id } => drop(request_id),", "a withdrawn request is still waiting")
+m("backend", "                approvals.forget(&request_id);\n            }\n            Incoming::UnknownRequest", "            }\n            Incoming::UnknownRequest", "a withdrawn request is still waiting")
 m("backend", "                    if approvals.announced.is_none() {\n                        approvals.announced = Some(request_id.clone());\n                        true", "                    if true {\n                        approvals.announced = Some(request_id.clone());\n                        true", "a second request is put to the owner while the first is out")
 m("backend", "        let _ = lock(&self.shared.to_pump).send(Msg::Promote);\n", "", "the request that waited is never put to the owner")
 m("backend", "                false if spec.had_messages => {", "                false if false => {", "a conversation that is gone is replaced by an empty one")
@@ -163,10 +174,18 @@ m("engine", "resume, had_messages: live.messages > 0 }", "resume, had_messages: 
 m("engine", "messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64 }", "messages: 0 }", "the messages of a log are not counted when it is opened")
 
 
+# ---- the fixes of the review's second round
+m("backend", "            if approvals.withdrawn.remove(request_id) {", "            if false && approvals.withdrawn.remove(request_id) {", "an answer to a request the CLI withdrew is refused")
+m("backend", "                    approvals.withdrawn.insert(request_id.clone());", "                    let _ = &approvals;", "a withdrawn request is not remembered as withdrawn")
+m("backend", "clip_end(&plain(String::from_utf8_lossy(&lock(&tail)).trim()), STDERR_TAIL)", "plain(&clip_end(String::from_utf8_lossy(&lock(&tail)).trim(), STDERR_TAIL))", "the stderr is cut before its control characters are replaced")
+m("stream", "    text[start..].to_string()\n}", "    text[..max.min(text.len())].to_string()\n}", "the end of a text is cut from the front")
+
+
 def main():
     out = sys.argv[1]
-    first = int(sys.argv[2]) if len(sys.argv) > 2 else 0
-    last = int(sys.argv[3]) if len(sys.argv) > 3 else len(MUTANTS)
+    only = set(int(x) for x in sys.argv[2].split(',')) if len(sys.argv) > 2 and ',' in sys.argv[2] else None
+    first = 0 if only else (int(sys.argv[2]) if len(sys.argv) > 2 else 0)
+    last = len(MUTANTS) if only else (int(sys.argv[3]) if len(sys.argv) > 3 else len(MUTANTS))
     print("guard run (unmutated)...", flush=True)
     status, text = run()
     if status != "SURVIVED":
@@ -177,7 +196,7 @@ def main():
     rows = []
     with io.open(out, "a", encoding="utf-8") as f:
         for n, (file, old, new, name) in enumerate(MUTANTS):
-            if n < first or n >= last:
+            if n < first or n >= last or (only is not None and n not in only):
                 continue
             path = FILES[file]
             original = io.open(path, encoding="utf-8", newline="").read()

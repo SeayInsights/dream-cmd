@@ -402,31 +402,39 @@ describe("ADR 0018", () => {
     expect(record.idle.waited_ms).toBe(1500);
   });
 
-  it("gives how many deliberate breakages were tried and how each was caught", () => {
+  it("gives how many deliberate breakages were tried, and that a test failed for every one", () => {
     const rows = lf(claudeMutantsRawAsIs).split("\n").filter((l) => /^(KILLED|KILLED-TIMEOUT|SURVIVED|ERROR)\t/.test(l));
     const n = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
-    expect(rows).toHaveLength(92);
-    expect(n("KILLED")).toBe(83);
-    expect(n("KILLED-TIMEOUT")).toBe(9);
-    expect(n("SURVIVED") + n("ERROR")).toBe(0);
-    expect(adr).toContain("**92 deliberate breakages**");
-    expect(adr).toContain("A test failed for 83 of them; for the other 9 the tests hung");
-    // the three that survived their first run are named, with what the tests lacked
-    expect(rows.filter((l) => l.includes("[first survived")).map((l) => l.split("\t")[1].split(" [")[0])).toEqual(["requests waiting when a turn ends are still waiting", "a withdrawn request is still waiting", "words held are lost when the backend fails"]);
-    expect(adr).toContain("a stale request left after a turn ended, a request the CLI withdrew, words held when a line over the limit fails the session");
-    expect(adr).toContain("(11 of its breakages no longer applied) and 18 added");
+    expect(rows).toHaveLength(96);
+    expect(n("KILLED")).toBe(96);
+    expect(n("KILLED-TIMEOUT") + n("SURVIVED") + n("ERROR")).toBe(0);
+    expect(adr).toContain("**96 deliberate breakages**");
+    expect(adr).toContain("**a test failed for every one**");
+    // the seven that survived once are named on their rows, in the order of the list
+    expect(rows.filter((l) => l.includes("[first survived")).map((l) => l.split("\t")[1].split(" [")[0])).toEqual([
+      "a cut can fall inside a character",
+      "a tool with an empty name is asked about",
+      "requests waiting when a turn ends are still waiting",
+      "a withdrawn request is still waiting",
+      "a stopped backend goes on saying what its process says",
+      "words held are lost when the backend fails",
+      "the stderr is cut before its control characters are replaced"
+    ]);
+    expect(adr).toContain("Seven of the 96 survived their first run or a replay");
+    expect(adr).toContain("(11 of its breakages no longer applied) and 18 were added, and 4 more were added after the second");
+    expect(adr).toContain("those five were hangs in my tests and not in the code");
   });
 
   it("gives the counts of tests it states, as the test files have them", () => {
-    expect(count(claudeStreamTestsRaw, "#[test]")).toBe(28);
+    expect(count(claudeStreamTestsRaw, "#[test]")).toBe(29);
     expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(20);
-    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(49);
+    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(51);
     expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
     expect(count(claudeRealTestsRaw, "#[test]")).toBe(10);
     expect(count(claudeRealTestsRaw, "#[ignore")).toBe(10);
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(11);
     expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(45);
-    for (const sentence of ["`claude_stream.rs` (28,", "`claude_launch.rs` (20,", "`claude_backend.rs` (49,", "`claude_app_death.rs` (2,", "`claude_real.rs` (10, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 45"]) {
+    for (const sentence of ["`claude_stream.rs` (29,", "`claude_launch.rs` (20,", "`claude_backend.rs` (51,", "`claude_app_death.rs` (2,", "`claude_real.rs` (10, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 45"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });
@@ -461,8 +469,12 @@ describe("ADR 0018", () => {
       "which is after them",
       "is a limit and not a tested property",
       "it says nothing about whether that model is right, which only the real tests can",
-      "so those are caught by a hang and not by an assertion",
-      "so the split is a fact about this machine",
+      "A withdrawal that is not followed by the end of the turn was not seen from the real CLI",
+      "The supervisor's log is not told of a withdrawal",
+      "a second version replaced control characters after the cut",
+      "A request withdrawn while another waits.",
+      "The resume question's process group.",
+      "Every wait on a process in them has a limit, so that a broken backend fails a test by assertion and does not hang the run",
       "Two tool requests outstanding at once** were not seen from the real CLI",
       "the queue that holds the second one back is tested against the stand-in only",
       "cannot be told from a lost conversation, and is refused as one",

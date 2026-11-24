@@ -12,7 +12,7 @@
 //! - the supervisor's log holds one request for an approval at a time: a second request of the CLI waits here until the
 //!   first is answered or its turn ends.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 
 use super::batch::TextBatcher;
 use super::launch::{arguments, scrub_environment, session_uuid, ClaudeOptions, Mode};
-use super::stream::{classify, clip, plain, Frame, Incoming, LineFramer, MAX_LINE_BYTES};
+use super::stream::{classify, clip, clip_end, plain, Frame, Incoming, LineFramer, MAX_LINE_BYTES};
 use crate::process_tree::ProcessTree;
 use crate::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
 
@@ -283,6 +283,9 @@ struct Approvals {
     inputs: HashMap<String, Value>,
     announced: Option<String>,
     queued: VecDeque<(String, String)>,
+    /// Requests the CLI withdrew whose turn has not ended yet. The supervisor's log still shows the one it was told of as
+    /// waiting, and the owner may answer it: that answer is moot, and is not an error.
+    withdrawn: HashSet<String>,
 }
 
 impl Approvals {
@@ -290,6 +293,7 @@ impl Approvals {
         self.inputs.clear();
         self.announced = None;
         self.queued.clear();
+        self.withdrawn.clear();
     }
 
     fn forget(&mut self, request_id: &str) {
@@ -358,6 +362,10 @@ impl SessionBackend for ClaudeBackend {
     fn answer_approval(&self, request_id: &str, allow: bool) -> Result<(), String> {
         let input = {
             let mut approvals = lock(&self.shared.approvals);
+            if approvals.withdrawn.remove(request_id) {
+                // the CLI took the request back (it is ending the turn): there is nobody to answer, and nothing to write
+                return Ok(());
+            }
             let input = approvals.inputs.get(request_id).cloned().ok_or_else(|| format!("no request {request_id:?} is waiting: it was answered already, or the turn ended"))?;
             if approvals.announced.as_deref() != Some(request_id) {
                 return Err(format!("request {request_id:?} has not been put to the owner yet"));
@@ -544,7 +552,13 @@ impl Pump {
                     self.say(BackendEvent::ApprovalRequested { request_id, tool });
                 }
             }
-            Incoming::CancelRequest { request_id } => lock(&self.shared.approvals).forget(&request_id),
+            Incoming::CancelRequest { request_id } => {
+                let mut approvals = lock(&self.shared.approvals);
+                if approvals.announced.as_deref() == Some(request_id.as_str()) {
+                    approvals.withdrawn.insert(request_id.clone());
+                }
+                approvals.forget(&request_id);
+            }
             Incoming::UnknownRequest { request_id, subtype } => {
                 // the CLI waits for an answer; this host does not handle the request, and says so
                 let line = json!({"type": "control_response", "response": {"subtype": "error", "request_id": request_id, "error": format!("this host does not handle {subtype:?}")}}).to_string();
@@ -590,7 +604,8 @@ fn pump(from_reader: mpsc::Receiver<Msg>, shared: Arc<Shared>, sink: BackendSink
                     while !tail_done.load(Ordering::SeqCst) && Instant::now() < wait_until {
                         std::thread::sleep(Duration::from_millis(5));
                     }
-                    let said = plain(String::from_utf8_lossy(&lock(&tail)).trim());
+                    // control characters are replaced first (each becomes three bytes) and the cut is made after, from the front
+                    let said = clip_end(&plain(String::from_utf8_lossy(&lock(&tail)).trim()), STDERR_TAIL);
                     let how = status.as_ref().map(describe_exit).unwrap_or_else(|| "its end could not be read".to_string());
                     let reason = if said.is_empty() { format!("claude ended without being asked ({how})") } else { format!("claude ended without being asked ({how}): {said}") };
                     pump.fail(reason);

@@ -374,3 +374,14 @@ fn an_error_answer_to_a_control_request_carries_its_error() {
     let got = classify(r#"{"type":"control_response","response":{"subtype":"error","request_id":"int-2","error":"no turn is running"}}"#);
     assert_eq!(got, Incoming::ControlResponse { request_id: "int-2".to_string(), ok: false, error: Some("no turn is running".to_string()) });
 }
+
+#[test]
+fn the_end_of_a_text_can_be_kept_on_a_character_boundary() {
+    use dream_command_lib::supervisor::claude::stream::clip_end;
+    assert_eq!(clip_end("abcdef", 3), "def");
+    assert_eq!(clip_end("abc", 3), "abc");
+    assert_eq!(clip_end("abc", 10), "abc");
+    // byte 1 of "éé" is the middle of the first character: the cut moves forward to the next whole one
+    assert_eq!(clip_end("éé", 3), "é");
+    assert_eq!(clip_end("aéb", 2), "b");
+}

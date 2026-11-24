@@ -299,6 +299,15 @@ fn main() {
                 eprintln!("\u{1b}[31mFINAL-LINE: the reason the CLI died\u{1b}[0m");
                 std::process::exit(3);
             }
+            "coloured-crash" => {
+                // an escape sequence every few bytes, so that once each is three bytes of replacement text the tail is far over 4096
+                let style = "\u{1b}[0m".repeat(30);
+                for n in 0..300 {
+                    eprintln!("{style}startup line {n:04}{style} with colour, as a terminal program writes it");
+                }
+                eprintln!("{style}FINAL-LINE: the reason the CLI died{style}");
+                std::process::exit(3);
+            }
             "two-then-crash" => {
                 emit(&delta(&session, "one "));
                 emit(&delta(&session, "two "));

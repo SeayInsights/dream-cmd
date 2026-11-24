@@ -1,11 +1,9 @@
 # Deliberate breakages of the Claude backend's code (src-tauri/src/supervisor/claude/*.rs, the supervisor's message rule and its
 # count of a session's messages), each tried once against claude_stream, claude_launch, supervisor_protocol, supervisor_core,
-# claude_backend and claude_app_death; made 2026-11-23 by scripts/mutate-claude-backend.py, after the review's first round.
-# KILLED: a test failed. KILLED-TIMEOUT: the tests hung (the breakage made a process or a loop wait for ever) and the run was ended
-# after 150 seconds: it is caught, but by a hang and not by an assertion. The first list had 74; the review's fixes changed the code
-# that 11 of them were written against (restated here) and added 18. Three survived this list's first run (a stale request left
-# after a turn ended, a withdrawn request, words held when a line over the limit fails the session): the tests that missed them
-# were added and they were tried again.
+# claude_backend and claude_app_death, all against the final code; made 2026-11-23 and 2026-11-24 by scripts/mutate-claude-backend.py.
+# KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit (an earlier list had nine rows caught only by a
+# hang; they were hangs in tests, fixed). Seven rows survived once, by the run named on the row, and the tests that missed them were
+# added or made deterministic. The list is the third: 74, then 92 after the review's first round, then 96 after its second.
 KILLED	a line of exactly the limit is refused
 KILLED	a carriage return stays on a line
 KILLED	a line of spaces is a line
@@ -16,12 +14,12 @@ KILLED	a failed turn is an ok one
 KILLED	a failed turn's reason begins with success
 KILLED	a failed turn's reason begins with completed
 KILLED	a failed turn with nothing to say has an empty reason
-KILLED	a cut can fall inside a character
+KILLED	a cut can fall inside a character [first survived: the first list's first run; the test was added or made deterministic and it was tried again]
 KILLED	a request with an empty id is answered
-KILLED	a tool with an empty name is asked about
+KILLED	a tool with an empty name is asked about [first survived: the first list's first run; the test was added or made deterministic and it was tried again]
 KILLED	every request is a request to use a tool
 KILLED	an error answer is a success
-KILLED-TIMEOUT	no text is read
+KILLED	no text is read
 KILLED	no result is read
 KILLED	no answer to a request is read
 KILLED	the input of a tool request is dropped
@@ -40,7 +38,7 @@ KILLED	a large batch waits for the window
 KILLED	a window ends one instant late
 KILLED	the deadline is the last flush
 KILLED	a flush is not remembered
-KILLED-TIMEOUT	words are not held
+KILLED	words are not held
 KILLED	another backend's name is started as Claude
 KILLED	a folder that is not there is not noticed
 KILLED	a resumed session is started as a new one
@@ -48,20 +46,20 @@ KILLED	a session that can be resumed is said not to
 KILLED	the question whether it can be resumed is asked as a new session
 KILLED	the app's environment is inherited whole
 KILLED	the app's environment is passed
-KILLED-TIMEOUT	a stopped backend still reports its process ending
-KILLED-TIMEOUT	a stop does not end the process
+KILLED	a stopped backend still reports its process ending
+KILLED	a stop does not end the process
 KILLED	a turn's message is given up on after five seconds
-KILLED-TIMEOUT	an interrupt waits for ever
-KILLED	requests waiting when a turn ends are still waiting [first survived; the test was added and it was tried again]
+KILLED	an interrupt waits for ever
+KILLED	requests waiting when a turn ends are still waiting [first survived: the second list's first run; the test was added or made deterministic and it was tried again]
 KILLED	a request that is not about a tool is not answered
 KILLED	words are not sent before a turn's end
 KILLED	a line over the limit is ignored
 KILLED	a failed backend leaves its process running
 KILLED	a failed turn is reported ok
-KILLED-TIMEOUT	words are not said
+KILLED	words are not said
 KILLED	held words wait for something else to happen
 KILLED	what the process said when it ended is not given
-KILLED-TIMEOUT	a message is not a user message
+KILLED	a message is not a user message
 KILLED	an allowed tool is not given its input back
 KILLED	a refused tool is allowed
 KILLED	an interrupt is misspelt
@@ -77,24 +75,28 @@ KILLED	the default is isolated settings
 KILLED	the answer to can it be resumed is turned round
 KILLED	any failure to resume means there was no history
 KILLED	the question whether it can be resumed leaves the CLI waiting for input
-KILLED-TIMEOUT	killing the tree does nothing
+KILLED	killing the tree does nothing
 KILLED	a request can be answered twice
 KILLED	words are not sent before a request
 KILLED	a turn cannot end while an approval waits
-KILLED	a withdrawn request is still waiting [first survived; the test was added and it was tried again]
+KILLED	a withdrawn request is still waiting [first survived: the second list's first run; the test was added or made deterministic and it was tried again]
 KILLED	a second request is put to the owner while the first is out
 KILLED	the request that waited is never put to the owner
 KILLED	a conversation that is gone is replaced by an empty one
-KILLED-TIMEOUT	the question whether a session can be resumed is never given up
+KILLED	the question whether a session can be resumed is never given up
 KILLED	what the CLI left running is not ended
 KILLED	the beginning of stderr is kept and not its end
 KILLED	a process that closed its output is never ended
 KILLED	the last line without a line ending is not read
-KILLED	a stopped backend goes on saying what its process says
-KILLED	words held are lost when the backend fails [first survived; the test was added and it was tried again]
+KILLED	a stopped backend goes on saying what its process says [first survived: the review's replay under load; the test was added or made deterministic and it was tried again]
+KILLED	words held are lost when the backend fails [first survived: the second list's first run; the test was added or made deterministic and it was tried again]
 KILLED	the CLI's long line on stdout is its words
 KILLED	control characters are kept in what the CLI said
 KILLED	a family of host variables is not removed
 KILLED	a message is not counted
 KILLED	a backend is told no message was ever sent
 KILLED	the messages of a log are not counted when it is opened
+KILLED	an answer to a request the CLI withdrew is refused
+KILLED	a withdrawn request is not remembered as withdrawn
+KILLED	the stderr is cut before its control characters are replaced [first survived: its first run; the test was added or made deterministic and it was tried again]
+KILLED	the end of a text is cut from the front

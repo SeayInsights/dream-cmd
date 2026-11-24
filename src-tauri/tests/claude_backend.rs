@@ -13,7 +13,7 @@ use dream_command_lib::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOpti
 use dream_command_lib::supervisor::protocol::{Event, EventKind, Outcome, RejectCode, SessionState};
 use dream_command_lib::supervisor::{system_clock, Loopback, Supervisor};
 use serde_json::json;
-use support::{count, fake_claude, pid_in, types, wait_gone, wait_until, words, Dir, Rig, WAIT};
+use support::{count, fake_claude, in_thread, pid_in, types, wait_gone, wait_until, within, words, Dir, Rig, WAIT};
 
 /// The rigs of this file: a supervisor whose backend is the real one over the stand-in `claude`.
 trait Fake {
@@ -370,7 +370,7 @@ fn a_process_that_stopped_reading_blocks_only_the_message_to_it_and_end_still_en
     // the process reads nothing more: a message this large cannot be written into the pipe
     let sender = {
         let r = rig.clone();
-        std::thread::spawn(move || r.send_raw("s1", &format!("say {}", "x".repeat(3 * 1024 * 1024))))
+        in_thread(move || r.send_raw("s1", &format!("say {}", "x".repeat(3 * 1024 * 1024))))
     };
     rig.wait_log_20("s1", "the message to be logged", |l| count(l, "message_sent") == 3);
     std::thread::sleep(Duration::from_millis(200));
@@ -378,7 +378,7 @@ fn a_process_that_stopped_reading_blocks_only_the_message_to_it_and_end_still_en
     let ended = rig.ok(json!({"type": "end", "session_id": "s1"}));
     assert!(matches!(ended[0].kind, EventKind::SessionEnded { .. }));
     assert!(began.elapsed() < Duration::from_secs(5), "end waited {:?} behind the blocked write", began.elapsed());
-    match sender.join().unwrap() {
+    match within(&sender, WAIT, "the blocked message to be told it failed") {
         Outcome::Rejected { code, .. } => assert_eq!(code, RejectCode::BackendUnavailable),
         other => panic!("the blocked message was not told it failed: {other:?}"),
     }
@@ -393,17 +393,21 @@ fn an_interrupt_to_a_process_that_does_not_read_gives_up_and_stops_it_and_does_n
     rig.said("s1", "stuck");
     let sender = {
         let r = rig.clone();
-        std::thread::spawn(move || r.send_raw("s1", &format!("say {}", "x".repeat(3 * 1024 * 1024))))
+        in_thread(move || r.send_raw("s1", &format!("say {}", "x".repeat(3 * 1024 * 1024))))
     };
     rig.wait_log_20("s1", "the message to be logged", |l| count(l, "message_sent") == 3);
     std::thread::sleep(Duration::from_millis(200));
     let began = Instant::now();
-    let (code, message) = rig.refused(json!({"type": "interrupt", "session_id": "s1"}));
+    let interrupt = {
+        let r = rig.clone();
+        in_thread(move || r.refused(json!({"type": "interrupt", "session_id": "s1"})))
+    };
+    let (code, message) = within(&interrupt, Duration::from_secs(20), "the interrupt of a process that does not read");
     assert_eq!(code, RejectCode::BackendUnavailable);
     assert!(message.contains("not taking its input"), "{message}");
     assert!(began.elapsed() < Duration::from_secs(12), "{:?}", began.elapsed());
     wait_gone(pid);
-    let _ = sender.join();
+    let _ = within(&sender, WAIT, "the blocked message to be told it failed");
 }
 
 #[test]
@@ -481,8 +485,10 @@ fn a_stopped_backend_says_nothing_more_not_even_that_its_process_ended() {
     let seen = events.lock().unwrap().len();
     backend.stop();
     std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(events.lock().unwrap().len(), seen, "{:?}", events.lock().unwrap());
-    assert!(!events.lock().unwrap().iter().any(|e| matches!(e, BackendEvent::Failed(_))));
+    // a copy, so that a failing assertion does not lock the events a second time to describe them (it would wait for itself)
+    let now = events.lock().unwrap().clone();
+    assert_eq!(now.len(), seen, "{now:?}");
+    assert!(!now.iter().any(|e| matches!(e, BackendEvent::Failed(_))), "{now:?}");
 }
 
 #[test]
@@ -641,13 +647,17 @@ fn a_session_whose_conversation_the_cli_no_longer_has_is_not_quietly_replaced_by
 #[test]
 fn the_question_whether_a_session_can_be_resumed_is_bounded_whatever_the_cli_does() {
     // a CLI that never answers: the question is given up on at its limit
-    let rig = Rig::with(ClaudeOptions { program: fake_claude(), probe_timeout: Duration::from_secs(1), ..ClaudeOptions::default() });
+    let rig = Arc::new(Rig::with(ClaudeOptions { program: fake_claude(), probe_timeout: Duration::from_secs(1), ..ClaudeOptions::default() }));
     rig.start("s1");
     rig.said("s1", "say hi");
     rig.ok(json!({"type": "suspend", "session_id": "s1"}));
     std::fs::write(rig.work.join(".fake-claude-resume-hang"), "x").unwrap();
     let began = Instant::now();
-    let (code, message) = rig.refused(json!({"type": "resume", "session_id": "s1"}));
+    let resume = {
+        let r = rig.clone();
+        in_thread(move || r.refused(json!({"type": "resume", "session_id": "s1"})))
+    };
+    let (code, message) = within(&resume, Duration::from_secs(20), "the question whether the session can be resumed");
     assert_eq!(code, RejectCode::BackendUnavailable);
     assert!(message.contains("did not say within 1 seconds"), "{message}");
     assert!(began.elapsed() < Duration::from_secs(8), "{:?}", began.elapsed());
@@ -710,13 +720,47 @@ fn a_process_that_closes_its_output_and_does_not_end_is_ended_after_a_grace_peri
 
 #[test]
 fn a_stopped_backend_says_nothing_more_while_its_process_is_still_talking() {
-    let (backend, events, _dir) = direct_backend("d7", false);
+    // The thread that speaks for the process is held inside the sink on its first event, so that what the process goes on
+    // saying piles up behind it; the backend is stopped; and then the thread is let go. Whatever it finds waiting is said
+    // after the stop, and must not be handed on. (Counting what arrives after a stop without holding the thread would
+    // depend on whether any output happened to be waiting at that moment.)
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Condvar;
+    let dir = Dir::new();
+    let gate = Arc::new((Mutex::new(false), Condvar::new()));
+    let entered = Arc::new(AtomicBool::new(false));
+    let released = Arc::new(AtomicBool::new(false));
+    let after = Arc::new(AtomicUsize::new(0));
+    let sink: dream_command_lib::supervisor::backend::BackendSink = {
+        let (gate, entered, released, after) = (gate.clone(), entered.clone(), released.clone(), after.clone());
+        Arc::new(move |_event: BackendEvent| {
+            if released.load(Ordering::SeqCst) {
+                after.fetch_add(1, Ordering::SeqCst);
+            } else if !entered.swap(true, Ordering::SeqCst) {
+                let (open, changed) = &*gate;
+                let until = Instant::now() + Duration::from_secs(30);
+                let mut open = open.lock().unwrap();
+                while !*open && !until.saturating_duration_since(Instant::now()).is_zero() {
+                    open = changed.wait_timeout(open, until.saturating_duration_since(Instant::now())).unwrap().0;
+                }
+            }
+        })
+    };
+    let factory = ClaudeFactory::new(ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() });
+    let spec = StartSpec { session_id: "d7".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume: false, had_messages: false };
+    let backend = factory.start(&spec, sink).unwrap();
     backend.send("stream-forever").unwrap();
-    wait_until("some text", WAIT, || text_so_far(&events).len() > 1000);
+    wait_until("the first words to reach the sink", WAIT, || entered.load(Ordering::SeqCst));
+    std::thread::sleep(Duration::from_millis(300));
     backend.stop();
-    let said = events.lock().unwrap().len();
-    std::thread::sleep(Duration::from_millis(700));
-    assert_eq!(events.lock().unwrap().len(), said, "what the process went on saying after the stop was handed on");
+    released.store(true, Ordering::SeqCst);
+    {
+        let (open, changed) = &*gate;
+        *open.lock().unwrap() = true;
+        changed.notify_all();
+    }
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(after.load(Ordering::SeqCst), 0, "what the process had said while the backend was stopped was handed on afterwards");
 }
 
 #[test]
@@ -735,7 +779,7 @@ fn requests_a_turn_ended_without_are_not_left_to_block_the_next_one() {
 }
 
 #[test]
-fn a_request_the_cli_withdrew_is_not_waiting_even_before_the_turn_ends() {
+fn a_request_the_cli_withdrew_is_answered_as_moot_once_even_before_the_turn_ends() {
     let asking = ClaudeOptions { program: fake_claude(), approvals: Approvals::AskHost, ..ClaudeOptions::default() };
     let (backend, events, _dir) = direct_backend_with(asking, "d9", false);
     backend.send("ask-cancel").unwrap();
@@ -743,6 +787,8 @@ fn a_request_the_cli_withdrew_is_not_waiting_even_before_the_turn_ends() {
     backend.interrupt().unwrap();
     std::thread::sleep(Duration::from_millis(800)); // the CLI has withdrawn the request, and ends the turn three seconds after the interrupt
     assert_eq!(turns_ended(&events), 0, "the test needs the turn to be still open");
+    // the owner may still answer the request on their screen: the answer is moot, nothing is written, and it is not an error
+    backend.answer_approval("fake-req-1", true).unwrap();
     let err = backend.answer_approval("fake-req-1", true).unwrap_err();
     assert!(err.contains("fake-req-1"), "{err}");
     wait_until("the aborted turn to end", WAIT, || turns_ended(&events) == 1);
@@ -756,4 +802,35 @@ fn words_held_when_a_line_over_the_limit_fails_the_session_are_said_before_the_f
     let turn = rig.turn("s1", "two-then-huge");
     assert_eq!(words(&turn), "one two ", "{:?}", types(&turn));
     assert_eq!(types(&turn).last().map(String::as_str), Some("backend_failed"));
+}
+
+#[test]
+fn an_answer_to_a_request_the_cli_withdrew_does_not_fail_the_session() {
+    // the owner interrupts, the CLI withdraws the request and ends the turn three seconds later, and the owner answers the
+    // request that is still on their screen: through the supervisor, whose log still says the session waits for it
+    let rig = Rig::fake_asking();
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask-cancel"}));
+    rig.wait_log_20("s1", "the request", |l| count(l, "approval_requested") == 1);
+    rig.ok(json!({"type": "interrupt", "session_id": "s1"}));
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(count(&rig.log("s1"), "turn_ended"), 0, "the test needs the turn to be still open");
+    let answered = rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-1", "allow": true}));
+    assert!(matches!(answered[0].kind, EventKind::ApprovalAnswered { .. }));
+    let log = rig.wait_log_20("s1", "the aborted turn to end", |l| count(l, "turn_ended") + count(l, "backend_failed") >= 1);
+    assert_eq!(count(&log, "backend_failed"), 0, "the answer failed the session: {:?}", types(&log));
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle));
+    assert_eq!(rig.said("s1", "say after"), "after ");
+}
+
+#[test]
+fn a_coloured_stderr_keeps_its_last_line_in_the_reason() {
+    // every escape sequence becomes replacement characters of three bytes each: the cut must come after that, from the front
+    let rig = Rig::fake();
+    rig.start("s1");
+    let turn = rig.turn("s1", "coloured-crash");
+    let reason = reason_of(&turn);
+    assert!(reason.contains("FINAL-LINE: the reason the CLI died"), "the end of stderr was cut away: {} bytes, ending {:?}", reason.len(), &reason[reason.len().saturating_sub(80)..]);
+    assert!(!reason.contains('\u{1b}') && !reason.contains("[cut]"), "{} bytes", reason.len());
+    assert!(reason.len() <= 4096, "{}", reason.len());
 }

@@ -213,6 +213,18 @@ pub fn plain(text: &str) -> String {
     text.chars().map(|c| if c.is_control() && c != '\n' && c != '\t' { '\u{fffd}' } else { c }).collect()
 }
 
+/// At most the last `max` bytes, cut on a character boundary: for text whose end is what matters.
+pub fn clip_end(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let mut start = text.len() - max;
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    text[start..].to_string()
+}
+
 /// At most `max` bytes, cut on a character boundary.
 pub fn clip(text: &str, max: usize) -> String {
     if text.len() <= max {

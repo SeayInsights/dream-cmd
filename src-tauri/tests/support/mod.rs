@@ -225,3 +225,17 @@ pub fn pid_in(said: &str, key: &str) -> u32 {
     let at = said.find(key).unwrap_or_else(|| panic!("no {key} in {said:?}")) + key.len();
     said[at..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap()
 }
+
+/// Runs `f` in a thread and hands back where its result will arrive. With `within`, a call that never returns is a test
+/// that fails with a message, and not one that hangs the run.
+pub fn in_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> std::sync::mpsc::Receiver<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx
+}
+
+pub fn within<T>(rx: &std::sync::mpsc::Receiver<T>, limit: Duration, what: &str) -> T {
+    rx.recv_timeout(limit).unwrap_or_else(|_| panic!("{what}: it did not finish within {limit:?}"))
+}
