@@ -526,8 +526,24 @@ impl Pump {
     fn incoming(&mut self, incoming: Incoming) {
         match incoming {
             Incoming::Text(text) => {
+                // Words after a request that was put to the owner mean the CLI withdrew it and went on, which is how the log reads
+                // them too (ADR 0018): the request is moot here as well, and one that waited behind it is put forward.
+                let moved_on = {
+                    let mut approvals = lock(&self.shared.approvals);
+                    match approvals.announced.clone() {
+                        Some(id) => {
+                            approvals.withdrawn.insert(id.clone());
+                            approvals.forget(&id);
+                            true
+                        }
+                        None => false,
+                    }
+                };
                 if let Some(text) = self.batcher.push(&text, Instant::now()) {
                     self.say(BackendEvent::Text(text));
+                }
+                if moved_on {
+                    self.promote();
                 }
             }
             Incoming::Result { ok, reason } => {

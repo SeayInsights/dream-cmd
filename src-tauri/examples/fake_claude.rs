@@ -263,6 +263,25 @@ fn main() {
                 emit(&json!({"type":"control_request","request_id":id,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hi"}}}));
                 emit(&aborted_result(&session));
             }
+            "ask-text-ask" => {
+                // a request, words with no withdrawal line, and a second request: the log reads the words as a withdrawal
+                requests += 1;
+                let first = format!("fake-req-{requests}");
+                emit(&json!({"type":"control_request","request_id":first,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo one"}}}));
+                std::thread::sleep(Duration::from_millis(300));
+                emit(&delta(&session, "moved on "));
+                requests += 1;
+                let second = format!("fake-req-{requests}");
+                emit(&json!({"type":"control_request","request_id":second,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo two"}}}));
+                loop {
+                    let Some(answer) = input.next() else { std::process::exit(0) };
+                    if answer["type"] == "control_response" && answer["response"]["request_id"] == json!(second) {
+                        emit(&delta(&session, "second answered"));
+                        emit(&ok_result(&session, "ask-text-ask"));
+                        break;
+                    }
+                }
+            }
             "ask-withdraw-continue" => {
                 // the request is withdrawn and the turn carries on: not seen from the real CLI
                 requests += 1;

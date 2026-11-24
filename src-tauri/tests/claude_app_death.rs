@@ -68,24 +68,29 @@ fn when_the_app_is_killed_the_process_of_its_session_and_what_that_started_go_wi
 #[test]
 fn without_a_job_a_killed_parent_leaves_its_child_running() {
     let dir = Dir::new();
-    let mut claude = Command::new(fake_claude()).current_dir(dir.path()).args(["--session-id", "11111111-2222-4333-8444-555555555555"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut claude = Host(Command::new(fake_claude()).current_dir(dir.path()).args(["--session-id", "11111111-2222-4333-8444-555555555555"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap());
     {
         use std::io::Write;
-        let stdin = claude.stdin.as_mut().unwrap();
+        let stdin = claude.0.stdin.as_mut().unwrap();
         stdin.write_all(b"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"spawn-child\"}}\n").unwrap();
         stdin.flush().unwrap();
     }
-    let mut lines = BufReader::new(claude.stdout.take().unwrap());
-    let said = loop {
-        let mut line = String::new();
-        assert!(lines.read_line(&mut line).unwrap() > 0, "the stand-in ended before it said");
-        if line.contains("child=") {
-            break line;
+    let stdout = claude.0.stdout.take().unwrap();
+    let first_said = in_thread(move || {
+        let mut lines = BufReader::new(stdout);
+        loop {
+            let mut line = String::new();
+            match lines.read_line(&mut line) {
+                Ok(0) | Err(_) => return None,
+                Ok(_) if line.contains("child=") => return Some(line),
+                Ok(_) => {}
+            }
         }
-    };
+    });
+    let said = within(&first_said, Duration::from_secs(30), "the stand-in to say where its child is").expect("the stand-in ended before it said");
     let child = pid_in(&said, "child=");
-    claude.kill().unwrap();
-    let _ = claude.wait();
+    claude.0.kill().unwrap();
+    let _ = claude.0.wait();
     std::thread::sleep(Duration::from_millis(500));
     let survived = process_alive(child);
     kill_by_id(child);

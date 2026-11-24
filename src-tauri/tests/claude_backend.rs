@@ -1,6 +1,6 @@
 //! The Claude backend run as a supervisor backend (work order 5180c9e9, ADR 0018): real processes (the stand-in
 //! `claude` of `examples/fake_claude.rs`, which speaks the lines the real CLI printed), the real supervisor and its
-//! real log, reached through the JSON loopback. `claude_real.rs` runs the same against the installed CLI.
+//! real log, reached by its JSON entry point (`handle_json`, the text the loopback passes on). `claude_real.rs` runs the same against the installed CLI.
 
 mod support;
 
@@ -870,4 +870,22 @@ fn a_bounded_call_that_panics_is_reported_as_a_panic_and_one_that_never_returns_
     })));
     assert!(timed_out.contains("did not finish within") && timed_out.contains("a call that waits"), "{timed_out}");
     drop(hold);
+}
+
+#[test]
+fn words_after_a_request_withdraw_it_in_the_backend_as_in_the_log_and_the_next_request_is_put_forward() {
+    // request 1, words with no withdrawal line, request 2: the log reads the words as a withdrawal of request 1, so the
+    // backend must put request 2 to the owner and not hold it behind request 1 for ever
+    let rig = Rig::fake_asking();
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask-text-ask"}));
+    let log = rig.wait_log_20("s1", "the second request", |l| count(l, "approval_requested") == 2 || count(l, "backend_failed") == 1);
+    assert_eq!(count(&log, "backend_failed"), 0, "{:?}", types(&log));
+    assert_eq!(types(&log)[1..], ["message_sent", "approval_requested", "agent_text", "approval_requested"]);
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval));
+    // only the second can be answered: the first was withdrawn
+    assert_eq!(rig.refused(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-1", "allow": true})).0, RejectCode::WrongState);
+    rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-2", "allow": true}));
+    let log = rig.wait_log_20("s1", "the turn to end", |l| count(l, "turn_ended") == 1);
+    assert_eq!(words(&log), "moved on second answered");
 }

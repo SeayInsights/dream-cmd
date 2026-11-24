@@ -24,7 +24,7 @@ FILES = {
     "engine": SRC + r"\engine.rs",
 }
 TESTS = "--test claude_stream --test claude_launch --test supervisor_protocol --test supervisor_core --test claude_backend --test claude_app_death"
-LIMIT = 600
+LIMIT = 400
 
 
 def run():
@@ -184,6 +184,10 @@ m("stream", "    text[start..].to_string()\n}", "    text[..max.min(text.len())]
 # ---- the fixes of the review's third round
 m("backend", "        if let Some(done) = job.done {\n            let _ = done.send(result);\n        }", "        if let Some(_done) = job.done {\n            let _ = &result;\n        }", "a message is written and never reported as written")
 m("protocol", "(EventKind::AgentText { .. }, Running | WaitingApproval) => Some(Running),", "(EventKind::AgentText { .. }, Running) => Some(Running),", "words after a request are refused")
+
+
+# ---- the fix of the review's fourth round
+m("backend", "                        Some(id) => {\n                            approvals.withdrawn.insert(id.clone());\n                            approvals.forget(&id);\n                            true\n                        }", "                        Some(_) => false,", "words after a request leave it waiting in the backend")
 
 
 def main():
