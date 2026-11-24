@@ -103,6 +103,8 @@ pub enum Incoming {
     Result { ok: bool, reason: Option<String> },
     /// The CLI asks the host whether a tool may run, and waits for the answer.
     PermissionRequest { request_id: String, tool: String, input: Value },
+    /// The CLI withdraws a request it made (it is ending the turn, after an interrupt, so no answer is wanted any more).
+    CancelRequest { request_id: String },
     /// A request of the CLI that is not about a tool. It waits for an answer too, so it has to be refused by name.
     UnknownRequest { request_id: String, subtype: String },
     /// The CLI's answer to a request this host made (an interrupt, for one).
@@ -131,6 +133,10 @@ pub fn classify(line: &str) -> Incoming {
         "result" => result_of(&value),
         "control_request" => request_of(&value),
         "control_response" => response_of(&value),
+        "control_cancel_request" => match object.get("request_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            Some(id) => Incoming::CancelRequest { request_id: id.to_string() },
+            None => Incoming::Other,
+        },
         _ => Incoming::Other,
     }
 }
@@ -172,7 +178,7 @@ fn result_of(value: &Value) -> Incoming {
         (true, Some(text)) => text.to_string(),
         (true, None) => "the turn failed".to_string(),
     };
-    Incoming::Result { ok: false, reason: Some(clip(&reason, MAX_REASON_BYTES)) }
+    Incoming::Result { ok: false, reason: Some(clip(&plain(&reason), MAX_REASON_BYTES)) }
 }
 
 fn request_of(value: &Value) -> Incoming {
@@ -197,8 +203,14 @@ fn response_of(value: &Value) -> Incoming {
     let Some(response) = value.get("response") else { return Incoming::Other };
     let Some(id) = response.get("request_id").and_then(Value::as_str).filter(|s| !s.is_empty()) else { return Incoming::Other };
     let ok = response.get("subtype").and_then(Value::as_str) == Some("success");
-    let error = if ok { None } else { Some(clip(response.get("error").and_then(Value::as_str).unwrap_or("the CLI refused the request"), MAX_REASON_BYTES)) };
+    let error = if ok { None } else { Some(clip(&plain(response.get("error").and_then(Value::as_str).unwrap_or("the CLI refused the request")), MAX_REASON_BYTES)) };
     Incoming::ControlResponse { request_id: id.to_string(), ok, error }
+}
+
+/// Text the CLI or a program wrote, made safe to keep in the log and show: a control character (an escape sequence's
+/// first byte, a backspace, a bell) becomes the replacement character, and a line break and a tab stay.
+pub fn plain(text: &str) -> String {
+    text.chars().map(|c| if c.is_control() && c != '\n' && c != '\t' { '\u{fffd}' } else { c }).collect()
 }
 
 /// At most `max` bytes, cut on a character boundary.

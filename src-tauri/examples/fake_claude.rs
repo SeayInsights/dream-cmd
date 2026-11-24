@@ -100,9 +100,20 @@ fn main() {
     let store = cwd.join(".fake-claude");
     let transcript = store.join(&session);
 
+    if resume.is_some() && cwd.join(".fake-claude-resume-hang").exists() {
+        // never answers the question whether the session can be resumed
+        sleep_forever();
+    }
     if resume.is_some() && cwd.join(".fake-claude-resume-broken").exists() {
+        emit(&json!({"type":"result","subtype":"error_during_execution","duration_ms":0,"is_error":true,"num_turns":0,"session_id":session,"padding":"x".repeat(900)}));
         eprintln!("authentication failed: please log in again");
         std::process::exit(1);
+    }
+    if resume.is_some() && cwd.join(".fake-claude-resume-linger").exists() && !transcript.exists() {
+        // says there is no history, and leaves something running that holds the output
+        let me = std::env::current_exe().unwrap();
+        let child = std::process::Command::new(me).arg("--sleep-forever").stdin(std::process::Stdio::null()).spawn().unwrap();
+        std::mem::forget(child);
     }
     if resume.is_some() && !transcript.exists() {
         eprintln!("No conversation found with session ID: {session}");
@@ -165,8 +176,9 @@ fn main() {
                         let Some(answer) = input.next() else { std::process::exit(0) };
                         if answer["type"] == "control_request" && answer["request"]["subtype"] == "interrupt" {
                             let int_id = answer["request_id"].as_str().unwrap_or("");
+                            emit(&json!({"type":"control_cancel_request","request_id":format!("fake-req-{requests}")}));
                             emit(&json!({"type":"control_response","response":{"subtype":"success","request_id":int_id,"response":{"still_queued":[]}}}));
-                            emit(&aborted_result(&session));
+                            emit(&json!({"type":"result","subtype":"error_during_execution","is_error":true,"result":"","session_id":session,"terminal_reason":"aborted_tools"}));
                             break;
                         }
                         if answer["type"] == "control_response" && answer["response"]["request_id"] == json!(id) {
@@ -224,6 +236,100 @@ fn main() {
                 // the turn ends, and then nothing more is ever read: the pipe fills and a writer blocks
                 emit(&delta(&session, "stuck "));
                 emit(&ok_result(&session, "stuck"));
+                sleep_forever();
+            }
+            "ask2" => {
+                // two requests at once, which the real CLI was not seen to do; both are waited on, answered in the order they were made
+                let ids: Vec<String> = (0..2).map(|_| { requests += 1; format!("fake-req-{requests}") }).collect();
+                for id in &ids {
+                    emit(&json!({"type":"control_request","request_id":id,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":format!("echo {id}")}}}));
+                }
+                let mut answered = Vec::new();
+                while answered.len() < 2 {
+                    let Some(answer) = input.next() else { std::process::exit(0) };
+                    if answer["type"] == "control_response" {
+                        let id = answer["response"]["request_id"].as_str().unwrap_or("").to_string();
+                        let echoed = answer["response"]["response"]["updatedInput"]["command"].as_str().unwrap_or("none").to_string();
+                        answered.push(format!("{id}={echoed}"));
+                    }
+                }
+                emit(&delta(&session, &answered.join(" ")));
+                emit(&ok_result(&session, "ask2"));
+            }
+            "ask-abort" => {
+                // the turn ends with a request outstanding and no withdrawal of it
+                requests += 1;
+                let id = format!("fake-req-{requests}");
+                emit(&json!({"type":"control_request","request_id":id,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hi"}}}));
+                emit(&aborted_result(&session));
+            }
+            "ask-cancel" => {
+                // the request is withdrawn on an interrupt, and the turn ends only three seconds later
+                requests += 1;
+                let id = format!("fake-req-{requests}");
+                emit(&json!({"type":"control_request","request_id":id,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hi"}}}));
+                loop {
+                    let Some(next) = input.next() else { std::process::exit(0) };
+                    if next["type"] == "control_request" && next["request"]["subtype"] == "interrupt" {
+                        let int_id = next["request_id"].as_str().unwrap_or("");
+                        emit(&json!({"type":"control_cancel_request","request_id":id}));
+                        emit(&json!({"type":"control_response","response":{"subtype":"success","request_id":int_id,"response":{"still_queued":[]}}}));
+                        std::thread::sleep(Duration::from_secs(3));
+                        emit(&aborted_result(&session));
+                        break;
+                    }
+                }
+            }
+            "two-then-huge" => {
+                emit(&delta(&session, "one "));
+                emit(&delta(&session, "two "));
+                let out = std::io::stdout();
+                let mut out = out.lock();
+                let chunk = vec![b'x'; 1024 * 1024];
+                for _ in 0..17 {
+                    let _ = out.write_all(&chunk);
+                }
+                let _ = out.write_all(b"\n");
+                let _ = out.flush();
+            }
+            "noisy-crash" => {
+                for n in 0..400 {
+                    eprintln!("startup noise line {n:04} to fill the buffer well past the part that is kept");
+                }
+                eprintln!("\u{1b}[31mFINAL-LINE: the reason the CLI died\u{1b}[0m");
+                std::process::exit(3);
+            }
+            "two-then-crash" => {
+                emit(&delta(&session, "one "));
+                emit(&delta(&session, "two "));
+                std::process::exit(3);
+            }
+            "unterminated" => {
+                // a last line with no line ending, and then the end
+                let out = std::io::stdout();
+                let mut out = out.lock();
+                let _ = write!(out, "{}", delta(&session, "tail-text"));
+                let _ = out.flush();
+                std::process::exit(0);
+            }
+            "stream-forever" => {
+                let mut n = 0u64;
+                loop {
+                    emit(&delta(&session, &format!("w{n} ")));
+                    n += 1;
+                }
+            }
+            "close-output" => {
+                // the output is closed and the process goes on: it can say nothing more and does not end
+                #[cfg(windows)]
+                {
+                    use std::os::windows::io::AsRawHandle;
+                    unsafe { windows_sys::Win32::Foundation::CloseHandle(std::io::stdout().as_raw_handle() as _) };
+                }
+                #[cfg(unix)]
+                unsafe {
+                    libc::close(1)
+                };
                 sleep_forever();
             }
             "crash" => {

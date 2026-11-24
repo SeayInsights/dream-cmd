@@ -1,8 +1,11 @@
-# Deliberate breakages of the Claude backend's code (src-tauri/src/supervisor/claude/*.rs and the supervisor's message rule),
-# each tried once against claude_stream, claude_launch, supervisor_protocol, supervisor_core, claude_backend and claude_app_death;
-# made 2026-11-23 by mutate_claude.py (evidence folder). KILLED: a test failed. KILLED-TIMEOUT: the tests hung (the breakage made a
-# process or a loop wait for ever) and the run was ended after 300 seconds: it is caught, but by a hang and not by an assertion.
-# Two breakages survived the first run (a cut inside a character, an empty tool name): the tests that missed them were fixed.
+# Deliberate breakages of the Claude backend's code (src-tauri/src/supervisor/claude/*.rs, the supervisor's message rule and its
+# count of a session's messages), each tried once against claude_stream, claude_launch, supervisor_protocol, supervisor_core,
+# claude_backend and claude_app_death; made 2026-11-23 by scripts/mutate-claude-backend.py, after the review's first round.
+# KILLED: a test failed. KILLED-TIMEOUT: the tests hung (the breakage made a process or a loop wait for ever) and the run was ended
+# after 150 seconds: it is caught, but by a hang and not by an assertion. The first list had 74; the review's fixes changed the code
+# that 11 of them were written against (restated here) and added 18. Three survived this list's first run (a stale request left
+# after a turn ended, a withdrawn request, words held when a line over the limit fails the session): the tests that missed them
+# were added and they were tried again.
 KILLED	a line of exactly the limit is refused
 KILLED	a carriage return stays on a line
 KILLED	a line of spaces is a line
@@ -13,10 +16,9 @@ KILLED	a failed turn is an ok one
 KILLED	a failed turn's reason begins with success
 KILLED	a failed turn's reason begins with completed
 KILLED	a failed turn with nothing to say has an empty reason
-KILLED	a reason has no size limit
-KILLED	a cut can fall inside a character [first survived; the test was fixed and it was tried again]
+KILLED	a cut can fall inside a character
 KILLED	a request with an empty id is answered
-KILLED	a tool with an empty name is asked about [first survived; the test was fixed and it was tried again]
+KILLED	a tool with an empty name is asked about
 KILLED	every request is a request to use a tool
 KILLED	an error answer is a success
 KILLED-TIMEOUT	no text is read
@@ -29,39 +31,29 @@ KILLED	the variant bits are not set
 KILLED	a resume names the session as a new one
 KILLED	nothing-would-prompt is host-would-prompt
 KILLED	asking the host asks nobody
-KILLED	the owner's configuration directory is removed
-KILLED	a lower-case claude variable is kept
 KILLED	the names removed are not sorted
 KILLED	a model can be an option
 KILLED	a model has no length limit
 KILLED	isolated settings are not isolated
 KILLED	a model is never passed
-KILLED	the default asks the host
-KILLED	the default is isolated settings
 KILLED	a large batch waits for the window
-KILLED-TIMEOUT	a window ends one instant late
-KILLED-TIMEOUT	the deadline is the last flush
+KILLED	a window ends one instant late
+KILLED	the deadline is the last flush
 KILLED	a flush is not remembered
 KILLED-TIMEOUT	words are not held
 KILLED	another backend's name is started as Claude
 KILLED	a folder that is not there is not noticed
 KILLED	a resumed session is started as a new one
-KILLED	the answer to can it be resumed is turned round
-KILLED	any failure to resume means there was no history
 KILLED	a session that can be resumed is said not to
 KILLED	the question whether it can be resumed is asked as a new session
-KILLED	the question whether it can be resumed leaves the CLI waiting for input
 KILLED	the app's environment is inherited whole
 KILLED	the app's environment is passed
-KILLED-TIMEOUT	killing the tree does nothing
 KILLED-TIMEOUT	a stopped backend still reports its process ending
 KILLED-TIMEOUT	a stop does not end the process
 KILLED	a turn's message is given up on after five seconds
 KILLED-TIMEOUT	an interrupt waits for ever
-KILLED	a request can be answered twice
-KILLED	requests waiting when a turn ends are still waiting
+KILLED	requests waiting when a turn ends are still waiting [first survived; the test was added and it was tried again]
 KILLED	a request that is not about a tool is not answered
-KILLED	words are not sent before a request
 KILLED	words are not sent before a turn's end
 KILLED	a line over the limit is ignored
 KILLED	a failed backend leaves its process running
@@ -77,3 +69,32 @@ KILLED	a process that ends on its own is not a failure
 KILLED	a missing program is not told to be on the PATH
 KILLED	a missing program is any error
 KILLED	a message is accepted while a turn runs
+KILLED	a reason has no size limit
+KILLED	the owner's configuration directory is removed
+KILLED	a lower-case host variable is kept
+KILLED	the default asks the host
+KILLED	the default is isolated settings
+KILLED	the answer to can it be resumed is turned round
+KILLED	any failure to resume means there was no history
+KILLED	the question whether it can be resumed leaves the CLI waiting for input
+KILLED-TIMEOUT	killing the tree does nothing
+KILLED	a request can be answered twice
+KILLED	words are not sent before a request
+KILLED	a turn cannot end while an approval waits
+KILLED	a withdrawn request is still waiting [first survived; the test was added and it was tried again]
+KILLED	a second request is put to the owner while the first is out
+KILLED	the request that waited is never put to the owner
+KILLED	a conversation that is gone is replaced by an empty one
+KILLED-TIMEOUT	the question whether a session can be resumed is never given up
+KILLED	what the CLI left running is not ended
+KILLED	the beginning of stderr is kept and not its end
+KILLED	a process that closed its output is never ended
+KILLED	the last line without a line ending is not read
+KILLED	a stopped backend goes on saying what its process says
+KILLED	words held are lost when the backend fails [first survived; the test was added and it was tried again]
+KILLED	the CLI's long line on stdout is its words
+KILLED	control characters are kept in what the CLI said
+KILLED	a family of host variables is not removed
+KILLED	a message is not counted
+KILLED	a backend is told no message was ever sent
+KILLED	the messages of a log are not counted when it is opened

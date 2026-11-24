@@ -55,19 +55,26 @@ pub fn fake_claude() -> PathBuf {
     PATH.get_or_init(|| example("fake_claude")).clone()
 }
 
-/// An example program of this crate, built when a test first asks for it: `cargo test --test x` does not build
-/// examples, and the build is the one the tests were built with.
+/// An example program of this crate, built when a test first asks for it (`cargo test --test x` does not build examples)
+/// and found by asking cargo where it put it: where the test program itself is, relative to the target folder, is not the
+/// same in every version of cargo.
 pub fn example(name: &str) -> PathBuf {
     let exe = std::env::current_exe().expect("the test's own path");
-    let profile_dir = exe.parent().and_then(|p| p.parent()).expect("target/<profile>").to_path_buf();
+    let release = exe.components().any(|c| c.as_os_str() == "release");
     let mut build = std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string()));
-    build.args(["build", "--example", name, "--manifest-path"]).arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"));
-    if profile_dir.file_name().map(|n| n == "release").unwrap_or(false) {
+    build.args(["build", "--example", name, "--message-format=json", "--manifest-path"]).arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"));
+    if release {
         build.arg("--release");
     }
     let out = build.output().expect("cargo can be run");
     assert!(out.status.success(), "the example {name} did not build: {}", String::from_utf8_lossy(&out.stderr));
-    let path = profile_dir.join("examples").join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    let path = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| v["reason"] == "compiler-artifact" && v["target"]["name"] == name && v["target"]["kind"].to_string().contains("example"))
+        .filter_map(|v| v["executable"].as_str().map(PathBuf::from))
+        .next_back()
+        .unwrap_or_else(|| panic!("cargo did not say where it put the example {name}"));
     assert!(path.exists(), "{} is not there", path.display());
     path
 }

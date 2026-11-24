@@ -15,6 +15,9 @@ pub struct StartSpec {
     pub cwd: String,
     /// True when the session already has a history and the new process continues it, by the session's id.
     pub resume: bool,
+    /// True when a message was recorded for the session before: a conversation exists, or should, for a resume to continue.
+    /// A session that was started and suspended without one has nothing to resume, and that is not an error.
+    pub had_messages: bool,
 }
 
 /// What a backend reports, from any thread, as it happens.

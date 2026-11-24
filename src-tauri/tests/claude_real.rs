@@ -39,7 +39,9 @@ fn turn_end(turn: &[dream_command_lib::supervisor::protocol::Event]) -> &EventKi
 fn a_real_turn_streams_its_text_and_ends_and_the_same_process_takes_the_next() {
     let rig = rig(Approvals::Refuse, Settings::Isolated);
     rig.start("real-1");
+    let began = Instant::now();
     let turn = rig.turn_within("real-1", "Reply with exactly the one word: OK", TURN);
+    println!("MEASURE_ISOLATED {}", began.elapsed().as_millis());
     assert!(words(&turn).contains("OK"), "{:?}", words(&turn));
     assert!(matches!(turn_end(&turn), EventKind::TurnEnded { ok: true, reason: None }), "{:?}", turn_end(&turn));
     assert_eq!(rig.state("real-1"), Some(SessionState::Idle));
@@ -54,7 +56,7 @@ fn a_real_turn_ends_with_the_owner_s_own_settings_and_hooks() {
     rig.start("real-owner");
     let began = Instant::now();
     let turn = rig.turn_within("real-owner", "Reply with exactly the one word: OK", TURN);
-    eprintln!("a turn with the owner's settings took {:?}", began.elapsed());
+    println!("MEASURE_OWNER {}", began.elapsed().as_millis());
     assert!(matches!(turn_end(&turn), EventKind::TurnEnded { ok: true, .. }), "{:?}", turn_end(&turn));
     assert!(words(&turn).contains("OK"), "{:?}", words(&turn));
 }
@@ -213,4 +215,26 @@ fn a_real_start_a_resume_and_a_long_reply_are_measured() {
     assert!(bytes > 4000, "the reply was {bytes} bytes");
     // one event per 50 ms at most, plus the first and the last: the log is not appended to once per delta
     assert!(events as u128 <= took_ms / 50 + 3, "{events} events in {took_ms} ms");
+}
+
+#[test]
+#[ignore = "starts the real claude CLI"]
+fn a_real_interrupt_while_a_tool_waits_for_an_answer_ends_the_turn_and_the_session_takes_another() {
+    let rig = rig(Approvals::AskHost, Settings::Isolated);
+    let marker = rig.work.join("ran-interrupted.txt");
+    rig.start("real-wait");
+    bash_turn(&rig, "real-wait", &marker.to_string_lossy().replace('\\', "/"));
+    rig.wait_log("real-wait", "the request", TURN, |l| count(l, "approval_requested") == 1);
+    assert_eq!(rig.state("real-wait"), Some(SessionState::WaitingApproval));
+    rig.ok(json!({"type": "interrupt", "session_id": "real-wait"}));
+    let log = rig.wait_log("real-wait", "the turn to end", TURN, |l| count(l, "turn_ended") + count(l, "backend_failed") >= 1);
+    assert_eq!(count(&log, "backend_failed"), 0, "the interrupt failed the session: {:?}", types(&log));
+    match &log.last().unwrap().kind {
+        EventKind::TurnEnded { ok: false, reason: Some(why) } => assert!(why.contains("aborted"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(rig.state("real-wait"), Some(SessionState::Idle));
+    assert!(!marker.exists(), "the tool ran");
+    let after = rig.turn_within("real-wait", "Reply with exactly the one word: AGAIN", TURN);
+    assert!(words(&after).contains("AGAIN"), "{:?}", words(&after));
 }

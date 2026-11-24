@@ -145,15 +145,17 @@ fn the_process_starts_in_the_session_s_folder() {
 fn the_process_does_not_inherit_the_claude_variables_of_the_app_but_keeps_the_owner_s_configuration_dir() {
     let rig = Rig::fake();
     // the environment is built when the session's process is started, so the variables are set before the start
-    std::env::set_var("CLAUDE_TEST_LEAK_5180C9E9", "1");
+    // two markers of a host, and what the owner sets to configure the CLI
     std::env::set_var("CLAUDECODE", "1");
+    std::env::set_var("CLAUDE_CODE_SESSION_ID", "x");
     std::env::set_var("CLAUDE_CONFIG_DIR", rig.work_text());
+    std::env::set_var("CLAUDE_CODE_OAUTH_TOKEN", "the owner's own login");
     rig.start("s1");
-    std::env::remove_var("CLAUDE_TEST_LEAK_5180C9E9");
-    std::env::remove_var("CLAUDECODE");
-    std::env::remove_var("CLAUDE_CONFIG_DIR");
+    for name in ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"] {
+        std::env::remove_var(name);
+    }
     let said = rig.said("s1", "env");
-    assert_eq!(said, "env:CLAUDE_CONFIG_DIR", "only the configuration directory is passed on");
+    assert_eq!(said, "env:CLAUDE_CODE_OAUTH_TOKEN,CLAUDE_CONFIG_DIR", "the markers of a host are not passed on and the owner's configuration is");
 }
 
 #[test]
@@ -275,6 +277,8 @@ fn a_resume_the_cli_refuses_for_another_reason_is_refused_with_the_cli_s_words()
     assert_eq!(code, RejectCode::BackendUnavailable);
     assert!(message.contains("authentication failed"), "{message}");
     assert!(message.contains("exit code 1"), "{message}");
+    // the CLI prints a long JSON line on stdout before its words: that line is not the reason
+    assert!(!message.contains("\"type\""), "{message}");
     assert!(types(&rig.log("s1")).contains(&"backend_failed".to_string()));
 }
 
@@ -438,7 +442,7 @@ fn direct_backend_with(options: ClaudeOptions, session: &str, resume: bool) -> (
     let sink_events = events.clone();
     let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(move |e| sink_events.lock().unwrap().push(e));
     let factory = ClaudeFactory::new(options);
-    let spec = StartSpec { session_id: session.to_string(), backend: "claude".to_string(), cwd: dir.text(), resume };
+    let spec = StartSpec { session_id: session.to_string(), backend: "claude".to_string(), cwd: dir.text(), resume, had_messages: false };
     let backend = factory.start(&spec, sink).unwrap_or_else(|e| panic!("did not start: {e}"));
     (backend, events, dir)
 }
@@ -572,4 +576,184 @@ fn a_message_that_takes_longer_to_write_than_a_control_request_may_wait_is_not_f
     assert!(began.elapsed() > Duration::from_secs(6), "the write did not have to wait: {:?}", began.elapsed());
     rig.wait_log_20("s1", "the turn to end", |l| count(l, "turn_ended") == 2);
     assert_eq!(rig.state("s1"), Some(SessionState::Idle));
+}
+
+// ---- what the review of this work order found ---------------------------------------------------------------------
+
+fn reason_of(events: &[Event]) -> String {
+    match &events.iter().find(|e| matches!(e.kind, EventKind::BackendFailed { .. })).expect("the backend failed").kind {
+        EventKind::BackendFailed { reason } => reason.clone(),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn an_interrupt_while_the_cli_waits_for_an_approval_ends_the_turn_and_the_session_goes_on() {
+    let rig = Rig::fake_asking();
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask Bash"}));
+    rig.wait_log_20("s1", "the request", |l| count(l, "approval_requested") == 1);
+    rig.ok(json!({"type": "interrupt", "session_id": "s1"}));
+    let log = rig.wait_log_20("s1", "the turn to end", |l| count(l, "turn_ended") + count(l, "backend_failed") >= 1);
+    assert_eq!(count(&log, "backend_failed"), 0, "the CLI's withdrawal and its aborted result failed the session: {:?}", types(&log));
+    match &log.last().unwrap().kind {
+        EventKind::TurnEnded { ok: false, reason: Some(why) } => assert!(why.contains("aborted_tools"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle));
+    assert_eq!(rig.said("s1", "say after"), "after ");
+}
+
+#[test]
+fn two_requests_at_once_are_put_to_the_owner_one_at_a_time_and_each_gets_its_own_input() {
+    let rig = Rig::fake_asking();
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask2"}));
+    rig.wait_log_20("s1", "the first request", |l| count(l, "approval_requested") == 1);
+    std::thread::sleep(Duration::from_millis(300));
+    let log = rig.log("s1");
+    assert_eq!(count(&log, "approval_requested"), 1, "the second request was put to the owner while the first was out: {:?}", types(&log));
+    assert_eq!(count(&log, "backend_failed"), 0);
+    rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-1", "allow": true}));
+    let log = rig.wait_log_20("s1", "the second request", |l| count(l, "approval_requested") == 2 || count(l, "backend_failed") == 1);
+    assert_eq!(count(&log, "backend_failed"), 0, "{:?}", types(&log));
+    assert!(matches!(&log.last().unwrap().kind, EventKind::ApprovalRequested { request_id, .. } if request_id == "fake-req-2"), "{:?}", types(&log));
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval));
+    rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-2", "allow": true}));
+    let log = rig.wait_log_20("s1", "the turn to end", |l| count(l, "turn_ended") == 1);
+    assert_eq!(words(&log), "fake-req-1=echo fake-req-1 fake-req-2=echo fake-req-2");
+}
+
+#[test]
+fn a_session_whose_conversation_the_cli_no_longer_has_is_not_quietly_replaced_by_an_empty_one() {
+    let rig = Rig::fake();
+    rig.start("s1");
+    rig.said("s1", "say hello");
+    rig.ok(json!({"type": "suspend", "session_id": "s1"}));
+    std::fs::remove_dir_all(rig.work.join(".fake-claude")).unwrap();
+    let (code, message) = rig.refused(json!({"type": "resume", "session_id": "s1"}));
+    assert_eq!(code, RejectCode::BackendUnavailable);
+    assert!(message.contains("no longer has the conversation"), "{message}");
+    assert!(message.contains("end this session and start another"), "{message}");
+    assert!(types(&rig.log("s1")).contains(&"backend_failed".to_string()), "it is in the log");
+}
+
+#[test]
+fn the_question_whether_a_session_can_be_resumed_is_bounded_whatever_the_cli_does() {
+    // a CLI that never answers: the question is given up on at its limit
+    let rig = Rig::with(ClaudeOptions { program: fake_claude(), probe_timeout: Duration::from_secs(1), ..ClaudeOptions::default() });
+    rig.start("s1");
+    rig.said("s1", "say hi");
+    rig.ok(json!({"type": "suspend", "session_id": "s1"}));
+    std::fs::write(rig.work.join(".fake-claude-resume-hang"), "x").unwrap();
+    let began = Instant::now();
+    let (code, message) = rig.refused(json!({"type": "resume", "session_id": "s1"}));
+    assert_eq!(code, RejectCode::BackendUnavailable);
+    assert!(message.contains("did not say within 1 seconds"), "{message}");
+    assert!(began.elapsed() < Duration::from_secs(8), "{:?}", began.elapsed());
+}
+
+#[test]
+fn what_the_cli_left_running_does_not_hold_the_question_whether_a_session_can_be_resumed() {
+    let rig = Rig::fake();
+    rig.start("s1");
+    rig.ok(json!({"type": "suspend", "session_id": "s1"}));
+    // the CLI says there is no history, and leaves a process running that holds its output
+    std::fs::write(rig.work.join(".fake-claude-resume-linger"), "x").unwrap();
+    let began = Instant::now();
+    rig.ok(json!({"type": "resume", "session_id": "s1"}));
+    assert!(began.elapsed() < Duration::from_secs(10), "the resume waited for what the CLI had left running: {:?}", began.elapsed());
+    assert_eq!(rig.said("s1", "say ok"), "ok ");
+}
+
+#[test]
+fn the_end_of_what_a_dead_process_wrote_is_in_the_reason_and_the_reason_is_plain_text() {
+    let rig = Rig::fake();
+    rig.start("s1");
+    let turn = rig.turn("s1", "noisy-crash");
+    let reason = reason_of(&turn);
+    assert!(reason.contains("FINAL-LINE: the reason the CLI died"), "the end of stderr was cut away: {reason}");
+    assert!(reason.contains("exit code 3"), "{reason}");
+    assert!(!reason.contains('\u{1b}'), "an escape sequence is in the log");
+    assert!(!reason.contains("[cut]"), "the supervisor had to cut it: {} bytes", reason.len());
+    assert!(reason.len() <= 4096, "{}", reason.len());
+}
+
+#[test]
+fn words_held_when_the_process_dies_are_said_before_the_failure() {
+    let rig = Rig::fake();
+    rig.start("s1");
+    let turn = rig.turn("s1", "two-then-crash");
+    assert_eq!(words(&turn), "one two ", "{:?}", types(&turn));
+    assert_eq!(types(&turn).last().map(String::as_str), Some("backend_failed"));
+}
+
+#[test]
+fn a_last_line_with_no_line_ending_is_read_before_the_process_is_reported_gone() {
+    let rig = Rig::fake();
+    rig.start("s1");
+    let turn = rig.turn("s1", "unterminated");
+    assert_eq!(words(&turn), "tail-text", "{:?}", types(&turn));
+    assert_eq!(types(&turn).last().map(String::as_str), Some("backend_failed"));
+}
+
+#[test]
+fn a_process_that_closes_its_output_and_does_not_end_is_ended_after_a_grace_period() {
+    let rig = Rig::fake();
+    rig.start("s1");
+    let pid = pid_in(&rig.said("s1", "pid"), "pid=");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "close-output"}));
+    let log = rig.wait_log_20("s1", "the failure", |l| count(l, "backend_failed") == 1);
+    assert!(reason_of(&log).contains("without being asked"), "{}", reason_of(&log));
+    wait_gone(pid);
+}
+
+#[test]
+fn a_stopped_backend_says_nothing_more_while_its_process_is_still_talking() {
+    let (backend, events, _dir) = direct_backend("d7", false);
+    backend.send("stream-forever").unwrap();
+    wait_until("some text", WAIT, || text_so_far(&events).len() > 1000);
+    backend.stop();
+    let said = events.lock().unwrap().len();
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(events.lock().unwrap().len(), said, "what the process went on saying after the stop was handed on");
+}
+
+#[test]
+fn requests_a_turn_ended_without_are_not_left_to_block_the_next_one() {
+    let asking = ClaudeOptions { program: fake_claude(), approvals: Approvals::AskHost, ..ClaudeOptions::default() };
+    let (backend, events, _dir) = direct_backend_with(asking, "d8", false);
+    backend.send("ask-abort").unwrap();
+    wait_until("the request and the turn's end", WAIT, || requests_so_far(&events).len() == 1 && turns_ended(&events) == 1);
+    // the turn ended with the request unanswered and not withdrawn: the next turn's request is the one to be put to the owner
+    backend.send("ask Bash").unwrap();
+    wait_until("the next turn's request", WAIT, || requests_so_far(&events).len() == 2);
+    assert!(backend.answer_approval("fake-req-1", true).is_err(), "the request of the turn that ended is not waiting");
+    backend.answer_approval("fake-req-2", true).unwrap();
+    wait_until("the second turn to end", WAIT, || turns_ended(&events) == 2);
+    backend.stop();
+}
+
+#[test]
+fn a_request_the_cli_withdrew_is_not_waiting_even_before_the_turn_ends() {
+    let asking = ClaudeOptions { program: fake_claude(), approvals: Approvals::AskHost, ..ClaudeOptions::default() };
+    let (backend, events, _dir) = direct_backend_with(asking, "d9", false);
+    backend.send("ask-cancel").unwrap();
+    wait_until("the request", WAIT, || requests_so_far(&events).len() == 1);
+    backend.interrupt().unwrap();
+    std::thread::sleep(Duration::from_millis(800)); // the CLI has withdrawn the request, and ends the turn three seconds after the interrupt
+    assert_eq!(turns_ended(&events), 0, "the test needs the turn to be still open");
+    let err = backend.answer_approval("fake-req-1", true).unwrap_err();
+    assert!(err.contains("fake-req-1"), "{err}");
+    wait_until("the aborted turn to end", WAIT, || turns_ended(&events) == 1);
+    backend.stop();
+}
+
+#[test]
+fn words_held_when_a_line_over_the_limit_fails_the_session_are_said_before_the_failure() {
+    let rig = Rig::fake();
+    rig.start("s1");
+    let turn = rig.turn("s1", "two-then-huge");
+    assert_eq!(words(&turn), "one two ", "{:?}", types(&turn));
+    assert_eq!(types(&turn).last().map(String::as_str), Some("backend_failed"));
 }

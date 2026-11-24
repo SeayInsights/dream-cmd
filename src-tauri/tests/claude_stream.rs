@@ -12,6 +12,10 @@ const DENIED: &str = include_str!("fixtures/claude/tool-denied.jsonl");
 const ALLOWED: &str = include_str!("fixtures/claude/tool-allowed.jsonl");
 const NO_PROMPT_TOOL: &str = include_str!("fixtures/claude/tool-no-prompt-tool.jsonl");
 const RESUME_MISSING: &str = include_str!("fixtures/claude/resume-missing.jsonl");
+const TOOL_INTERRUPT: &str = include_str!("fixtures/claude/tool-interrupt.jsonl");
+const TOOL_PARALLEL: &str = include_str!("fixtures/claude/tool-parallel.jsonl");
+const TOOL_HOST: &str = include_str!("fixtures/claude/tool-host-no-prompt-tool.jsonl");
+const MODEL_ERROR: &str = include_str!("fixtures/claude/model-error.jsonl");
 
 fn all_fixtures() -> Vec<(&'static str, &'static str)> {
     vec![
@@ -21,6 +25,10 @@ fn all_fixtures() -> Vec<(&'static str, &'static str)> {
         ("tool-allowed", ALLOWED),
         ("tool-no-prompt-tool", NO_PROMPT_TOOL),
         ("resume-missing", RESUME_MISSING),
+        ("tool-interrupt", TOOL_INTERRUPT),
+        ("tool-parallel", TOOL_PARALLEL),
+        ("tool-host-no-prompt-tool", TOOL_HOST),
+        ("model-error", MODEL_ERROR),
     ]
 }
 
@@ -101,6 +109,68 @@ fn a_message_sent_during_a_turn_is_a_second_turn_of_its_own_after_the_first_one_
     let second_init = incoming.iter().rposition(|i| matches!(i, Incoming::Init { .. })).unwrap();
     assert!(second_init > first_result, "the second turn began after the first one ended");
     assert!(text_of(&incoming[second_init..]).contains("SECOND"));
+}
+
+#[test]
+fn an_interrupt_during_a_permission_wait_withdraws_the_request_and_ends_the_turn_aborted() {
+    let incoming = classify_all(TOOL_INTERRUPT);
+    let asked = incoming.iter().position(|i| matches!(i, Incoming::PermissionRequest { .. })).expect("a request was made");
+    let Incoming::PermissionRequest { request_id, .. } = &incoming[asked] else { unreachable!() };
+    let withdrawn = incoming.iter().position(|i| *i == Incoming::CancelRequest { request_id: request_id.clone() }).expect("the CLI withdrew the request it made");
+    let answered = incoming.iter().position(|i| matches!(i, Incoming::ControlResponse { request_id, ok: true, .. } if request_id == "int-ask")).expect("and answered the interrupt");
+    let ended = incoming.iter().position(|i| matches!(i, Incoming::Result { ok: false, .. })).expect("and ended the turn as a failure");
+    assert!(asked < withdrawn && withdrawn < ended && answered < ended, "{asked} {withdrawn} {answered} {ended}");
+    let Incoming::Result { reason, .. } = &incoming[ended] else { unreachable!() };
+    assert_eq!(reason.as_deref(), Some("error_during_execution (aborted_tools)"));
+    assert!(incoming[ended + 1..].iter().any(|i| matches!(i, Incoming::Result { ok: true, .. })), "and the process took the next turn");
+}
+
+#[test]
+fn two_tool_calls_in_one_step_were_asked_about_one_at_a_time() {
+    // The reader hands over both requests; the CLI made the second only after the first was answered (a tool result came
+    // between them), which is why the backend can put them to the owner one at a time without ever holding one back.
+    let lines: Vec<&str> = TOOL_PARALLEL.lines().collect();
+    let requests: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| l.contains("\"can_use_tool\"")).map(|(i, _)| i).collect();
+    assert_eq!(requests.len(), 2);
+    let result_between = lines[requests[0]..requests[1]].iter().any(|l| l.contains("\"tool_result\""));
+    assert!(result_between, "the second request came before the first was answered");
+    let incoming = classify_all(TOOL_PARALLEL);
+    assert_eq!(incoming.iter().filter(|i| matches!(i, Incoming::PermissionRequest { .. })).count(), 2);
+}
+
+#[test]
+fn a_model_the_account_does_not_have_fails_the_turn_in_the_cli_s_own_words_and_no_text_is_streamed() {
+    let incoming = classify_all(MODEL_ERROR);
+    assert_eq!(text_of(&incoming), "", "the words are in a message of the CLI's, not in a delta");
+    let results: Vec<_> = incoming.iter().filter_map(|i| if let Incoming::Result { ok, reason } = i { Some((*ok, reason.clone().unwrap_or_default())) } else { None }).collect();
+    assert_eq!(results.len(), 1);
+    assert!(!results[0].0);
+    assert!(results[0].1.starts_with("api_error: There's an issue with the selected model (no-such-model-5180)"), "{}", results[0].1);
+}
+
+#[test]
+fn host_mode_with_no_prompt_tool_asks_nobody_either() {
+    let incoming = classify_all(TOOL_HOST);
+    assert!(incoming.iter().all(|i| !matches!(i, Incoming::PermissionRequest { .. })));
+    assert!(incoming.iter().any(|i| matches!(i, Incoming::Result { ok: true, .. })));
+}
+
+#[test]
+fn what_the_cli_said_is_kept_plain() {
+    use dream_command_lib::supervisor::claude::stream::plain;
+    assert_eq!(plain("a\u{1b}[31mred\u{1b}[0m\u{7}\u{8}b"), "a\u{fffd}[31mred\u{fffd}[0m\u{fffd}\u{fffd}b");
+    assert_eq!(plain("two\nlines\tand a tab é 名前"), "two\nlines\tand a tab é 名前");
+    let Incoming::Result { reason, .. } = classify("{\"type\":\"result\",\"is_error\":true,\"result\":\"\\u001b[31mred\"}") else { panic!() };
+    assert!(!reason.unwrap().contains('\u{1b}'));
+    let Incoming::ControlResponse { error, .. } = classify("{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"x\",\"error\":\"bad \\u001b[0m\"}}") else { panic!() };
+    assert!(!error.unwrap().contains('\u{1b}'));
+}
+
+#[test]
+fn a_withdrawn_request_without_an_id_is_not_a_request() {
+    assert_eq!(classify(r#"{"type":"control_cancel_request"}"#), Incoming::Other);
+    assert_eq!(classify(r#"{"type":"control_cancel_request","request_id":""}"#), Incoming::Other);
+    assert_eq!(classify(r#"{"type":"control_cancel_request","request_id":"r-7"}"#), Incoming::CancelRequest { request_id: "r-7".to_string() });
 }
 
 #[test]

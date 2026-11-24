@@ -338,7 +338,7 @@ fn a_session_starts_and_the_start_is_the_first_event_in_its_log() {
     let sessions = rig.sessions();
     assert_eq!(sessions, vec![SessionSummary { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), state: SessionState::Idle, last_seq: 1 }]);
     let spec = rig.world.started.lock().unwrap().clone();
-    assert_eq!(spec, vec![StartSpec { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: false }]);
+    assert_eq!(spec, vec![StartSpec { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: false, had_messages: false }]);
     assert_eq!(rig.log("s1"), events, "the log holds what the reply said it appended");
 }
 
@@ -502,6 +502,50 @@ fn a_message_to_a_session_whose_turn_is_running_is_refused_and_reaches_nobody() 
     assert_eq!(rig.state("s1"), Some(SessionState::Idle));
     rig.send("s1", "now");
     assert_eq!(rig.world.count("send"), 2);
+}
+
+#[test]
+fn an_interrupt_while_an_approval_waits_ends_the_turn_and_does_not_fail_the_session() {
+    // the real CLI withdraws the request and prints an aborted result (ADR 0018): the turn ends while the session waits on an approval
+    let rig = Rig::new();
+    rig.start("s1");
+    rig.send("s1", "ask:Bash");
+    rig.wait_for("s1", SessionState::WaitingApproval);
+    let interrupted = rig.ok(json!({"type": "interrupt", "session_id": "s1"}));
+    assert_eq!(interrupted[0].kind, EventKind::Interrupted {});
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval));
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    sink(BackendEvent::TurnEnded { ok: false, reason: Some("error_during_execution (aborted_tools)".into()) });
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle), "not suspended by a backend that broke the rules");
+    assert_eq!(types(&rig.log("s1")), vec!["session_started", "message_sent", "agent_text", "approval_requested", "interrupted", "turn_ended"]);
+    // the request that waited is moot, and the session takes the next message
+    assert_eq!(rig.refused(json!({"type": "answer_approval", "session_id": "s1", "request_id": "req-1", "allow": true})).0, RejectCode::WrongState);
+    rig.send("s1", "quiet");
+    assert_eq!(rig.world.count("send"), 2);
+}
+
+#[test]
+fn a_backend_is_told_whether_the_session_has_had_a_message_when_it_is_resumed() {
+    let rig = Rig::new();
+    rig.start("quiet");
+    rig.ok(json!({"type": "suspend", "session_id": "quiet"}));
+    rig.ok(json!({"type": "resume", "session_id": "quiet"}));
+    rig.start("talked");
+    rig.send("talked", "quiet");
+    let sink = rig.world.sinks.lock().unwrap()["talked"].clone();
+    sink(BackendEvent::TurnEnded { ok: true, reason: None });
+    rig.ok(json!({"type": "suspend", "session_id": "talked"}));
+    rig.ok(json!({"type": "resume", "session_id": "talked"}));
+    let specs = rig.world.started.lock().unwrap().clone();
+    let of = |id: &str| specs.iter().filter(|s| s.session_id == id).map(|s| (s.resume, s.had_messages)).collect::<Vec<_>>();
+    assert_eq!(of("quiet"), vec![(false, false), (true, false)]);
+    assert_eq!(of("talked"), vec![(false, false), (true, true)]);
+    // and it is the same after the app is closed and opened again: the count comes from the log
+    let mut rig = rig;
+    rig.reopen();
+    rig.ok(json!({"type": "resume", "session_id": "talked"}));
+    let specs = rig.world.started.lock().unwrap().clone();
+    assert_eq!(specs.iter().filter(|s| s.session_id == "talked").last().map(|s| (s.resume, s.had_messages)), Some((true, true)));
 }
 
 #[test]

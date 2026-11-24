@@ -12,6 +12,10 @@ ADR 0018). One JSON object per line, in the order the CLI printed them. `tests/c
 | `tool-allowed.jsonl` | the same, answered allow |
 | `tool-no-prompt-tool.jsonl` | the same with `--permission-prompts none`: nothing is asked and the tool does not run |
 | `resume-missing.jsonl` | `--resume` of a session id that has no history: one failed `result`, exit code 1 |
+| `tool-interrupt.jsonl` | a permission request waiting, and the host interrupting instead of answering: the CLI withdraws the request (`control_cancel_request`), answers the interrupt and ends the turn aborted (`aborted_tools`); the process then takes the next turn |
+| `tool-parallel.jsonl` | two tool calls asked for in one step: the CLI asked about them one at a time (the second request came after the first was answered) |
+| `tool-host-no-prompt-tool.jsonl` | the same tool with `--permission-prompts host` and no prompt tool: nothing is asked and the tool does not run |
+| `model-error.jsonl` | `--model` of a model that does not exist: a failed `result` (`api_error`) with the CLI's words, and then the process ends with exit code 1 |
 | `queued-turns.jsonl` | a message sent while a turn was running: the CLI finished the first turn, then ran the second as a turn of its own (two `init`, two `result`) |
 
 ## What was removed

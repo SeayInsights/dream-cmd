@@ -159,7 +159,9 @@ pub fn next_state(state: Option<SessionState>, kind: &EventKind) -> Option<Sessi
         // one (ADR 0018), and one `turn_ended` would then make the session look idle while the second turn is still said.
         (EventKind::MessageSent { .. }, Idle) => Some(Running),
         (EventKind::AgentText { .. }, Running) => Some(Running),
-        (EventKind::TurnEnded { .. }, Running) => Some(Idle),
+        // An interrupt of a turn that waits for an approval ends the turn: the CLI withdraws the request and prints an
+        // aborted `result` (ADR 0018), and the approval that waited is then moot.
+        (EventKind::TurnEnded { .. }, Running | WaitingApproval) => Some(Idle),
         (EventKind::ApprovalRequested { .. }, Running) => Some(WaitingApproval),
         (EventKind::ApprovalAnswered { .. }, WaitingApproval) => Some(Running),
         (EventKind::Interrupted {}, Running | WaitingApproval) => Some(state),

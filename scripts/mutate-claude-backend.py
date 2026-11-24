@@ -1,0 +1,206 @@
+"""scripts/mutate-claude-backend.py (work order 5180c9e9, ADR 0018): the breakages behind docs/measurements/2026-11-23-claude-backend-mutants.txt.
+
+Breaks the Claude backend's code one way at a time; the test files must fail each time; the file is restored.
+
+The unmutated tests are run first, and the script refuses to go on unless they pass, so a KILLED is the mutant's doing.
+KILLED: a test failed (or the run hung and was ended: KILLED-TIMEOUT). SURVIVED: every test passed. ERROR: it did not
+compile or its old text was not found (change the mutant, never ignore it).
+usage: python scripts/mutate-claude-backend.py <result file> [first] [last]   (it edits the sources one at a time and restores them; do not use the tree meanwhile)
+"""
+import io
+import os
+import subprocess
+import sys
+import time
+
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repository; the script is for Windows (it uses taskkill and backslashes)
+SRC = R + r"\src-tauri\src\supervisor"
+FILES = {
+    "stream": SRC + r"\claude\stream.rs",
+    "launch": SRC + r"\claude\launch.rs",
+    "batch": SRC + r"\claude\batch.rs",
+    "backend": SRC + r"\claude\backend.rs",
+    "protocol": SRC + r"\protocol.rs",
+    "engine": SRC + r"\engine.rs",
+}
+TESTS = "--test claude_stream --test claude_launch --test supervisor_protocol --test supervisor_core --test claude_backend --test claude_app_death"
+LIMIT = 150
+
+
+def run():
+    p = subprocess.Popen(f"cargo test {TESTS}", cwd=R + r"\src-tauri", shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    try:
+        out, _ = p.communicate(timeout=LIMIT)
+    except subprocess.TimeoutExpired:
+        subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
+        try:
+            out, _ = p.communicate(timeout=30)
+        except Exception:
+            out = ""
+        time.sleep(3)
+        return "KILLED-TIMEOUT", out or ""
+    if p.returncode == 0:
+        return "SURVIVED", out
+    if "could not compile" in out or "error[E" in out or "error: " in out and "test result: FAILED" not in out:
+        return "ERROR", out
+    if "test result: FAILED" in out:
+        return "KILLED", out
+    return "ERROR", out
+
+
+MUTANTS = []
+
+
+def m(file, old, new, name):
+    MUTANTS.append((file, old, new, name))
+
+
+# ---- stream.rs
+m("stream", "if self.pending.len() + bytes.len() > MAX_LINE_BYTES {", "if self.pending.len() + bytes.len() >= MAX_LINE_BYTES {", "a line of exactly the limit is refused")
+m("stream", "        if bytes.last() == Some(&b'\\r') {\n            bytes.pop();\n        }\n", "", "a carriage return stays on a line")
+m("stream", "        if line.trim().is_empty() {\n            None", "        if line.is_empty() {\n            None", "a line of spaces is a line")
+m("stream", "        self.line_ended().into_iter().collect()", "        Vec::new()", "the end of the output loses the last line")
+m("stream", "    if !matches!(value.get(\"parent_tool_use_id\"), None | Some(Value::Null)) {\n        return None;\n    }\n", "", "a subagent's words are the session's")
+m("stream", "    (!text.is_empty()).then(|| text.to_string())", "    Some(text.to_string())", "an empty delta is text")
+m("stream", "    if value.get(\"is_error\").and_then(Value::as_bool) != Some(true) {", "    if true {", "a failed turn is an ok one")
+m("stream", ".filter(|s| !s.is_empty() && *s != \"success\");", ".filter(|s| !s.is_empty());", "a failed turn's reason begins with success")
+m("stream", ".filter(|s| !s.is_empty() && *s != \"completed\");", ".filter(|s| !s.is_empty());", "a failed turn's reason begins with completed")
+m("stream", "(true, None) => \"the turn failed\".to_string(),", "(true, None) => String::new(),", "a failed turn with nothing to say has an empty reason")
+m("stream", "    while !text.is_char_boundary(end) {\n        end -= 1;\n    }", "", "a cut can fall inside a character")
+m("stream", "let id = value.get(\"request_id\").and_then(Value::as_str).filter(|s| !s.is_empty());", "let id = value.get(\"request_id\").and_then(Value::as_str);", "a request with an empty id is answered")
+m("stream", "let tool = request.and_then(|r| r.get(\"tool_name\")).and_then(Value::as_str).filter(|s| !s.is_empty());", "let tool = request.and_then(|r| r.get(\"tool_name\")).and_then(Value::as_str);", "a tool with an empty name is asked about")
+m("stream", "    if subtype != \"can_use_tool\" {", "    if false {", "every request is a request to use a tool")
+m("stream", "let ok = response.get(\"subtype\").and_then(Value::as_str) == Some(\"success\");", "let ok = response.get(\"subtype\").and_then(Value::as_str) != Some(\"success\");", "an error answer is a success")
+m("stream", "        \"stream_event\" => text_of(&value).map_or(Incoming::Other, Incoming::Text),", "        \"stream_event\" => Incoming::Other,", "no text is read")
+m("stream", "        \"result\" => result_of(&value),", "        \"result\" => Incoming::Other,", "no result is read")
+m("stream", "        \"control_response\" => response_of(&value),", "        \"control_response\" => Incoming::Other,", "no answer to a request is read")
+m("stream", "let input = request.and_then(|r| r.get(\"input\")).cloned().unwrap_or(Value::Null);", "let input = Value::Null;", "the input of a tool request is dropped")
+
+# ---- launch.rs
+m("launch", "b\"dream-command/claude-session/v1/\"", "b\"dream-command/claude-session/v2/\"", "the session id is derived another way")
+m("launch", "    b[6] = (b[6] & 0x0F) | 0x40;\n", "", "the version bits are not set")
+m("launch", "    b[8] = (b[8] & 0x3F) | 0x80;\n", "", "the variant bits are not set")
+m("launch", "        Mode::Resume => \"--resume\".to_string(),", "        Mode::Resume => \"--session-id\".to_string(),", "a resume names the session as a new one")
+m("launch", "Approvals::Refuse => args.extend([\"--permission-prompts\", \"none\"]", "Approvals::Refuse => args.extend([\"--permission-prompts\", \"host\"]", "nothing-would-prompt is host-would-prompt")
+m("launch", "Approvals::AskHost => args.extend([\"--permission-prompt-tool\", \"stdio\"]", "Approvals::AskHost => args.extend([\"--permission-prompts\", \"none\"]", "asking the host asks nobody")
+m("launch", "    removed.sort();\n", "", "the names removed are not sorted")
+m("launch", "            && !model.starts_with('-')\n", "", "a model can be an option")
+m("launch", "            && model.len() <= 128\n", "", "a model has no length limit")
+m("launch", "    if options.settings == Settings::Isolated {", "    if false {", "isolated settings are not isolated")
+m("launch", "    if let Some(model) = &options.model {", "    if let Some(model) = &None::<String> {", "a model is never passed")
+
+# ---- batch.rs
+m("batch", "        if self.pending.len() >= MAX_BATCH_BYTES || self.window_open(now) {", "        if self.window_open(now) {", "a large batch waits for the window")
+m("batch", "            Some(at) => now >= at + WINDOW,", "            Some(at) => now > at + WINDOW,", "a window ends one instant late")
+m("batch", "        self.last_flush.map(|at| at + WINDOW)", "        self.last_flush", "the deadline is the last flush")
+m("batch", "        self.last_flush = Some(now);\n", "", "a flush is not remembered")
+m("batch", "        self.pending.push_str(text);\n        if", "        if", "words are not held")
+
+# ---- backend.rs
+m("backend", "        if spec.backend != BACKEND_NAME {", "        if false {", "another backend's name is started as Claude")
+m("backend", "        if !std::path::Path::new(&spec.cwd).is_dir() {", "        if false {", "a folder that is not there is not noticed")
+m("backend", "        let mode = if spec.resume {", "        let mode = if false {", "a resumed session is started as a new one")
+m("backend", "        if status.success() {\n            Ok(true)", "        if status.success() {\n            Ok(false)", "a session that can be resumed is said not to")
+m("backend", "        let mut command = self.command(uuid, Mode::Resume, cwd, env);\n        command.stdin(Stdio::null())", "        let mut command = self.command(uuid, Mode::New, cwd, env);\n        command.stdin(Stdio::null())", "the question whether it can be resumed is asked as a new session")
+m("backend", ".current_dir(cwd).env_clear();", ".current_dir(cwd);", "the app's environment is inherited whole")
+m("backend", "        command.envs(env.iter().map(|(k, v)| (k, v)));", "        command.envs(std::env::vars_os());", "the app's environment is passed")
+m("backend", "    fn stop(&self) {\n        self.shared.stopping.store(true, Ordering::SeqCst);\n", "    fn stop(&self) {\n", "a stopped backend still reports its process ending")
+m("backend", "        self.shared.kill();\n        // no more writes", "        // no more writes", "a stop does not end the process")
+m("backend", "        self.shared.write(line, None)\n    }\n\n    fn answer_approval", "        self.shared.write(line, Some(CONTROL_WAIT))\n    }\n\n    fn answer_approval", "a turn's message is given up on after five seconds")
+m("backend", "        self.shared.write(line, Some(CONTROL_WAIT))\n    }\n\n    fn stop", "        self.shared.write(line, None)\n    }\n\n    fn stop", "an interrupt waits for ever")
+m("backend", "                lock(&self.shared.approvals).clear();\n", "", "requests waiting when a turn ends are still waiting")
+m("backend", "                self.shared.write_later(line);", "                let _ = line;", "a request that is not about a tool is not answered")
+m("backend", "            Incoming::Result { ok, reason } => {\n                self.flush_text();\n", "            Incoming::Result { ok, reason } => {\n", "words are not sent before a turn's end")
+m("backend", "Frame::TooLong { bytes } => self.fail(format!(", "Frame::TooLong { bytes } => drop(format!(", "a line over the limit is ignored")
+m("backend", "        self.shared.stopping.store(true, Ordering::SeqCst);\n        self.shared.kill();\n    }\n\n    fn frame", "        self.shared.stopping.store(true, Ordering::SeqCst);\n    }\n\n    fn frame", "a failed backend leaves its process running")
+m("backend", "                self.say(BackendEvent::TurnEnded { ok, reason });", "                self.say(BackendEvent::TurnEnded { ok: true, reason });", "a failed turn is reported ok")
+m("backend", "                if let Some(text) = self.batcher.push(&text, Instant::now()) {\n                    self.say(BackendEvent::Text(text));\n                }", "                let _ = self.batcher.push(&text, Instant::now());", "words are not said")
+m("backend", "                    if let Some(text) = pump.batcher.due(Instant::now()) {\n                        pump.say(BackendEvent::Text(text));\n                    }\n", "", "held words wait for something else to happen")
+m("backend", "format!(\"claude ended without being asked ({how}): {said}\")", "format!(\"claude ended without being asked ({how})\")", "what the process said when it ended is not given")
+m("backend", "json!({\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": text}})", "json!({\"type\": \"usr\", \"message\": {\"role\": \"user\", \"content\": text}})", "a message is not a user message")
+m("backend", "json!({\"behavior\": \"allow\", \"updatedInput\": input})", "json!({\"behavior\": \"allow\"})", "an allowed tool is not given its input back")
+m("backend", "json!({\"behavior\": \"deny\", \"message\": \"The owner did not allow this.\"})", "json!({\"behavior\": \"allow\"})", "a refused tool is allowed")
+m("backend", "\"request\": {\"subtype\": \"interrupt\"}", "\"request\": {\"subtype\": \"interupt\"}", "an interrupt is misspelt")
+m("backend", "                if !pump.reported && !shared.stopping.load(Ordering::SeqCst) {", "                if false {", "a process that ends on its own is not a failure")
+m("backend", "            format!(\"could not start {:?}: it was not found (is Claude Code installed, and is it on the PATH?)\"", "            format!(\"could not start {:?}: it was not found\"", "a missing program is not told to be on the PATH")
+m("backend", "        if e.kind() == std::io::ErrorKind::NotFound {", "        if false {", "a missing program is any error")
+
+# ---- protocol.rs
+m("protocol", "        (EventKind::MessageSent { .. }, Idle) => Some(Running),", "        (EventKind::MessageSent { .. }, Idle | Running) => Some(Running),", "a message is accepted while a turn runs")
+
+
+# ---- the old mutants whose text changed with the review's fixes, restated
+m("stream", "reason: Some(clip(&plain(&reason), MAX_REASON_BYTES))", "reason: Some(plain(&reason))", "a reason has no size limit")
+m("launch", "fn is_session_marker(upper: &str) -> bool {\n    SESSION_MARKERS.contains(&upper) ||", "fn is_session_marker(upper: &str) -> bool {\n    upper.starts_with(\"CLAUDE\") ||", "the owner's configuration directory is removed")
+m("launch", "        if is_session_marker(&upper) {", "        if is_session_marker(&text) {", "a lower-case host variable is kept")
+m("launch", "approvals: Approvals::Refuse, probe_timeout: Duration::from_secs(30) }", "approvals: Approvals::AskHost, probe_timeout: Duration::from_secs(30) }", "the default asks the host")
+m("launch", "settings: Settings::Owner, approvals: Approvals::Refuse, probe_timeout", "settings: Settings::Isolated, approvals: Approvals::Refuse, probe_timeout", "the default is isolated settings")
+m("backend", "match self.session_exists(&uuid, &spec.cwd, &environment.kept)? {\n                true => Mode::Resume,", "match !self.session_exists(&uuid, &spec.cwd, &environment.kept)? {\n                true => Mode::Resume,", "the answer to can it be resumed is turned round")
+m("backend", "        } else if err_text.contains(\"No conversation found\") || out_text.contains(\"No conversation found\") {", "        } else if true {", "any failure to resume means there was no history")
+m("backend", "        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());\n        ProcessTree::prepare(&mut command);\n        let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;\n        let tree = ProcessTree::adopt(&child);\n        let (said", "        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());\n        ProcessTree::prepare(&mut command);\n        let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;\n        let tree = ProcessTree::adopt(&child);\n        let (said", "the question whether it can be resumed leaves the CLI waiting for input")
+m("backend", "        if let Some(p) = lock(&self.proc).as_mut() {\n            p.tree.kill();\n            let _ = p.child.kill();\n        }", "        if let Some(p) = lock(&self.proc).as_mut() {\n            let _ = p;\n        }", "killing the tree does nothing")
+m("backend", "            approvals.forget(request_id);\n            input\n        };", "            input\n        };", "a request can be answered twice")
+m("backend", "                if announce {\n                    self.flush_text();\n                    self.say(BackendEvent::ApprovalRequested { request_id, tool });", "                if announce {\n                    self.say(BackendEvent::ApprovalRequested { request_id, tool });", "words are not sent before a request")
+
+# ---- the fixes of the review's first round
+m("protocol", "(EventKind::TurnEnded { .. }, Running | WaitingApproval) => Some(Idle),", "(EventKind::TurnEnded { .. }, Running) => Some(Idle),", "a turn cannot end while an approval waits")
+m("backend", "            Incoming::CancelRequest { request_id } => lock(&self.shared.approvals).forget(&request_id),", "            Incoming::CancelRequest { request_id } => drop(request_id),", "a withdrawn request is still waiting")
+m("backend", "                    if approvals.announced.is_none() {\n                        approvals.announced = Some(request_id.clone());\n                        true", "                    if true {\n                        approvals.announced = Some(request_id.clone());\n                        true", "a second request is put to the owner while the first is out")
+m("backend", "        let _ = lock(&self.shared.to_pump).send(Msg::Promote);\n", "", "the request that waited is never put to the owner")
+m("backend", "                false if spec.had_messages => {", "                false if false => {", "a conversation that is gone is replaced by an empty one")
+m("backend", "                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),", "                Ok(None) => std::thread::sleep(Duration::from_millis(10)),", "the question whether a session can be resumed is never given up")
+m("backend", "                    // something the process started still holds its output: end it, and give the readers a moment more\n                    tree.kill();\n", "                    // something the process started still holds its output: end it, and give the readers a moment more\n", "what the CLI left running is not ended")
+m("backend", "            tail.drain(..cut);", "            tail.truncate(STDERR_TAIL);", "the beginning of stderr is kept and not its end")
+m("backend", "                    if Instant::now() >= deadline {\n                        p.tree.kill();\n                        let _ = p.child.kill();\n                    }", "                    if false {\n                        p.tree.kill();\n                        let _ = p.child.kill();\n                    }", "a process that closed its output is never ended")
+m("backend", "                for frame in framer.finish() {\n                    pump.frame(frame);\n                }\n", "", "the last line without a line ending is not read")
+m("backend", "        if !self.shared.stopping.load(Ordering::SeqCst) {\n            (self.sink)(event);\n        }", "        {\n            (self.sink)(event);\n        }", "a stopped backend goes on saying what its process says")
+m("backend", "    fn fail(&mut self, reason: String) {\n        self.flush_text();\n", "    fn fail(&mut self, reason: String) {\n", "words held are lost when the backend fails")
+m("backend", "    if !err.is_empty() {\n        return clip(&plain(err), 500);\n    }", "    if false {\n        return clip(&plain(err), 500);\n    }", "the CLI's long line on stdout is its words")
+m("stream", "text.chars().map(|c| if c.is_control() && c != '\\n' && c != '\\t' { '\\u{fffd}' } else { c }).collect()", "text.to_string()", "control characters are kept in what the CLI said")
+m("launch", "    SESSION_MARKERS.contains(&upper) || SESSION_MARKER_PREFIXES.iter().any(|p| upper.starts_with(p))", "    SESSION_MARKERS.contains(&upper)", "a family of host variables is not removed")
+m("engine", "            EventKind::MessageSent { .. } => live.messages += 1,\n", "", "a message is not counted")
+m("engine", "resume, had_messages: live.messages > 0 }", "resume, had_messages: false }", "a backend is told no message was ever sent")
+m("engine", "messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64 }", "messages: 0 }", "the messages of a log are not counted when it is opened")
+
+
+def main():
+    out = sys.argv[1]
+    first = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    last = int(sys.argv[3]) if len(sys.argv) > 3 else len(MUTANTS)
+    print("guard run (unmutated)...", flush=True)
+    status, text = run()
+    if status != "SURVIVED":
+        print("THE UNMUTATED TESTS DO NOT PASS:", status, flush=True)
+        print(text[-3000:])
+        sys.exit(2)
+    print(f"guard ok; {len(MUTANTS)} mutants, running {first}..{last}", flush=True)
+    rows = []
+    with io.open(out, "a", encoding="utf-8") as f:
+        for n, (file, old, new, name) in enumerate(MUTANTS):
+            if n < first or n >= last:
+                continue
+            path = FILES[file]
+            original = io.open(path, encoding="utf-8", newline="").read()
+            crlf = "\r\n" in original
+            text = original.replace("\r\n", "\n")
+            if text.count(old) != 1:
+                row = ("ERROR", name + f" (old text found {text.count(old)} times)")
+            else:
+                mutated = text.replace(old, new)
+                io.open(path, "w", encoding="utf-8", newline="").write(mutated.replace("\n", "\r\n") if crlf else mutated)
+                try:
+                    status, output = run()
+                finally:
+                    io.open(path, "w", encoding="utf-8", newline="").write(original)
+                row = (status, name)
+                if status == "ERROR":
+                    f.write("# " + output[-1500:].replace("\n", "\n# ") + "\n")
+            rows.append(row)
+            f.write(f"{row[0]}\t{row[1]}\n")
+            f.flush()
+            print(n, row[0], row[1], flush=True)
+    from collections import Counter
+    print(Counter(r[0] for r in rows), flush=True)
+
+
+main()

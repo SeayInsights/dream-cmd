@@ -3,7 +3,7 @@
 // and the account's details removed, see the README there); run it again when the CLI is updated and compare.
 //
 // usage: node scripts/record-claude-stream.mjs <scenario> <outfile>
-//   scenarios: plain, remember, recall, interrupt, tool, queued, stdin-close-idle
+//   scenarios: plain, remember, recall, interrupt, tool, tool-interrupt, tool-parallel, queued, stdin-close-idle
 //   environment: PROBE_ARGS (a JSON array of extra arguments), PROBE_CWD (a folder to run in, kept), PROBE_SID,
 //   PROBE_ANSWER (allow|deny: how the `tool` scenario answers a permission request)
 // It costs a fraction of a cent a scenario: the cheapest model, one-word answers.
@@ -118,6 +118,52 @@ try {
     await sleep(200);
     send(user("Now reply with exactly the one word: SECOND"));
     await sleep(20000);
+    child.stdin.end();
+    await sleep(2000);
+  } else if (scenario === "tool-interrupt") {
+    // a permission request is waiting; the host interrupts instead of answering. Run with PROBE_ARGS=["--permission-prompt-tool","stdio"].
+    const target = join(cwd, "tool-ran.txt").replaceAll("\\", "/");
+    send(user(`Run exactly this bash command, then reply with the one word DONE: node -e "require('fs').writeFileSync('${target}','ran')"`));
+    const r = await waitFor((l) => l.includes("can_use_tool") || isResult(l), 90000, "request");
+    log("# first: " + r.slice(0, 200));
+    await sleep(500);
+    send({ type: "control_request", request_id: "int-ask", request: { subtype: "interrupt" } });
+    await waitFor(isResult, 30000, "result after the interrupt").catch((e) => log("# " + e.message));
+    await sleep(1500);
+    log("# tool ran: " + existsSync(join(cwd, "tool-ran.txt")));
+    send(user("Reply with exactly the one word: AGAIN"));
+    await waitFor((l) => isResult(l) && l.includes("AGAIN"), 60000, "second turn").catch((e) => log("# " + e.message));
+    child.stdin.end();
+    await sleep(2000);
+  } else if (scenario === "tool-parallel") {
+    // two tool calls in one step, so two permission requests may be outstanding at once. Answers none for 4 seconds, then allows each as it arrives.
+    const a = join(cwd, "one.txt").replaceAll("\\", "/");
+    const b = join(cwd, "two.txt").replaceAll("\\", "/");
+    send(user(`In ONE step, make TWO separate Bash tool calls at the same time (in parallel, not one after the other): first node -e "require('fs').writeFileSync('${a}','1')" and second node -e "require('fs').writeFileSync('${b}','2')". Then reply with the one word DONE.`));
+    const seen = [];
+    const until = Date.now() + 120000;
+    let answered = 0;
+    let firstAt = 0;
+    let handled = 0;
+    while (Date.now() < until && !lines.some(isResult)) {
+      for (; handled < lines.length; handled++) {
+        const l = lines[handled];
+        if (l.includes("can_use_tool")) {
+          const msg = JSON.parse(l);
+          seen.push({ id: msg.request_id, tool: msg.request.tool_name, input: msg.request.input, at: Date.now() - t0 });
+          if (!firstAt) firstAt = Date.now();
+        }
+      }
+      // hold every answer for four seconds after the first request, so a second request has time to arrive
+      if (firstAt && Date.now() - firstAt > 4000 && answered < seen.length) {
+        const msg = seen[answered];
+        send({ type: "control_response", response: { subtype: "success", request_id: msg.id, response: { behavior: "allow", updatedInput: msg.input } } });
+        answered++;
+      }
+      await sleep(50);
+    }
+    log("# requests seen before any answer: " + JSON.stringify(seen));
+    log("# tool one ran: " + existsSync(join(cwd, "one.txt")) + " two ran: " + existsSync(join(cwd, "two.txt")));
     child.stdin.end();
     await sleep(2000);
   } else if (scenario === "stdin-close-idle") {

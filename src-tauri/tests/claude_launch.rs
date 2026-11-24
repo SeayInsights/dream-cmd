@@ -7,6 +7,9 @@ use std::time::{Duration, Instant};
 use dream_command_lib::supervisor::claude::batch::{TextBatcher, MAX_BATCH_BYTES, WINDOW};
 use dream_command_lib::supervisor::claude::launch::{arguments, scrub_environment, session_uuid, Approvals, ClaudeOptions, Mode, Settings};
 
+/// What the spike found set in a child of Claude Code (ADR 0016): the record keeps the names.
+const SPIKE: &str = include_str!("../../docs/measurements/2026-11-19-agent-backends.json");
+
 // ---- the session id ----------------------------------------------------------------------------------------------
 
 #[test]
@@ -56,6 +59,7 @@ fn with(args: &[&str]) -> Vec<String> {
 fn the_default_is_the_owner_s_settings_a_new_session_and_nothing_that_would_prompt() {
     let options = ClaudeOptions::default();
     assert_eq!(options.program, std::path::PathBuf::from("claude"));
+    assert_eq!(options.probe_timeout, Duration::from_secs(30));
     assert_eq!(arguments(&options, U, Mode::New), with(&["--session-id", U, "--permission-prompts", "none"]));
 }
 
@@ -117,29 +121,45 @@ fn os(s: &str) -> OsString {
 }
 
 #[test]
-fn the_environment_loses_every_claude_variable_but_the_one_that_says_where_the_owner_s_configuration_is() {
+fn the_environment_loses_the_markers_of_a_host_and_keeps_what_the_owner_set_to_configure_the_cli() {
     let vars = vec![
         (os("PATH"), os("C:\\bin")),
         (os("CLAUDECODE"), os("1")),
         (os("CLAUDE_CODE_ENTRYPOINT"), os("cli")),
-        (os("CLAUDE_CODE_SSE_PORT"), os("5000")),
-        (os("claude_code_session"), os("x")),
-        (os("Claude_Weird"), os("x")),
+        (os("CLAUDE_CODE_SESSION_ID"), os("x")),
+        (os("claude_code_messaging_socket"), os("x")),
+        (os("CLAUDE_AGENT_SDK_FUTURE"), os("a family: its prefix is on the list")),
+        (os("CLAUDE_CODE_CHILD_FUTURE"), os("x")),
         (os("CLAUDE_CONFIG_DIR"), os("C:\\cfg")),
+        (os("CLAUDE_CODE_OAUTH_TOKEN"), os("the owner's own login, from `claude setup-token`")),
+        (os("CLAUDE_CODE_USE_BEDROCK"), os("1")),
+        (os("CLAUDE_CODE_GIT_BASH_PATH"), os("C:\\Git\\bin\\bash.exe")),
         (os("ANTHROPIC_API_KEY"), os("kept: it is the owner's own and the CLI would use it in the owner's terminal")),
         (os("SystemRoot"), os("C:\\Windows")),
     ];
     let out = scrub_environment(vars);
     let kept: Vec<String> = out.kept.iter().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
-    assert_eq!(kept, vec!["PATH", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "SystemRoot"]);
-    assert_eq!(out.removed, vec!["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "Claude_Weird", "claude_code_session"]);
+    assert_eq!(kept, vec!["PATH", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_GIT_BASH_PATH", "ANTHROPIC_API_KEY", "SystemRoot"]);
+    assert_eq!(out.removed, vec!["CLAUDECODE", "CLAUDE_AGENT_SDK_FUTURE", "CLAUDE_CODE_CHILD_FUTURE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "claude_code_messaging_socket"]);
+}
+
+#[test]
+fn every_variable_the_spike_found_set_in_a_child_of_claude_code_is_removed() {
+    let record: serde_json::Value = serde_json::from_str(SPIKE).unwrap();
+    let mut names: Vec<String> = record["runs"].as_array().unwrap().iter().flat_map(|r| r["scrubbedVariables"].as_array().cloned().unwrap_or_default()).filter_map(|v| v.as_str().map(str::to_string)).collect();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), 16, "the record names sixteen: {names:?}");
+    let out = scrub_environment(names.iter().map(|n| (os(n), os("v"))));
+    assert!(out.kept.is_empty(), "kept: {:?}", out.kept);
+    assert_eq!(out.removed.len(), 16);
 }
 
 #[test]
 fn the_names_of_what_was_removed_are_given_and_never_their_values() {
-    let out = scrub_environment(vec![(os("CLAUDE_CODE_OAUTH_TOKEN"), os("sk-ant-secret-value"))]);
+    let out = scrub_environment(vec![(os("CLAUDE_CODE_MESSAGING_TOKEN"), os("sk-ant-secret-value"))]);
     assert!(out.kept.is_empty());
-    assert_eq!(out.removed, vec!["CLAUDE_CODE_OAUTH_TOKEN"]);
+    assert_eq!(out.removed, vec!["CLAUDE_CODE_MESSAGING_TOKEN"]);
     assert!(!format!("{out:?}").contains("sk-ant-secret-value"), "{out:?}");
 }
 
@@ -155,10 +175,10 @@ fn a_name_that_is_not_text_is_kept_and_not_lost() {
         use std::os::unix::ffi::OsStringExt;
         OsString::from_vec(vec![0x41, 0xFF, 0x42])
     };
-    let out = scrub_environment(vec![(weird.clone(), os("v")), (os("CLAUDEX"), os("v"))]);
+    let out = scrub_environment(vec![(weird.clone(), os("v")), (os("CLAUDE_PID"), os("v"))]);
     assert_eq!(out.kept.len(), 1);
     assert_eq!(out.kept[0].0, weird);
-    assert_eq!(out.removed, vec!["CLAUDEX"]);
+    assert_eq!(out.removed, vec!["CLAUDE_PID"]);
 }
 
 // ---- batching streamed text -------------------------------------------------------------------------------------
@@ -242,7 +262,10 @@ fn a_thousand_deltas_in_a_second_make_about_twenty_events_and_lose_nothing() {
         said.push_str(&word);
         let now = start + Duration::from_millis(n);
         // the loop that owns the batcher wakes at its deadline: do what it would
+        let mut wakes = 0;
         while let Some(deadline) = b.deadline() {
+            wakes += 1;
+            assert!(wakes < 1000, "the batcher's deadline never moves: a loop that wakes at it would spin for ever");
             if deadline > now {
                 break;
             }

@@ -201,6 +201,10 @@ fn a_session_replays_to_the_state_its_events_left_it_in() {
             SessionState::Running,
         ),
         (vec![started(), sent(), EventKind::Interrupted {}], SessionState::Running),
+        // an interrupt of a turn that waits for an approval ends the turn (the CLI withdraws the request and aborts): ADR 0018
+        (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::Interrupted {}], SessionState::WaitingApproval),
+        (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::Interrupted {}, ended_turn()], SessionState::Idle),
+        (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, ended_turn(), sent()], SessionState::Running),
         (vec![started(), EventKind::Suspended { reason: "idle".into() }], SessionState::Suspended),
         (vec![started(), sent(), EventKind::Suspended { reason: "app closed".into() }], SessionState::Suspended),
         (vec![started(), EventKind::Suspended { reason: "idle".into() }, EventKind::Resumed {}], SessionState::Idle),
@@ -218,7 +222,6 @@ fn a_session_replays_to_the_state_its_events_left_it_in() {
 fn an_event_that_cannot_follow_the_state_is_refused_and_names_where() {
     let bad: Vec<(&str, Vec<EventKind>, u64)> = vec![
         ("a turn ended with none running", vec![started(), ended_turn()], 2),
-        ("a turn ended while an approval is waiting", vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "t".into() }, ended_turn()], 4),
         ("text from an idle agent", vec![started(), EventKind::AgentText { text: "a".into() }], 2),
         ("an approval with no turn", vec![started(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "t".into() }], 2),
         ("an answer to nothing", vec![started(), sent(), EventKind::ApprovalAnswered { request_id: "r".into(), allow: true }], 3),

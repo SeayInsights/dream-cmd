@@ -4,12 +4,15 @@
 //! - `send`, `interrupt` and `answer_approval` write a line to the process; one thread owns its stdin, so a write that
 //!   is stuck (a process that stopped reading) blocks only its caller, and `stop` still ends the process.
 //! - `stop` ends the program and everything it started (`ProcessTree`: a job object on Windows, which also ends them
-//!   if the app itself dies; a process group on Unix, which does not), without waiting for any other call.
+//!   if the app itself dies; a process group on Unix, which does not), without waiting for any other call. If the system
+//!   refused the job, the program itself is still ended.
 //! - what the process prints is read by one thread that frames it, and one that turns it into `BackendEvent`s:
 //!   text batched (`batch`), a turn's end by the CLI's own `result` line, a failure when the process ends unasked.
 //! - the CLI is given an environment built here, never the app's own (`launch::scrub_environment`).
+//! - the supervisor's log holds one request for an approval at a time: a second request of the CLI waits here until the
+//!   first is answered or its turn ends.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -21,7 +24,7 @@ use serde_json::{json, Value};
 
 use super::batch::TextBatcher;
 use super::launch::{arguments, scrub_environment, session_uuid, ClaudeOptions, Mode};
-use super::stream::{classify, clip, Frame, Incoming, LineFramer, MAX_LINE_BYTES};
+use super::stream::{classify, clip, plain, Frame, Incoming, LineFramer, MAX_LINE_BYTES};
 use crate::process_tree::ProcessTree;
 use crate::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
 
@@ -30,12 +33,13 @@ pub const BACKEND_NAME: &str = "claude";
 
 /// How long a request that is not a user turn (an interrupt, an answer) waits for its line to be taken by the process.
 const CONTROL_WAIT: Duration = Duration::from_secs(5);
-/// How long the CLI has to say whether a session can be resumed.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a process that has closed its output has to end before it is ended.
 const EXIT_GRACE: Duration = Duration::from_secs(5);
-/// How much of the end of stderr is kept to say why a process failed.
-const STDERR_TAIL: usize = 4096;
+/// How long the readers of the resume question's output have, once the process has ended, before what holds the pipes is ended.
+const READER_GRACE: Duration = Duration::from_secs(2);
+/// How much of the end of stderr is kept to say why a process failed. With what is said before it, a reason stays under the
+/// 4096 bytes the supervisor keeps, so the end of stderr, where a program says why it died, is what is kept.
+const STDERR_TAIL: usize = 3500;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -65,10 +69,17 @@ impl BackendFactory for ClaudeFactory {
         }
         let uuid = session_uuid(&spec.session_id);
         // A session that was started and never given a turn has no history for the CLI to resume, and the CLI says so by
-        // failing: ask it first, with nothing to read, and start as a new session when it has none.
+        // failing: ask it first, with nothing to read. A session with no history is started as a new one; one that did have
+        // messages and has none now is not: the owner is told, and the conversation is not quietly replaced by an empty one.
         let mode = if spec.resume {
             match self.session_exists(&uuid, &spec.cwd, &environment.kept)? {
                 true => Mode::Resume,
+                false if spec.had_messages => {
+                    return Err(format!(
+                        "the CLI no longer has the conversation of session {:?} (it was deleted or has expired), so it cannot be continued: end this session and start another",
+                        spec.session_id
+                    ))
+                }
                 false => Mode::New,
             }
         } else {
@@ -84,26 +95,30 @@ impl BackendFactory for ClaudeFactory {
         let stderr = child.stderr.take().ok_or("the process has no error output")?;
 
         let (writes, jobs) = mpsc::channel::<WriteJob>();
+        let (to_pump, from_reader) = mpsc::channel::<Msg>();
         let shared = Arc::new(Shared {
             stopping: AtomicBool::new(false),
-            tree: Mutex::new(Some(tree)),
+            proc: Mutex::new(Some(Proc { tree, child })),
             writer: Mutex::new(Some(writes)),
-            approvals: Mutex::new(HashMap::new()),
+            approvals: Mutex::new(Approvals::default()),
             next_request: AtomicU64::new(1),
+            to_pump: Mutex::new(to_pump.clone()),
         });
-        let (to_pump, from_reader) = mpsc::channel::<Msg>();
         let tail = Arc::new(Mutex::new(Vec::<u8>::new()));
         let tail_done = Arc::new(AtomicBool::new(false));
 
-        spawn_thread("claude-stdin", move || write_loop(stdin, jobs))?;
-        spawn_thread("claude-stdout", move || read_loop(stdout, to_pump))?;
-        {
-            let (tail, done) = (tail.clone(), tail_done.clone());
-            spawn_thread("claude-stderr", move || keep_tail(stderr, tail, done))?;
-        }
-        {
+        let started = (|| {
+            spawn_thread("claude-stdin", move || write_loop(stdin, jobs))?;
+            spawn_thread("claude-stdout", move || read_loop(stdout, to_pump))?;
+            let (stderr_tail, stderr_done) = (tail.clone(), tail_done.clone());
+            spawn_thread("claude-stderr", move || keep_tail(stderr, stderr_tail, stderr_done))?;
             let shared = shared.clone();
-            spawn_thread("claude-events", move || pump(from_reader, child, shared, sink, tail, tail_done))?;
+            spawn_thread("claude-events", move || pump(from_reader, shared, sink, tail, tail_done))
+        })();
+        if let Err(e) = started {
+            // a process that nobody is reading must not be left running
+            ClaudeBackend { shared }.stop();
+            return Err(e);
         }
         Ok(Arc::new(ClaudeBackend { shared }))
     }
@@ -132,36 +147,94 @@ impl ClaudeFactory {
     }
 
     /// Whether the CLI has a session to resume under this id, by the CLI's own answer: started to resume it with nothing
-    /// to read, it ends at once, successfully if the session is there and with "No conversation found" if not.
+    /// to read, it ends at once, successfully if the session is there and with "No conversation found" if not. The question
+    /// is bounded by `probe_timeout` whatever the process leaves running: once it has ended, what still holds its output
+    /// is ended and the readers are given a moment, not waited for.
     fn session_exists(&self, uuid: &str, cwd: &str, env: &[(std::ffi::OsString, std::ffi::OsString)]) -> Result<bool, String> {
         let mut command = self.command(uuid, Mode::Resume, cwd, env);
         command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         ProcessTree::prepare(&mut command);
         let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;
         let tree = ProcessTree::adopt(&child);
-        let out = child.stdout.take().map(|mut s| std::thread::spawn(move || read_capped(&mut s)));
-        let err = child.stderr.take().map(|mut s| std::thread::spawn(move || read_capped(&mut s)));
-        let deadline = Instant::now() + PROBE_TIMEOUT;
+        let (said, heard) = mpsc::channel::<(bool, String)>();
+        if let Some(mut s) = child.stdout.take() {
+            let said = said.clone();
+            std::thread::spawn(move || {
+                let _ = said.send((false, read_capped(&mut s)));
+            });
+        }
+        if let Some(mut s) = child.stderr.take() {
+            let said = said.clone();
+            std::thread::spawn(move || {
+                let _ = said.send((true, read_capped(&mut s)));
+            });
+        }
+        drop(said);
+        let deadline = Instant::now() + self.options.probe_timeout;
         let status = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break status,
                 Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
                 Ok(None) => {
                     tree.kill();
+                    let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!("the CLI did not say within {} seconds whether session {uuid} can be resumed", PROBE_TIMEOUT.as_secs()));
+                    return Err(format!("the CLI did not say within {} seconds whether session {uuid} can be resumed", self.options.probe_timeout.as_secs_f64()));
                 }
                 Err(e) => return Err(format!("could not wait for the CLI: {e}")),
             }
         };
-        let said = [out, err].into_iter().flatten().filter_map(|h| h.join().ok()).collect::<Vec<_>>().join(" ");
+        let (mut err_text, mut out_text) = (None, None);
+        let collect_until = Instant::now() + READER_GRACE;
+        while err_text.is_none() || out_text.is_none() {
+            match heard.recv_timeout(collect_until.saturating_duration_since(Instant::now())) {
+                Ok((true, text)) => err_text = Some(text),
+                Ok((false, text)) => out_text = Some(text),
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => {
+                    // something the process started still holds its output: end it, and give the readers a moment more
+                    tree.kill();
+                    let more = Instant::now() + READER_GRACE;
+                    while (err_text.is_none() || out_text.is_none()) && Instant::now() < more {
+                        match heard.recv_timeout(more.saturating_duration_since(Instant::now())) {
+                            Ok((true, text)) => err_text = Some(text),
+                            Ok((false, text)) => out_text = Some(text),
+                            Err(_) => break,
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        let (err_text, out_text) = (err_text.unwrap_or_default(), out_text.unwrap_or_default());
         if status.success() {
             Ok(true)
-        } else if said.contains("No conversation found") {
+        } else if err_text.contains("No conversation found") || out_text.contains("No conversation found") {
             Ok(false)
         } else {
-            Err(format!("the CLI could not resume session {uuid} ({}){}", describe_exit(&status), if said.trim().is_empty() { String::new() } else { format!(": {}", clip(said.trim(), 500)) }))
+            let words = the_cli_s_words(&err_text, &out_text);
+            Err(format!("the CLI could not resume session {uuid} ({}){}", describe_exit(&status), if words.is_empty() { String::new() } else { format!(": {words}") }))
         }
+    }
+}
+
+/// What the CLI said about why it failed, in its own words: what it wrote to stderr, and if that is nothing, what its
+/// `result` lines on stdout said (the CLI prints a long JSON line there before the words, so the whole of stdout is not it).
+fn the_cli_s_words(err: &str, out: &str) -> String {
+    let err = err.trim();
+    if !err.is_empty() {
+        return clip(&plain(err), 500);
+    }
+    let said: Vec<String> = out
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter_map(|v| v.get("result").and_then(Value::as_str).map(str::to_string))
+        .filter(|t| !t.trim().is_empty())
+        .collect();
+    if said.is_empty() {
+        clip(&plain(out.trim()), 500)
+    } else {
+        clip(&plain(&said.join(" ")), 500)
     }
 }
 
@@ -197,21 +270,54 @@ struct WriteJob {
     done: Option<Sender<Result<(), String>>>,
 }
 
+/// The process and its tree, held until it has been reaped: after that its id may belong to another process.
+struct Proc {
+    tree: ProcessTree,
+    child: Child,
+}
+
+/// The tool requests of the CLI: the input of each, to hand back when it is allowed; the one the supervisor has been told
+/// of (its log holds one at a time); and those that wait their turn.
+#[derive(Default)]
+struct Approvals {
+    inputs: HashMap<String, Value>,
+    announced: Option<String>,
+    queued: VecDeque<(String, String)>,
+}
+
+impl Approvals {
+    fn clear(&mut self) {
+        self.inputs.clear();
+        self.announced = None;
+        self.queued.clear();
+    }
+
+    fn forget(&mut self, request_id: &str) {
+        self.inputs.remove(request_id);
+        self.queued.retain(|(id, _)| id != request_id);
+        if self.announced.as_deref() == Some(request_id) {
+            self.announced = None;
+        }
+    }
+}
+
 struct Shared {
     /// Set when this host ended the process (a stop, or a failure it has reported): its end is then not a failure.
     stopping: AtomicBool,
-    /// The process tree, until the process has been reaped: after that its id may belong to another process.
-    tree: Mutex<Option<ProcessTree>>,
+    proc: Mutex<Option<Proc>>,
     writer: Mutex<Option<Sender<WriteJob>>>,
-    /// The tool requests the CLI waits on, by id, with the input to hand back when one is allowed.
-    approvals: Mutex<HashMap<String, Value>>,
+    approvals: Mutex<Approvals>,
     next_request: AtomicU64,
+    /// To tell the thread that speaks for the process that something it waits for has happened.
+    to_pump: Mutex<Sender<Msg>>,
 }
 
 impl Shared {
+    /// Ends the program and everything it started. If the system refused the job, the program itself is still ended.
     fn kill(&self) {
-        if let Some(tree) = lock(&self.tree).as_ref() {
-            tree.kill();
+        if let Some(p) = lock(&self.proc).as_mut() {
+            p.tree.kill();
+            let _ = p.child.kill();
         }
     }
 
@@ -250,14 +356,25 @@ impl SessionBackend for ClaudeBackend {
     }
 
     fn answer_approval(&self, request_id: &str, allow: bool) -> Result<(), String> {
-        let input = lock(&self.shared.approvals).remove(request_id).ok_or_else(|| format!("no request {request_id:?} is waiting: it was answered already, or the turn ended"))?;
+        let input = {
+            let mut approvals = lock(&self.shared.approvals);
+            let input = approvals.inputs.get(request_id).cloned().ok_or_else(|| format!("no request {request_id:?} is waiting: it was answered already, or the turn ended"))?;
+            if approvals.announced.as_deref() != Some(request_id) {
+                return Err(format!("request {request_id:?} has not been put to the owner yet"));
+            }
+            approvals.forget(request_id);
+            input
+        };
         let answer = if allow {
             json!({"behavior": "allow", "updatedInput": input})
         } else {
             json!({"behavior": "deny", "message": "The owner did not allow this."})
         };
         let line = json!({"type": "control_response", "response": {"subtype": "success", "request_id": request_id, "response": answer}}).to_string();
-        self.shared.write(line, Some(CONTROL_WAIT))
+        self.shared.write(line, Some(CONTROL_WAIT))?;
+        // the next request, if the CLI made one while this was waiting, is put to the owner now
+        let _ = lock(&self.shared.to_pump).send(Msg::Promote);
+        Ok(())
     }
 
     fn interrupt(&self) -> Result<(), String> {
@@ -309,6 +426,8 @@ fn write_loop(mut stdin: std::process::ChildStdin, jobs: mpsc::Receiver<WriteJob
 enum Msg {
     Out(Vec<u8>),
     Closed,
+    /// An answer was written: the next waiting request may be put to the owner.
+    Promote,
 }
 
 fn read_loop(mut stdout: std::process::ChildStdout, to_pump: Sender<Msg>) {
@@ -380,6 +499,22 @@ impl Pump {
         }
     }
 
+    /// Puts the next waiting request to the owner, if none is out.
+    fn promote(&mut self) {
+        let next = {
+            let mut approvals = lock(&self.shared.approvals);
+            if approvals.announced.is_some() {
+                None
+            } else {
+                approvals.queued.pop_front().inspect(|(id, _)| approvals.announced = Some(id.clone()))
+            }
+        };
+        if let Some((request_id, tool)) = next {
+            self.flush_text();
+            self.say(BackendEvent::ApprovalRequested { request_id, tool });
+        }
+    }
+
     fn incoming(&mut self, incoming: Incoming) {
         match incoming {
             Incoming::Text(text) => {
@@ -393,10 +528,23 @@ impl Pump {
                 self.say(BackendEvent::TurnEnded { ok, reason });
             }
             Incoming::PermissionRequest { request_id, tool, input } => {
-                self.flush_text();
-                lock(&self.shared.approvals).insert(request_id.clone(), input);
-                self.say(BackendEvent::ApprovalRequested { request_id, tool });
+                let announce = {
+                    let mut approvals = lock(&self.shared.approvals);
+                    approvals.inputs.insert(request_id.clone(), input);
+                    if approvals.announced.is_none() {
+                        approvals.announced = Some(request_id.clone());
+                        true
+                    } else {
+                        approvals.queued.push_back((request_id.clone(), tool.clone()));
+                        false
+                    }
+                };
+                if announce {
+                    self.flush_text();
+                    self.say(BackendEvent::ApprovalRequested { request_id, tool });
+                }
             }
+            Incoming::CancelRequest { request_id } => lock(&self.shared.approvals).forget(&request_id),
             Incoming::UnknownRequest { request_id, subtype } => {
                 // the CLI waits for an answer; this host does not handle the request, and says so
                 let line = json!({"type": "control_response", "response": {"subtype": "error", "request_id": request_id, "error": format!("this host does not handle {subtype:?}")}}).to_string();
@@ -407,7 +555,7 @@ impl Pump {
     }
 }
 
-fn pump(from_reader: mpsc::Receiver<Msg>, mut child: Child, shared: Arc<Shared>, sink: BackendSink, tail: Arc<Mutex<Vec<u8>>>, tail_done: Arc<AtomicBool>) {
+fn pump(from_reader: mpsc::Receiver<Msg>, shared: Arc<Shared>, sink: BackendSink, tail: Arc<Mutex<Vec<u8>>>, tail_done: Arc<AtomicBool>) {
     let mut pump = Pump { shared: shared.clone(), sink, batcher: TextBatcher::new(), reported: false };
     let mut framer = LineFramer::new();
     loop {
@@ -430,18 +578,19 @@ fn pump(from_reader: mpsc::Receiver<Msg>, mut child: Child, shared: Arc<Shared>,
                     pump.frame(frame);
                 }
             }
+            Msg::Promote => pump.promote(),
             Msg::Closed => {
                 for frame in framer.finish() {
                     pump.frame(frame);
                 }
                 pump.flush_text();
-                let status = reap(&mut child, &shared);
+                let status = reap(&shared);
                 if !pump.reported && !shared.stopping.load(Ordering::SeqCst) {
                     let wait_until = Instant::now() + Duration::from_millis(200);
                     while !tail_done.load(Ordering::SeqCst) && Instant::now() < wait_until {
                         std::thread::sleep(Duration::from_millis(5));
                     }
-                    let said = String::from_utf8_lossy(&lock(&tail)).trim().to_string();
+                    let said = plain(String::from_utf8_lossy(&lock(&tail)).trim());
                     let how = status.as_ref().map(describe_exit).unwrap_or_else(|| "its end could not be read".to_string());
                     let reason = if said.is_empty() { format!("claude ended without being asked ({how})") } else { format!("claude ended without being asked ({how}): {said}") };
                     pump.fail(reason);
@@ -454,12 +603,13 @@ fn pump(from_reader: mpsc::Receiver<Msg>, mut child: Child, shared: Arc<Shared>,
 
 /// Waits for the process to be gone and reaps it, without holding the lock `stop` needs for longer than a check: a
 /// process that closed its output and does not end is ended after a grace period.
-fn reap(child: &mut Child, shared: &Shared) -> Option<ExitStatus> {
+fn reap(shared: &Shared) -> Option<ExitStatus> {
     let deadline = Instant::now() + EXIT_GRACE;
     loop {
         {
-            let mut slot = lock(&shared.tree);
-            match child.try_wait() {
+            let mut slot = lock(&shared.proc);
+            let p = slot.as_mut()?;
+            match p.child.try_wait() {
                 Ok(Some(status)) => {
                     // what the process left running goes with it (a job object ends them when it is closed), and from
                     // here its id is no longer ours to signal
@@ -468,9 +618,8 @@ fn reap(child: &mut Child, shared: &Shared) -> Option<ExitStatus> {
                 }
                 Ok(None) => {
                     if Instant::now() >= deadline {
-                        if let Some(tree) = slot.as_ref() {
-                            tree.kill();
-                        }
+                        p.tree.kill();
+                        let _ = p.child.kill();
                     }
                 }
                 Err(_) => {

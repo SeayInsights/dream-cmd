@@ -3,6 +3,7 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
@@ -38,11 +39,13 @@ pub struct ClaudeOptions {
     pub model: Option<String>,
     pub settings: Settings,
     pub approvals: Approvals,
+    /// How long the CLI has to say whether a session can be resumed.
+    pub probe_timeout: Duration,
 }
 
 impl Default for ClaudeOptions {
     fn default() -> ClaudeOptions {
-        ClaudeOptions { program: PathBuf::from("claude"), model: None, settings: Settings::Owner, approvals: Approvals::Refuse }
+        ClaudeOptions { program: PathBuf::from("claude"), model: None, settings: Settings::Owner, approvals: Approvals::Refuse, probe_timeout: Duration::from_secs(30) }
     }
 }
 
@@ -104,17 +107,45 @@ pub struct Environment {
     pub removed: Vec<String>,
 }
 
-/// The parent's environment without the variables that say "this is inside a Claude Code session" (every name that
-/// begins with CLAUDE, in any case, except `CLAUDE_CONFIG_DIR`, which says where the owner's configuration is). A CLI
-/// started with them behaves as a child of that session (ADR 0016). The rest is kept: the owner's own API key or login
-/// settings, if any, are what the CLI would use in the owner's terminal, and this is not the place to change that.
+/// The variables a host sets to say "this is inside a Claude Code session": the sixteen the spike (ADR 0016) found set in
+/// a child of Claude Code, and the families they belong to. A CLI started with them behaves as a child of that session.
+/// What the owner sets to configure the CLI (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`,
+/// `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_GIT_BASH_PATH`) is not on the list and is kept: removing it would break a sign-in
+/// or the Bash tool without a word. The list is exact names and prefixes, so a marker a later version adds passes until it
+/// is added; an app started by the owner, and not from inside Claude Code, has none of them in any case.
+const SESSION_MARKERS: [&str; 16] = [
+    "CLAUDECODE",
+    "CLAUDE_AGENT_SDK_VERSION",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+    "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+    "CLAUDE_CODE_ENABLE_TASKS",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_EXECPATH",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
+    "CLAUDE_EFFORT",
+    "CLAUDE_PID",
+];
+const SESSION_MARKER_PREFIXES: [&str; 4] = ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_"];
+
+fn is_session_marker(upper: &str) -> bool {
+    SESSION_MARKERS.contains(&upper) || SESSION_MARKER_PREFIXES.iter().any(|p| upper.starts_with(p))
+}
+
+/// The parent's environment without the markers of a host (above), in any case. Everything else is kept, including the
+/// owner's own API key or login settings, which are what the CLI would use in the owner's terminal.
 pub fn scrub_environment<I: IntoIterator<Item = (OsString, OsString)>>(vars: I) -> Environment {
     let mut kept = Vec::new();
     let mut removed = Vec::new();
     for (name, value) in vars {
         let text = name.to_string_lossy();
         let upper = text.to_uppercase();
-        if upper.starts_with("CLAUDE") && upper != "CLAUDE_CONFIG_DIR" {
+        if is_session_marker(&upper) {
             removed.push(text.into_owned());
         } else {
             kept.push((name, value));

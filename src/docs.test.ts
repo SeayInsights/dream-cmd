@@ -338,8 +338,12 @@ describe("ADR 0018", () => {
     expect(adr).toContain("words that follow within 50 ms are held and go out together when the window ends, or when they reach 16 KiB");
     expect(backend).toContain("const CONTROL_WAIT: Duration = Duration::from_secs(5);");
     expect(adr).toContain("waits 5 s for its line to be taken");
-    expect(backend).toContain("const STDERR_TAIL: usize = 4096;");
-    expect(adr).toContain("the last 4 KiB of what it wrote to stderr");
+    expect(backend).toContain("const STDERR_TAIL: usize = 3500;");
+    expect(adr).toContain("the last 3,500 bytes of what it wrote to stderr");
+    expect(backend).toContain("const READER_GRACE: Duration = Duration::from_secs(2);");
+    expect(adr).toContain("is ended after 2 seconds and the readers are not waited for");
+    expect(launch).toContain("probe_timeout: Duration::from_secs(30)");
+    expect(adr).toContain("The question is bounded: 30 seconds");
     expect(launch).toContain('b"dream-command/claude-session/v1/"');
     expect(adr).toContain("`dream-command/claude-session/v1/`");
     expect(backend).toContain('pub const BACKEND_NAME: &str = "claude";');
@@ -353,18 +357,36 @@ describe("ADR 0018", () => {
     expect(launch).not.toMatch(/dangerously|bypass|no-session-persistence|"--permission-mode"/);
   });
 
+  it("names the host variables the code removes and the owner's configuration it keeps", () => {
+    const markers = [...launch.matchAll(/^ {4}"(CLAUDE[A-Z_]*)",$/gm)].map((m) => m[1]);
+    expect(markers).toHaveLength(16);
+    expect(launch).toContain("const SESSION_MARKERS: [&str; 16] = [");
+    expect(adr).toContain("without the sixteen variables the spike found set in a child of Claude Code");
+    for (const prefix of ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_"]) {
+      expect(launch, prefix).toContain(`"${prefix}"`);
+      expect(adr, prefix).toContain(`\`${prefix}\``);
+    }
+    // the owner's configuration is not on the list, and the ADR says it is kept
+    for (const kept of ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_GIT_BASH_PATH"]) {
+      expect(markers, kept).not.toContain(kept);
+      expect(adr, kept).toContain(kept);
+    }
+  });
+
   it("gives the figures it measured, as the committed record gives them", () => {
-    const record = JSON.parse(claudeRecordRaw) as { claude_version: string; runs: { start_ms: number; resume_with_history_ms: number; resume_without_history_ms: number; long_reply_ms: number; long_reply_bytes: number; long_reply_agent_text_events: number }[] };
+    type Run = { start_ms: number; resume_with_history_ms: number; resume_without_history_ms: number; long_reply_ms: number; long_reply_bytes: number; long_reply_agent_text_events: number; owner_settings_turn_ms: number; isolated_turn_ms: number };
+    const record = JSON.parse(claudeRecordRaw) as { claude_version: string; idle: { lines_before_any_input: number[]; exit_code_when_input_closed: number[]; waited_ms: number }; runs: Run[] };
     const runs = record.runs;
     expect(runs).toHaveLength(3);
-    const range = (pick: (r: (typeof runs)[number]) => number) => `${Math.min(...runs.map(pick))} to ${Math.max(...runs.map(pick))}`;
+    const n = (x: number) => x.toLocaleString("en-US");
+    const range = (pick: (r: Run) => number) => `${n(Math.min(...runs.map(pick)))} to ${n(Math.max(...runs.map(pick)))}`;
     expect(record.claude_version).toBe("2.1.330 (Claude Code)");
-    expect(adr).toContain(`A start** (the process is spawned; the CLI prints nothing until it has input) took ${range((r) => r.start_ms)} ms`);
+    expect(new Set(runs.map((r) => r.start_ms)).size).toBe(1);
+    expect(adr).toContain(`the CLI prints nothing until it has input) took ${runs[0].start_ms} ms in each run`);
     expect(adr).toContain(`${range((r) => r.resume_with_history_ms)} ms for a session with history and ${range((r) => r.resume_without_history_ms)} ms for one without`);
     const bytes = new Set(runs.map((r) => r.long_reply_bytes));
     expect(bytes.size).toBe(1);
-    expect(adr).toContain(`(${[...bytes][0].toLocaleString("en-US")} bytes), took ${Math.min(...runs.map((r) => r.long_reply_ms)).toLocaleString("en-US")} to ${Math.max(...runs.map((r) => r.long_reply_ms)).toLocaleString("en-US")} ms and reached the log as ${range((r) => r.long_reply_agent_text_events)} \`agent_text\` events`);
-    // about one event every 60 ms
+    expect(adr).toContain(`(${n([...bytes][0])} bytes), took ${range((r) => r.long_reply_ms)} ms and reached the log as ${range((r) => r.long_reply_agent_text_events)} \`agent_text\` events`);
     for (const r of runs) {
       const every = r.long_reply_ms / r.long_reply_agent_text_events;
       expect(every).toBeGreaterThan(55);
@@ -372,62 +394,85 @@ describe("ADR 0018", () => {
       expect(r.long_reply_agent_text_events).toBeLessThanOrEqual(r.long_reply_ms / 50 + 3);
     }
     expect(adr).toContain("about one event every 60 ms");
+    expect(adr).toContain(`took ${range((r) => r.isolated_turn_ms)} ms with project-only settings and **${range((r) => r.owner_settings_turn_ms)} ms with the owner's own settings and hooks** (${((xs) => `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`)(runs.map((r) => n(r.owner_settings_turn_ms)))})`);
+    // what is said of the idle CLI
+    expect(record.idle.lines_before_any_input.every((x) => x === 0)).toBe(true);
+    expect(record.idle.exit_code_when_input_closed.every((x) => x === 0)).toBe(true);
+    expect(adr).toContain("it printed no line in 1.5 s and ended with exit code 0 when its input was closed");
+    expect(record.idle.waited_ms).toBe(1500);
   });
 
   it("gives how many deliberate breakages were tried and how each was caught", () => {
     const rows = lf(claudeMutantsRawAsIs).split("\n").filter((l) => /^(KILLED|KILLED-TIMEOUT|SURVIVED|ERROR)\t/.test(l));
     const n = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
-    expect(rows).toHaveLength(74);
-    expect(n("KILLED")).toBe(64);
-    expect(n("KILLED-TIMEOUT")).toBe(10);
+    expect(rows).toHaveLength(92);
+    expect(n("KILLED")).toBe(83);
+    expect(n("KILLED-TIMEOUT")).toBe(9);
     expect(n("SURVIVED") + n("ERROR")).toBe(0);
-    expect(adr).toContain("**74 deliberate breakages**");
-    expect(adr).toContain("A test failed for 64 of them; for the other 10 the tests hung");
-    // the two that survived the first run are named, with what the tests lacked
-    expect(rows.filter((l) => l.includes("[first survived")).map((l) => l.split("\t")[1].split(" [")[0])).toEqual(["a cut can fall inside a character", "a tool with an empty name is asked about"]);
-    expect(adr).toContain("a cut inside a character and a tool request with an empty name");
+    expect(adr).toContain("**92 deliberate breakages**");
+    expect(adr).toContain("A test failed for 83 of them; for the other 9 the tests hung");
+    // the three that survived their first run are named, with what the tests lacked
+    expect(rows.filter((l) => l.includes("[first survived")).map((l) => l.split("\t")[1].split(" [")[0])).toEqual(["requests waiting when a turn ends are still waiting", "a withdrawn request is still waiting", "words held are lost when the backend fails"]);
+    expect(adr).toContain("a stale request left after a turn ended, a request the CLI withdrew, words held when a line over the limit fails the session");
+    expect(adr).toContain("(11 of its breakages no longer applied) and 18 added");
   });
 
   it("gives the counts of tests it states, as the test files have them", () => {
-    expect(count(claudeStreamTestsRaw, "#[test]")).toBe(22);
-    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(19);
-    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(36);
+    expect(count(claudeStreamTestsRaw, "#[test]")).toBe(28);
+    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(20);
+    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(49);
     expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
-    expect(count(claudeRealTestsRaw, "#[test]")).toBe(9);
-    expect(count(claudeRealTestsRaw, "#[ignore")).toBe(9);
+    expect(count(claudeRealTestsRaw, "#[test]")).toBe(10);
+    expect(count(claudeRealTestsRaw, "#[ignore")).toBe(10);
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(11);
-    expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(43);
-    for (const sentence of ["`claude_stream.rs` (22,", "`claude_launch.rs` (19,", "`claude_backend.rs` (36,", "`claude_app_death.rs` (2,", "`claude_real.rs` (9, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 43"]) {
+    expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(45);
+    for (const sentence of ["`claude_stream.rs` (28,", "`claude_launch.rs` (20,", "`claude_backend.rs` (49,", "`claude_app_death.rs` (2,", "`claude_real.rs` (10, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 45"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });
 
-  it("changes ADR 0017's rule where ADR 0017 says it changed", () => {
+  it("changes ADR 0017's rules where ADR 0017 says they changed", () => {
     expect(lf(supervisorProtocolRawAsIs)).toContain("(EventKind::MessageSent { .. }, Idle) => Some(Running),");
+    expect(lf(supervisorProtocolRawAsIs)).toContain("(EventKind::TurnEnded { .. }, Running | WaitingApproval) => Some(Idle),");
     expect(adr).toContain("**only an idle session takes a message**");
+    expect(adr).toContain("**A turn can end while an approval waits.**");
     expect(lf(adr17Raw)).toContain("**Only an idle session takes a message.**");
-    expect(lf(adr17Raw)).toContain("which is why that file has 43 tests");
+    expect(lf(adr17Raw)).toContain("which is why that file had 43 tests when it was made");
+    expect(lf(adr17Raw)).toContain("`supervisor_core.rs` has 45 tests");
   });
 
   it("holds the limits it declares, word for word", () => {
     for (const hedge of [
       "Each scenario was run once, so each is one observation and not a distribution",
       "That is a fact about the process list on this machine, not about a contract the vendor has published",
+      "which was **not recorded** (the reader's test of it uses a line the author wrote)",
+      "one observation), so the backend was not seen to need to hold a request back",
       "Nothing of the backend was run on Linux or macOS",
       "The job object's guarantee (death of the app) does not exist there",
       "a machine with only the shim gets",
       "Only the native `claude.exe` was run",
-      "A grandchild that keeps the CLI's output open",
+      "A grandchild that keeps the running CLI's output open",
       "The deny-by-hook proof is work order b9e78b4d",
       "What the CLI prints then was not recorded (work order d505509d)",
       "A tool result larger than 16 MiB",
-      "The pid-reuse window on Unix",
+      "The process group of a CLI that was reaped",
       "are still open (ADR 0017)",
       "A cap on warm sessions waits for a measurement under work",
       "which is after them",
       "is a limit and not a tested property",
       "it says nothing about whether that model is right, which only the real tests can",
       "so those are caught by a hang and not by an assertion",
+      "so the split is a fact about this machine",
+      "Two tool requests outstanding at once** were not seen from the real CLI",
+      "the queue that holds the second one back is tested against the stand-in only",
+      "cannot be told from a lost conversation, and is refused as one",
+      "which no test reaches: a refused job cannot be made to happen",
+      "A first version removed every name that began with `CLAUDE`, which did exactly that, and the review showed it",
+      "The list is exact names and prefixes, so a marker a later version adds passes until it is added",
+      "The review found it by running the case through the supervisor, which no test had",
+      "a first version kept 4 KiB and the supervisor cut the end off",
+      "a first version assumed a folder layout that a newer cargo does not have",
+      "and how much varies a great deal between runs",
       "This was a defect of the earlier work order's design that only a real backend could show",
       "The 112 breakages above were tried before the change and were not tried again for it"
     ]) {
