@@ -205,6 +205,9 @@ fn a_session_replays_to_the_state_its_events_left_it_in() {
         (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::Interrupted {}], SessionState::WaitingApproval),
         (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::Interrupted {}, ended_turn()], SessionState::Idle),
         (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, ended_turn(), sent()], SessionState::Running),
+        // words after a request mean it was withdrawn and the turn went on: ADR 0018
+        (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::AgentText { text: "on".into() }], SessionState::Running),
+        (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::AgentText { text: "on".into() }, ended_turn()], SessionState::Idle),
         (vec![started(), EventKind::Suspended { reason: "idle".into() }], SessionState::Suspended),
         (vec![started(), sent(), EventKind::Suspended { reason: "app closed".into() }], SessionState::Suspended),
         (vec![started(), EventKind::Suspended { reason: "idle".into() }, EventKind::Resumed {}], SessionState::Idle),

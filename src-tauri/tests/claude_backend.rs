@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use dream_command_lib::supervisor::backend::{BackendEvent, BackendFactory, StartSpec};
+use dream_command_lib::supervisor::backend::{BackendEvent, BackendFactory, SessionBackend, StartSpec};
 use dream_command_lib::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions};
 use dream_command_lib::supervisor::protocol::{Event, EventKind, Outcome, RejectCode, SessionState};
 use dream_command_lib::supervisor::{system_clock, Loopback, Supervisor};
@@ -458,19 +458,19 @@ fn text_so_far(events: &Events) -> String {
 #[test]
 fn a_backend_that_is_dropped_ends_its_process_and_one_that_is_stopped_refuses_everything_after() {
     let (backend, events, _dir) = direct_backend("d1", false);
-    backend.send("pid").unwrap();
+    send_within(&backend, "pid").unwrap();
     wait_until("the process to answer", WAIT, || text_so_far(&events).contains("pid="));
     let pid = pid_in(&text_so_far(&events), "pid=");
     assert!(support::process_alive(pid));
     backend.stop();
     backend.stop();
-    assert!(backend.send("say no").is_err());
+    assert!(send_within(&backend, "say no").is_err());
     assert!(backend.interrupt().is_err());
     assert!(backend.answer_approval("x", true).is_err());
     wait_gone(pid);
 
     let (backend, events, _dir2) = direct_backend("d2", false);
-    backend.send("pid").unwrap();
+    send_within(&backend, "pid").unwrap();
     wait_until("the process to answer", WAIT, || text_so_far(&events).contains("pid="));
     let pid = pid_in(&text_so_far(&events), "pid=");
     drop(backend);
@@ -480,7 +480,7 @@ fn a_backend_that_is_dropped_ends_its_process_and_one_that_is_stopped_refuses_ev
 #[test]
 fn a_stopped_backend_says_nothing_more_not_even_that_its_process_ended() {
     let (backend, events, _dir) = direct_backend("d3", false);
-    backend.send("pid").unwrap();
+    send_within(&backend, "pid").unwrap();
     wait_until("the process to answer", WAIT, || text_so_far(&events).contains("pid="));
     let seen = events.lock().unwrap().len();
     backend.stop();
@@ -494,7 +494,7 @@ fn a_stopped_backend_says_nothing_more_not_even_that_its_process_ended() {
 #[test]
 fn the_text_of_a_turn_comes_before_its_end_whatever_the_batching() {
     let (backend, events, _dir) = direct_backend("d4", false);
-    backend.send("flood 500").unwrap();
+    send_within(&backend, "flood 500").unwrap();
     wait_until("the turn to end", WAIT, || events.lock().unwrap().iter().any(|e| matches!(e, BackendEvent::TurnEnded { .. })));
     let log = events.lock().unwrap().clone();
     let end = log.iter().position(|e| matches!(e, BackendEvent::TurnEnded { .. })).unwrap();
@@ -502,6 +502,12 @@ fn the_text_of_a_turn_comes_before_its_end_whatever_the_batching() {
     let said: String = log[..end].iter().map(|e| if let BackendEvent::Text(t) = e { t.as_str() } else { panic!("{e:?}") }).collect();
     assert_eq!(said, (0..500).map(|i| format!("w{i} ")).collect::<String>());
     backend.stop();
+}
+
+/// Hands a message to a backend with a limit: a writer that never finishes fails the test, and does not hang the run.
+fn send_within(backend: &Arc<dyn SessionBackend>, text: &str) -> Result<(), String> {
+    let (backend, said) = (backend.clone(), text.to_string());
+    within(&in_thread(move || backend.send(&said)), Duration::from_secs(45), &format!("handing {text:?} to the backend"))
 }
 
 fn requests_so_far(events: &Events) -> Vec<String> {
@@ -516,14 +522,14 @@ fn turns_ended(events: &Events) -> usize {
 fn a_request_is_answered_once_and_not_after_its_turn_has_ended() {
     let asking = ClaudeOptions { program: fake_claude(), approvals: Approvals::AskHost, ..ClaudeOptions::default() };
     let (backend, events, _dir) = direct_backend_with(asking, "d5", false);
-    backend.send("ask Bash").unwrap();
+    send_within(&backend, "ask Bash").unwrap();
     wait_until("the first request", WAIT, || requests_so_far(&events).len() == 1);
     backend.answer_approval("fake-req-1", true).unwrap();
     assert!(backend.answer_approval("fake-req-1", true).is_err(), "a request cannot be answered twice");
     wait_until("the first turn to end", WAIT, || turns_ended(&events) == 1);
 
     // a request the turn ended without (the owner interrupted instead of answering) is no longer waiting
-    backend.send("ask Bash").unwrap();
+    send_within(&backend, "ask Bash").unwrap();
     wait_until("the second request", WAIT, || requests_so_far(&events).len() == 2);
     backend.interrupt().unwrap();
     wait_until("the aborted turn to end", WAIT, || turns_ended(&events) == 2);
@@ -559,10 +565,10 @@ fn words_that_are_held_go_out_when_their_window_ends_and_not_only_when_something
 #[test]
 fn a_backend_that_has_failed_has_ended_its_process_without_waiting_to_be_stopped() {
     let (backend, events, _dir) = direct_backend("d6", false);
-    backend.send("pid").unwrap();
+    send_within(&backend, "pid").unwrap();
     wait_until("the process to answer", WAIT, || text_so_far(&events).contains("pid="));
     let pid = pid_in(&text_so_far(&events), "pid=");
-    backend.send("huge 17000000").unwrap();
+    send_within(&backend, "huge 17000000").unwrap();
     wait_until("the failure", WAIT, || events.lock().unwrap().iter().any(|e| matches!(e, BackendEvent::Failed(_))));
     // nobody called stop: the backend ended the process itself
     wait_gone(pid);
@@ -749,7 +755,7 @@ fn a_stopped_backend_says_nothing_more_while_its_process_is_still_talking() {
     let factory = ClaudeFactory::new(ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() });
     let spec = StartSpec { session_id: "d7".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume: false, had_messages: false };
     let backend = factory.start(&spec, sink).unwrap();
-    backend.send("stream-forever").unwrap();
+    send_within(&backend, "stream-forever").unwrap();
     wait_until("the first words to reach the sink", WAIT, || entered.load(Ordering::SeqCst));
     std::thread::sleep(Duration::from_millis(300));
     backend.stop();
@@ -767,10 +773,10 @@ fn a_stopped_backend_says_nothing_more_while_its_process_is_still_talking() {
 fn requests_a_turn_ended_without_are_not_left_to_block_the_next_one() {
     let asking = ClaudeOptions { program: fake_claude(), approvals: Approvals::AskHost, ..ClaudeOptions::default() };
     let (backend, events, _dir) = direct_backend_with(asking, "d8", false);
-    backend.send("ask-abort").unwrap();
+    send_within(&backend, "ask-abort").unwrap();
     wait_until("the request and the turn's end", WAIT, || requests_so_far(&events).len() == 1 && turns_ended(&events) == 1);
     // the turn ended with the request unanswered and not withdrawn: the next turn's request is the one to be put to the owner
-    backend.send("ask Bash").unwrap();
+    send_within(&backend, "ask Bash").unwrap();
     wait_until("the next turn's request", WAIT, || requests_so_far(&events).len() == 2);
     assert!(backend.answer_approval("fake-req-1", true).is_err(), "the request of the turn that ended is not waiting");
     backend.answer_approval("fake-req-2", true).unwrap();
@@ -782,7 +788,7 @@ fn requests_a_turn_ended_without_are_not_left_to_block_the_next_one() {
 fn a_request_the_cli_withdrew_is_answered_as_moot_once_even_before_the_turn_ends() {
     let asking = ClaudeOptions { program: fake_claude(), approvals: Approvals::AskHost, ..ClaudeOptions::default() };
     let (backend, events, _dir) = direct_backend_with(asking, "d9", false);
-    backend.send("ask-cancel").unwrap();
+    send_within(&backend, "ask-cancel").unwrap();
     wait_until("the request", WAIT, || requests_so_far(&events).len() == 1);
     backend.interrupt().unwrap();
     std::thread::sleep(Duration::from_millis(800)); // the CLI has withdrawn the request, and ends the turn three seconds after the interrupt
@@ -833,4 +839,35 @@ fn a_coloured_stderr_keeps_its_last_line_in_the_reason() {
     assert!(reason.contains("FINAL-LINE: the reason the CLI died"), "the end of stderr was cut away: {} bytes, ending {:?}", reason.len(), &reason[reason.len().saturating_sub(80)..]);
     assert!(!reason.contains('\u{1b}') && !reason.contains("[cut]"), "{} bytes", reason.len());
     assert!(reason.len() <= 4096, "{}", reason.len());
+}
+
+#[test]
+fn a_request_the_cli_withdrew_while_the_turn_went_on_does_not_fail_the_session() {
+    // not seen from the real CLI (it withdrew only to end the turn): the words that follow tell the log the request is moot
+    let rig = Rig::fake_asking();
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask-withdraw-continue"}));
+    let log = rig.wait_log_20("s1", "the turn to end", |l| count(l, "turn_ended") + count(l, "backend_failed") >= 1);
+    assert_eq!(count(&log, "backend_failed"), 0, "the log refused the words that followed the withdrawn request: {:?}", types(&log));
+    assert_eq!(words(&log), "carried on");
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle));
+    assert_eq!(rig.said("s1", "say after"), "after ");
+}
+
+#[test]
+fn a_bounded_call_that_panics_is_reported_as_a_panic_and_one_that_never_returns_as_a_timeout() {
+    let message = |result: Result<(), Box<dyn std::any::Any + Send>>| {
+        let e = result.expect_err("the call should have failed the test");
+        e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default()
+    };
+    let panicked = message(std::panic::catch_unwind(|| {
+        within(&in_thread(|| -> u32 { panic!("the call's own failure") }), Duration::from_secs(5), "a call");
+    }));
+    assert!(panicked.contains("ended without a result") && !panicked.contains("did not finish within"), "{panicked}");
+    let (hold, held) = std::sync::mpsc::channel::<()>();
+    let timed_out = message(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        within(&in_thread(move || held.recv().unwrap()), Duration::from_millis(200), "a call that waits");
+    })));
+    assert!(timed_out.contains("did not finish within") && timed_out.contains("a call that waits"), "{timed_out}");
+    drop(hold);
 }

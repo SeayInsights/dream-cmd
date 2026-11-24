@@ -114,6 +114,9 @@ use dream_command_lib::supervisor::{system_clock, Loopback, Supervisor};
 use serde_json::{json, Value};
 
 pub const WAIT: Duration = Duration::from_secs(20);
+/// The longest a call into the supervisor may take in these tests: the slowest honest one (a message the stand-in reads after
+/// seven seconds) is a good deal shorter.
+pub const CALL_LIMIT: Duration = Duration::from_secs(45);
 
 pub struct Rig {
     pub sup: Supervisor,
@@ -140,7 +143,13 @@ impl Rig {
 
     pub fn call(&self, command: Value) -> Response {
         let id = self.ids.fetch_add(1, Ordering::SeqCst);
-        let text = self.lb.request(&json!({"v": 1, "id": id, "command": command}).to_string());
+        let request = json!({"v": 1, "id": id, "command": command}).to_string();
+        // in a thread and waited for with a limit: a backend that stalls (a writer that never finishes, a process that never
+        // answers) must fail the test that called, and not hang the run
+        let supervisor = self.sup.clone();
+        let asked = request.clone();
+        let reply = in_thread(move || supervisor.handle_json(&asked));
+        let text = within(&reply, CALL_LIMIT, &format!("the supervisor's answer to {request}"));
         serde_json::from_str(&text).unwrap_or_else(|e| panic!("the reply is not a response: {e}: {text}"))
     }
 
@@ -237,5 +246,9 @@ pub fn in_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> s
 }
 
 pub fn within<T>(rx: &std::sync::mpsc::Receiver<T>, limit: Duration, what: &str) -> T {
-    rx.recv_timeout(limit).unwrap_or_else(|_| panic!("{what}: it did not finish within {limit:?}"))
+    match rx.recv_timeout(limit) {
+        Ok(value) => value,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => panic!("{what}: it did not finish within {limit:?}"),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => panic!("{what}: the thread that was to do it ended without a result (it panicked: its own message is above)"),
+    }
 }

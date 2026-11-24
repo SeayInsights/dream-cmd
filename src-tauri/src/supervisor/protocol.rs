@@ -158,7 +158,9 @@ pub fn next_state(state: Option<SessionState>, kind: &EventKind) -> Option<Sessi
         // Only an idle session takes a message. The CLI runs a message sent during a turn as a turn of its own after this
         // one (ADR 0018), and one `turn_ended` would then make the session look idle while the second turn is still said.
         (EventKind::MessageSent { .. }, Idle) => Some(Running),
-        (EventKind::AgentText { .. }, Running) => Some(Running),
+        // Words that follow a request for an approval mean the CLI withdrew the request and went on (ADR 0018): it is moot,
+        // and the session is running again. (The CLI was seen to withdraw only to end the turn, which `turn_ended` covers.)
+        (EventKind::AgentText { .. }, Running | WaitingApproval) => Some(Running),
         // An interrupt of a turn that waits for an approval ends the turn: the CLI withdraws the request and prints an
         // aborted `result` (ADR 0018), and the approval that waited is then moot.
         (EventKind::TurnEnded { .. }, Running | WaitingApproval) => Some(Idle),

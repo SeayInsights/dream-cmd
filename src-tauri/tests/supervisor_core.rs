@@ -525,6 +525,23 @@ fn an_interrupt_while_an_approval_waits_ends_the_turn_and_does_not_fail_the_sess
 }
 
 #[test]
+fn words_after_a_request_for_an_approval_mean_it_was_withdrawn_and_nothing_waits_any_more() {
+    let rig = Rig::new();
+    rig.start("s1");
+    rig.send("s1", "ask:Bash");
+    rig.wait_for("s1", SessionState::WaitingApproval);
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    sink(BackendEvent::Text("carried on".into()));
+    assert_eq!(rig.state("s1"), Some(SessionState::Running), "not suspended by a backend that broke the rules");
+    // the request is moot: nobody can answer it
+    assert_eq!(rig.refused(json!({"type": "answer_approval", "session_id": "s1", "request_id": "req-1", "allow": true})).0, RejectCode::WrongState);
+    assert_eq!(rig.world.count("answer"), 0);
+    sink(BackendEvent::TurnEnded { ok: true, reason: None });
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle));
+    assert_eq!(types(&rig.log("s1")), vec!["session_started", "message_sent", "agent_text", "approval_requested", "agent_text", "turn_ended"]);
+}
+
+#[test]
 fn a_backend_is_told_whether_the_session_has_had_a_message_when_it_is_resumed() {
     let rig = Rig::new();
     rig.start("quiet");

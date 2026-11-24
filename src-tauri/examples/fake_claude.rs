@@ -263,6 +263,16 @@ fn main() {
                 emit(&json!({"type":"control_request","request_id":id,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hi"}}}));
                 emit(&aborted_result(&session));
             }
+            "ask-withdraw-continue" => {
+                // the request is withdrawn and the turn carries on: not seen from the real CLI
+                requests += 1;
+                let id = format!("fake-req-{requests}");
+                emit(&json!({"type":"control_request","request_id":id,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hi"}}}));
+                std::thread::sleep(Duration::from_millis(300));
+                emit(&json!({"type":"control_cancel_request","request_id":id}));
+                emit(&delta(&session, "carried on"));
+                emit(&ok_result(&session, "carried on"));
+            }
             "ask-cancel" => {
                 // the request is withdrawn on an interrupt, and the turn ends only three seconds later
                 requests += 1;

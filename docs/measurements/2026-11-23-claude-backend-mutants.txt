@@ -1,6 +1,6 @@
 # Deliberate breakages of the Claude backend's code (src-tauri/src/supervisor/claude/*.rs, the supervisor's message rule and its
 # count of a session's messages), each tried once against claude_stream, claude_launch, supervisor_protocol, supervisor_core,
-# claude_backend and claude_app_death, all against the final code; made 2026-11-23 and 2026-11-24 by scripts/mutate-claude-backend.py.
+# claude_backend and claude_app_death, all against the final code, in one run; made 2026-11-24 by scripts/mutate-claude-backend.py.
 # KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit (an earlier list had nine rows caught only by a
 # hang; they were hangs in tests, fixed). Seven rows survived once, by the run named on the row, and the tests that missed them were
 # added or made deterministic. The list is the third: 74, then 92 after the review's first round, then 96 after its second.
@@ -100,3 +100,5 @@ KILLED	an answer to a request the CLI withdrew is refused
 KILLED	a withdrawn request is not remembered as withdrawn
 KILLED	the stderr is cut before its control characters are replaced [first survived: its first run; the test was added or made deterministic and it was tried again]
 KILLED	the end of a text is cut from the front
+KILLED	a message is written and never reported as written
+KILLED	words after a request are refused

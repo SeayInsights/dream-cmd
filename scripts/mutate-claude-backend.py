@@ -181,6 +181,11 @@ m("backend", "clip_end(&plain(String::from_utf8_lossy(&lock(&tail)).trim()), STD
 m("stream", "    text[start..].to_string()\n}", "    text[..max.min(text.len())].to_string()\n}", "the end of a text is cut from the front")
 
 
+# ---- the fixes of the review's third round
+m("backend", "        if let Some(done) = job.done {\n            let _ = done.send(result);\n        }", "        if let Some(_done) = job.done {\n            let _ = &result;\n        }", "a message is written and never reported as written")
+m("protocol", "(EventKind::AgentText { .. }, Running | WaitingApproval) => Some(Running),", "(EventKind::AgentText { .. }, Running) => Some(Running),", "words after a request are refused")
+
+
 def main():
     out = sys.argv[1]
     only = set(int(x) for x in sys.argv[2].split(',')) if len(sys.argv) > 2 and ',' in sys.argv[2] else None
