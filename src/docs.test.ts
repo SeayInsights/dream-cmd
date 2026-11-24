@@ -447,7 +447,7 @@ describe("ADR 0018", () => {
       "That is a fact about the process list on this machine, not about a contract the vendor has published",
       "which was **not recorded** (the reader's test of it uses a line the author wrote)",
       "one observation), so the backend was not seen to need to hold a request back",
-      "Nothing of the backend was run on Linux or macOS",
+      "The author ran nothing of the backend on Linux or macOS",
       "The job object's guarantee (death of the app) does not exist there",
       "a machine with only the shim gets",
       "Only the native `claude.exe` was run",
