@@ -190,6 +190,12 @@ m("protocol", "(EventKind::AgentText { .. }, Running | WaitingApproval) => Some(
 m("backend", "                        Some(id) => {\n                            approvals.withdrawn.insert(id.clone());\n                            approvals.forget(&id);\n                            true\n                        }", "                        Some(_) => false,", "words after a request leave it waiting in the backend")
 
 
+# ---- the fix of the grader's objection at close
+m("stream", "        return Incoming::UnknownRequest { request_id: id.to_string(), subtype: \"can_use_tool with no tool name\".to_string() };", "        return Incoming::Other;", "a tool request with no name is dropped")
+m("stream", "        return Incoming::UnanswerableRequest { why: \"a request of the CLI has no id, so it cannot be answered\".to_string() };", "        return Incoming::Other;", "a request with no id is not a request")
+m("backend", "            Incoming::UnanswerableRequest { why } => self.fail(format!(", "            Incoming::UnanswerableRequest { why } => drop(format!(", "a request with no id is dropped")
+
+
 def main():
     out = sys.argv[1]
     only = set(int(x) for x in sys.argv[2].split(',')) if len(sys.argv) > 2 and ',' in sys.argv[2] else None

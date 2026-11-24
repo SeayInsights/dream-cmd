@@ -105,8 +105,12 @@ pub enum Incoming {
     PermissionRequest { request_id: String, tool: String, input: Value },
     /// The CLI withdraws a request it made (it is ending the turn, after an interrupt, so no answer is wanted any more).
     CancelRequest { request_id: String },
-    /// A request of the CLI that is not about a tool. It waits for an answer too, so it has to be refused by name.
+    /// A request of the CLI that is not about a tool, or is about a tool it does not name. It waits for an answer too, so it
+    /// has to be refused by name.
     UnknownRequest { request_id: String, subtype: String },
+    /// A request of the CLI that has no id, so no answer can be addressed to it. If the CLI waits for one, nothing can end the
+    /// wait but ending the session, and a session must not go on silently with a CLI that waits for ever.
+    UnanswerableRequest { why: String },
     /// The CLI's answer to a request this host made (an interrupt, for one).
     ControlResponse { request_id: String, ok: bool, error: Option<String> },
     /// Understood, and nothing a session needs from it.
@@ -186,14 +190,15 @@ fn request_of(value: &Value) -> Incoming {
     let request = value.get("request");
     let subtype = request.and_then(|r| r.get("subtype")).and_then(Value::as_str).unwrap_or("");
     let Some(id) = id else {
-        return Incoming::Unreadable { why: "a request of the CLI has no id, so it cannot be answered".to_string() };
+        return Incoming::UnanswerableRequest { why: "a request of the CLI has no id, so it cannot be answered".to_string() };
     };
     if subtype != "can_use_tool" {
         return Incoming::UnknownRequest { request_id: id.to_string(), subtype: subtype.to_string() };
     }
     let tool = request.and_then(|r| r.get("tool_name")).and_then(Value::as_str).filter(|s| !s.is_empty());
     let Some(tool) = tool else {
-        return Incoming::Unreadable { why: "a request to use a tool does not name the tool".to_string() };
+        // it has an id and waits for an answer: refuse it by name, as any request this host does not handle
+        return Incoming::UnknownRequest { request_id: id.to_string(), subtype: "can_use_tool with no tool name".to_string() };
     };
     let input = request.and_then(|r| r.get("input")).cloned().unwrap_or(Value::Null);
     Incoming::PermissionRequest { request_id: id.to_string(), tool: tool.to_string(), input }

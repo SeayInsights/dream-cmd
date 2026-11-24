@@ -263,6 +263,23 @@ fn main() {
                 emit(&json!({"type":"control_request","request_id":id,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hi"}}}));
                 emit(&aborted_result(&session));
             }
+            "bad-no-tool" => {
+                // a request to use a tool that names none, with an id: the CLI waits for an answer
+                emit(&json!({"type":"control_request","request_id":"fake-bad-1","request":{"subtype":"can_use_tool","input":{}}}));
+                loop {
+                    let Some(answer) = input.next() else { std::process::exit(0) };
+                    if answer["type"] == "control_response" && answer["response"]["request_id"] == json!("fake-bad-1") {
+                        emit(&delta(&session, &format!("refused:{}", answer["response"]["subtype"].as_str().unwrap_or("?"))));
+                        emit(&ok_result(&session, "bad-no-tool"));
+                        break;
+                    }
+                }
+            }
+            "bad-no-id" => {
+                // a request with no id, which nothing can be answered to
+                emit(&json!({"type":"control_request","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}));
+                sleep_forever();
+            }
             "ask-text-ask" => {
                 // a request, words with no withdrawal line, and a second request: the log reads the words as a withdrawal
                 requests += 1;

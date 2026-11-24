@@ -889,3 +889,23 @@ fn words_after_a_request_withdraw_it_in_the_backend_as_in_the_log_and_the_next_r
     let log = rig.wait_log_20("s1", "the turn to end", |l| count(l, "turn_ended") == 1);
     assert_eq!(words(&log), "moved on second answered");
 }
+
+#[test]
+fn a_tool_request_that_names_no_tool_is_refused_by_name_and_not_waited_on() {
+    let rig = Rig::fake_asking();
+    rig.start("s1");
+    let turn = rig.turn("s1", "bad-no-tool");
+    assert_eq!(words(&turn), "refused:error", "{:?}", types(&turn));
+    assert_eq!(count(&turn, "approval_requested"), 0, "a request with no tool is not put to the owner");
+    assert!(matches!(turn.last().unwrap().kind, EventKind::TurnEnded { ok: true, .. }));
+}
+
+#[test]
+fn a_request_with_no_id_cannot_be_answered_and_fails_the_session_and_is_not_dropped() {
+    let rig = Rig::fake_asking();
+    rig.start("s1");
+    let turn = rig.turn("s1", "bad-no-id");
+    let reason = reason_of(&turn);
+    assert!(reason.contains("cannot answer") && reason.contains("no id"), "{reason}");
+    assert_eq!(rig.state("s1"), Some(SessionState::Suspended));
+}

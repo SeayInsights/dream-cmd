@@ -358,14 +358,22 @@ fn a_request_for_anything_but_a_tool_is_reported_so_that_it_can_be_refused_and_n
 }
 
 #[test]
-fn a_permission_request_without_an_id_or_a_tool_is_unreadable_and_not_a_guess() {
+fn a_permission_request_without_an_id_cannot_be_answered_and_one_without_a_tool_is_refused_by_name() {
+    // with an id and no tool (a name that is missing, or empty): the CLI waits, so it is refused by name and not dropped
     for line in [
         r#"{"type":"control_request","request_id":"r-1","request":{"subtype":"can_use_tool","tool_name":"","input":{}}}"#,
-        r#"{"type":"control_request","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}"#,
         r#"{"type":"control_request","request_id":"r-1","request":{"subtype":"can_use_tool","input":{}}}"#,
+    ] {
+        let Incoming::UnknownRequest { request_id, subtype } = classify(line) else { panic!("{line}") };
+        assert_eq!(request_id, "r-1");
+        assert!(subtype.contains("no tool name"), "{subtype}");
+    }
+    // with no id: nothing can be addressed to it
+    for line in [
+        r#"{"type":"control_request","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}"#,
         r#"{"type":"control_request","request_id":"","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}"#,
     ] {
-        assert!(matches!(classify(line), Incoming::Unreadable { .. }), "{line}");
+        assert!(matches!(classify(line), Incoming::UnanswerableRequest { .. }), "{line}");
     }
 }
 

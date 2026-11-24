@@ -580,6 +580,7 @@ impl Pump {
                 let line = json!({"type": "control_response", "response": {"subtype": "error", "request_id": request_id, "error": format!("this host does not handle {subtype:?}")}}).to_string();
                 self.shared.write_later(line);
             }
+            Incoming::UnanswerableRequest { why } => self.fail(format!("the CLI sent a request this host cannot answer, and may be waiting for ever: {why}")),
             Incoming::Init { .. } | Incoming::ControlResponse { .. } | Incoming::Other | Incoming::Unreadable { .. } => {}
         }
     }
