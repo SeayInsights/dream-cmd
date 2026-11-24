@@ -200,7 +200,8 @@ fn request_of(value: &Value) -> Incoming {
         // it has an id and waits for an answer: refuse it by name, as any request this host does not handle
         return Incoming::UnknownRequest { request_id: id.to_string(), subtype: "can_use_tool with no tool name".to_string() };
     };
-    let input = request.and_then(|r| r.get("input")).cloned().unwrap_or(Value::Null);
+    // handed back when the tool is allowed, where the CLI wants an object: a request that carried none gets an empty one
+    let input = request.and_then(|r| r.get("input")).cloned().unwrap_or_else(|| Value::Object(Default::default()));
     Incoming::PermissionRequest { request_id: id.to_string(), tool: tool.to_string(), input }
 }
 

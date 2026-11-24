@@ -3,7 +3,7 @@
 # claude_backend and claude_app_death, all against the final code, in one run; made 2026-11-24 by scripts/mutate-claude-backend.py.
 # KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit (an earlier list had nine rows caught only by a
 # hang; they were hangs in tests, fixed). Seven rows survived once, by the run named on the row, and the tests that missed them were
-# added or made deterministic. The list is the fifth: 74, then 92 after the review's first round, 96 after its second, 98 after its third, 99 after its fourth and 102 after the grader at close.
+# added or made deterministic. The list is the seventh: 74, then 92 after the review's first round, 96 after its second, 98 after its third, 99 after its fourth, 102 after the grader at close and 103 after the review's seventh round.
 KILLED	a line of exactly the limit is refused
 KILLED	a carriage return stays on a line
 KILLED	a line of spaces is a line
@@ -106,3 +106,4 @@ KILLED	words after a request leave it waiting in the backend
 KILLED	a tool request with no name is dropped
 KILLED	a request with no id is not a request
 KILLED	a request with no id is dropped
+KILLED	an allow of a request with no input hands back null

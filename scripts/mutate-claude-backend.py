@@ -85,7 +85,7 @@ m("stream", "let ok = response.get(\"subtype\").and_then(Value::as_str) == Some(
 m("stream", "        \"stream_event\" => text_of(&value).map_or(Incoming::Other, Incoming::Text),", "        \"stream_event\" => Incoming::Other,", "no text is read")
 m("stream", "        \"result\" => result_of(&value),", "        \"result\" => Incoming::Other,", "no result is read")
 m("stream", "        \"control_response\" => response_of(&value),", "        \"control_response\" => Incoming::Other,", "no answer to a request is read")
-m("stream", "let input = request.and_then(|r| r.get(\"input\")).cloned().unwrap_or(Value::Null);", "let input = Value::Null;", "the input of a tool request is dropped")
+m("stream", "    let input = request.and_then(|r| r.get(\"input\")).cloned().unwrap_or_else(|| Value::Object(Default::default()));", "    let input = Value::Null;", "the input of a tool request is dropped")
 
 # ---- launch.rs
 m("launch", "b\"dream-command/claude-session/v1/\"", "b\"dream-command/claude-session/v2/\"", "the session id is derived another way")
@@ -194,6 +194,10 @@ m("backend", "                        Some(id) => {\n                           
 m("stream", "        return Incoming::UnknownRequest { request_id: id.to_string(), subtype: \"can_use_tool with no tool name\".to_string() };", "        return Incoming::Other;", "a tool request with no name is dropped")
 m("stream", "        return Incoming::UnanswerableRequest { why: \"a request of the CLI has no id, so it cannot be answered\".to_string() };", "        return Incoming::Other;", "a request with no id is not a request")
 m("backend", "            Incoming::UnanswerableRequest { why } => self.fail(format!(", "            Incoming::UnanswerableRequest { why } => drop(format!(", "a request with no id is dropped")
+
+
+# ---- the round-7 improvements
+m("stream", "unwrap_or_else(|| Value::Object(Default::default()));", "unwrap_or(Value::Null);", "an allow of a request with no input hands back null")
 
 
 def main():

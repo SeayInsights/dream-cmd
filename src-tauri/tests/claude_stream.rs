@@ -393,3 +393,16 @@ fn the_end_of_a_text_can_be_kept_on_a_character_boundary() {
     assert_eq!(clip_end("éé", 3), "é");
     assert_eq!(clip_end("aéb", 2), "b");
 }
+
+#[test]
+fn a_request_with_no_input_hands_back_an_empty_object_and_an_id_that_is_not_text_cannot_be_answered() {
+    let Incoming::PermissionRequest { input, .. } = classify(r#"{"type":"control_request","request_id":"r-3","request":{"subtype":"can_use_tool","tool_name":"Bash"}}"#) else { panic!() };
+    assert_eq!(input, serde_json::json!({}), "an allow hands this back, and the CLI wants an object");
+    // a request id that is a number is no id this host can address an answer to: the answer carries it as text
+    for line in [
+        r#"{"type":"control_request","request_id":7,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}"#,
+        r#"{"type":"control_request"}"#,
+    ] {
+        assert!(matches!(classify(line), Incoming::UnanswerableRequest { .. }), "{line}");
+    }
+}

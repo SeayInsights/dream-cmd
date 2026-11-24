@@ -405,10 +405,10 @@ describe("ADR 0018", () => {
   it("gives how many deliberate breakages were tried, and that a test failed for every one", () => {
     const rows = lf(claudeMutantsRawAsIs).split("\n").filter((l) => /^(KILLED|KILLED-TIMEOUT|SURVIVED|ERROR)\t/.test(l));
     const n = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
-    expect(rows).toHaveLength(102);
-    expect(n("KILLED")).toBe(102);
+    expect(rows).toHaveLength(103);
+    expect(n("KILLED")).toBe(103);
     expect(n("KILLED-TIMEOUT") + n("SURVIVED") + n("ERROR")).toBe(0);
-    expect(adr).toContain("**102 deliberate breakages**");
+    expect(adr).toContain("**103 deliberate breakages**");
     expect(adr).toContain("**a test failed for every one**");
     // the seven that survived once are named on their rows, in the order of the list
     expect(rows.filter((l) => l.includes("[first survived")).map((l) => l.split("\t")[1].split(" [")[0])).toEqual([
@@ -420,13 +420,15 @@ describe("ADR 0018", () => {
       "words held are lost when the backend fails",
       "the stderr is cut before its control characters are replaced"
     ]);
-    expect(adr).toContain("Seven of the 102 survived their first run or a replay");
-    expect(adr).toContain("(11 of its breakages no longer applied) and 18 were added, 4 more were added after the second, 2 after the third, 1 after the fourth and 3 after the grader at close");
+    expect(adr).toContain("Seven of the 103 survived their first run or a replay");
+    for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)"]) {
+      expect(adr, step).toContain(step);
+    }
     expect(adr).toContain("those five were hangs in my tests and not in the code");
   });
 
   it("gives the counts of tests it states, as the test files have them", () => {
-    expect(count(claudeStreamTestsRaw, "#[test]")).toBe(29);
+    expect(count(claudeStreamTestsRaw, "#[test]")).toBe(30);
     expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(20);
     expect(count(claudeBackendTestsRaw, "#[test]")).toBe(56);
     expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
@@ -434,7 +436,7 @@ describe("ADR 0018", () => {
     expect(count(claudeRealTestsRaw, "#[ignore")).toBe(10);
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(11);
     expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(46);
-    for (const sentence of ["`claude_stream.rs` (29,", "`claude_launch.rs` (20,", "`claude_backend.rs` (56,", "`claude_app_death.rs` (2,", "`claude_real.rs` (10, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 46"]) {
+    for (const sentence of ["`claude_stream.rs` (30,", "`claude_launch.rs` (20,", "`claude_backend.rs` (56,", "`claude_app_death.rs` (2,", "`claude_real.rs` (10, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 46"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });
@@ -476,6 +478,8 @@ describe("ADR 0018", () => {
       "The supervisor's log is not told of a withdrawal",
       "a second version replaced control characters after the cut",
       "A request withdrawn while another waits.",
+      "What the CLI does with an error reply to a request of a kind this host does not handle.",
+      "A request with no id fails the session each time one comes",
       "A request with no id cannot be answered at all, so it fails the session with that reason",
       "because a backend and a log that disagreed about it left a second request waiting for ever",
       "A log written before the first of these changes that holds a second message during a turn would now replay as a damaged session",

@@ -904,8 +904,11 @@ fn a_tool_request_that_names_no_tool_is_refused_by_name_and_not_waited_on() {
 fn a_request_with_no_id_cannot_be_answered_and_fails_the_session_and_is_not_dropped() {
     let rig = Rig::fake_asking();
     rig.start("s1");
+    let pid = pid_in(&rig.said("s1", "pid"), "pid=");
     let turn = rig.turn("s1", "bad-no-id");
     let reason = reason_of(&turn);
     assert!(reason.contains("cannot answer") && reason.contains("no id"), "{reason}");
     assert_eq!(rig.state("s1"), Some(SessionState::Suspended));
+    // the process that waits for an answer nothing can give is ended, and not left to wait
+    wait_gone(pid);
 }
