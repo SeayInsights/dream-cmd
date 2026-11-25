@@ -2,8 +2,8 @@
 # count of a session's messages), each tried once against claude_stream, claude_launch, supervisor_protocol, supervisor_core,
 # claude_backend and claude_app_death, all against the final code, in one run; made 2026-11-24 by scripts/mutate-claude-backend.py.
 # KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit (an earlier list had nine rows caught only by a
-# hang; they were hangs in tests, fixed). Eight rows survived once, by the run named on the row, and the tests that missed them were
-# added or made deterministic. The list is the ninth: 74, then 92 after the review's first round, 96 after its second, 98 after its third, 99 after its fourth, 102 after the grader at close, 103 after the review's seventh round, 107 after the grader's second run at close and 112 after the review's tenth round.
+# hang; they were hangs in tests, fixed). Nine rows survived once, by the run named on the row, and the tests that missed them were
+# added or made deterministic. The list is the tenth: 74, then 92 after the review's first round, 96 after its second, 98 after its third, 99 after its fourth, 102 after the grader at close, 103 after the review's seventh round, 107 after the grader's second run at close, 112 after the review's tenth round and 117 after its eleventh.
 KILLED	a line of exactly the limit is refused
 KILLED	a carriage return stays on a line
 KILLED	a line of spaces is a line
@@ -116,3 +116,8 @@ KILLED	escape sequences are left in what the CLI said
 KILLED	the value after NAME= is kept
 KILLED	the value after a spaced equals sign is kept
 KILLED	the value after a JSON key is kept [first survived: its first run; the test was added or made deterministic and it was tried again]
+KILLED	a name in camel case is not known
+KILLED	a name with hyphens is not known
+KILLED	a flag's value is kept
+KILLED	the partial word at the start of the held window is shown
+KILLED	the partial word at the cut to what is shown is shown [first survived: its first run; the test was added or made deterministic and it was tried again]

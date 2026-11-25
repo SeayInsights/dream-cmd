@@ -457,3 +457,29 @@ fn a_secret_is_masked_whatever_is_glued_to_it_or_wrapped_around_its_name() {
         assert_eq!(plain(said), kept, "{said}");
     }
 }
+
+#[test]
+fn a_name_that_says_it_holds_a_secret_is_known_in_every_spelling_and_a_flag_takes_it_as_the_next_word() {
+    use dream_command_lib::supervisor::claude::stream::plain;
+    for (said, kept) in [
+        ("apiKey: abcdefghijkl end", "apiKey: [redacted] end"),
+        ("x-api-key: abcdefghijkl end", "x-api-key: [redacted] end"),
+        ("--api-key=abcdefghijkl end", "--api-key=[redacted] end"),
+        ("run --api-key abcdefghijkl --model haiku", "run --api-key [redacted] --model haiku"),
+        ("clientSecret=abc and Password = def", "clientSecret=[redacted] and Password = [redacted]"),
+        // a name that only contains the letters is not one
+        ("monkey=1 keyboard=us Content-Type: text/plain", "monkey=1 keyboard=us Content-Type: text/plain"),
+    ] {
+        assert_eq!(plain(said), kept, "{said}");
+    }
+}
+
+#[test]
+fn text_that_begins_at_a_cut_does_not_show_its_first_partial_word() {
+    use dream_command_lib::supervisor::claude::stream::drop_partial_start;
+    assert_eq!(drop_partial_start("tail-of-a-key and the rest"), "and the rest");
+    assert_eq!(drop_partial_start("tail-of-a-key\nnext line"), "next line");
+    assert_eq!(drop_partial_start("one-word-and-no-gap"), "", "text with no gap in it is all partial");
+    assert_eq!(drop_partial_start(""), "");
+    assert_eq!(drop_partial_start("  already whole"), "already whole", "text that begins with a gap begins at a word: nothing is lost");
+}

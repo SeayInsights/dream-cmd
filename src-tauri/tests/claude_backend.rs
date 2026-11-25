@@ -938,3 +938,27 @@ fn a_key_that_straddles_the_cut_of_the_end_of_stderr_is_masked_whole_and_not_lef
     assert!(!reason.contains(&"A".repeat(20)), "part of the key is in the log");
     assert!(reason.contains(&"f".repeat(3000)), "and the end of stderr is still there");
 }
+
+#[test]
+fn what_is_shown_does_not_begin_with_part_of_a_word_the_cut_fell_inside() {
+    // the whole of stderr is held, and the cut to what is shown falls inside a word of 3700 characters: the part of it that is
+    // left is not shown, since at a cut it can be the end of something the masking could not see
+    let rig = Rig::fake();
+    rig.start("s1");
+    let turn = rig.turn("s1", "word-at-the-cut");
+    let reason = reason_of(&turn);
+    assert!(!reason.contains(&"b".repeat(20)), "the reason begins inside the long word: {} bytes", reason.len());
+    assert!(reason.contains("END"), "{reason}");
+}
+
+#[test]
+fn the_end_of_a_key_at_the_oldest_edge_of_the_held_stderr_is_not_shown() {
+    // the held window begins 29 bytes into a key, and colour codes after it shrink the text below what is shown: the 67 characters
+    // left are no prefix any match can see, so the first partial word of text that begins at a cut is not shown
+    let rig = Rig::fake();
+    rig.start("s1");
+    let turn = rig.turn("s1", "key-at-the-window-start");
+    let reason = reason_of(&turn);
+    assert!(!reason.contains(&"A".repeat(20)), "the end of the key is in the log: {reason}");
+    assert!(reason.contains("END"), "{reason}");
+}

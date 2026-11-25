@@ -248,8 +248,37 @@ const SECRET_PREFIXES: [&str; 11] = ["sk-ant-", "sk-", "ghp_", "gho_", "ghs_", "
 /// Parts of a variable's name (split at underscores) that say it holds a secret.
 const SECRET_NAME_PARTS: [&str; 6] = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIALS"];
 
+/// Whether a name says it holds a secret: one of its parts is `key`, `token`, `secret`, `password` and the like. Parts are
+/// split at underscores, at hyphens and where a lower-case letter meets an upper-case one, so `API_KEY`, `x-api-key`, `apiKey`
+/// and `--api-key` all say so, and a leading `--` of a flag is not a part.
 fn is_secret_name(name: &str) -> bool {
-    name.to_uppercase().split('_').any(|part| SECRET_NAME_PARTS.contains(&part))
+    let mut parts: Vec<String> = Vec::new();
+    let mut part = String::new();
+    let mut after_lower = false;
+    for c in name.trim_start_matches('-').chars() {
+        if c == '_' || c == '-' {
+            parts.push(std::mem::take(&mut part));
+            after_lower = false;
+            continue;
+        }
+        if c.is_uppercase() && after_lower {
+            parts.push(std::mem::take(&mut part));
+        }
+        part.push(c);
+        after_lower = c.is_lowercase();
+    }
+    parts.push(part);
+    parts.iter().any(|p| SECRET_NAME_PARTS.contains(&p.to_uppercase().as_str()))
+}
+
+/// The text without its first, partial word: for text that begins where it was cut and not where it began. What is at the cut
+/// can be the tail of a key whose prefix was cut away, which no match can recognise, so it is not shown; it is the one place
+/// where a secret can be left in part, and dropping the word is what closes it. A text with no gap in it is dropped whole.
+pub fn drop_partial_start(text: &str) -> &str {
+    match text.find(char::is_whitespace) {
+        Some(at) => text[at..].trim_start(),
+        None => "",
+    }
 }
 
 fn has_secret_prefix(value: &str) -> bool {
@@ -331,6 +360,11 @@ fn mask_word(word: &str, next: &mut Next) -> String {
     let value = word.rsplit(['=', ':']).next().unwrap_or(word);
     if has_secret_prefix(value) {
         return format!("{}{MASK}", &word[..word.len() - value.len()]);
+    }
+    if word.starts_with("--") && is_secret_name(word) {
+        // a flag that names a secret takes it as the next word: `--api-key sk-…`
+        *next = Next::Value;
+        return word.to_string();
     }
     if is_secret_name(word) {
         *next = Next::Separator;

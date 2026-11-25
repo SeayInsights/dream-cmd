@@ -345,6 +345,20 @@ fn main() {
                 eprintln!("\u{1b}[31mFINAL-LINE: the reason the CLI died\u{1b}[0m");
                 std::process::exit(3);
             }
+            "key-at-the-window-start" => {
+                // a key that begins before the oldest byte of what is held of stderr, with colour codes after it that shrink the text
+                // below what is shown: 67 of its characters are what the held window starts with
+                eprintln!("sk-ant-api03-{}", "A".repeat(83));
+                eprint!("{}", "\u{1b}[0m".repeat(985));
+                eprintln!("END");
+                std::process::exit(3);
+            }
+            "word-at-the-cut" => {
+                // one word of 3700 characters and then a short one, in less than is held: the cut to the last 3500 bytes falls inside
+                // the long word, so what is shown would begin with a part of it
+                eprintln!("{} END", "b".repeat(3700));
+                std::process::exit(3);
+            }
             "key-at-the-cut" => {
                 // a key that begins 3540 bytes from the end of stderr: a cut to the last 3500 bytes made before the masking leaves
                 // 56 of its characters, without the prefix that says what it is

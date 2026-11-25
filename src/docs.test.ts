@@ -405,10 +405,10 @@ describe("ADR 0018", () => {
   it("gives how many deliberate breakages were tried, and that a test failed for every one", () => {
     const rows = lf(claudeMutantsRawAsIs).split("\n").filter((l) => /^(KILLED|KILLED-TIMEOUT|SURVIVED|ERROR)\t/.test(l));
     const n = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
-    expect(rows).toHaveLength(112);
-    expect(n("KILLED")).toBe(112);
+    expect(rows).toHaveLength(117);
+    expect(n("KILLED")).toBe(117);
     expect(n("KILLED-TIMEOUT") + n("SURVIVED") + n("ERROR")).toBe(0);
-    expect(adr).toContain("**112 deliberate breakages**");
+    expect(adr).toContain("**117 deliberate breakages**");
     expect(adr).toContain("**a test failed for every one**");
     // the seven that survived once are named on their rows, in the order of the list
     expect(rows.filter((l) => l.includes("[first survived")).map((l) => l.split("\t")[1].split(" [")[0])).toEqual([
@@ -419,25 +419,26 @@ describe("ADR 0018", () => {
       "a stopped backend goes on saying what its process says",
       "words held are lost when the backend fails",
       "the stderr is cut before its control characters are replaced",
-      "the value after a JSON key is kept"
+      "the value after a JSON key is kept",
+      "the partial word at the cut to what is shown is shown"
     ]);
-    expect(adr).toContain("Eight of the 112 survived their first run or a replay");
-    for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)"]) {
+    expect(adr).toContain("Nine of the 117 survived their first run or a replay");
+    for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)", "after the review's eleventh round, 5 were added (117)"]) {
       expect(adr, step).toContain(step);
     }
     expect(adr).toContain("those five were hangs in my tests and not in the code");
   });
 
   it("gives the counts of tests it states, as the test files have them", () => {
-    expect(count(claudeStreamTestsRaw, "#[test]")).toBe(32);
+    expect(count(claudeStreamTestsRaw, "#[test]")).toBe(34);
     expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(20);
-    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(58);
+    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(60);
     expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
     expect(count(claudeRealTestsRaw, "#[test]")).toBe(10);
     expect(count(claudeRealTestsRaw, "#[ignore")).toBe(10);
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(11);
     expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(46);
-    for (const sentence of ["`claude_stream.rs` (32,", "`claude_launch.rs` (20,", "`claude_backend.rs` (58,", "`claude_app_death.rs` (2,", "`claude_real.rs` (10, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 46"]) {
+    for (const sentence of ["`claude_stream.rs` (34,", "`claude_launch.rs` (20,", "`claude_backend.rs` (60,", "`claude_app_death.rs` (2,", "`claude_real.rs` (10, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 46"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });
@@ -479,7 +480,9 @@ describe("ADR 0018", () => {
       "The supervisor's log is not told of a withdrawal",
       "a second version replaced control characters after the cut",
       "A request withdrawn while another waits.",
-      "It errs towards masking (the word after `key:` in a sentence is masked too)",
+      "It errs towards masking (the word after `key:` in a sentence is masked too, and so are the words after `Invalid token:` and the value of `TOKEN_LIMIT=4096`, and a `Bearer` at the end of a line masks the word on the next)",
+      "a credential in a URL, Basic authorization, a JSON web token, a key that begins `sk_live_`, the body of a private key block, and a key broken in two by an escape sequence that is not colour or cursor movement (`ESC ] … BEL`) are not masked",
+      "that partial first word is dropped, since at a cut it can be the end of a key whose prefix is gone and no match can see it",
       "a first version cut first and left 56 characters of a key in the log, which the review showed",
       "so it is not a protection against an untrusted folder",
       "This is a list of shapes and not a promise: a secret of another shape is kept, and so are paths",

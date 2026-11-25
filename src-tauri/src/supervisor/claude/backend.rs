@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 
 use super::batch::TextBatcher;
 use super::launch::{arguments, scrub_environment, session_uuid, ClaudeOptions, Mode};
-use super::stream::{classify, clip, clip_end, plain, Frame, Incoming, LineFramer, MAX_LINE_BYTES};
+use super::stream::{classify, clip, clip_end, drop_partial_start, plain, Frame, Incoming, LineFramer, MAX_LINE_BYTES};
 use crate::process_tree::ProcessTree;
 use crate::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
 
@@ -624,8 +624,13 @@ fn pump(from_reader: mpsc::Receiver<Msg>, shared: Arc<Shared>, sink: BackendSink
                     while !tail_done.load(Ordering::SeqCst) && Instant::now() < wait_until {
                         std::thread::sleep(Duration::from_millis(5));
                     }
-                    // control characters are replaced first (each becomes three bytes) and the cut is made after, from the front
-                    let said = clip_end(&plain(String::from_utf8_lossy(&lock(&tail)).trim()), STDERR_TAIL);
+                    // The text is made plain and masked first and cut after, from the front. Where it begins at a cut (the held window
+                    // began in the middle of what was written, or the end of it was cut to what is shown) its first word may be the tail of
+                    // a key whose prefix is gone: that word is not shown.
+                    let raw = lock(&tail).clone();
+                    let masked = plain(String::from_utf8_lossy(&raw).trim());
+                    let masked = if raw.len() >= STDERR_HELD { drop_partial_start(&masked) } else { masked.as_str() };
+                    let said = if masked.len() > STDERR_TAIL { drop_partial_start(&clip_end(masked, STDERR_TAIL)).to_string() } else { masked.to_string() };
                     let how = status.as_ref().map(describe_exit).unwrap_or_else(|| "its end could not be read".to_string());
                     let reason = if said.is_empty() { format!("claude ended without being asked ({how})") } else { format!("claude ended without being asked ({how}): {said}") };
                     pump.fail(reason);
