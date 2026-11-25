@@ -144,7 +144,7 @@ m("protocol", "        (EventKind::MessageSent { .. }, Idle) => Some(Running),",
 m("stream", "reason: Some(clip(&plain(&reason), MAX_REASON_BYTES))", "reason: Some(plain(&reason))", "a reason has no size limit")
 m("launch", "fn is_session_marker(upper: &str) -> bool {\n    SESSION_MARKERS.contains(&upper) ||", "fn is_session_marker(upper: &str) -> bool {\n    upper.starts_with(\"CLAUDE\") ||", "the owner's configuration directory is removed")
 m("launch", "        if is_session_marker(&upper) {", "        if is_session_marker(&text) {", "a lower-case host variable is kept")
-m("launch", "approvals: Approvals::Refuse, probe_timeout: Duration::from_secs(30) }", "approvals: Approvals::AskHost, probe_timeout: Duration::from_secs(30) }", "the default asks the host")
+m('launch', 'approvals: Approvals::Refuse, probe_timeout: Duration::from_secs(30), trusted_folders: Vec::new() }', 'approvals: Approvals::AskHost, probe_timeout: Duration::from_secs(30), trusted_folders: Vec::new() }', 'the default asks the host')
 m("launch", "settings: Settings::Owner, approvals: Approvals::Refuse, probe_timeout", "settings: Settings::Isolated, approvals: Approvals::Refuse, probe_timeout", "the default is isolated settings")
 m("backend", "match self.session_exists(&uuid, &spec.cwd, &environment.kept)? {\n                true => Mode::Resume,", "match !self.session_exists(&uuid, &spec.cwd, &environment.kept)? {\n                true => Mode::Resume,", "the answer to can it be resumed is turned round")
 m("backend", "        } else if err_text.contains(\"No conversation found\") || out_text.contains(\"No conversation found\") {", "        } else if true {", "any failure to resume means there was no history")
@@ -155,7 +155,7 @@ m("backend", "                if announce {\n                    self.flush_text
 
 # ---- the fixes of the review's first round
 m("protocol", "(EventKind::TurnEnded { .. }, Running | WaitingApproval) => Some(Idle),", "(EventKind::TurnEnded { .. }, Running) => Some(Idle),", "a turn cannot end while an approval waits")
-m("backend", "                approvals.forget(&request_id);\n            }\n            Incoming::UnknownRequest", "            }\n            Incoming::UnknownRequest", "a withdrawn request is still waiting")
+m('backend', '                    approvals.forget(&request_id);\n                    was_announced', '                    was_announced', 'a withdrawn request is still waiting')
 m("backend", "                    if approvals.announced.is_none() {\n                        approvals.announced = Some(request_id.clone());\n                        true", "                    if true {\n                        approvals.announced = Some(request_id.clone());\n                        true", "a second request is put to the owner while the first is out")
 m("backend", "        let _ = lock(&self.shared.to_pump).send(Msg::Promote);\n", "", "the request that waited is never put to the owner")
 m("backend", "                false if spec.had_messages => {", "                false if false => {", "a conversation that is gone is replaced by an empty one")
@@ -252,6 +252,32 @@ m('stream', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_",
 m('stream', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "zzzz", "xapp-", "AKIA"];', 'a key that begins with xoxp- is kept')
 m('stream', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "zzzz", "AKIA"];', 'a key that begins with xapp- is kept')
 m('stream', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "zzzz"];', 'a key that begins with AKIA is kept')
+
+
+# ---- the fixes at the close grader's third run: folder trust, a refused interrupt, a withdrawn request
+m('launch', '.any(|f| f == here)', '.any(|_| true)', 'a folder is trusted whatever is listed')
+m('launch', '    options.trusted_folders.iter().filter_map(|f| std::fs::canonicalize(f).ok()).any(|f| f == here)', '    options.trusted_folders.is_empty() || options.trusted_folders.iter().filter_map(|f| std::fs::canonicalize(f).ok()).any(|f| f == here)', 'an empty list trusts every folder')
+m('launch', '.any(|f| f == here)', '.any(|f| here.starts_with(&f))', 'a folder inside a trusted one is trusted')
+m('launch', 'filter_map(|f| std::fs::canonicalize(f).ok())', 'map(|f| f.clone())', 'a listed folder is not read as the file system has it')
+m('launch', 'let Ok(here) = std::fs::canonicalize(cwd) else { return false };', 'let here = cwd.to_path_buf();', "the session's folder is not read as the file system has it")
+m('launch', 'let Ok(here) = std::fs::canonicalize(cwd) else { return false };', 'let Ok(here) = std::fs::canonicalize(cwd) else { return true };', 'a folder that cannot be found is trusted')
+m('launch', '(Settings::Owner, true) => "user,project,local",', '(Settings::Owner, true) => "user",', "an owner's session in a trusted folder reads only the user's settings")
+m('launch', '(Settings::Owner, false) => "user",', '(Settings::Owner, false) => "user,project,local",', "an owner's session in a folder that is not trusted reads the folder's settings")
+m('launch', '(Settings::Isolated, true) => "project",', '(Settings::Isolated, true) => "",', 'an isolated session in a trusted folder reads no settings')
+m('launch', '(Settings::Isolated, false) => "",', '(Settings::Isolated, false) => "project",', "an isolated session in a folder that is not trusted reads the folder's settings")
+m('launch', 'args.push(setting_sources(options.settings, trusted).to_string());', 'args.push(setting_sources(options.settings, true).to_string());', 'the arguments do not ask whether the folder is trusted')
+m('launch', 'args.push("--strict-mcp-config".to_string());', 'args.push("--verbose".to_string());', "an isolated session keeps the owner's MCP servers")
+m('backend', 'let trusted = is_trusted(&self.options, std::path::Path::new(cwd));', 'let trusted = true;', "a session's folder is taken to be trusted")
+m('backend', '            Incoming::ControlResponse { ok: false, error, .. } => {\n                self.fail(format!("the CLI refused a request of this host (an interrupt): {}", error.as_deref().unwrap_or("it gave no reason")))\n            }', '            Incoming::ControlResponse { ok: false, error, .. } => {\n                let _ = error;\n            }', 'a refused interrupt is not reported')
+m('backend', 'error.as_deref().unwrap_or("it gave no reason")', '"it gave no reason"', "the CLI's reason for refusing is dropped")
+m('backend', 'Incoming::ControlResponse { ok: false, error, .. } => {', 'Incoming::ControlResponse { error, .. } => {', 'every answer of the CLI to a request fails the session')
+m('backend', '                if was_announced {\n                    self.flush_text();\n                    self.say(BackendEvent::ApprovalWithdrawn { request_id });\n                    self.promote();\n                }', '                if was_announced {\n                    self.flush_text();\n                    self.promote();\n                }', 'a withdrawal is not said to the log')
+m('backend', '                if was_announced {\n                    self.flush_text();\n                    self.say(BackendEvent::ApprovalWithdrawn { request_id });\n                    self.promote();\n                }', '                if was_announced {\n                    self.flush_text();\n                    self.say(BackendEvent::ApprovalWithdrawn { request_id });\n                }', 'a request that waited behind a withdrawn one is not put forward')
+m('backend', 'return Err(format!("request {request_id:?} was withdrawn by the CLI before the answer reached it: nothing was allowed or refused"));', 'return Ok(());', 'an answer to a request the CLI withdrew is a success')
+m('engine', '                if inner.live[session].pending_request.as_deref() != Some(request_id.as_str()) {\n                    return;\n                }', '                if inner.live[session].pending_request.is_none() {\n                    return;\n                }', 'a withdrawal of another request than the one that waits is recorded')
+m('engine', '                if inner.live[session].pending_request.as_deref() != Some(request_id.as_str()) {\n                    return;\n                }', '                if false {\n                    return;\n                }', 'a withdrawal of a request nothing waits for is recorded')
+m('engine', 'EventKind::ApprovalAnswered { .. } | EventKind::ApprovalWithdrawn { .. } | EventKind::TurnEnded { .. }', 'EventKind::ApprovalAnswered { .. } | EventKind::TurnEnded { .. }', 'a withdrawn request still waits in the supervisor')
+m('protocol', '(EventKind::ApprovalWithdrawn { .. }, WaitingApproval) => Some(Running),', '(EventKind::ApprovalWithdrawn { .. }, WaitingApproval) => Some(Idle),', 'a withdrawal ends the turn')
 
 
 def main():

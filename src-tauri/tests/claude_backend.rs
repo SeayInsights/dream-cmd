@@ -197,6 +197,24 @@ fn an_interrupt_ends_the_turn_as_aborted_and_the_same_process_takes_the_next_tur
 }
 
 #[test]
+fn an_interrupt_the_cli_refuses_fails_the_session_with_the_cli_s_words_and_does_not_look_done() {
+    // the log says `interrupted` when the backend took the request; the CLI's error answer to it is not dropped: the turn goes
+    // on, so the session is failed (and can be resumed) with the reason the CLI gave
+    let rig = Rig::fake();
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "hang-refuse"}));
+    rig.wait_log_20("s1", "the turn to be running", |l| words(l).contains("working"));
+    let interrupted = rig.ok(json!({"type": "interrupt", "session_id": "s1"}));
+    assert!(matches!(interrupted[0].kind, EventKind::Interrupted {}));
+    let log = rig.wait_log_20("s1", "the refusal to be recorded", |l| count(l, "backend_failed") == 1);
+    match &log.last().unwrap().kind {
+        EventKind::BackendFailed { reason } => assert!(reason.contains("refused") && reason.contains("no turn can be interrupted now"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(rig.state("s1"), Some(SessionState::Suspended));
+}
+
+#[test]
 fn a_tool_that_asks_waits_for_the_owner_and_an_allowed_one_runs_with_its_own_input() {
     let rig = Rig::fake_asking();
     rig.start("s1");
@@ -785,7 +803,7 @@ fn requests_a_turn_ended_without_are_not_left_to_block_the_next_one() {
 }
 
 #[test]
-fn a_request_the_cli_withdrew_is_answered_as_moot_once_even_before_the_turn_ends() {
+fn a_request_the_cli_withdrew_is_reported_withdrawn_and_an_answer_after_it_is_an_error_even_before_the_turn_ends() {
     let asking = ClaudeOptions { program: fake_claude(), approvals: Approvals::AskHost, ..ClaudeOptions::default() };
     let (backend, events, _dir) = direct_backend_with(asking, "d9", false);
     send_within(&backend, "ask-cancel").unwrap();
@@ -793,10 +811,13 @@ fn a_request_the_cli_withdrew_is_answered_as_moot_once_even_before_the_turn_ends
     backend.interrupt().unwrap();
     std::thread::sleep(Duration::from_millis(800)); // the CLI has withdrawn the request, and ends the turn three seconds after the interrupt
     assert_eq!(turns_ended(&events), 0, "the test needs the turn to be still open");
-    // the owner may still answer the request on their screen: the answer is moot, nothing is written, and it is not an error
-    backend.answer_approval("fake-req-1", true).unwrap();
+    // the withdrawal is said to the log, which then refuses an answer; one that was recorded just before it is told here that
+    // nothing was allowed or refused: an error, and not a success that did nothing
+    assert!(events.lock().unwrap().iter().any(|e| matches!(e, BackendEvent::ApprovalWithdrawn { request_id } if request_id == "fake-req-1")), "the withdrawal was not reported");
     let err = backend.answer_approval("fake-req-1", true).unwrap_err();
-    assert!(err.contains("fake-req-1"), "{err}");
+    assert!(err.contains("withdrawn") && err.contains("fake-req-1"), "{err}");
+    let again = backend.answer_approval("fake-req-1", true).unwrap_err();
+    assert!(again.contains("fake-req-1"), "{again}");
     wait_until("the aborted turn to end", WAIT, || turns_ended(&events) == 1);
     backend.stop();
 }
@@ -811,9 +832,9 @@ fn words_held_when_a_line_over_the_limit_fails_the_session_are_said_before_the_f
 }
 
 #[test]
-fn an_answer_to_a_request_the_cli_withdrew_does_not_fail_the_session() {
+fn an_answer_to_a_request_the_cli_withdrew_is_refused_and_does_not_fail_the_session() {
     // the owner interrupts, the CLI withdraws the request and ends the turn three seconds later, and the owner answers the
-    // request that is still on their screen: through the supervisor, whose log still says the session waits for it
+    // request that is still on their screen: through the supervisor, whose log now says the request was withdrawn
     let rig = Rig::fake_asking();
     rig.start("s1");
     rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask-cancel"}));
@@ -821,10 +842,11 @@ fn an_answer_to_a_request_the_cli_withdrew_does_not_fail_the_session() {
     rig.ok(json!({"type": "interrupt", "session_id": "s1"}));
     std::thread::sleep(Duration::from_millis(800));
     assert_eq!(count(&rig.log("s1"), "turn_ended"), 0, "the test needs the turn to be still open");
-    let answered = rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-1", "allow": true}));
-    assert!(matches!(answered[0].kind, EventKind::ApprovalAnswered { .. }));
+    rig.wait_log_20("s1", "the withdrawal to be recorded", |l| count(l, "approval_withdrawn") == 1);
+    assert_eq!(rig.refused(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-1", "allow": true})).0, RejectCode::WrongState);
     let log = rig.wait_log_20("s1", "the aborted turn to end", |l| count(l, "turn_ended") + count(l, "backend_failed") >= 1);
     assert_eq!(count(&log, "backend_failed"), 0, "the answer failed the session: {:?}", types(&log));
+    assert_eq!(count(&log, "approval_answered"), 0, "the log shows an allow that did not happen: {:?}", types(&log));
     assert_eq!(rig.state("s1"), Some(SessionState::Idle));
     assert_eq!(rig.said("s1", "say after"), "after ");
 }
@@ -961,4 +983,50 @@ fn the_end_of_a_key_at_the_oldest_edge_of_the_held_stderr_is_not_shown() {
     let reason = reason_of(&turn);
     assert!(!reason.contains(&"A".repeat(20)), "the end of the key is in the log: {reason}");
     assert!(reason.contains("END"), "{reason}");
+}
+
+#[test]
+fn a_session_in_a_folder_the_owner_did_not_trust_is_not_given_that_folder_s_settings() {
+    // the owner's decision of 2026-11-24 (work order 96738fbb): the list of trusted folders starts empty, and a session in a
+    // folder not on it reads the owner's own settings and not the folder's (the hooks, allow rules, `apiKeyHelper`, environment
+    // and MCP servers a folder can hold). The real CLI's reading of them is held by `claude_real.rs`.
+    let rig = Rig::fake();
+    rig.start("s1");
+    let said = rig.said("s1", "args");
+    assert!(said.contains("--setting-sources user "), "{said}");
+    assert!(!said.contains("project") && !said.contains("local"), "the folder's own settings are read: {said}");
+    let isolated = Rig::with(ClaudeOptions { program: fake_claude(), settings: dream_command_lib::supervisor::claude::Settings::Isolated, ..ClaudeOptions::default() });
+    isolated.start("s1");
+    let said = isolated.said("s1", "args");
+    assert!(said.contains("--setting-sources  --strict-mcp-config"), "isolated reads no settings in a folder that is not trusted: {said}");
+}
+
+#[test]
+fn a_session_in_a_folder_the_owner_trusts_is_given_that_folder_s_settings_too() {
+    let rig = Rig::with_trusted_work(ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() });
+    rig.start("s1");
+    let said = rig.said("s1", "args");
+    assert!(said.contains("--setting-sources user,project,local "), "{said}");
+}
+
+#[test]
+fn a_request_that_waited_behind_a_withdrawn_one_is_put_to_the_owner_without_waiting_for_the_turn_to_end() {
+    // two requests, the first is put to the owner; the CLI withdraws it on an interrupt and goes on waiting for the second:
+    // nothing else would put the second forward (work order 06d07c60 recorded this as a limit; the withdrawal is reported now
+    // and the next request follows it)
+    let rig = Rig::fake_asking();
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask2-cancel-first"}));
+    rig.wait_log_20("s1", "the first request", |l| count(l, "approval_requested") == 1);
+    rig.ok(json!({"type": "interrupt", "session_id": "s1"}));
+    let log = rig.wait_log_20("s1", "the second request to be put to the owner", |l| count(l, "approval_requested") == 2);
+    let order = types(&log);
+    let withdrawn = order.iter().position(|t| t == "approval_withdrawn").expect("the withdrawal was not recorded");
+    let second = order.iter().rposition(|t| t == "approval_requested").unwrap();
+    assert!(withdrawn < second, "{order:?}");
+    assert_eq!(rig.refused(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-1", "allow": true})).0, RejectCode::WrongState);
+    rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-2", "allow": true}));
+    let log = rig.wait_log_20("s1", "the turn to end", |l| count(l, "turn_ended") == 1);
+    assert!(words(&log).contains("fake-req-2=echo fake-req-2"), "{:?}", words(&log));
+    assert_eq!(count(&log, "backend_failed"), 0, "{:?}", types(&log));
 }

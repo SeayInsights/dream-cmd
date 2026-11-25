@@ -4,8 +4,11 @@
 use std::ffi::OsString;
 use std::time::{Duration, Instant};
 
+mod support;
+use support::Dir;
+
 use dream_command_lib::supervisor::claude::batch::{TextBatcher, MAX_BATCH_BYTES, WINDOW};
-use dream_command_lib::supervisor::claude::launch::{arguments, scrub_environment, session_uuid, Approvals, ClaudeOptions, Mode, Settings};
+use dream_command_lib::supervisor::claude::launch::{arguments, is_trusted, scrub_environment, session_uuid, setting_sources, Approvals, ClaudeOptions, Mode, Settings};
 
 /// What the spike found set in a child of Claude Code (ADR 0016): the record keeps the names.
 const SPIKE: &str = include_str!("../../docs/measurements/2026-11-19-agent-backends.json");
@@ -60,20 +63,21 @@ fn the_default_is_the_owner_s_settings_a_new_session_and_nothing_that_would_prom
     let options = ClaudeOptions::default();
     assert_eq!(options.program, std::path::PathBuf::from("claude"));
     assert_eq!(options.probe_timeout, Duration::from_secs(30));
-    assert_eq!(arguments(&options, U, Mode::New), with(&["--session-id", U, "--permission-prompts", "none"]));
+    assert!(options.trusted_folders.is_empty(), "nothing is trusted until the owner says so");
+    assert_eq!(arguments(&options, U, Mode::New, false), with(&["--session-id", U, "--setting-sources", "user", "--permission-prompts", "none"]));
 }
 
 #[test]
 fn a_resumed_session_names_its_id_with_resume() {
     let options = ClaudeOptions::default();
-    assert_eq!(arguments(&options, U, Mode::Resume), with(&["--resume", U, "--permission-prompts", "none"]));
+    assert_eq!(arguments(&options, U, Mode::Resume, false), with(&["--resume", U, "--setting-sources", "user", "--permission-prompts", "none"]));
 }
 
 #[test]
 fn asking_the_host_uses_the_prompt_tool_and_not_the_none_setting() {
     let options = ClaudeOptions { approvals: Approvals::AskHost, ..ClaudeOptions::default() };
-    let args = arguments(&options, U, Mode::New);
-    assert_eq!(args, with(&["--session-id", U, "--permission-prompt-tool", "stdio"]));
+    let args = arguments(&options, U, Mode::New, false);
+    assert_eq!(args, with(&["--session-id", U, "--setting-sources", "user", "--permission-prompt-tool", "stdio"]));
     assert!(!args.iter().any(|a| a == "--permission-prompts"));
 }
 
@@ -81,9 +85,64 @@ fn asking_the_host_uses_the_prompt_tool_and_not_the_none_setting() {
 fn a_model_and_isolated_settings_are_passed_when_asked_for() {
     let options = ClaudeOptions { model: Some("haiku".to_string()), settings: Settings::Isolated, ..ClaudeOptions::default() };
     assert_eq!(
-        arguments(&options, U, Mode::New),
+        arguments(&options, U, Mode::New, true),
         with(&["--session-id", U, "--model", "haiku", "--setting-sources", "project", "--strict-mcp-config", "--permission-prompts", "none"])
     );
+}
+
+#[test]
+fn the_settings_a_session_reads_depend_on_whether_the_folder_is_trusted_and_a_folder_is_not_by_default() {
+    // The owner's decision of 2026-11-24 (work order 96738fbb, ADR 0018): a session does not automatically read the settings
+    // of a folder they have not chosen to trust. Whatever the setting, an untrusted folder's own sources are never read.
+    assert_eq!(setting_sources(Settings::Owner, false), "user");
+    assert_eq!(setting_sources(Settings::Owner, true), "user,project,local");
+    assert_eq!(setting_sources(Settings::Isolated, false), "", "none at all: the folder's project settings are not read either");
+    assert_eq!(setting_sources(Settings::Isolated, true), "project");
+    for settings in [Settings::Owner, Settings::Isolated] {
+        for part in setting_sources(settings, false).split(',') {
+            assert!(part != "project" && part != "local", "an untrusted folder's own settings are read: {part}");
+        }
+    }
+    // and the arguments carry it, for a new session and a resumed one, with the empty value as one argument of its own
+    let isolated = ClaudeOptions { settings: Settings::Isolated, ..ClaudeOptions::default() };
+    for mode in [Mode::New, Mode::Resume] {
+        let args = arguments(&isolated, U, mode, false);
+        let at = args.iter().position(|a| a == "--setting-sources").expect("the sources are always given");
+        assert_eq!(args[at + 1], "", "{args:?}");
+        assert!(args.iter().any(|a| a == "--strict-mcp-config"));
+        let owner = arguments(&ClaudeOptions::default(), U, mode, true);
+        let at = owner.iter().position(|a| a == "--setting-sources").unwrap();
+        assert_eq!(owner[at + 1], "user,project,local");
+    }
+}
+
+#[test]
+fn a_folder_is_trusted_only_when_the_owner_listed_that_folder_itself() {
+    let dir = Dir::new();
+    let trusted = dir.path().join("trusted");
+    let child = trusted.join("child");
+    let sibling = dir.path().join("sibling");
+    for d in [&trusted, &child, &sibling] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let none = ClaudeOptions::default();
+    let listed = ClaudeOptions { trusted_folders: vec![trusted.clone()], ..ClaudeOptions::default() };
+    assert!(!is_trusted(&none, &trusted), "the list starts empty: nothing is trusted until the owner says so");
+    assert!(is_trusted(&listed, &trusted));
+    assert!(!is_trusted(&listed, &child), "a folder inside a trusted one is not trusted");
+    assert!(!is_trusted(&listed, &sibling));
+    assert!(!is_trusted(&listed, dir.path()), "nor is the folder that holds a trusted one");
+    // another spelling of the same folder is that folder, and a path that only starts at a trusted one is not
+    assert!(is_trusted(&listed, &child.join("..")));
+    assert!(!is_trusted(&listed, &trusted.join("..").join("sibling")));
+    // the list can spell the folder another way too
+    let spelled = ClaudeOptions { trusted_folders: vec![child.join("..")], ..ClaudeOptions::default() };
+    assert!(is_trusted(&spelled, &trusted));
+    assert!(!is_trusted(&spelled, &child), "the folder inside it is still not trusted");
+    // a folder that is not there, and a listed folder that is not there, trust nothing
+    assert!(!is_trusted(&listed, &dir.path().join("nothing")));
+    let missing = ClaudeOptions { trusted_folders: vec![dir.path().join("nothing")], ..ClaudeOptions::default() };
+    assert!(!is_trusted(&missing, &dir.path().join("nothing")));
 }
 
 #[test]
@@ -94,7 +153,7 @@ fn no_argument_switches_the_checks_off_or_throws_the_session_away() {
         ClaudeOptions { model: Some("sonnet".to_string()), settings: Settings::Isolated, ..ClaudeOptions::default() },
     ] {
         for mode in [Mode::New, Mode::Resume] {
-            for a in arguments(&options, U, mode) {
+            for a in arguments(&options, U, mode, true).into_iter().chain(arguments(&options, U, mode, false)) {
                 let a = a.to_lowercase();
                 assert!(!a.contains("dangerously") && !a.contains("bypass") && !a.contains("skip-permissions"), "{a}");
                 assert_ne!(a, "--no-session-persistence", "a session that cannot be resumed is not a session");

@@ -64,6 +64,9 @@ pub enum EventKind {
     TurnEnded { ok: bool, reason: Option<String> },
     ApprovalRequested { request_id: String, tool: String },
     ApprovalAnswered { request_id: String, allow: bool },
+    /// The backend says the request it put to the owner is withdrawn: the CLI took it back and nobody waits for an answer. The
+    /// session runs again; an answer that comes after is refused, and one that was recorded just before is failed (ADR 0018).
+    ApprovalWithdrawn { request_id: String },
     Interrupted {},
     Suspended { reason: String },
     Resumed {},
@@ -166,6 +169,7 @@ pub fn next_state(state: Option<SessionState>, kind: &EventKind) -> Option<Sessi
         (EventKind::TurnEnded { .. }, Running | WaitingApproval) => Some(Idle),
         (EventKind::ApprovalRequested { .. }, Running) => Some(WaitingApproval),
         (EventKind::ApprovalAnswered { .. }, WaitingApproval) => Some(Running),
+        (EventKind::ApprovalWithdrawn { .. }, WaitingApproval) => Some(Running),
         (EventKind::Interrupted {}, Running | WaitingApproval) => Some(state),
         (EventKind::Suspended { .. }, Idle | Running | WaitingApproval) => Some(Suspended),
         (EventKind::Resumed {}, Suspended) => Some(Idle),

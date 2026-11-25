@@ -225,7 +225,7 @@ impl Inner {
         match &kind {
             EventKind::ApprovalRequested { request_id, .. } => live.pending_request = Some(request_id.clone()),
             EventKind::MessageSent { .. } => live.messages += 1,
-            EventKind::ApprovalAnswered { .. } | EventKind::TurnEnded { .. } | EventKind::Suspended { .. } | EventKind::BackendFailed { .. } | EventKind::SessionEnded { .. } | EventKind::Resumed {} => {
+            EventKind::ApprovalAnswered { .. } | EventKind::ApprovalWithdrawn { .. } | EventKind::TurnEnded { .. } | EventKind::Suspended { .. } | EventKind::BackendFailed { .. } | EventKind::SessionEnded { .. } | EventKind::Resumed {} => {
                 live.pending_request = None
             }
             _ => {}
@@ -706,10 +706,17 @@ impl Supervisor {
                 Some(live) if live.generation == generation => live.state,
                 _ => return, // an old process, a stopped one, or a session that is over
             };
+            if let BackendEvent::ApprovalWithdrawn { request_id } = &event {
+                // a request that nothing waits for any more (the owner answered it, or the turn ended) has nothing to withdraw
+                if inner.live[session].pending_request.as_deref() != Some(request_id.as_str()) {
+                    return;
+                }
+            }
             let (kind, ends_backend) = match event {
                 BackendEvent::Text(text) => (EventKind::AgentText { text }, false),
                 BackendEvent::TurnEnded { ok, reason } => (EventKind::TurnEnded { ok, reason: reason.map(clip) }, false),
                 BackendEvent::ApprovalRequested { request_id, tool } => (EventKind::ApprovalRequested { request_id, tool }, false),
+                BackendEvent::ApprovalWithdrawn { request_id } => (EventKind::ApprovalWithdrawn { request_id }, false),
                 BackendEvent::Failed(reason) => (EventKind::BackendFailed { reason: clip(reason) }, true),
             };
             let too_big = match &kind {

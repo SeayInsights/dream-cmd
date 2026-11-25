@@ -226,6 +226,18 @@ fn main() {
                     }
                 }
             }
+            "hang-refuse" => {
+                // the turn goes on, and an interrupt is refused: the CLI answers it with an error and the turn is not aborted
+                emit(&delta(&session, "working "));
+                loop {
+                    let Some(next) = input.next() else { std::process::exit(0) };
+                    if next["type"] == "control_request" && next["request"]["subtype"] == "interrupt" {
+                        let id = next["request_id"].as_str().unwrap_or("");
+                        emit(&json!({"type":"control_response","response":{"subtype":"error","request_id":id,"error":"no turn can be interrupted now (stand-in)"}}));
+                        sleep_forever();
+                    }
+                }
+            }
             "slowread" => {
                 // the turn ends, and the next line is read only after seven seconds: a write waits that long, and goes through
                 emit(&delta(&session, "slow "));
@@ -255,6 +267,31 @@ fn main() {
                 }
                 emit(&delta(&session, &answered.join(" ")));
                 emit(&ok_result(&session, "ask2"));
+            }
+            "ask2-cancel-first" => {
+                // two requests at once; on an interrupt the first is withdrawn and the second goes on waiting for its answer
+                let ids: Vec<String> = (0..2).map(|_| { requests += 1; format!("fake-req-{requests}") }).collect();
+                for id in &ids {
+                    emit(&json!({"type":"control_request","request_id":id,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":format!("echo {id}")}}}));
+                }
+                loop {
+                    let Some(next) = input.next() else { std::process::exit(0) };
+                    if next["type"] == "control_request" && next["request"]["subtype"] == "interrupt" {
+                        let int_id = next["request_id"].as_str().unwrap_or("");
+                        emit(&json!({"type":"control_cancel_request","request_id":ids[0]}));
+                        emit(&json!({"type":"control_response","response":{"subtype":"success","request_id":int_id,"response":{"still_queued":[]}}}));
+                        break;
+                    }
+                }
+                loop {
+                    let Some(answer) = input.next() else { std::process::exit(0) };
+                    if answer["type"] == "control_response" && answer["response"]["request_id"] == json!(ids[1]) {
+                        let echoed = answer["response"]["response"]["updatedInput"]["command"].as_str().unwrap_or("none").to_string();
+                        emit(&delta(&session, &format!("{}={echoed}", ids[1])));
+                        emit(&ok_result(&session, "ask2-cancel-first"));
+                        break;
+                    }
+                }
             }
             "ask-abort" => {
                 // the turn ends with a request outstanding and no withdrawal of it

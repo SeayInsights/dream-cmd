@@ -2,7 +2,7 @@
 //! Pure: nothing here starts a process (ADR 0018).
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
@@ -17,13 +17,39 @@ pub enum Approvals {
     AskHost,
 }
 
-/// Whose settings the CLI reads.
+/// Whose settings the CLI reads, in a folder the owner has chosen to trust. In a folder they have not, a session never reads
+/// the folder's own settings, whichever this is (`setting_sources`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Settings {
-    /// The owner's: their hooks (which Dream Studio relies on), their plugins and their MCP servers.
+    /// The owner's: their hooks (which Dream Studio relies on), their plugins and their MCP servers; in a trusted folder,
+    /// the folder's own settings too.
     Owner,
-    /// The project's only, and no MCP servers: for tests and measurements.
+    /// The folder's own only, if it is trusted, and no MCP servers of the owner's: for tests and measurements.
     Isolated,
+}
+
+/// The setting sources the CLI is told to read (`--setting-sources`): the owner decided (2026-11-24) that a session must not
+/// automatically read the settings of a folder they have not chosen to trust, because `claude -p` skips the CLI's own trust
+/// question and a folder's hooks, allow rules, `apiKeyHelper`, environment and MCP servers then run with the owner's authority.
+/// So in a folder that is not trusted the project and local sources are never read, and in a trusted one they are. Observed
+/// on the real CLI (2.1.330): with no flag a folder's hook and its `.mcp.json` server both ran; with `user` or with an empty
+/// value neither did; with `project` both did.
+pub fn setting_sources(settings: Settings, trusted: bool) -> &'static str {
+    match (settings, trusted) {
+        (Settings::Owner, true) => "user,project,local",
+        (Settings::Owner, false) => "user",
+        (Settings::Isolated, true) => "project",
+        (Settings::Isolated, false) => "",
+    }
+}
+
+/// Whether the owner has chosen to trust this folder: it is on the list, by the folder itself and not by what it holds or
+/// what holds it (a folder inside a trusted one is not trusted). Both sides are the folder the file system says they are, so
+/// `..`, a link and a different spelling of the same folder cannot make one trusted that is not, or hide one that is. A folder
+/// that cannot be found is not trusted. The list starts empty: nothing is trusted until the owner says so.
+pub fn is_trusted(options: &ClaudeOptions, cwd: &Path) -> bool {
+    let Ok(here) = std::fs::canonicalize(cwd) else { return false };
+    options.trusted_folders.iter().filter_map(|f| std::fs::canonicalize(f).ok()).any(|f| f == here)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,11 +67,13 @@ pub struct ClaudeOptions {
     pub approvals: Approvals,
     /// How long the CLI has to say whether a session can be resumed.
     pub probe_timeout: Duration,
+    /// The folders the owner has chosen to trust: a session in one of them reads the folder's own settings. Empty by default.
+    pub trusted_folders: Vec<PathBuf>,
 }
 
 impl Default for ClaudeOptions {
     fn default() -> ClaudeOptions {
-        ClaudeOptions { program: PathBuf::from("claude"), model: None, settings: Settings::Owner, approvals: Approvals::Refuse, probe_timeout: Duration::from_secs(30) }
+        ClaudeOptions { program: PathBuf::from("claude"), model: None, settings: Settings::Owner, approvals: Approvals::Refuse, probe_timeout: Duration::from_secs(30), trusted_folders: Vec::new() }
     }
 }
 
@@ -78,8 +106,9 @@ pub fn session_uuid(session_name: &str) -> String {
     format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
 }
 
-/// The arguments for the long-lived process. None of them loosens a check or stops the session being kept.
-pub fn arguments(options: &ClaudeOptions, uuid: &str, mode: Mode) -> Vec<String> {
+/// The arguments for the long-lived process. None of them loosens a check or stops the session being kept. `trusted` is
+/// whether the owner has chosen to trust the session's folder (`is_trusted`): it decides which settings the CLI reads.
+pub fn arguments(options: &ClaudeOptions, uuid: &str, mode: Mode, trusted: bool) -> Vec<String> {
     let mut args: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"].iter().map(|s| s.to_string()).collect();
     args.push(match mode {
         Mode::New => "--session-id".to_string(),
@@ -90,8 +119,10 @@ pub fn arguments(options: &ClaudeOptions, uuid: &str, mode: Mode) -> Vec<String>
         args.push("--model".to_string());
         args.push(model.clone());
     }
+    args.push("--setting-sources".to_string());
+    args.push(setting_sources(options.settings, trusted).to_string());
     if options.settings == Settings::Isolated {
-        args.extend(["--setting-sources", "project", "--strict-mcp-config"].iter().map(|s| s.to_string()));
+        args.push("--strict-mcp-config".to_string());
     }
     match options.approvals {
         Approvals::Refuse => args.extend(["--permission-prompts", "none"].iter().map(|s| s.to_string())),

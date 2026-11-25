@@ -238,3 +238,41 @@ fn a_real_interrupt_while_a_tool_waits_for_an_answer_ends_the_turn_and_the_sessi
     let after = rig.turn_within("real-wait", "Reply with exactly the one word: AGAIN", TURN);
     assert!(words(&after).contains("AGAIN"), "{:?}", words(&after));
 }
+
+/// The folder a session runs in holds its own settings: a hook that runs at the start of a session and an MCP server, each of
+/// which writes a file in the folder when the CLI starts it.
+fn put_settings_in(work: &std::path::Path) {
+    std::fs::create_dir_all(work.join(".claude")).unwrap();
+    std::fs::write(
+        work.join(".claude").join("settings.json"),
+        r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node -e \"require('fs').writeFileSync('hook-marker.txt','ran')\""}]}]}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        work.join(".mcp.json"),
+        r#"{"mcpServers":{"probe":{"command":"node","args":["-e","require('fs').writeFileSync('mcp-marker.txt','ran'); setTimeout(()=>{},2000)"]}}}"#,
+    )
+    .unwrap();
+}
+
+#[test]
+#[ignore = "starts the real claude CLI"]
+fn a_real_session_runs_the_settings_of_a_folder_only_when_the_owner_trusts_the_folder() {
+    // the owner's decision of 2026-11-24 (work order 96738fbb, ADR 0018): `claude -p` skips the CLI's own question whether to
+    // trust a folder, so without the flag a folder's hook and its MCP server run with the owner's authority. Observed on the
+    // CLI (2.1.330) before this was written: with no flag both ran; with `user` or with nothing, neither did.
+    for trusted in [false, true] {
+        let version = std::process::Command::new("claude").arg("--version").output().expect("these tests need the installed `claude` on the PATH");
+        assert!(version.status.success());
+        let options = options(Approvals::Refuse, Settings::Owner);
+        let rig = if trusted { Rig::with_trusted_work(options) } else { Rig::with(options) };
+        put_settings_in(&rig.work);
+        rig.start("real-trust");
+        let turn = rig.turn_within("real-trust", "Reply with exactly the one word: OK", TURN);
+        assert!(matches!(turn_end(&turn), EventKind::TurnEnded { ok: true, .. }), "{:?}", turn_end(&turn));
+        // the hook ran before the turn began, and an MCP server is started with the session: a moment is given for a late one
+        std::thread::sleep(Duration::from_secs(3));
+        let (hook, mcp) = (rig.work.join("hook-marker.txt").exists(), rig.work.join("mcp-marker.txt").exists());
+        assert_eq!((hook, mcp), (trusted, trusted), "trusted {trusted}: the folder's hook ran: {hook}, its MCP server started: {mcp}");
+    }
+}

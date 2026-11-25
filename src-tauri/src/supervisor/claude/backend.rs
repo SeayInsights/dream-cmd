@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::batch::TextBatcher;
-use super::launch::{arguments, scrub_environment, session_uuid, ClaudeOptions, Mode};
+use super::launch::{arguments, is_trusted, scrub_environment, session_uuid, ClaudeOptions, Mode};
 use super::stream::{classify, clip, clip_end, drop_partial_start, plain, Frame, Incoming, LineFramer, MAX_LINE_BYTES};
 use crate::process_tree::ProcessTree;
 use crate::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
@@ -130,7 +130,10 @@ impl BackendFactory for ClaudeFactory {
 impl ClaudeFactory {
     fn command(&self, uuid: &str, mode: Mode, cwd: &str, env: &[(std::ffi::OsString, std::ffi::OsString)]) -> Command {
         let mut command = Command::new(&self.options.program);
-        command.args(arguments(&self.options, uuid, mode)).current_dir(cwd).env_clear();
+        // one place makes the arguments for a start and for the question whether a session can be resumed, so a folder that
+        // is not trusted is not read by either
+        let trusted = is_trusted(&self.options, std::path::Path::new(cwd));
+        command.args(arguments(&self.options, uuid, mode, trusted)).current_dir(cwd).env_clear();
         command.envs(env.iter().map(|(k, v)| (k, v)));
         #[cfg(windows)]
         {
@@ -366,8 +369,10 @@ impl SessionBackend for ClaudeBackend {
         let input = {
             let mut approvals = lock(&self.shared.approvals);
             if approvals.withdrawn.remove(request_id) {
-                // the CLI took the request back (it is ending the turn): there is nobody to answer, and nothing to write
-                return Ok(());
+                // The CLI took the request back before this answer came, and nobody waits for it: nothing is written. The log
+                // was told of the withdrawal, so an answer after it is refused before it gets here; one recorded just before the
+                // withdrawal was reported gets here, and is an error and not a success, since it allowed or refused nothing.
+                return Err(format!("request {request_id:?} was withdrawn by the CLI before the answer reached it: nothing was allowed or refused"));
             }
             let input = approvals.inputs.get(request_id).cloned().ok_or_else(|| format!("no request {request_id:?} is waiting: it was answered already, or the turn ended"))?;
             if approvals.announced.as_deref() != Some(request_id) {
@@ -572,11 +577,22 @@ impl Pump {
                 }
             }
             Incoming::CancelRequest { request_id } => {
-                let mut approvals = lock(&self.shared.approvals);
-                if approvals.announced.as_deref() == Some(request_id.as_str()) {
-                    approvals.withdrawn.insert(request_id.clone());
+                // A request that was put to the owner and is taken back is said to the log, which still shows the session waiting
+                // for it: the session runs again, an answer is refused, and a request that waited behind it is put forward.
+                let was_announced = {
+                    let mut approvals = lock(&self.shared.approvals);
+                    let was_announced = approvals.announced.as_deref() == Some(request_id.as_str());
+                    if was_announced {
+                        approvals.withdrawn.insert(request_id.clone());
+                    }
+                    approvals.forget(&request_id);
+                    was_announced
+                };
+                if was_announced {
+                    self.flush_text();
+                    self.say(BackendEvent::ApprovalWithdrawn { request_id });
+                    self.promote();
                 }
-                approvals.forget(&request_id);
             }
             Incoming::UnknownRequest { request_id, subtype } => {
                 // the CLI waits for an answer; this host does not handle the request, and says so
@@ -584,6 +600,12 @@ impl Pump {
                 self.shared.write_later(line);
             }
             Incoming::UnanswerableRequest { why } => self.fail(format!("the CLI sent a request this host cannot answer, and may be waiting for ever: {why}")),
+            // The only requests this host makes of the CLI are interrupts. One the CLI refuses was reported as done by the log
+            // (`interrupted`) and the turn goes on: the session is failed with the CLI's own words, and not left to look as the
+            // owner asked.
+            Incoming::ControlResponse { ok: false, error, .. } => {
+                self.fail(format!("the CLI refused a request of this host (an interrupt): {}", error.as_deref().unwrap_or("it gave no reason")))
+            }
             Incoming::Init { .. } | Incoming::ControlResponse { .. } | Incoming::Other | Incoming::Unreadable { .. } => {}
         }
     }

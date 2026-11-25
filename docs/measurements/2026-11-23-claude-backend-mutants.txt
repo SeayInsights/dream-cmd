@@ -3,7 +3,7 @@
 # claude_backend and claude_app_death, all against the final code, in one run; made 2026-11-24 by scripts/mutate-claude-backend.py.
 # KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit (an earlier list had nine rows caught only by a
 # hang; they were hangs in tests, fixed). Nine rows survived once, by the run named on the row, and the tests that missed them were
-# added or made deterministic. The list is the thirteenth: 74, then 92 after the review's first round, 96 after its second, 98 after its third, 99 after its fourth, 102 after the grader at close, 103 after the review's seventh round, 107 after the grader's second run at close, 112 after the review's tenth round and 117 after its eleventh, 123 after its twelfth, 129 after its thirteenth and 139 after its fourteenth.
+# added or made deterministic. The list is the fourteenth: 74, then 92 after the review's first round, 96 after its second, 98 after its third, 99 after its fourth, 102 after the grader at close, 103 after the review's seventh round, 107 after the grader's second run at close, 112 after the review's tenth round and 117 after its eleventh, 123 after its twelfth, 129 after its thirteenth, 139 after its fourteenth and 162 after the close grader's third run.
 KILLED	a line of exactly the limit is refused
 KILLED	a carriage return stays on a line
 KILLED	a line of spaces is a line
@@ -143,3 +143,26 @@ KILLED	a key that begins with xoxb- is kept
 KILLED	a key that begins with xoxp- is kept
 KILLED	a key that begins with xapp- is kept
 KILLED	a key that begins with AKIA is kept
+KILLED	a folder is trusted whatever is listed
+KILLED	an empty list trusts every folder
+KILLED	a folder inside a trusted one is trusted
+KILLED	a listed folder is not read as the file system has it
+KILLED	the session's folder is not read as the file system has it
+KILLED	a folder that cannot be found is trusted
+KILLED	an owner's session in a trusted folder reads only the user's settings
+KILLED	an owner's session in a folder that is not trusted reads the folder's settings
+KILLED	an isolated session in a trusted folder reads no settings
+KILLED	an isolated session in a folder that is not trusted reads the folder's settings
+KILLED	the arguments do not ask whether the folder is trusted
+KILLED	an isolated session keeps the owner's MCP servers
+KILLED	a session's folder is taken to be trusted
+KILLED	a refused interrupt is not reported
+KILLED	the CLI's reason for refusing is dropped
+KILLED	every answer of the CLI to a request fails the session
+KILLED	a withdrawal is not said to the log
+KILLED	a request that waited behind a withdrawn one is not put forward
+KILLED	an answer to a request the CLI withdrew is a success
+KILLED	a withdrawal of another request than the one that waits is recorded
+KILLED	a withdrawal of a request nothing waits for is recorded
+KILLED	a withdrawn request still waits in the supervisor
+KILLED	a withdrawal ends the turn

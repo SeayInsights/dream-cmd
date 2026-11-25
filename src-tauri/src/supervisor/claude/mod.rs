@@ -10,4 +10,4 @@ pub mod launch;
 pub mod stream;
 
 pub use backend::{ClaudeBackend, ClaudeFactory, BACKEND_NAME};
-pub use launch::{Approvals, ClaudeOptions, Settings};
+pub use launch::{is_trusted, setting_sources, Approvals, ClaudeOptions, Settings};

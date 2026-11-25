@@ -129,9 +129,21 @@ pub struct Rig {
 
 impl Rig {
     pub fn with(options: ClaudeOptions) -> Rig {
+        Rig::build(options, false)
+    }
+
+    /// As `with`, with the session folder on the owner's list of trusted folders.
+    pub fn with_trusted_work(options: ClaudeOptions) -> Rig {
+        Rig::build(options, true)
+    }
+
+    fn build(mut options: ClaudeOptions, trust_work: bool) -> Rig {
         let dir = Dir::new();
         let work = dir.path().join("work");
         std::fs::create_dir(&work).unwrap();
+        if trust_work {
+            options.trusted_folders.push(work.clone());
+        }
         let sup = Supervisor::open(&dir.log(), Arc::new(ClaudeFactory::new(options)), system_clock()).unwrap();
         let lb = Loopback::new(&sup);
         Rig { sup, lb, ids: AtomicU64::new(1), work, dir }

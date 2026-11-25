@@ -177,9 +177,9 @@ describe("ADR 0017", () => {
     const commands = variants("Command");
     const kinds = variants("EventKind");
     expect(commands).toHaveLength(9);
-    expect(kinds).toHaveLength(11);
+    expect(kinds).toHaveLength(12);
     expect(adr).toContain("nine commands");
-    expect(adr).toContain("eleven kinds of event");
+    expect(adr).toContain("twelve kinds of event");
     // the two sentences that list them, in the order the source declares them
     const listed = (names: string[]) => `${names.slice(0, -1).map((n) => `\`${snake(n)}\``).join(", ")} and \`${snake(names[names.length - 1])}\``;
     expect(adr).toContain(`The commands are ${listed(commands)}.`);
@@ -406,10 +406,10 @@ describe("ADR 0018", () => {
   it("gives how many deliberate breakages were tried, and that a test failed for every one", () => {
     const rows = lf(claudeMutantsRawAsIs).split("\n").filter((l) => /^(KILLED|KILLED-TIMEOUT|SURVIVED|ERROR)\t/.test(l));
     const n = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
-    expect(rows).toHaveLength(139);
-    expect(n("KILLED")).toBe(139);
+    expect(rows).toHaveLength(162);
+    expect(n("KILLED")).toBe(162);
     expect(n("KILLED-TIMEOUT") + n("SURVIVED") + n("ERROR")).toBe(0);
-    expect(adr).toContain("**139 deliberate breakages**");
+    expect(adr).toContain("**162 deliberate breakages**");
     expect(adr).toContain("**a test failed for every one**");
     // the seven that survived once are named on their rows, in the order of the list
     expect(rows.filter((l) => l.includes("[first survived")).map((l) => l.split("\t")[1].split(" [")[0])).toEqual([
@@ -423,8 +423,8 @@ describe("ADR 0018", () => {
       "the value after a JSON key is kept",
       "the partial word at the cut to what is shown is shown"
     ]);
-    expect(adr).toContain("Nine of the 139 survived their first run or a replay");
-    for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)", "after the review's eleventh round, 5 were added (117)", "after the review's twelfth round, 6 were added (123)", "after the review's thirteenth round, 6 were added (129)", "after the review's fourteenth round, 10 were added (139)"]) {
+    expect(adr).toContain("Nine of the 162 survived their first run or a replay");
+    for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)", "after the review's eleventh round, 5 were added (117)", "after the review's twelfth round, 6 were added (123)", "after the review's thirteenth round, 6 were added (129)", "after the review's fourteenth round, 10 were added (139)", "at the close grader's third run, 23 were added (162) and two were restated for the new code"]) {
       expect(adr, step).toContain(step);
     }
     expect(adr).toContain("those five were hangs in my tests and not in the code");
@@ -451,14 +451,14 @@ describe("ADR 0018", () => {
 
   it("gives the counts of tests it states, as the test files have them", () => {
     expect(count(claudeStreamTestsRaw, "#[test]")).toBe(36);
-    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(20);
-    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(60);
+    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(22);
+    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(64);
     expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
-    expect(count(claudeRealTestsRaw, "#[test]")).toBe(10);
-    expect(count(claudeRealTestsRaw, "#[ignore")).toBe(10);
+    expect(count(claudeRealTestsRaw, "#[test]")).toBe(11);
+    expect(count(claudeRealTestsRaw, "#[ignore")).toBe(11);
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(11);
-    expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(46);
-    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (20,", "`claude_backend.rs` (60,", "`claude_app_death.rs` (2,", "`claude_real.rs` (10, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 46"]) {
+    expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(49);
+    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (22,", "`claude_backend.rs` (64,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 49"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });
@@ -470,7 +470,7 @@ describe("ADR 0018", () => {
     expect(adr).toContain("**A turn can end while an approval waits.**");
     expect(lf(adr17Raw)).toContain("**Only an idle session takes a message.**");
     expect(lf(adr17Raw)).toContain("which is why that file had 43 tests when it was made");
-    expect(lf(adr17Raw)).toContain("`supervisor_core.rs` has 46 tests");
+    expect(lf(adr17Raw)).toContain("`supervisor_core.rs` has 49 tests");
     expect(lf(supervisorProtocolRawAsIs)).toContain("(EventKind::AgentText { .. }, Running | WaitingApproval) => Some(Running),");
     expect(adr).toContain("**Words can follow a request.**");
     expect(lf(adr17Raw)).toContain("words that follow a request for an approval");
@@ -496,10 +496,10 @@ describe("ADR 0018", () => {
       "which is after them",
       "is a limit and not a tested property",
       "it says nothing about whether that model is right, which only the real tests can",
-      "A withdrawal that is not followed by the end of the turn was not seen from the real CLI",
-      "The supervisor's log is not told of a withdrawal",
+      "a withdrawal that is not followed by the end of the turn was not seen from the real CLI either",
+      "a withdrawal with no words after it has an event of its own, `approval_withdrawn`",
       "a second version replaced control characters after the cut",
-      "A request withdrawn while another waits.",
+      "A request withdrawn while another waits** is followed by the second, put to the owner at once",
       "It errs towards masking (the word after `key:` in a sentence is masked too, and so are the words after `Invalid token:` and the value of `TOKEN_LIMIT=4096`, and a `Bearer` at the end of a line masks the word on the next)",
       "a credential in a URL, Basic authorization, a JSON web token, a key that begins `sk_live_`, the body of a private key block, and a key broken in two by an escape sequence that is not colour or cursor movement (`ESC ] … BEL`) are not masked",
       "that partial first word is dropped, since at a cut it can be the end of a key whose prefix is gone and no match can see it",
@@ -511,17 +511,23 @@ describe("ADR 0018", () => {
       "and so does a flag with a secret's word in its name that is not one (`--key-file /tmp/x`, `--no-key foo`), as does `KeyError: 'x'`, and so are counts that have such a name (`input_tokens=100`, `max_tokens: 4096`, `keys=3`)",
       "and a name that is none of the listed words (`PASS`, `PWD`, a `Cookie` header) keeps its value, which the twelfth round named.",
       "a first version cut first and left 56 characters of a key in the log, which the review showed",
-      "so it is not a protection against an untrusted folder",
       "This is a list of shapes and not a promise: a secret of another shape is kept, and so are paths",
       "The agent's own words are not masked: the log keeps what the agent says",
-      "so a session started in a folder that the owner has not chosen to trust runs what that folder's settings say, with the owner's authority",
-      "Whether the default should leave out the project's and the local settings of a folder that is not trusted is a decision, work order 96738fbb",
+      "so without a flag the CLI reads the folder's `.claude/settings.json`, its local settings and its `.mcp.json`",
+      "The owner decided on 2026-11-24 that a session must not automatically read a folder they have not chosen to trust, so the default fails closed",
+      "`user,project,local` for the owner's settings in a trusted folder, `user` in a folder that is not, `project` for `Settings::Isolated` in a trusted folder and nothing at all in one that is not",
+      "a folder inside a trusted one is not trusted, and a folder that cannot be found is not",
+      "with no flag both ran; with `--setting-sources user` and with an empty value neither did; with `project` both did",
+      "nothing yet tells the owner that a folder's settings were left out",
+      "**An interrupt the CLI refuses fails the session.**",
+      "The real CLI was not seen to refuse an interrupt, which it answered every time",
+      "that is an error and not a success, so the session is failed, and the log reads the answer and then the reason",
       "What the CLI does with an error reply to a request of a kind this host does not handle.",
       "A request with no id fails the session each time one comes",
       "A request with no id cannot be answered at all, so it fails the session with that reason",
       "because a backend and a log that disagreed about it left a second request waiting for ever",
       "A log written before the first of these changes that holds a second message during a turn would now replay as a damaged session",
-      "A withdrawal that is not followed by the end of the turn** was not seen from the real CLI; the rule that takes words after a request is tested against the stand-in only",
+      "A withdrawal that is not followed by the end of the turn** was not seen from the real CLI; the `approval_withdrawn` event and the rule that takes words after a request are tested against the stand-in only",
       "which the review's third round showed with a one-line breakage that left the suite hung",
       "This is tested against the stand-in only.",
       "The resume question's process group.",

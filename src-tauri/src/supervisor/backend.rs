@@ -27,6 +27,9 @@ pub enum BackendEvent {
     /// The backend's own word that the turn is over. The supervisor does not guess it.
     TurnEnded { ok: bool, reason: Option<String> },
     ApprovalRequested { request_id: String, tool: String },
+    /// The backend's own word that a request it put to the owner is withdrawn (the CLI took it back). One that is not the
+    /// request the log waits for any more (it was answered, or the turn ended) is dropped by the supervisor.
+    ApprovalWithdrawn { request_id: String },
     /// The process ended or broke without being asked to.
     Failed(String),
 }

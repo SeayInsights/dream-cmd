@@ -1491,3 +1491,56 @@ fn measure_the_cost() {
     });
     std::fs::write(&out, serde_json::to_string_pretty(&report).unwrap()).unwrap();
 }
+
+#[test]
+fn a_request_the_backend_withdraws_is_in_the_log_and_nothing_waits_for_an_answer_any_more() {
+    // the CLI withdrew a request and ended no turn and said no words: the log still showed the session waiting for it, and an
+    // answer was recorded as an allow that did nothing (the close grader's finding, ADR 0018)
+    let rig = Rig::new();
+    rig.start("s1");
+    rig.send("s1", "ask:Bash");
+    rig.wait_for("s1", SessionState::WaitingApproval);
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    sink(BackendEvent::ApprovalWithdrawn { request_id: "req-1".into() });
+    assert_eq!(rig.state("s1"), Some(SessionState::Running), "not suspended, and not still waiting");
+    assert_eq!(rig.refused(json!({"type": "answer_approval", "session_id": "s1", "request_id": "req-1", "allow": true})).0, RejectCode::WrongState);
+    assert_eq!(rig.world.count("answer"), 0);
+    // said twice, it is the same withdrawal: the second finds nothing waiting and is dropped, and does not suspend the session
+    sink(BackendEvent::ApprovalWithdrawn { request_id: "req-1".into() });
+    assert_eq!(rig.state("s1"), Some(SessionState::Running));
+    sink(BackendEvent::TurnEnded { ok: true, reason: None });
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle));
+    assert_eq!(types(&rig.log("s1")), vec!["session_started", "message_sent", "agent_text", "approval_requested", "approval_withdrawn", "turn_ended"]);
+}
+
+#[test]
+fn a_withdrawal_of_a_request_nothing_waits_for_any_more_is_dropped_and_changes_nothing() {
+    // the owner answered, and then the backend says it withdrew the request: there is nothing to withdraw, and the log is not
+    // refused for it (a refused event from a backend suspends the session)
+    let rig = Rig::new();
+    rig.start("s1");
+    rig.send("s1", "ask:Bash");
+    rig.wait_for("s1", SessionState::WaitingApproval);
+    rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "req-1", "allow": true}));
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    // the backend's own reply to the answer (it ends the turn) arrives on its own thread: wait for it before looking
+    rig.wait_for("s1", SessionState::Idle);
+    let before = types(&rig.log("s1"));
+    sink(BackendEvent::ApprovalWithdrawn { request_id: "req-1".into() });
+    assert_eq!(types(&rig.log("s1")), before, "the stale withdrawal changed the log");
+    assert!(!before.contains(&"approval_withdrawn".to_string()) && !before.contains(&"backend_failed".to_string()), "{before:?}");
+    assert_ne!(rig.state("s1"), Some(SessionState::Suspended), "the stale withdrawal suspended the session");
+}
+
+#[test]
+fn a_withdrawal_of_another_request_than_the_one_that_waits_is_dropped() {
+    let rig = Rig::new();
+    rig.start("s1");
+    rig.send("s1", "ask:Bash");
+    rig.wait_for("s1", SessionState::WaitingApproval);
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    sink(BackendEvent::ApprovalWithdrawn { request_id: "some-other-request".into() });
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval), "the request that waits is still waited for");
+    rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "req-1", "allow": false}));
+    assert_eq!(rig.world.count("answer"), 1);
+}
