@@ -3,7 +3,7 @@
 # claude_backend and claude_app_death, all against the final code, in one run; made 2026-11-24 by scripts/mutate-claude-backend.py.
 # KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit (an earlier list had nine rows caught only by a
 # hang; they were hangs in tests, fixed). Nine rows survived once, by the run named on the row, and the tests that missed them were
-# added or made deterministic. The list is the twelfth: 74, then 92 after the review's first round, 96 after its second, 98 after its third, 99 after its fourth, 102 after the grader at close, 103 after the review's seventh round, 107 after the grader's second run at close, 112 after the review's tenth round and 117 after its eleventh, 123 after its twelfth and 129 after its thirteenth.
+# added or made deterministic. The list is the thirteenth: 74, then 92 after the review's first round, 96 after its second, 98 after its third, 99 after its fourth, 102 after the grader at close, 103 after the review's seventh round, 107 after the grader's second run at close, 112 after the review's tenth round and 117 after its eleventh, 123 after its twelfth, 129 after its thirteenth and 139 after its fourteenth.
 KILLED	a line of exactly the limit is refused
 KILLED	a carriage return stays on a line
 KILLED	a line of spaces is a line
@@ -133,3 +133,13 @@ KILLED	a word that ends with passwd is not a secret name
 KILLED	a word that ends with accesskey is not a secret name
 KILLED	the word credentials is not a secret name
 KILLED	a word that ends with pass is a secret name
+KILLED	a key that begins with sk- is kept
+KILLED	a key that begins with ghp_ is kept
+KILLED	a key that begins with gho_ is kept
+KILLED	a key that begins with ghs_ is kept
+KILLED	a key that begins with ghu_ is kept
+KILLED	a key that begins with github_pat_ is kept
+KILLED	a key that begins with xoxb- is kept
+KILLED	a key that begins with xoxp- is kept
+KILLED	a key that begins with xapp- is kept
+KILLED	a key that begins with AKIA is kept

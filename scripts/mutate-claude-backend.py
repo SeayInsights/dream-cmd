@@ -241,6 +241,19 @@ m('stream', '["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIALS"];', 
 m('stream', 'SECRET_NAME_ENDS: [&str; 9] = ["TOKEN",', 'SECRET_NAME_ENDS: [&str; 10] = ["PASS", "TOKEN",', 'a word that ends with pass is a secret name')
 
 
+# ---- the fixes after round 14
+m('stream', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'const SECRET_PREFIXES: [&str; 10] = ["zzzz", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'a key that begins with sk- is kept')
+m('stream', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "zzzz", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'a key that begins with ghp_ is kept')
+m('stream', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "zzzz", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'a key that begins with gho_ is kept')
+m('stream', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "zzzz", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'a key that begins with ghs_ is kept')
+m('stream', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "zzzz", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'a key that begins with ghu_ is kept')
+m('stream', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "zzzz", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'a key that begins with github_pat_ is kept')
+m('stream', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "zzzz", "xoxp-", "xapp-", "AKIA"];', 'a key that begins with xoxb- is kept')
+m('stream', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "zzzz", "xapp-", "AKIA"];', 'a key that begins with xoxp- is kept')
+m('stream', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "zzzz", "AKIA"];', 'a key that begins with xapp- is kept')
+m('stream', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];', 'const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "zzzz"];', 'a key that begins with AKIA is kept')
+
+
 def main():
     out = sys.argv[1]
     only = set(int(x) for x in sys.argv[2].split(',')) if len(sys.argv) > 2 and ',' in sys.argv[2] else None

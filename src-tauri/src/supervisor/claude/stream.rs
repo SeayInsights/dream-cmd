@@ -244,7 +244,7 @@ fn strip_escape_sequences(text: &str) -> String {
 
 const MASK: &str = "[redacted]";
 /// Keys and tokens that can be told by how they begin.
-const SECRET_PREFIXES: [&str; 11] = ["sk-ant-", "sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];
+const SECRET_PREFIXES: [&str; 10] = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"];
 /// Parts of a variable's name (split at underscores) that say it holds a secret.
 const SECRET_NAME_PARTS: [&str; 6] = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIALS"];
 /// What a part of a name can end with, when the words of a name are written together (`AUTHTOKEN`, `CLIENTSECRET`, `APIKEY`):
@@ -309,8 +309,8 @@ enum Next {
     Separator,
 }
 
-/// Masks what looks like a secret in text that is about to be kept: a key or token that begins like one (`sk-ant-…`,
-/// `ghp_…`, `AKIA…`), the value of a secret's name in the forms `NAME=value`, `NAME="value"`, `NAME = value` and
+/// Masks what looks like a secret in text that is about to be kept: a key or token that begins like one (`sk-…`, which
+/// is also Anthropic's `sk-ant-…`, `ghp_…`, `AKIA…`), the value of a secret's name in the forms `NAME=value`, `NAME="value"`, `NAME = value` and
 /// `"name": "value"`, and the word that follows `Bearer`. It is a list of shapes and not a promise: a secret of another shape
 /// is kept, and so are paths. It errs towards masking: the word after `key:` in a sentence goes too.
 pub fn redact(text: &str) -> String {

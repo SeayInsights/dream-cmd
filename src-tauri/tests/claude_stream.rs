@@ -476,6 +476,19 @@ fn a_name_that_says_it_holds_a_secret_is_known_in_camel_case_and_with_hyphens_an
 }
 
 #[test]
+fn a_bare_key_of_each_prefix_is_masked_with_no_name_to_say_what_it_is() {
+    use dream_command_lib::supervisor::claude::stream::plain;
+    // the review's fourteenth round found that only `AKIA` was held by a test of its own: the others were given a name in the tests
+    // before, and the name rule masks whatever follows it
+    for prefix in ["sk-", "sk-ant-api03-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AKIA"] {
+        let said = format!("the call failed with {prefix}ABCDEFGHIJKLMNOPQRSTUVWXYZ0123 and gave up");
+        assert_eq!(plain(&said), "the call failed with [redacted] and gave up", "{prefix}");
+    }
+    // a word that begins like a prefix but has less after it than a key has is not one
+    assert_eq!(plain("see ghp_short and sk-1"), "see ghp_short and sk-1");
+}
+
+#[test]
 fn a_name_is_known_when_its_words_are_run_together_follow_an_acronym_or_end_in_a_number_or_a_plural() {
     use dream_command_lib::supervisor::claude::stream::plain;
     // the spellings the review's twelfth round found kept: the names it tried, in the forms of one line each
