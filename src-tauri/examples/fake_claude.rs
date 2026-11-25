@@ -345,6 +345,13 @@ fn main() {
                 eprintln!("\u{1b}[31mFINAL-LINE: the reason the CLI died\u{1b}[0m");
                 std::process::exit(3);
             }
+            "key-at-the-cut" => {
+                // a key that begins 3540 bytes from the end of stderr: a cut to the last 3500 bytes made before the masking leaves
+                // 56 of its characters, without the prefix that says what it is
+                eprintln!("sk-ant-api03-{}", "A".repeat(83));
+                eprintln!("{}", "f".repeat(3442));
+                std::process::exit(3);
+            }
             "secret-crash" => {
                 eprintln!("startup: ANTHROPIC_API_KEY=sk-ant-api03-ABCDEFGHIJKLMNOP1234");
                 eprintln!("request failed: Authorization: Bearer abc.def.ghi-secret-bearer");

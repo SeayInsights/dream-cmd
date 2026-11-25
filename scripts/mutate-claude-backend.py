@@ -167,7 +167,7 @@ m("backend", "                for frame in framer.finish() {\n                  
 m("backend", "        if !self.shared.stopping.load(Ordering::SeqCst) {\n            (self.sink)(event);\n        }", "        {\n            (self.sink)(event);\n        }", "a stopped backend goes on saying what its process says")
 m("backend", "    fn fail(&mut self, reason: String) {\n        self.flush_text();\n", "    fn fail(&mut self, reason: String) {\n", "words held are lost when the backend fails")
 m("backend", "    if !err.is_empty() {\n        return clip(&plain(err), 500);\n    }", "    if false {\n        return clip(&plain(err), 500);\n    }", "the CLI's long line on stdout is its words")
-m("stream", "text.chars().map(|c| if c.is_control() && c != '\\n' && c != '\\t' { '\\u{fffd}' } else { c }).collect()", "text.to_string()", "control characters are kept in what the CLI said")
+m('stream', "    let controls: String = strip_escape_sequences(text).chars().map(|c| if c.is_control() && c != '\\n' && c != '\\t' { '\\u{fffd}' } else { c }).collect();", '    let controls: String = strip_escape_sequences(text).chars().map(|c| c).collect();', 'control characters are kept in what the CLI said')
 m("launch", "    SESSION_MARKERS.contains(&upper) || SESSION_MARKER_PREFIXES.iter().any(|p| upper.starts_with(p))", "    SESSION_MARKERS.contains(&upper)", "a family of host variables is not removed")
 m("engine", "            EventKind::MessageSent { .. } => live.messages += 1,\n", "", "a message is not counted")
 m("engine", "resume, had_messages: live.messages > 0 }", "resume, had_messages: false }", "a backend is told no message was ever sent")
@@ -202,9 +202,17 @@ m("stream", "unwrap_or_else(|| Value::Object(Default::default()));", "unwrap_or(
 
 # ---- the fixes after the second grader run at close
 m("stream", "    redact(&controls)\n}", "    controls\n}", "a secret in what the CLI said is kept")
-m("stream", "        *after_bearer = true;\n        return word.to_string();", "        *after_bearer = false;\n        return word.to_string();", "the word after Bearer is kept")
-m("stream", "        if !value.is_empty() && is_secret_name(name) {", "        if false && !value.is_empty() && is_secret_name(name) {", "the value of a key assignment is kept")
+m('stream', '        *next = Next::Bearer;\n        return word.to_string();', '        *next = Next::Nothing;\n        return word.to_string();', 'the word after Bearer is kept')
+m('stream', '            return format!("{name}={MASK}");', '            return word.to_string();', 'the value of a key assignment is kept')
 m("stream", "value.len() >= p.len() + 16", "value.len() >= p.len() + 1600", "a key that begins like one is kept")
+
+
+# ---- the fixes after round 10
+m("backend", "        if tail.len() > STDERR_HELD {\n            let cut = tail.len() - STDERR_HELD;", "        if tail.len() > STDERR_TAIL {\n            let cut = tail.len() - STDERR_TAIL;", "the raw stderr held is no more than is shown")
+m("stream", "    let controls: String = strip_escape_sequences(text).chars()", "    let controls: String = text.chars()", "escape sequences are left in what the CLI said")
+m("stream", "                // `NAME=\"value\"` and `NAME= value`: the value is the next word\n                *next = Next::Value;", "                // `NAME=\"value\"` and `NAME= value`: the value is the next word\n                *next = Next::Nothing;", "the value after NAME= is kept")
+m("stream", "            if word == \"=\" || word == \":\" {\n                *next = Next::Value;", "            if word == \"=\" || word == \":\" {\n                *next = Next::Nothing;", "the value after a spaced equals sign is kept")
+m("stream", "        if is_secret_name(stem) {\n            *next = Next::Value;", "        if is_secret_name(stem) {\n            *next = Next::Nothing;", "the value after a JSON key is kept")
 
 
 def main():

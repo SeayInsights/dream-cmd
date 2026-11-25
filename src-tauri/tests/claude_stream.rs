@@ -158,7 +158,9 @@ fn host_mode_with_no_prompt_tool_asks_nobody_either() {
 #[test]
 fn what_the_cli_said_is_kept_plain() {
     use dream_command_lib::supervisor::claude::stream::plain;
-    assert_eq!(plain("a\u{1b}[31mred\u{1b}[0m\u{7}\u{8}b"), "a\u{fffd}[31mred\u{fffd}[0m\u{fffd}\u{fffd}b");
+    // an escape sequence for colour is removed, and any other control character is replaced
+    assert_eq!(plain("a\u{1b}[31mred\u{1b}[0m\u{7}\u{8}b"), "ared\u{fffd}\u{fffd}b");
+    assert_eq!(plain("a\u{1b}b"), "a\u{fffd}b");
     assert_eq!(plain("two\nlines\tand a tab é 名前"), "two\nlines\tand a tab é 名前");
     let Incoming::Result { reason, .. } = classify("{\"type\":\"result\",\"is_error\":true,\"result\":\"\\u001b[31mred\"}") else { panic!() };
     assert!(!reason.unwrap().contains('\u{1b}'));
@@ -431,4 +433,27 @@ fn what_looks_like_a_secret_is_masked_and_what_does_not_is_left_alone() {
     let Incoming::Result { reason, .. } = classify(r#"{"type":"result","is_error":true,"result":"died with ANTHROPIC_API_KEY=sk-ant-api03-ABCDEFGHIJKLMNOP1234"}"#) else { panic!() };
     let reason = reason.unwrap();
     assert!(reason.contains("ANTHROPIC_API_KEY=[redacted]") && !reason.contains("sk-ant-api03"), "{reason}");
+}
+
+#[test]
+fn a_secret_is_masked_whatever_is_glued_to_it_or_wrapped_around_its_name() {
+    use dream_command_lib::supervisor::claude::stream::plain;
+    for (said, kept) in [
+        // a colour code written against the key
+        ("\u{1b}[31msk-ant-api03-ABCDEFGHIJKLMNOP1234\u{1b}[0m done", "[redacted] done"),
+        ("\u{1b}[1;31mANTHROPIC_API_KEY=sk-ant-api03-ABCDEFGHIJKLMNOP1234\u{1b}[0m", "ANTHROPIC_API_KEY=[redacted]"),
+        // the value in quotes, spaced, and in JSON, whatever it looks like
+        ("export OPENAI_API_KEY=\"abcdefghijkl\" more", "export OPENAI_API_KEY=\"[redacted]\" more"),
+        ("ANTHROPIC_API_KEY = sk-ant-api03-ABCDEFGHIJKLMNOP1234 end", "ANTHROPIC_API_KEY = [redacted] end"),
+        ("ANTHROPIC_API_KEY= plainvalue end", "ANTHROPIC_API_KEY= [redacted] end"),
+        ("{\"api_key\": \"plainvalue\", \"model\": \"haiku\"}", "{\"api_key\": \"[redacted]\", \"model\": \"haiku\"}"),
+        // a name followed by a colon, with no quotes (a line of YAML or of a log)
+        ("api_key: plainvalue and more", "api_key: [redacted] and more"),
+        ("OPENAI_API_KEY: abcdefghijkl end", "OPENAI_API_KEY: [redacted] end"),
+        // a name alone is not a secret
+        ("the key is not here and TOKEN alone", "the key is not here and TOKEN alone"),
+        ("model: haiku, id: 11111111-2222-4333-8444-555555555555", "model: haiku, id: 11111111-2222-4333-8444-555555555555"),
+    ] {
+        assert_eq!(plain(said), kept, "{said}");
+    }
 }

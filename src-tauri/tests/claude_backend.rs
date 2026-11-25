@@ -925,3 +925,16 @@ fn a_secret_the_cli_echoes_when_it_dies_is_masked_in_the_log() {
         assert!(!reason.contains(secret), "the log holds {secret}");
     }
 }
+
+#[test]
+fn a_key_that_straddles_the_cut_of_the_end_of_stderr_is_masked_whole_and_not_left_in_part() {
+    // the key begins 3540 bytes from the end of stderr and the reason keeps the last 3500: cut first, 56 of its characters would
+    // be left without the prefix that says what it is
+    let rig = Rig::fake();
+    rig.start("s1");
+    let turn = rig.turn("s1", "key-at-the-cut");
+    let reason = reason_of(&turn);
+    assert!(reason.contains("[redacted]"), "the key was not masked: {} bytes", reason.len());
+    assert!(!reason.contains(&"A".repeat(20)), "part of the key is in the log");
+    assert!(reason.contains(&"f".repeat(3000)), "and the end of stderr is still there");
+}

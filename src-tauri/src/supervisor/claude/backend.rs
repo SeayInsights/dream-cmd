@@ -40,6 +40,9 @@ const READER_GRACE: Duration = Duration::from_secs(2);
 /// How much of the end of stderr is kept to say why a process failed. With what is said before it, a reason stays under the
 /// 4096 bytes the supervisor keeps, so the end of stderr, where a program says why it died, is what is kept.
 const STDERR_TAIL: usize = 3500;
+/// How much raw stderr is held: more than is shown, so that the escape sequences are removed and secrets are masked in a text
+/// that reaches past the cut, and a key that straddles the cut is masked whole before it is made (a key is far shorter than this).
+const STDERR_HELD: usize = STDERR_TAIL + 512;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -461,8 +464,8 @@ fn keep_tail(mut stderr: std::process::ChildStderr, tail: Arc<Mutex<Vec<u8>>>, d
         }
         let mut tail = lock(&tail);
         tail.extend_from_slice(&chunk[..n]);
-        if tail.len() > STDERR_TAIL {
-            let cut = tail.len() - STDERR_TAIL;
+        if tail.len() > STDERR_HELD {
+            let cut = tail.len() - STDERR_HELD;
             tail.drain(..cut);
         }
     }

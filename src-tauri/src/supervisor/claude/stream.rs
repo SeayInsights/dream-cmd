@@ -213,12 +213,33 @@ fn response_of(value: &Value) -> Incoming {
     Incoming::ControlResponse { request_id: id.to_string(), ok, error }
 }
 
-/// Text the CLI or a program wrote, made safe to keep in the log and show: a control character (an escape sequence's
-/// first byte, a backspace, a bell) becomes the replacement character, a line break and a tab stay, and what looks like a
-/// secret is masked (`redact`). The words of the agent itself are not passed through this: the log keeps what the agent says.
+/// Text the CLI or a program wrote, made safe to keep in the log and show: the escape sequences a terminal program writes for
+/// colour and cursor movement are removed (left in, one abuts the word after it and hides a key from `redact`), any other control
+/// character (a bare escape, a backspace, a bell) becomes the replacement character, a line break and a tab stay, and what looks
+/// like a secret is masked (`redact`). The words of the agent itself are not passed through this: the log keeps what the agent says.
 pub fn plain(text: &str) -> String {
-    let controls: String = text.chars().map(|c| if c.is_control() && c != '\n' && c != '\t' { '\u{fffd}' } else { c }).collect();
+    let controls: String = strip_escape_sequences(text).chars().map(|c| if c.is_control() && c != '\n' && c != '\t' { '\u{fffd}' } else { c }).collect();
     redact(&controls)
+}
+
+/// Removes `ESC [ parameters final-byte`, the sequence a terminal program writes for colour and cursor movement.
+fn strip_escape_sequences(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' && chars.peek() == Some(&'[') {
+            chars.next();
+            while matches!(chars.peek(), Some(p) if ('\u{20}'..='\u{3f}').contains(p)) {
+                chars.next();
+            }
+            if matches!(chars.peek(), Some(f) if ('\u{40}'..='\u{7e}').contains(f)) {
+                chars.next();
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 const MASK: &str = "[redacted]";
@@ -235,47 +256,84 @@ fn has_secret_prefix(value: &str) -> bool {
     SECRET_PREFIXES.iter().any(|p| value.starts_with(p) && value.len() >= p.len() + 16)
 }
 
+/// What the word after the one just read is to the masking.
+#[derive(PartialEq)]
+enum Next {
+    Nothing,
+    /// After `Bearer`: the next word is a credential.
+    Bearer,
+    /// After a secret's name and its `=` or `:`: the next word is its value, whatever it looks like and however it is quoted.
+    Value,
+    /// After a word that is a secret's name: a lone `=` or `:` that follows makes the word after that its value.
+    Separator,
+}
+
 /// Masks what looks like a secret in text that is about to be kept: a key or token that begins like one (`sk-ant-…`,
-/// `ghp_…`, `AKIA…`), the value of `NAME=value` where the name says it holds one (`ANTHROPIC_API_KEY=…`), and the word that
-/// follows `Bearer`. It is a list of shapes and not a promise: a secret of another shape is kept, and so are paths.
+/// `ghp_…`, `AKIA…`), the value of a secret's name in the forms `NAME=value`, `NAME="value"`, `NAME = value` and
+/// `"name": "value"`, and the word that follows `Bearer`. It is a list of shapes and not a promise: a secret of another shape
+/// is kept, and so are paths. It errs towards masking: the word after `key:` in a sentence goes too.
 pub fn redact(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut word = String::new();
-    let mut after_bearer = false;
+    let mut next = Next::Nothing;
     for c in text.chars() {
         let in_word = !(c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '`'));
         if in_word {
             word.push(c);
         } else {
-            out.push_str(&mask_word(&word, &mut after_bearer));
+            out.push_str(&mask_word(&word, &mut next));
             word.clear();
             out.push(c);
         }
     }
-    out.push_str(&mask_word(&word, &mut after_bearer));
+    out.push_str(&mask_word(&word, &mut next));
     out
 }
 
-fn mask_word(word: &str, after_bearer: &mut bool) -> String {
+fn mask_word(word: &str, next: &mut Next) -> String {
     if word.is_empty() {
         return String::new();
     }
-    if *after_bearer {
-        *after_bearer = false;
-        return MASK.to_string();
+    match *next {
+        Next::Bearer | Next::Value => {
+            *next = Next::Nothing;
+            return MASK.to_string();
+        }
+        Next::Separator => {
+            if word == "=" || word == ":" {
+                *next = Next::Value;
+                return word.to_string();
+            }
+            *next = Next::Nothing;
+        }
+        Next::Nothing => {}
     }
     if word.eq_ignore_ascii_case("bearer") {
-        *after_bearer = true;
+        *next = Next::Bearer;
         return word.to_string();
     }
     if let Some((name, value)) = word.split_once('=') {
-        if !value.is_empty() && is_secret_name(name) {
+        if is_secret_name(name) {
+            if value.is_empty() {
+                // `NAME="value"` and `NAME= value`: the value is the next word
+                *next = Next::Value;
+                return word.to_string();
+            }
             return format!("{name}={MASK}");
+        }
+    }
+    if let Some(stem) = word.strip_suffix(':') {
+        if is_secret_name(stem) {
+            *next = Next::Value;
+            return word.to_string();
         }
     }
     let value = word.rsplit(['=', ':']).next().unwrap_or(word);
     if has_secret_prefix(value) {
         return format!("{}{MASK}", &word[..word.len() - value.len()]);
+    }
+    if is_secret_name(word) {
+        *next = Next::Separator;
     }
     word.to_string()
 }
