@@ -459,10 +459,11 @@ fn a_secret_is_masked_whatever_is_glued_to_it_or_wrapped_around_its_name() {
 }
 
 #[test]
-fn a_name_that_says_it_holds_a_secret_is_known_in_every_spelling_and_a_flag_takes_it_as_the_next_word() {
+fn a_name_that_says_it_holds_a_secret_is_known_in_camel_case_and_with_hyphens_and_a_flag_takes_it_as_the_next_word() {
     use dream_command_lib::supervisor::claude::stream::plain;
     for (said, kept) in [
         ("apiKey: abcdefghijkl end", "apiKey: [redacted] end"),
+        ("myKey: abcdefghijkl end", "myKey: [redacted] end"),
         ("x-api-key: abcdefghijkl end", "x-api-key: [redacted] end"),
         ("--api-key=abcdefghijkl end", "--api-key=[redacted] end"),
         ("run --api-key abcdefghijkl --model haiku", "run --api-key [redacted] --model haiku"),
@@ -471,6 +472,23 @@ fn a_name_that_says_it_holds_a_secret_is_known_in_every_spelling_and_a_flag_take
         ("monkey=1 keyboard=us Content-Type: text/plain", "monkey=1 keyboard=us Content-Type: text/plain"),
     ] {
         assert_eq!(plain(said), kept, "{said}");
+    }
+}
+
+#[test]
+fn a_name_is_known_when_its_words_are_run_together_follow_an_acronym_or_end_in_a_number_or_a_plural() {
+    use dream_command_lib::supervisor::claude::stream::plain;
+    // the spellings the review's twelfth round found kept: the names it tried, in the forms of one line each
+    for name in [
+        "APIKey", "APIKEY", "apikey", "AUTHTOKEN", "ACCESSTOKEN", "JWTSecret", "AWSToken", "GITHUBToken", "HTTPKey", "SECRETKEY", "API_KEYS", "TOKENS",
+        "PASSWORD1", "apiKey2", "passphrase", "AccessKey", "privatekey",
+    ] {
+        let said = format!("startup: {name}=abcdefghijkl end");
+        assert_eq!(plain(&said), format!("startup: {name}=[redacted] end"), "{name}");
+    }
+    // a word that only ends with the letters of `key`, or begins with those of a secret's name, is not a secret's name
+    for said in ["monkey=1 turkey=2 hockey: x", "keyboard=us tokenizer=on secretary=none", "passwordless=true", "sockets=4 keystone=1"] {
+        assert_eq!(plain(said), said, "{said}");
     }
 }
 

@@ -177,7 +177,7 @@ m("engine", "messages: events.iter().filter(|e| matches!(e.kind, EventKind::Mess
 # ---- the fixes of the review's second round
 m("backend", "            if approvals.withdrawn.remove(request_id) {", "            if false && approvals.withdrawn.remove(request_id) {", "an answer to a request the CLI withdrew is refused")
 m("backend", "                    approvals.withdrawn.insert(request_id.clone());", "                    let _ = &approvals;", "a withdrawn request is not remembered as withdrawn")
-m("backend", "clip_end(&plain(String::from_utf8_lossy(&lock(&tail)).trim()), STDERR_TAIL)", "plain(&clip_end(String::from_utf8_lossy(&lock(&tail)).trim(), STDERR_TAIL))", "the stderr is cut before its control characters are replaced")
+m('backend', '                    let masked = plain(String::from_utf8_lossy(&raw).trim());', '                    let masked = plain(clip_end(String::from_utf8_lossy(&raw).trim(), STDERR_TAIL).as_str());', 'the stderr is cut before its control characters are replaced')
 m("stream", "    text[start..].to_string()\n}", "    text[..max.min(text.len())].to_string()\n}", "the end of a text is cut from the front")
 
 
@@ -213,6 +213,23 @@ m("stream", "    let controls: String = strip_escape_sequences(text).chars()", "
 m("stream", "                // `NAME=\"value\"` and `NAME= value`: the value is the next word\n                *next = Next::Value;", "                // `NAME=\"value\"` and `NAME= value`: the value is the next word\n                *next = Next::Nothing;", "the value after NAME= is kept")
 m("stream", "            if word == \"=\" || word == \":\" {\n                *next = Next::Value;", "            if word == \"=\" || word == \":\" {\n                *next = Next::Nothing;", "the value after a spaced equals sign is kept")
 m("stream", "        if is_secret_name(stem) {\n            *next = Next::Value;", "        if is_secret_name(stem) {\n            *next = Next::Nothing;", "the value after a JSON key is kept")
+
+
+# ---- the fixes after round 11
+m('stream', '        let after_lower = i > 0 && chars[i - 1].is_lowercase();', '        let after_lower = false;', 'a name in camel case is not known')
+m("stream", "        if c == '_' || c == '-' {\n            parts.push(std::mem::take(&mut part));", "        if c == '_' {\n            parts.push(std::mem::take(&mut part));", "a name with hyphens is not known")
+m("stream", "    if word.starts_with(\"--\") && is_secret_name(word) {\n        // a flag that names a secret takes it as the next word: `--api-key sk-…`\n        *next = Next::Value;", "    if word.starts_with(\"--\") && is_secret_name(word) {\n        // a flag that names a secret takes it as the next word: `--api-key sk-…`\n        *next = Next::Nothing;", "a flag's value is kept")
+m("backend", "if raw.len() >= STDERR_HELD { drop_partial_start(&masked) } else { masked.as_str() };", "if false { drop_partial_start(&masked) } else { masked.as_str() };", "the partial word at the start of the held window is shown")
+m("backend", "drop_partial_start(&clip_end(masked, STDERR_TAIL)).to_string()", "clip_end(masked, STDERR_TAIL)", "the partial word at the cut to what is shown is shown")
+
+
+# ---- the fixes after round 12
+m('stream', '        let ends_a_run = i > 0 && chars[i - 1].is_uppercase() && chars.get(i + 1).is_some_and(|n| n.is_lowercase());', '        let ends_a_run = false;', 'a name after an acronym is not known')
+m('stream', '    let upper = part.trim_end_matches(|c: char| c.is_ascii_digit()).to_uppercase();', '    let upper = part.to_uppercase();', 'a name that ends in a number is not known')
+m('stream', "    let singular = upper.strip_suffix('S').unwrap_or(&upper);", '    let singular = upper.as_str();', 'a name in the plural is not known')
+m('stream', 'SECRET_NAME_PARTS.contains(p) || SECRET_NAME_ENDS.iter().any(|e| p.ends_with(e)))', 'SECRET_NAME_PARTS.contains(p))', 'a name whose words are run together is not known')
+m('stream', 'SECRET_NAME_ENDS: [&str; 9] = ["TOKEN",', 'SECRET_NAME_ENDS: [&str; 10] = ["KEY", "TOKEN",', "a word that ends with key is a secret's name")
+m('stream', '"APIKEY", "SECRETKEY", "ACCESSKEY", "PRIVATEKEY"];', '"A1", "A2", "A3", "A4"];', 'the run-together names of a key are not known')
 
 
 def main():
