@@ -232,6 +232,15 @@ m('stream', 'SECRET_NAME_ENDS: [&str; 9] = ["TOKEN",', 'SECRET_NAME_ENDS: [&str;
 m('stream', '"APIKEY", "SECRETKEY", "ACCESSKEY", "PRIVATEKEY"];', '"A1", "A2", "A3", "A4"];', 'the run-together names of a key are not known')
 
 
+# ---- the fixes after round 13
+m('stream', 'SECRET_NAME_ENDS: [&str; 9] = ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASSPHRASE", "APIKEY", "SECRETKEY", "ACCESSKEY", "PRIVATEKEY"];', 'SECRET_NAME_ENDS: [&str; 9] = ["TOKEN", "SECRX", "PASSWORD", "PASSWD", "PASSPHRASE", "APIKEY", "SECRETKEY", "ACCESSKEY", "PRIVATEKEY"];', 'a word that ends with secret is not a secret name')
+m('stream', 'SECRET_NAME_ENDS: [&str; 9] = ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASSPHRASE", "APIKEY", "SECRETKEY", "ACCESSKEY", "PRIVATEKEY"];', 'SECRET_NAME_ENDS: [&str; 9] = ["TOKEN", "SECRET", "PASSWOR", "PASSWD", "PASSPHRASE", "APIKEY", "SECRETKEY", "ACCESSKEY", "PRIVATEKEY"];', 'a word that ends with password is not a secret name')
+m('stream', 'SECRET_NAME_ENDS: [&str; 9] = ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASSPHRASE", "APIKEY", "SECRETKEY", "ACCESSKEY", "PRIVATEKEY"];', 'SECRET_NAME_ENDS: [&str; 9] = ["TOKEN", "SECRET", "PASSWORD", "PASSW", "PASSPHRASE", "APIKEY", "SECRETKEY", "ACCESSKEY", "PRIVATEKEY"];', 'a word that ends with passwd is not a secret name')
+m('stream', 'SECRET_NAME_ENDS: [&str; 9] = ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASSPHRASE", "APIKEY", "SECRETKEY", "ACCESSKEY", "PRIVATEKEY"];', 'SECRET_NAME_ENDS: [&str; 9] = ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASSPHRASE", "APIKEY", "SECRETKEY", "ACCESSKE", "PRIVATEKEY"];', 'a word that ends with accesskey is not a secret name')
+m('stream', '["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIALS"];', '["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIALX"];', 'the word credentials is not a secret name')
+m('stream', 'SECRET_NAME_ENDS: [&str; 9] = ["TOKEN",', 'SECRET_NAME_ENDS: [&str; 10] = ["PASS", "TOKEN",', 'a word that ends with pass is a secret name')
+
+
 def main():
     out = sys.argv[1]
     only = set(int(x) for x in sys.argv[2].split(',')) if len(sys.argv) > 2 and ',' in sys.argv[2] else None

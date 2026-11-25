@@ -3,7 +3,7 @@
 # claude_backend and claude_app_death, all against the final code, in one run; made 2026-11-24 by scripts/mutate-claude-backend.py.
 # KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit (an earlier list had nine rows caught only by a
 # hang; they were hangs in tests, fixed). Nine rows survived once, by the run named on the row, and the tests that missed them were
-# added or made deterministic. The list is the eleventh: 74, then 92 after the review's first round, 96 after its second, 98 after its third, 99 after its fourth, 102 after the grader at close, 103 after the review's seventh round, 107 after the grader's second run at close, 112 after the review's tenth round and 117 after its eleventh and 123 after its twelfth.
+# added or made deterministic. The list is the twelfth: 74, then 92 after the review's first round, 96 after its second, 98 after its third, 99 after its fourth, 102 after the grader at close, 103 after the review's seventh round, 107 after the grader's second run at close, 112 after the review's tenth round and 117 after its eleventh, 123 after its twelfth and 129 after its thirteenth.
 KILLED	a line of exactly the limit is refused
 KILLED	a carriage return stays on a line
 KILLED	a line of spaces is a line
@@ -127,3 +127,9 @@ KILLED	a name in the plural is not known
 KILLED	a name whose words are run together is not known
 KILLED	a word that ends with key is a secret's name
 KILLED	the run-together names of a key are not known
+KILLED	a word that ends with secret is not a secret name
+KILLED	a word that ends with password is not a secret name
+KILLED	a word that ends with passwd is not a secret name
+KILLED	a word that ends with accesskey is not a secret name
+KILLED	the word credentials is not a secret name
+KILLED	a word that ends with pass is a secret name

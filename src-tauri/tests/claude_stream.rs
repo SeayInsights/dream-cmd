@@ -482,12 +482,14 @@ fn a_name_is_known_when_its_words_are_run_together_follow_an_acronym_or_end_in_a
     for name in [
         "APIKey", "APIKEY", "apikey", "AUTHTOKEN", "ACCESSTOKEN", "JWTSecret", "AWSToken", "GITHUBToken", "HTTPKey", "SECRETKEY", "API_KEYS", "TOKENS",
         "PASSWORD1", "apiKey2", "passphrase", "AccessKey", "privatekey",
+        // one for each ending a run-together name is known by, and the word `credentials` on its own and after a separator
+        "CLIENTSECRET", "DBPASSWORD", "USERPASSWD", "ACCESSKEY", "CREDENTIALS", "aws_credentials",
     ] {
         let said = format!("startup: {name}=abcdefghijkl end");
         assert_eq!(plain(&said), format!("startup: {name}=[redacted] end"), "{name}");
     }
     // a word that only ends with the letters of `key`, or begins with those of a secret's name, is not a secret's name
-    for said in ["monkey=1 turkey=2 hockey: x", "keyboard=us tokenizer=on secretary=none", "passwordless=true", "sockets=4 keystone=1"] {
+    for said in ["monkey=1 turkey=2 hockey: x", "keyboard=us tokenizer=on secretary=none", "passwordless=true", "sockets=4 keystone=1", "bypass=1 compass=2"] {
         assert_eq!(plain(said), said, "{said}");
     }
 }

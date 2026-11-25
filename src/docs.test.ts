@@ -406,10 +406,10 @@ describe("ADR 0018", () => {
   it("gives how many deliberate breakages were tried, and that a test failed for every one", () => {
     const rows = lf(claudeMutantsRawAsIs).split("\n").filter((l) => /^(KILLED|KILLED-TIMEOUT|SURVIVED|ERROR)\t/.test(l));
     const n = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
-    expect(rows).toHaveLength(123);
-    expect(n("KILLED")).toBe(123);
+    expect(rows).toHaveLength(129);
+    expect(n("KILLED")).toBe(129);
     expect(n("KILLED-TIMEOUT") + n("SURVIVED") + n("ERROR")).toBe(0);
-    expect(adr).toContain("**123 deliberate breakages**");
+    expect(adr).toContain("**129 deliberate breakages**");
     expect(adr).toContain("**a test failed for every one**");
     // the seven that survived once are named on their rows, in the order of the list
     expect(rows.filter((l) => l.includes("[first survived")).map((l) => l.split("\t")[1].split(" [")[0])).toEqual([
@@ -423,8 +423,8 @@ describe("ADR 0018", () => {
       "the value after a JSON key is kept",
       "the partial word at the cut to what is shown is shown"
     ]);
-    expect(adr).toContain("Nine of the 123 survived their first run or a replay");
-    for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)", "after the review's eleventh round, 5 were added (117)", "after the review's twelfth round, 6 were added (123)"]) {
+    expect(adr).toContain("Nine of the 129 survived their first run or a replay");
+    for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)", "after the review's eleventh round, 5 were added (117)", "after the review's twelfth round, 6 were added (123)", "after the review's thirteenth round, 6 were added (129)"]) {
       expect(adr, step).toContain(step);
     }
     expect(adr).toContain("those five were hangs in my tests and not in the code");
@@ -506,8 +506,8 @@ describe("ADR 0018", () => {
       "so a window that begins cleanly loses its first word (`ROOTCAUSE: the disk is full` is shown as `the disk is full`)",
       "and one word with no gap in it that is longer than what is shown leaves nothing of stderr in the reason (the exit code is still in it)",
       "A name is read as a secret's name when one of its words is `key`, `token`, `secret`, `password`, `passwd`, `passphrase` or `credentials`.",
-      "A spelling that is none of these is kept.",
-      "and so does a flag with a secret's word in its name that is not one (`--key-file /tmp/x`, `--no-key foo`), as does `KeyError: 'x'`.",
+      "A spelling that is none of these is kept (`SIGNINGKEY`, `MASTERKEY`).",
+      "and so does a flag with a secret's word in its name that is not one (`--key-file /tmp/x`, `--no-key foo`), as does `KeyError: 'x'`, and so are counts that have such a name (`input_tokens=100`, `max_tokens: 4096`, `keys=3`)",
       "and a name that is none of the listed words (`PASS`, `PWD`, a `Cookie` header) keeps its value, which the twelfth round named.",
       "a first version cut first and left 56 characters of a key in the log, which the review showed",
       "so it is not a protection against an untrusted folder",
