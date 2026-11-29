@@ -286,6 +286,11 @@ m('backend', 'let trusted = is_trusted(&self.options, std::path::Path::new(cwd))
 m('backend', 'let trusted = is_trusted(&self.options, std::path::Path::new(cwd));', 'let trusted = !matches!(mode, Mode::Resume) && is_trusted(&self.options, std::path::Path::new(cwd));', "a resume of a session in a trusted folder reads only the user's settings")
 
 
+# ---- the fixes after round 17
+m('launch', '    }\n    args\n}\n\n/// The environment a backend is given', '    }\n    if mode == Mode::Resume {\n        args.push("--setting-sources".to_string());\n        args.push("user,project,local".to_string());\n    }\n    args\n}\n\n/// The environment a backend is given', 'a resume is given a second --setting-sources that reads every source')
+m('launch', '    }\n    args\n}\n\n/// The environment a backend is given', '    }\n    if mode == Mode::Resume && trusted {\n        args.push("--setting-sources".to_string());\n        args.push("user".to_string());\n    }\n    args\n}\n\n/// The environment a backend is given', "a resume in a trusted folder is given a second --setting-sources that reads the user's only")
+
+
 def main():
     out = sys.argv[1]
     only = set(int(x) for x in sys.argv[2].split(',')) if len(sys.argv) > 2 and ',' in sys.argv[2] else None

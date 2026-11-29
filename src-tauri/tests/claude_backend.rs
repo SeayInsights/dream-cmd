@@ -1040,7 +1040,7 @@ fn starts_in(folder: &std::path::Path) -> Vec<String> {
 fn the_question_whether_a_session_can_be_resumed_and_the_resumed_session_read_the_same_settings_as_a_new_one() {
     // the question is a start of the CLI too, with the folder's hooks and servers if it were let read them (ADR 0018): a folder
     // that is not trusted is not read by the question, by the session that goes on, or by the one that began
-    for (trusted, sources) in [(false, "--setting-sources user "), (true, "--setting-sources user,project,local ")] {
+    for (trusted, sources) in [(false, "user"), (true, "user,project,local")] {
         let options = ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() };
         let rig = if trusted { Rig::with_trusted_work(options) } else { Rig::with(options) };
         rig.start("had");
@@ -1052,8 +1052,13 @@ fn the_question_whether_a_session_can_be_resumed_and_the_resumed_session_read_th
         let resumes = starts.iter().filter(|l| l.contains("--resume ")).count();
         assert!(resumes >= 2, "the question and the resumed process are both starts: {starts:?}");
         assert!(starts.len() >= 3, "{starts:?}");
+        // each start is given the flag once, with this value and no other (the CLI takes the last of two, so a second flag
+        // appended after the arguments would be the one that counts)
         for line in &starts {
-            assert!(line.contains(sources), "trusted {trusted}: a start was given other sources than {sources:?}: {line}");
+            let words: Vec<&str> = line.split(' ').collect();
+            let at: Vec<usize> = words.iter().enumerate().filter(|(_, w)| **w == "--setting-sources").map(|(i, _)| i).collect();
+            assert_eq!(at.len(), 1, "trusted {trusted}: a start was given the flag {} times: {line}", at.len());
+            assert_eq!(words.get(at[0] + 1), Some(&sources), "trusted {trusted}: a start was given other sources than {sources:?}: {line}");
         }
     }
 }

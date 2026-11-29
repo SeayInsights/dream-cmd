@@ -135,7 +135,7 @@ fn a_link_does_not_make_a_folder_trusted_and_does_not_hide_one_that_is() {
     let dir = Dir::new();
     let trusted = dir.path().join("trusted");
     let elsewhere = dir.path().join("elsewhere");
-    for d in [&trusted, &elsewhere] {
+    for d in [&trusted, &elsewhere, &trusted.join("sub")] {
         std::fs::create_dir_all(d).unwrap();
     }
     let listed = ClaudeOptions { trusted_folders: vec![trusted.clone()], ..ClaudeOptions::default() };
@@ -148,6 +148,15 @@ fn a_link_does_not_make_a_folder_trusted_and_does_not_hide_one_that_is() {
     // a link to the trusted folder is that folder; a link inside it that leads out is the folder it leads to, and that was not listed
     assert!(is_trusted(&listed, &to_trusted));
     assert!(!is_trusted(&listed, &out_of_trusted), "a link inside a trusted folder made another folder trusted");
+    // `..` after a link is read by the system the process starts on, and the check asks the same system: on Unix it is the parent of
+    // the folder the link leads to (`trusted/leads-out/..` holds `elsewhere`, and was not listed); Windows folds `..` as text before
+    // it follows a link, so there the same path is `trusted` itself, which is where a process started in it would run
+    assert_eq!(
+        is_trusted(&listed, &out_of_trusted.join("..")),
+        cfg!(windows),
+        "`..` after a link was not read as the system reads it: on Unix it made another folder trusted, on Windows it hid the trusted one"
+    );
+    assert!(is_trusted(&listed, &trusted.join("sub").join("..")));
     // and the list can hold a link: it is the folder the link leads to
     let by_link = ClaudeOptions { trusted_folders: vec![to_trusted.clone()], ..ClaudeOptions::default() };
     assert!(is_trusted(&by_link, &trusted));
