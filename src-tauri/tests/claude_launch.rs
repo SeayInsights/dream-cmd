@@ -116,6 +116,44 @@ fn the_settings_a_session_reads_depend_on_whether_the_folder_is_trusted_and_a_fo
     }
 }
 
+/// A link from `link` to `target`, or false where the system will not make one (a link needs a privilege on some Windows
+/// machines; a junction does not).
+fn make_link(link: &std::path::Path, target: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link).is_ok()
+    }
+    #[cfg(windows)]
+    {
+        std::os::windows::fs::symlink_dir(target, link).is_ok()
+            || std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output().map(|o| o.status.success()).unwrap_or(false)
+    }
+}
+
+#[test]
+fn a_link_does_not_make_a_folder_trusted_and_does_not_hide_one_that_is() {
+    let dir = Dir::new();
+    let trusted = dir.path().join("trusted");
+    let elsewhere = dir.path().join("elsewhere");
+    for d in [&trusted, &elsewhere] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let listed = ClaudeOptions { trusted_folders: vec![trusted.clone()], ..ClaudeOptions::default() };
+    let to_trusted = dir.path().join("to-trusted");
+    let out_of_trusted = trusted.join("leads-out");
+    if !make_link(&to_trusted, &trusted) || !make_link(&out_of_trusted, &elsewhere) {
+        eprintln!("this system would not make a link: the link cases are not run here");
+        return;
+    }
+    // a link to the trusted folder is that folder; a link inside it that leads out is the folder it leads to, and that was not listed
+    assert!(is_trusted(&listed, &to_trusted));
+    assert!(!is_trusted(&listed, &out_of_trusted), "a link inside a trusted folder made another folder trusted");
+    // and the list can hold a link: it is the folder the link leads to
+    let by_link = ClaudeOptions { trusted_folders: vec![to_trusted.clone()], ..ClaudeOptions::default() };
+    assert!(is_trusted(&by_link, &trusted));
+    assert!(!is_trusted(&by_link, &elsewhere));
+}
+
 #[test]
 fn a_folder_is_trusted_only_when_the_owner_listed_that_folder_itself() {
     let dir = Dir::new();

@@ -1030,3 +1030,30 @@ fn a_request_that_waited_behind_a_withdrawn_one_is_put_to_the_owner_without_wait
     assert!(words(&log).contains("fake-req-2=echo fake-req-2"), "{:?}", words(&log));
     assert_eq!(count(&log, "backend_failed"), 0, "{:?}", types(&log));
 }
+
+/// Every start of the stand-in in the session's folder, one line of arguments each (the stand-in writes them).
+fn starts_in(folder: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(folder.join(".fake-claude").join("starts.log")).unwrap_or_default().lines().map(str::to_string).collect()
+}
+
+#[test]
+fn the_question_whether_a_session_can_be_resumed_and_the_resumed_session_read_the_same_settings_as_a_new_one() {
+    // the question is a start of the CLI too, with the folder's hooks and servers if it were let read them (ADR 0018): a folder
+    // that is not trusted is not read by the question, by the session that goes on, or by the one that began
+    for (trusted, sources) in [(false, "--setting-sources user "), (true, "--setting-sources user,project,local ")] {
+        let options = ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() };
+        let rig = if trusted { Rig::with_trusted_work(options) } else { Rig::with(options) };
+        rig.start("had");
+        rig.said("had", "args");
+        rig.ok(json!({"type": "suspend", "session_id": "had"}));
+        rig.ok(json!({"type": "resume", "session_id": "had"}));
+        rig.said("had", "args");
+        let starts = starts_in(&rig.work);
+        let resumes = starts.iter().filter(|l| l.contains("--resume ")).count();
+        assert!(resumes >= 2, "the question and the resumed process are both starts: {starts:?}");
+        assert!(starts.len() >= 3, "{starts:?}");
+        for line in &starts {
+            assert!(line.contains(sources), "trusted {trusted}: a start was given other sources than {sources:?}: {line}");
+        }
+    }
+}

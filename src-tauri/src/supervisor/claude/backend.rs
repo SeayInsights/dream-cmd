@@ -589,7 +589,6 @@ impl Pump {
                     was_announced
                 };
                 if was_announced {
-                    self.flush_text();
                     self.say(BackendEvent::ApprovalWithdrawn { request_id });
                     self.promote();
                 }

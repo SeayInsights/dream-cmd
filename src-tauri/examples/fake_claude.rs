@@ -99,6 +99,13 @@ fn main() {
     let cwd = std::env::current_dir().unwrap();
     let store = cwd.join(".fake-claude");
     let transcript = store.join(&session);
+    // every start leaves its arguments, one line each, so that a test can see what the question whether a session can be
+    // resumed was asked with, and not only the process that went on
+    if std::fs::create_dir_all(&store).is_ok() {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(store.join("starts.log")) {
+            let _ = writeln!(f, "{}", args.join(" "));
+        }
+    }
 
     if resume.is_some() && cwd.join(".fake-claude-resume-hang").exists() {
         // never answers the question whether the session can be resumed

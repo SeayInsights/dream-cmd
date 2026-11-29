@@ -406,10 +406,10 @@ describe("ADR 0018", () => {
   it("gives how many deliberate breakages were tried, and that a test failed for every one", () => {
     const rows = lf(claudeMutantsRawAsIs).split("\n").filter((l) => /^(KILLED|KILLED-TIMEOUT|SURVIVED|ERROR)\t/.test(l));
     const n = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
-    expect(rows).toHaveLength(162);
-    expect(n("KILLED")).toBe(162);
+    expect(rows).toHaveLength(165);
+    expect(n("KILLED")).toBe(165);
     expect(n("KILLED-TIMEOUT") + n("SURVIVED") + n("ERROR")).toBe(0);
-    expect(adr).toContain("**162 deliberate breakages**");
+    expect(adr).toContain("**165 deliberate breakages**");
     expect(adr).toContain("**a test failed for every one**");
     // the seven that survived once are named on their rows, in the order of the list
     expect(rows.filter((l) => l.includes("[first survived")).map((l) => l.split("\t")[1].split(" [")[0])).toEqual([
@@ -423,8 +423,8 @@ describe("ADR 0018", () => {
       "the value after a JSON key is kept",
       "the partial word at the cut to what is shown is shown"
     ]);
-    expect(adr).toContain("Nine of the 162 survived their first run or a replay");
-    for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)", "after the review's eleventh round, 5 were added (117)", "after the review's twelfth round, 6 were added (123)", "after the review's thirteenth round, 6 were added (129)", "after the review's fourteenth round, 10 were added (139)", "at the close grader's third run, 23 were added (162) and two were restated for the new code"]) {
+    expect(adr).toContain("Nine of the 165 survived their first run or a replay");
+    for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)", "after the review's eleventh round, 5 were added (117)", "after the review's twelfth round, 6 were added (123)", "after the review's thirteenth round, 6 were added (129)", "after the review's fourteenth round, 10 were added (139)", "at the close grader's third run, 23 were added (162) and two were restated for the new code", "after the review's sixteenth round, 3 were added (165)"]) {
       expect(adr, step).toContain(step);
     }
     expect(adr).toContain("those five were hangs in my tests and not in the code");
@@ -451,14 +451,14 @@ describe("ADR 0018", () => {
 
   it("gives the counts of tests it states, as the test files have them", () => {
     expect(count(claudeStreamTestsRaw, "#[test]")).toBe(36);
-    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(22);
-    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(64);
+    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(23);
+    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(65);
     expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
     expect(count(claudeRealTestsRaw, "#[test]")).toBe(11);
     expect(count(claudeRealTestsRaw, "#[ignore")).toBe(11);
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(11);
     expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(49);
-    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (22,", "`claude_backend.rs` (64,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 49"]) {
+    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (23,", "`claude_backend.rs` (65,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 49"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });
@@ -519,6 +519,9 @@ describe("ADR 0018", () => {
       "a folder inside a trusted one is not trusted, and a folder that cannot be found is not",
       "with no flag both ran; with `--setting-sources user` and with an empty value neither did; with `project` both did",
       "nothing yet tells the owner that a folder's settings were left out",
+      "**What `--setting-sources user` still lets a folder contribute** that is not a setting",
+      "**The check and the start of a session are two steps.**",
+      "`project` and the empty value were observed by hand once and are not in a test",
       "**An interrupt the CLI refuses fails the session.**",
       "The real CLI was not seen to refuse an interrupt, which it answered every time",
       "that is an error and not a success, so the session is failed, and the log reads the answer and then the reason",
