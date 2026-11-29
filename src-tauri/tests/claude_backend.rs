@@ -1056,8 +1056,10 @@ fn the_question_whether_a_session_can_be_resumed_and_the_resumed_session_read_th
         // appended after the arguments would be the one that counts)
         for line in &starts {
             let words: Vec<&str> = line.split(' ').collect();
-            let at: Vec<usize> = words.iter().enumerate().filter(|(_, w)| **w == "--setting-sources").map(|(i, _)| i).collect();
+            // the CLI also takes `--setting-sources=<sources>`, and the later of two wins: any word that begins with the flag counts
+            let at: Vec<usize> = words.iter().enumerate().filter(|(_, w)| w.starts_with("--setting-sources")).map(|(i, _)| i).collect();
             assert_eq!(at.len(), 1, "trusted {trusted}: a start was given the flag {} times: {line}", at.len());
+            assert_eq!(words[at[0]], "--setting-sources", "trusted {trusted}: the flag was given in another form: {line}");
             assert_eq!(words.get(at[0] + 1), Some(&sources), "trusted {trusted}: a start was given other sources than {sources:?}: {line}");
         }
     }

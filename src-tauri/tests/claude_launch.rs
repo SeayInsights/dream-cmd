@@ -157,6 +157,11 @@ fn a_link_does_not_make_a_folder_trusted_and_does_not_hide_one_that_is() {
         "`..` after a link was not read as the system reads it: on Unix it made another folder trusted, on Windows it hid the trusted one"
     );
     assert!(is_trusted(&listed, &trusted.join("sub").join("..")));
+    // the same for a folder on the list: an entry `trusted/leads-out/..` is the folder the system says it is (on Unix the one that
+    // holds `elsewhere`, so the trusted folder is not on that list and its parent is; on Windows it is `trusted` itself)
+    let by_dots = ClaudeOptions { trusted_folders: vec![out_of_trusted.join("..")], ..ClaudeOptions::default() };
+    assert_eq!(is_trusted(&by_dots, &trusted), cfg!(windows), "`..` after a link in the list was not read as the system reads it");
+    assert_eq!(is_trusted(&by_dots, dir.path()), !cfg!(windows), "`..` after a link in the list was not read as the system reads it");
     // and the list can hold a link: it is the folder the link leads to
     let by_link = ClaudeOptions { trusted_folders: vec![to_trusted.clone()], ..ClaudeOptions::default() };
     assert!(is_trusted(&by_link, &trusted));

@@ -291,6 +291,11 @@ m('launch', '    }\n    args\n}\n\n/// The environment a backend is given', '   
 m('launch', '    }\n    args\n}\n\n/// The environment a backend is given', '    }\n    if mode == Mode::Resume && trusted {\n        args.push("--setting-sources".to_string());\n        args.push("user".to_string());\n    }\n    args\n}\n\n/// The environment a backend is given', "a resume in a trusted folder is given a second --setting-sources that reads the user's only")
 
 
+# ---- the fixes after round 18
+m('launch', '    }\n    args\n}\n\n/// The environment a backend is given', '    }\n    if mode == Mode::Resume {\n        args.push("--setting-sources=user,project,local".to_string());\n    }\n    args\n}\n\n/// The environment a backend is given', 'a resume is given a second --setting-sources=, in the form with an equals sign, that reads every source')
+m('launch', '    }\n    args\n}\n\n/// The environment a backend is given', '    }\n    if mode == Mode::Resume && trusted {\n        args.push("--setting-sources=user".to_string());\n    }\n    args\n}\n\n/// The environment a backend is given', "a resume in a trusted folder is given a second --setting-sources=, in the form with an equals sign, that reads the user's only")
+
+
 def main():
     out = sys.argv[1]
     only = set(int(x) for x in sys.argv[2].split(',')) if len(sys.argv) > 2 and ',' in sys.argv[2] else None
