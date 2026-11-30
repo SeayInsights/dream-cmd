@@ -174,7 +174,10 @@ fn a_folder_is_trusted_only_when_the_owner_listed_that_folder_itself() {
     let trusted = dir.path().join("trusted");
     let child = trusted.join("child");
     let sibling = dir.path().join("sibling");
-    for d in [&trusted, &child, &sibling] {
+    // two folders beside it whose names only start like its name, one longer than it and one shorter
+    let longer = dir.path().join("trusted2");
+    let shorter = dir.path().join("trust");
+    for d in [&trusted, &child, &sibling, &longer, &shorter] {
         std::fs::create_dir_all(d).unwrap();
     }
     let none = ClaudeOptions::default();
@@ -183,6 +186,8 @@ fn a_folder_is_trusted_only_when_the_owner_listed_that_folder_itself() {
     assert!(is_trusted(&listed, &trusted));
     assert!(!is_trusted(&listed, &child), "a folder inside a trusted one is not trusted");
     assert!(!is_trusted(&listed, &sibling));
+    assert!(!is_trusted(&listed, &longer), "a folder whose name only begins like a trusted one's is not trusted");
+    assert!(!is_trusted(&listed, &shorter), "nor one whose name is the beginning of a trusted one's");
     assert!(!is_trusted(&listed, dir.path()), "nor is the folder that holds a trusted one");
     // another spelling of the same folder is that folder, and a path that only starts at a trusted one is not
     assert!(is_trusted(&listed, &child.join("..")));

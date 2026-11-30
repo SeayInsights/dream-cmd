@@ -296,6 +296,11 @@ m('launch', '    }\n    args\n}\n\n/// The environment a backend is given', '   
 m('launch', '    }\n    args\n}\n\n/// The environment a backend is given', '    }\n    if mode == Mode::Resume && trusted {\n        args.push("--setting-sources=user".to_string());\n    }\n    args\n}\n\n/// The environment a backend is given', "a resume in a trusted folder is given a second --setting-sources=, in the form with an equals sign, that reads the user's only")
 
 
+# ---- the fixes after round 19
+m('launch', 'options.trusted_folders.iter().filter_map(|f| std::fs::canonicalize(f).ok()).any(|f| f == here)', 'options.trusted_folders.iter().filter_map(|f| std::fs::canonicalize(f).ok()).any(|f| f.parent() == here.parent() && match (f.file_name(), here.file_name()) { (Some(a), Some(b)) => b.to_string_lossy().starts_with(&*a.to_string_lossy()), _ => false })', 'a folder beside a listed one whose name begins like the listed name is trusted')
+m('launch', 'options.trusted_folders.iter().filter_map(|f| std::fs::canonicalize(f).ok()).any(|f| f == here)', 'options.trusted_folders.iter().filter_map(|f| std::fs::canonicalize(f).ok()).any(|f| f.parent() == here.parent() && match (f.file_name(), here.file_name()) { (Some(a), Some(b)) => a.to_string_lossy().starts_with(&*b.to_string_lossy()), _ => false })', 'a folder beside a listed one whose name is the beginning of the listed name is trusted')
+
+
 def main():
     out = sys.argv[1]
     only = set(int(x) for x in sys.argv[2].split(',')) if len(sys.argv) > 2 and ',' in sys.argv[2] else None
