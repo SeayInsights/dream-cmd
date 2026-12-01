@@ -406,10 +406,10 @@ describe("ADR 0018", () => {
   it("gives how many deliberate breakages were tried, and that a test failed for every one", () => {
     const rows = lf(claudeMutantsRawAsIs).split("\n").filter((l) => /^(KILLED|KILLED-TIMEOUT|SURVIVED|ERROR)\t/.test(l));
     const n = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
-    expect(rows).toHaveLength(171);
-    expect(n("KILLED")).toBe(171);
+    expect(rows).toHaveLength(174);
+    expect(n("KILLED")).toBe(174);
     expect(n("KILLED-TIMEOUT") + n("SURVIVED") + n("ERROR")).toBe(0);
-    expect(adr).toContain("**171 deliberate breakages**");
+    expect(adr).toContain("**174 deliberate breakages**");
     expect(adr).toContain("**a test failed for every one**");
     // the seven that survived once are named on their rows, in the order of the list
     expect(rows.filter((l) => l.includes("[first survived")).map((l) => l.split("\t")[1].split(" [")[0])).toEqual([
@@ -423,8 +423,8 @@ describe("ADR 0018", () => {
       "the value after a JSON key is kept",
       "the partial word at the cut to what is shown is shown"
     ]);
-    expect(adr).toContain("Nine of the 171 survived their first run or a replay");
-    for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)", "after the review's eleventh round, 5 were added (117)", "after the review's twelfth round, 6 were added (123)", "after the review's thirteenth round, 6 were added (129)", "after the review's fourteenth round, 10 were added (139)", "at the close grader's third run, 23 were added (162) and two were restated for the new code", "after the review's sixteenth round, 3 were added (165)", "after its seventeenth round, 2 were added (167)", "after its eighteenth round, 2 were added (169)", "after its nineteenth round, 2 were added (171)"]) {
+    expect(adr).toContain("Nine of the 174 survived their first run or a replay");
+    for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)", "after the review's eleventh round, 5 were added (117)", "after the review's twelfth round, 6 were added (123)", "after the review's thirteenth round, 6 were added (129)", "after the review's fourteenth round, 10 were added (139)", "at the close grader's third run, 23 were added (162) and two were restated for the new code", "after the review's sixteenth round, 3 were added (165)", "after its seventeenth round, 2 were added (167)", "after its eighteenth round, 2 were added (169)", "after its nineteenth round, 2 were added (171)", "after its twentieth round, 3 were added (174)"]) {
       expect(adr, step).toContain(step);
     }
     expect(adr).toContain("those five were hangs in my tests and not in the code");
