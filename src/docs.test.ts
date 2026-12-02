@@ -525,6 +525,7 @@ describe("ADR 0018", () => {
       "each start is given the flag once, with its value and no other, in the form with a space",
       "a limit chosen and not measured: a test holds that it does not wait longer",
       "a limit, held from above only",
+      "a margin chosen to be longer than a key and not measured",
       "for the session's folder or for a folder on the list, is held by a test only on Unix",
       "`project` and the empty value were observed by hand once and are not in a test",
       "**An interrupt the CLI refuses fails the session.**",
