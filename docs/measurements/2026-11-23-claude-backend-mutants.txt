@@ -3,7 +3,7 @@
 # claude_backend and claude_app_death, all against the final code, in one run; made 2026-11-24 by scripts/mutate-claude-backend.py.
 # KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit (an earlier list had nine rows caught only by a
 # hang; they were hangs in tests, fixed). Nine rows survived once, by the run named on the row, and the tests that missed them were
-# added or made deterministic. The list is the twenty-first: 74, then 92 after the review's first round, 96 after its second, 98 after its third, 99 after its fourth, 102 after the grader at close, 103 after the review's seventh round, 107 after the grader's second run at close, 112 after the review's tenth round and 117 after its eleventh, 123 after its twelfth, 129 after its thirteenth, 139 after its fourteenth, 162 after the close grader's third run, 165 after the review's sixteenth round, 167 after its seventeenth, 169 after its eighteenth, 171 after its nineteenth, 174 after its twentieth, 178 after its twenty-first and 180 after its twenty-third.
+# added or made deterministic. The list is the twenty-second: 74, then 92 after the review's first round, 96 after its second, 98 after its third, 99 after its fourth, 102 after the grader at close, 103 after the review's seventh round, 107 after the grader's second run at close, 112 after the review's tenth round and 117 after its eleventh, 123 after its twelfth, 129 after its thirteenth, 139 after its fourteenth, 162 after the close grader's third run, 165 after the review's sixteenth round, 167 after its seventeenth, 169 after its eighteenth, 171 after its nineteenth, 174 after its twentieth, 178 after its twenty-first, 180 after its twenty-third and 182 after its twenty-fourth.
 KILLED	a line of exactly the limit is refused
 KILLED	a carriage return stays on a line
 KILLED	a line of spaces is a line
@@ -184,3 +184,5 @@ KILLED	a batch of streamed text is cut at 16 MiB and not at 16 KiB
 KILLED	a batch of streamed text is cut at 1 KiB and not at 16 KiB
 KILLED	the family of variables CLAUDE_CODE_SESSION_ is not removed from the environment
 KILLED	the family of variables CLAUDE_CODE_MESSAGING_ is not removed from the environment
+KILLED	the failure to start the CLI does not say what to check
+KILLED	the failure of a message the process does not take does not say to end the session

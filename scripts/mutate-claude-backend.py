@@ -319,6 +319,11 @@ m('launch', 'const SESSION_MARKER_PREFIXES: [&str; 4] = ["CLAUDE_AGENT_SDK_", "C
 m('launch', 'const SESSION_MARKER_PREFIXES: [&str; 4] = ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_"];', 'const SESSION_MARKER_PREFIXES: [&str; 3] = ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_CHILD_"];', 'the family of variables CLAUDE_CODE_MESSAGING_ is not removed from the environment')
 
 
+# ---- the fixes after round 24
+m('backend', 'it was not found (is Claude Code installed, and is it on the PATH?)', 'it was not found (PATH)', 'the failure to start the CLI does not say what to check')
+m('backend', 'Err("the process is not taking its input: end the session".to_string())', 'Err("the process is not taking its input".to_string())', 'the failure of a message the process does not take does not say to end the session')
+
+
 def main():
     out = sys.argv[1]
     only = set(int(x) for x in sys.argv[2].split(',')) if len(sys.argv) > 2 and ',' in sys.argv[2] else None

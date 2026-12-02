@@ -171,7 +171,7 @@ fn a_folder_that_is_not_there_another_backend_and_a_program_that_is_not_found_ar
     let lost = Rig::with(ClaudeOptions { program: PathBuf::from("a-claude-that-is-not-installed-5180"), ..ClaudeOptions::default() });
     let (code, message) = lost.refused(json!({"type": "start_session", "session_id": "c", "backend": "claude", "cwd": lost.work_text()}));
     assert_eq!(code, RejectCode::BackendUnavailable);
-    assert!(message.contains("not found") && message.contains("PATH"), "{message}");
+    assert!(message.contains("it was not found (is Claude Code installed, and is it on the PATH?)"), "{message}");
     assert!(types(&lost.log("c")).contains(&"backend_failed".to_string()), "the failure is in the log");
 }
 
@@ -422,7 +422,7 @@ fn an_interrupt_to_a_process_that_does_not_read_gives_up_and_stops_it_and_does_n
     };
     let (code, message) = within(&interrupt, Duration::from_secs(20), "the interrupt of a process that does not read");
     assert_eq!(code, RejectCode::BackendUnavailable);
-    assert!(message.contains("not taking its input"), "{message}");
+    assert!(message.contains("the process is not taking its input: end the session"), "{message}");
     assert!(began.elapsed() < Duration::from_secs(12), "{:?}", began.elapsed());
     wait_gone(pid);
     let _ = within(&sender, WAIT, "the blocked message to be told it failed");
