@@ -28,6 +28,11 @@ import claudeRealTestsRaw from "../src-tauri/tests/claude_real.rs?raw";
 import claudeRecordRaw from "../docs/measurements/2026-11-23-claude-backend.json?raw";
 import claudeMutantsRawAsIs from "../docs/measurements/2026-11-23-claude-backend-mutants.txt?raw";
 import claudeMutantScriptRawAsIs from "../scripts/mutate-claude-backend.py?raw";
+import claudeHostExampleRaw from "../src-tauri/examples/claude_host.rs?raw";
+import claudeRecordScriptRaw from "../scripts/record-claude-stream.mjs?raw";
+
+// the folder of the CLI's recorded lines, by the names of its files (the contents are not wanted here)
+const claudeFixtureFiles = import.meta.glob("../src-tauri/tests/fixtures/claude/*.jsonl", { query: "?raw", import: "default", eager: true });
 
 // A checkout with CRLF line endings (a Windows git with autocrlf, and the review lane's) and one with LF read the same here.
 const lf = (text: string) => text.replace(/\r\n/g, "\n");
@@ -328,6 +333,23 @@ describe("ADR 0018", () => {
   const batch = lf(claudeBatchSrcAsIs);
   const backend = lf(claudeBackendSrcAsIs);
   const count = (raw: string, needle: string) => raw.split(needle).length - 1;
+
+  it("holds the evidence it names: every fixture is read by a test, the files named are there, and the counts the pull request gives are true", () => {
+    const fixtures = Object.keys(claudeFixtureFiles).map((p) => p.split("/").pop() as string);
+    // "11 recordings" (the pull request) and "claude_stream.rs reads every line of every fixture" (this ADR)
+    expect(fixtures).toHaveLength(11);
+    for (const name of fixtures) {
+      expect(lf(claudeStreamTestsRaw), `no test of claude_stream.rs reads the fixture ${name}`).toContain(`fixtures/claude/${name}`);
+    }
+    // the two files the Evidence names besides the sources
+    expect(claudeHostExampleRaw.length).toBeGreaterThan(0);
+    expect(claudeRecordScriptRaw.length).toBeGreaterThan(0);
+    // "ADR 0018 lists ten observations" (the pull request): the numbered list of what the CLI was seen to do
+    const raw = lf(adr18Raw);
+    const seen = raw.slice(raw.indexOf("## What the CLI was seen to do"), raw.indexOf("## Decision"));
+    const numbers = [...seen.matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]));
+    expect(numbers).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
 
   it("gives the constants the code has", () => {
     expect(stream).toContain("pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;");
