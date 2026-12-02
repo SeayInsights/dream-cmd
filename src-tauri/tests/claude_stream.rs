@@ -16,6 +16,7 @@ const TOOL_INTERRUPT: &str = include_str!("fixtures/claude/tool-interrupt.jsonl"
 const TOOL_PARALLEL: &str = include_str!("fixtures/claude/tool-parallel.jsonl");
 const TOOL_HOST: &str = include_str!("fixtures/claude/tool-host-no-prompt-tool.jsonl");
 const MODEL_ERROR: &str = include_str!("fixtures/claude/model-error.jsonl");
+const QUEUED_TURNS: &str = include_str!("fixtures/claude/queued-turns.jsonl");
 
 fn all_fixtures() -> Vec<(&'static str, &'static str)> {
     vec![
@@ -29,6 +30,7 @@ fn all_fixtures() -> Vec<(&'static str, &'static str)> {
         ("tool-parallel", TOOL_PARALLEL),
         ("tool-host-no-prompt-tool", TOOL_HOST),
         ("model-error", MODEL_ERROR),
+        ("queued-turns", QUEUED_TURNS),
     ]
 }
 
@@ -101,7 +103,7 @@ fn an_interrupted_turn_ends_with_a_failed_result_that_says_why_and_the_next_turn
 fn a_message_sent_during_a_turn_is_a_second_turn_of_its_own_after_the_first_one_ends() {
     // This is why the supervisor refuses a message while a turn runs (ADR 0018): the first `result` would make the session
     // look idle while the second turn is still being said.
-    let incoming = classify_all(include_str!("fixtures/claude/queued-turns.jsonl"));
+    let incoming = classify_all(QUEUED_TURNS);
     let results = incoming.iter().filter(|i| matches!(i, Incoming::Result { .. })).count();
     let inits = incoming.iter().filter(|i| matches!(i, Incoming::Init { .. })).count();
     assert_eq!((inits, results), (2, 2), "two turns, each with its own init and its own result");

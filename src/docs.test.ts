@@ -338,9 +338,15 @@ describe("ADR 0018", () => {
     const fixtures = Object.keys(claudeFixtureFiles).map((p) => p.split("/").pop() as string);
     // "11 recordings" (the pull request) and "claude_stream.rs reads every line of every fixture" (this ADR)
     expect(fixtures).toHaveLength(11);
+    // "every line of every fixture": each one is named, and each one is in the list the every-line tests go through
+    const streamTests = lf(claudeStreamTestsRaw);
+    const listed = streamTests.slice(streamTests.indexOf("fn all_fixtures()"), streamTests.indexOf("fn classify_all("));
     for (const name of fixtures) {
-      expect(lf(claudeStreamTestsRaw), `no test of claude_stream.rs reads the fixture ${name}`).toContain(`fixtures/claude/${name}`);
+      const stem = name.replace(/\.jsonl$/, "");
+      expect(streamTests, `no test of claude_stream.rs reads the fixture ${name}`).toContain(`fixtures/claude/${name}`);
+      expect(listed, `the list of claude_stream.rs the every-line tests go through does not hold ${stem}`).toContain(`("${stem}", `);
     }
+    expect(listed.match(/\("[a-z-]+", [A-Z_]+\)/g)).toHaveLength(fixtures.length);
     // the two files the Evidence names besides the sources
     expect(claudeHostExampleRaw.length).toBeGreaterThan(0);
     expect(claudeRecordScriptRaw.length).toBeGreaterThan(0);
