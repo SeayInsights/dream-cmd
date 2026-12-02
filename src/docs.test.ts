@@ -341,12 +341,20 @@ describe("ADR 0018", () => {
     // "every line of every fixture": each one is named, and each one is in the list the every-line tests go through
     const streamTests = lf(claudeStreamTestsRaw);
     const listed = streamTests.slice(streamTests.indexOf("fn all_fixtures()"), streamTests.indexOf("fn classify_all("));
-    for (const name of fixtures) {
-      const stem = name.replace(/\.jsonl$/, "");
-      expect(streamTests, `no test of claude_stream.rs reads the fixture ${name}`).toContain(`fixtures/claude/${name}`);
-      expect(listed, `the list of claude_stream.rs the every-line tests go through does not hold ${stem}`).toContain(`("${stem}", `);
+    // the entries as they are written, a line at a time: a line that is a comment is no entry, and each entry's constant must be
+    // declared as the include of that very fixture (a constant of another fixture, or of none, reads nothing of this one)
+    const entries = listed.split("\n").filter((l) => !l.trim().startsWith("//")).flatMap((l) => {
+      const m = /^\s*\("([a-z-]+)", ([A-Z_]+)\),\s*$/.exec(l);
+      return m ? [{ stem: m[1], constant: m[2] }] : [];
+    });
+    const declaredAs = (constant: string) => new RegExp(`^const ${constant}: &str = include_str!\\("fixtures/claude/([a-z-]+)\\.jsonl"\\);$`, "m").exec(streamTests)?.[1];
+    expect(entries.map((e) => e.stem).sort(), "the list of claude_stream.rs the every-line tests go through, as the fixtures folder has it").toEqual(fixtures.map((f) => f.replace(/\.jsonl$/, "")).sort());
+    for (const e of entries) {
+      expect(declaredAs(e.constant), `the entry ${e.stem} of that list is read through ${e.constant}, which is not the include of ${e.stem}`).toBe(e.stem);
     }
-    expect(listed.match(/\("[a-z-]+", [A-Z_]+\)/g)).toHaveLength(fixtures.length);
+    for (const name of fixtures) {
+      expect(streamTests, `no test of claude_stream.rs reads the fixture ${name}`).toContain(`fixtures/claude/${name}`);
+    }
     // the two files the Evidence names besides the sources
     expect(claudeHostExampleRaw.length).toBeGreaterThan(0);
     expect(claudeRecordScriptRaw.length).toBeGreaterThan(0);
