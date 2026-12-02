@@ -1064,3 +1064,17 @@ fn the_question_whether_a_session_can_be_resumed_and_the_resumed_session_read_th
         }
     }
 }
+
+#[test]
+fn the_reason_keeps_the_last_3500_bytes_of_stderr_and_not_more_or_less() {
+    // stderr is 900 words of 6 bytes, `w0001 ` to `w0900 `: 5,400 bytes. The last 3,500 begin inside word 317 (byte 1,900), whose
+    // first part is not shown (a cut inside a word does not show the part of it), so the reason begins at `w0318` at the least
+    // and holds `w0320`; a longer tail would hold `w0310`, a shorter one would not hold `w0320`
+    let rig = Rig::fake();
+    rig.start("s1");
+    let turn = rig.turn("s1", "numbered-stderr");
+    let reason = reason_of(&turn);
+    assert!(reason.contains("w0900"), "the end of stderr is not in the reason: {reason}");
+    assert!(reason.contains("w0320"), "the reason keeps less than the last 3500 bytes: {} bytes", reason.len());
+    assert!(!reason.contains("w0310"), "the reason keeps more than the last 3500 bytes: {} bytes", reason.len());
+}

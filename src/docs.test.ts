@@ -338,11 +338,11 @@ describe("ADR 0018", () => {
     expect(batch).toContain("pub const MAX_BATCH_BYTES: usize = 16 * 1024;");
     expect(adr).toContain("words that follow within 50 ms are held and go out together when the window ends, or when they reach 16 KiB");
     expect(backend).toContain("const CONTROL_WAIT: Duration = Duration::from_secs(5);");
-    expect(adr).toContain("waits 5 s for its line to be taken");
+    expect(adr).toContain("waits at most 5 s for its line to be taken");
     expect(backend).toContain("const STDERR_TAIL: usize = 3500;");
     expect(adr).toContain("the last 3,500 bytes of what it wrote to stderr");
     expect(backend).toContain("const READER_GRACE: Duration = Duration::from_secs(2);");
-    expect(adr).toContain("is ended after 2 seconds and the readers are not waited for");
+    expect(adr).toContain("the readers are given at most 2 seconds");
     expect(launch).toContain("probe_timeout: Duration::from_secs(30)");
     expect(adr).toContain("The question is bounded: 30 seconds");
     expect(launch).toContain('b"dream-command/claude-session/v1/"');
@@ -406,10 +406,10 @@ describe("ADR 0018", () => {
   it("gives how many deliberate breakages were tried, and that a test failed for every one", () => {
     const rows = lf(claudeMutantsRawAsIs).split("\n").filter((l) => /^(KILLED|KILLED-TIMEOUT|SURVIVED|ERROR)\t/.test(l));
     const n = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
-    expect(rows).toHaveLength(174);
-    expect(n("KILLED")).toBe(174);
+    expect(rows).toHaveLength(178);
+    expect(n("KILLED")).toBe(178);
     expect(n("KILLED-TIMEOUT") + n("SURVIVED") + n("ERROR")).toBe(0);
-    expect(adr).toContain("**174 deliberate breakages**");
+    expect(adr).toContain("**178 deliberate breakages**");
     expect(adr).toContain("**a test failed for every one**");
     // the seven that survived once are named on their rows, in the order of the list
     expect(rows.filter((l) => l.includes("[first survived")).map((l) => l.split("\t")[1].split(" [")[0])).toEqual([
@@ -423,8 +423,8 @@ describe("ADR 0018", () => {
       "the value after a JSON key is kept",
       "the partial word at the cut to what is shown is shown"
     ]);
-    expect(adr).toContain("Nine of the 174 survived their first run or a replay");
-    for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)", "after the review's eleventh round, 5 were added (117)", "after the review's twelfth round, 6 were added (123)", "after the review's thirteenth round, 6 were added (129)", "after the review's fourteenth round, 10 were added (139)", "at the close grader's third run, 23 were added (162) and two were restated for the new code", "after the review's sixteenth round, 3 were added (165)", "after its seventeenth round, 2 were added (167)", "after its eighteenth round, 2 were added (169)", "after its nineteenth round, 2 were added (171)", "after its twentieth round, 3 were added (174)"]) {
+    expect(adr).toContain("Nine of the 178 survived their first run or a replay");
+    for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)", "after the review's eleventh round, 5 were added (117)", "after the review's twelfth round, 6 were added (123)", "after the review's thirteenth round, 6 were added (129)", "after the review's fourteenth round, 10 were added (139)", "at the close grader's third run, 23 were added (162) and two were restated for the new code", "after the review's sixteenth round, 3 were added (165)", "after its seventeenth round, 2 were added (167)", "after its eighteenth round, 2 were added (169)", "after its nineteenth round, 2 were added (171)", "after its twentieth round, 3 were added (174)", "after its twenty-first round, 4 were added (178)"]) {
       expect(adr, step).toContain(step);
     }
     expect(adr).toContain("those five were hangs in my tests and not in the code");
@@ -451,14 +451,14 @@ describe("ADR 0018", () => {
 
   it("gives the counts of tests it states, as the test files have them", () => {
     expect(count(claudeStreamTestsRaw, "#[test]")).toBe(36);
-    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(23);
-    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(65);
+    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(24);
+    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(66);
     expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
     expect(count(claudeRealTestsRaw, "#[test]")).toBe(11);
     expect(count(claudeRealTestsRaw, "#[ignore")).toBe(11);
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(11);
     expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(49);
-    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (23,", "`claude_backend.rs` (65,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 49"]) {
+    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (24,", "`claude_backend.rs` (66,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 49"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });
@@ -523,6 +523,8 @@ describe("ADR 0018", () => {
       "**The check and the start of a session are two steps.**",
       "on Windows, which folds `..` as text before it follows a link",
       "each start is given the flag once, with its value and no other, in the form with a space",
+      "a limit chosen and not measured: a test holds that it does not wait longer",
+      "a limit, held from above only",
       "for the session's folder or for a folder on the list, is held by a test only on Unix",
       "`project` and the empty value were observed by hand once and are not in a test",
       "**An interrupt the CLI refuses fails the session.**",

@@ -346,6 +346,20 @@ fn a_large_batch_goes_out_without_waiting_for_the_window() {
 }
 
 #[test]
+fn a_batch_is_cut_at_16_kib_and_not_before() {
+    // the sizes are written out: 16 KiB is what the ADR says, and a limit that moved with the constant would say nothing
+    assert_eq!(MAX_BATCH_BYTES, 16 * 1024);
+    let mut b = TextBatcher::new();
+    let now = t0();
+    assert!(b.push("first", now).is_some());
+    // 1 byte short of the limit, held; 1 more byte, and the whole of it goes out
+    let held = "x".repeat(16 * 1024 - 1);
+    assert_eq!(b.push(&held, now + Duration::from_millis(1)), None);
+    assert_eq!(b.push("y", now + Duration::from_millis(2)), Some(format!("{held}y")));
+    assert_eq!(b.deadline(), None);
+}
+
+#[test]
 fn what_is_held_goes_out_when_asked_and_in_order_before_anything_else_is_said() {
     let mut b = TextBatcher::new();
     let now = t0();

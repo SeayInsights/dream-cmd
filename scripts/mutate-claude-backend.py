@@ -307,6 +307,13 @@ m('launch', 'options.trusted_folders.iter().filter_map(|f| std::fs::canonicalize
 m('launch', 'options.trusted_folders.iter().filter_map(|f| std::fs::canonicalize(f).ok()).any(|f| f == here)', 'options.trusted_folders.iter().filter_map(|f| std::fs::canonicalize(f).ok()).any(|f| f.parent() == here.parent() && match (f.file_name(), here.file_name()) { (Some(a), Some(b)) => a.to_string_lossy().ends_with(&*b.to_string_lossy()), _ => false })', 'a folder beside a listed one whose name is the end of the listed name is trusted')
 
 
+# ---- the fixes after round 21
+m('backend', 'const STDERR_TAIL: usize = 3500;', 'const STDERR_TAIL: usize = 3600;', 'the reason keeps the last 3600 bytes of stderr and not 3500')
+m('backend', 'const STDERR_TAIL: usize = 3500;', 'const STDERR_TAIL: usize = 3400;', 'the reason keeps the last 3400 bytes of stderr and not 3500')
+m('batch', 'pub const MAX_BATCH_BYTES: usize = 16 * 1024;', 'pub const MAX_BATCH_BYTES: usize = 16 * 1024 * 1024;', 'a batch of streamed text is cut at 16 MiB and not at 16 KiB')
+m('batch', 'pub const MAX_BATCH_BYTES: usize = 16 * 1024;', 'pub const MAX_BATCH_BYTES: usize = 1024;', 'a batch of streamed text is cut at 1 KiB and not at 16 KiB')
+
+
 def main():
     out = sys.argv[1]
     only = set(int(x) for x in sys.argv[2].split(',')) if len(sys.argv) > 2 and ',' in sys.argv[2] else None

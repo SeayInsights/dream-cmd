@@ -389,6 +389,13 @@ fn main() {
                 eprintln!("\u{1b}[31mFINAL-LINE: the reason the CLI died\u{1b}[0m");
                 std::process::exit(3);
             }
+            "numbered-stderr" => {
+                // 900 words of 6 bytes each, numbered, so that a test can tell which bytes of stderr the reason keeps
+                for n in 1..=900 {
+                    eprint!("w{n:04} ");
+                }
+                std::process::exit(3);
+            }
             "key-at-the-window-start" => {
                 // a key that begins before the oldest byte of what is held of stderr, with colour codes after it that shrink the text
                 // below what is shown: 67 of its characters are what the held window starts with
