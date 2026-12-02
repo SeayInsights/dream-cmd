@@ -314,6 +314,11 @@ m('batch', 'pub const MAX_BATCH_BYTES: usize = 16 * 1024;', 'pub const MAX_BATCH
 m('batch', 'pub const MAX_BATCH_BYTES: usize = 16 * 1024;', 'pub const MAX_BATCH_BYTES: usize = 1024;', 'a batch of streamed text is cut at 1 KiB and not at 16 KiB')
 
 
+# ---- the fixes after round 23
+m('launch', 'const SESSION_MARKER_PREFIXES: [&str; 4] = ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_"];', 'const SESSION_MARKER_PREFIXES: [&str; 3] = ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_"];', 'the family of variables CLAUDE_CODE_SESSION_ is not removed from the environment')
+m('launch', 'const SESSION_MARKER_PREFIXES: [&str; 4] = ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_"];', 'const SESSION_MARKER_PREFIXES: [&str; 3] = ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_CHILD_"];', 'the family of variables CLAUDE_CODE_MESSAGING_ is not removed from the environment')
+
+
 def main():
     out = sys.argv[1]
     only = set(int(x) for x in sys.argv[2].split(',')) if len(sys.argv) > 2 and ',' in sys.argv[2] else None

@@ -248,6 +248,8 @@ fn the_environment_loses_the_markers_of_a_host_and_keeps_what_the_owner_set_to_c
         (os("claude_code_messaging_socket"), os("x")),
         (os("CLAUDE_AGENT_SDK_FUTURE"), os("a family: its prefix is on the list")),
         (os("CLAUDE_CODE_CHILD_FUTURE"), os("x")),
+        (os("CLAUDE_CODE_SESSION_FUTURE"), os("a family: its prefix is on the list")),
+        (os("CLAUDE_CODE_MESSAGING_FUTURE"), os("a family: its prefix is on the list")),
         (os("CLAUDE_CONFIG_DIR"), os("C:\\cfg")),
         (os("CLAUDE_CODE_OAUTH_TOKEN"), os("the owner's own login, from `claude setup-token`")),
         (os("CLAUDE_CODE_USE_BEDROCK"), os("1")),
@@ -258,7 +260,7 @@ fn the_environment_loses_the_markers_of_a_host_and_keeps_what_the_owner_set_to_c
     let out = scrub_environment(vars);
     let kept: Vec<String> = out.kept.iter().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
     assert_eq!(kept, vec!["PATH", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_GIT_BASH_PATH", "ANTHROPIC_API_KEY", "SystemRoot"]);
-    assert_eq!(out.removed, vec!["CLAUDECODE", "CLAUDE_AGENT_SDK_FUTURE", "CLAUDE_CODE_CHILD_FUTURE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "claude_code_messaging_socket"]);
+    assert_eq!(out.removed, vec!["CLAUDECODE", "CLAUDE_AGENT_SDK_FUTURE", "CLAUDE_CODE_CHILD_FUTURE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_MESSAGING_FUTURE", "CLAUDE_CODE_SESSION_FUTURE", "CLAUDE_CODE_SESSION_ID", "claude_code_messaging_socket"]);
 }
 
 #[test]
