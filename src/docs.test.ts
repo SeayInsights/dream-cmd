@@ -512,6 +512,11 @@ describe("ADR 0018", () => {
       // allowed `#[cfg(windows)]`)
       const above = lines.flatMap((l, i) => (l === "#[test]" && lines[i - 1]?.trimStart().startsWith("#[") && !(name === "claude_app_death.rs" && lines[i - 1] === "#[cfg(windows)]") ? [lines[i - 1]] : []));
       expect(above, `${name}: an attribute above a #[test]`).toEqual([]);
+      // a test is not put in a block that is never built (a `macro_rules!` never invoked, a raw string) by a line before it that opens one:
+      // what stands above a `#[test]` is a blank line, a closing brace, a comment or the allowed `cfg(windows)`
+      const opened = lines.flatMap((l, i) => (l === "#[test]" && !(lines[i - 1] === "" || lines[i - 1] === "}" || lines[i - 1].startsWith("//") || (name === "claude_app_death.rs" && lines[i - 1] === "#[cfg(windows)]")) ? [lines[i - 1]] : []));
+      expect(opened, `${name}: a line above a #[test] that may open a block`).toEqual([]);
+      expect(lf(raw), `${name}: a macro`).not.toContain("macro_rules!");
       // nor does a block comment take tests out, nor an inner attribute (`#![cfg(..)]`) take the whole file out: the only one is the
       // `allow` of `claude_app_death.rs`, which leaves what is compiled as it is
       expect(lf(raw), `${name}: a block comment`).not.toContain("/*");
@@ -519,7 +524,7 @@ describe("ADR 0018", () => {
     }
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(11);
     expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(49);
-    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (24,", "`claude_backend.rs` (66,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 49"]) {
+    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (24,", "`claude_backend.rs` (66,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 49", "are what `cargo test` printed for each file, on Windows and on Linux", "and that is a tripwire and not a proof"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });
