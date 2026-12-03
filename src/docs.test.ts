@@ -496,6 +496,18 @@ describe("ADR 0018", () => {
     // (the ones that have are `claude_real.rs`, above, and `supervisor_core.rs`, below, which gives its count less its ignored)
     for (const [name, raw] of [["claude_stream.rs", claudeStreamTestsRaw], ["claude_launch.rs", claudeLaunchTestsRaw], ["claude_backend.rs", claudeBackendTestsRaw], ["claude_app_death.rs", claudeDeathTestsRaw], ["supervisor_protocol.rs", supervisorProtocolTestsRaw]] as const) {
       expect(count(raw, "#[ignore"), `${name} has a test that is counted and does not run`).toBe(0);
+      // and a test is a `#[test]` alone on a line at the start of it, with the `fn` on the next line, and no other attribute stands
+      // at the start of a line in these files: a commented `#[test]`, a `#[cfg(..)]` or `#[cfg_attr(..)]` over a test, an attribute
+      // between the two lines, or a test indented inside a module is not counted and so shows as a count that differs from the text's
+      const lines = lf(raw).split("\n");
+      const tests = lines.flatMap((l, i) => (l === "#[test]" ? [lines[i + 1]] : []));
+      expect(tests.filter((next) => /^(async )?fn \w+\(/.test(next ?? "")).length, `${name}: a #[test] that is not followed by its fn`).toBe(count(raw, "#[test]"));
+      expect(tests.length, `${name}: a #[test] that is commented, indented or not alone on its line`).toBe(count(raw, "#[test]"));
+      // the two tests of `claude_app_death.rs` are Windows-only and the ADR says so: `#[cfg(windows)]` is allowed there, over a `#[test]`
+      const windowsOnly = name === "claude_app_death.rs" ? lines.flatMap((l, i) => (l === "#[cfg(windows)]" && lines[i + 1] === "#[test]" ? [l] : [])) : [];
+      expect(windowsOnly, `${name}: the tests the ADR gives as Windows-only`).toHaveLength(name === "claude_app_death.rs" ? 2 : 0);
+      const others = lines.filter((l, i) => l.startsWith("#[") && l !== "#[test]" && !(name === "claude_app_death.rs" && l === "#[cfg(windows)]" && lines[i + 1] === "#[test]"));
+      expect(others, `${name}: an attribute at the start of a line besides #[test]`).toEqual([]);
     }
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(11);
     expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(49);
