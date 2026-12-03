@@ -464,6 +464,12 @@ describe("ADR 0018", () => {
     expect(adr).toContain("a unit test of `Pump::fail`, in `backend.rs`, now holds it with a time of its own and no process");
     expect(backend).toContain("fn a_failure_says_the_words_held_before_it_says_the_failure()");
     expect(claudeMutantScriptRawAsIs).toContain('TESTS = "--lib --test claude_stream');
+    // the record's header names the targets the script runs, all of them and no other: it says what the rows were tried against
+    const targets = /^TESTS = "([^"]+)"$/m.exec(lf(claudeMutantScriptRawAsIs))?.[1] ?? "";
+    const ran = targets.split("--").filter(Boolean).map((t) => t.trim()).map((t) => (t === "lib" ? "the crate's own tests (--lib)" : t.replace(/^test /, "")));
+    const header = lf(claudeMutantsRawAsIs).split("\n").filter((l) => l.startsWith("#")).join(" ").replace(/\s+/g, " ").replace(/# /g, "");
+    const named = header.slice(header.indexOf("each tried once against ") + "each tried once against ".length, header.indexOf(", all against the final code")).replace(" and ", ", ").split(", ").map((t) => t.trim());
+    expect(named, "the targets the record's header names, as the script's TESTS line has them").toEqual(ran);
     for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)", "after the review's eleventh round, 5 were added (117)", "after the review's twelfth round, 6 were added (123)", "after the review's thirteenth round, 6 were added (129)", "after the review's fourteenth round, 10 were added (139)", "at the close grader's third run, 23 were added (162) and two were restated for the new code", "after the review's sixteenth round, 3 were added (165)", "after its seventeenth round, 2 were added (167)", "after its eighteenth round, 2 were added (169)", "after its nineteenth round, 2 were added (171)", "after its twentieth round, 3 were added (174)", "after its twenty-first round, 4 were added (178)", "after its twenty-third round, 2 were added (180)", "after its twenty-fourth round, 2 were added (182)"]) {
       expect(adr, step).toContain(step);
     }
