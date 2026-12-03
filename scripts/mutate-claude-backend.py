@@ -212,7 +212,7 @@ m("backend", "        if tail.len() > STDERR_HELD {\n            let cut = tail.
 m("stream", "    let controls: String = strip_escape_sequences(text).chars()", "    let controls: String = text.chars()", "escape sequences are left in what the CLI said")
 m("stream", "                // `NAME=\"value\"` and `NAME= value`: the value is the next word\n                *next = Next::Value;", "                // `NAME=\"value\"` and `NAME= value`: the value is the next word\n                *next = Next::Nothing;", "the value after NAME= is kept")
 m("stream", "            if word == \"=\" || word == \":\" {\n                *next = Next::Value;", "            if word == \"=\" || word == \":\" {\n                *next = Next::Nothing;", "the value after a spaced equals sign is kept")
-m("stream", "        if is_secret_name(stem) {\n            *next = Next::Value;", "        if is_secret_name(stem) {\n            *next = Next::Nothing;", "the value after a JSON key is kept")
+m("stream", "        if is_secret_name(stem) {\n            *next = Next::Value;", "        if is_secret_name(stem) {\n            *next = Next::Nothing;", "the value after a name and a colon with no quotes is kept")
 
 
 # ---- the fixes after round 11

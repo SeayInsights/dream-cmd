@@ -456,13 +456,16 @@ describe("ADR 0018", () => {
       "a stopped backend goes on saying what its process says",
       "words held are lost when the backend fails",
       "the stderr is cut before its control characters are replaced",
-      "the value after a JSON key is kept",
+      "the value after a name and a colon with no quotes is kept",
       "the partial word at the cut to what is shown is shown"
     ]);
     expect(adr).toContain("Nine of the 182 survived their first run or a replay");
     // the row that survived a second time is one of the nine, not a tenth: the ADR, the record's header and its annotated rows agree on that
     expect(adr).toContain("One of the nine, the removal of the flush of held words when the backend fails, survived a second time, once in 23 runs on a loaded Linux host");
     expect(adr).not.toContain("One more survived");
+    // the two rows on a value's mask are named for the branch each breaks: the colon of a JSON key is a word of its own and is held by the spaced-sign row
+    expect(adr).toContain("after a spaced equals sign or the colon of a JSON key and after a name and a colon with no quotes");
+    expect(lf(claudeMutantScriptRawAsIs)).not.toContain("the value after a JSON key is kept");
     const firstSurvivedRows = lf(claudeMutantsRawAsIs).split("\n").filter((l) => l.includes("[first survived"));
     expect(firstSurvivedRows.length).toBe(9);
     expect(firstSurvivedRows.filter((l) => l.includes("once in 23 runs on a loaded Linux host")).map((l) => l.split("	")[1].split(" [first survived")[0])).toEqual(["words held are lost when the backend fails"]);
