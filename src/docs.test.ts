@@ -460,6 +460,7 @@ describe("ADR 0018", () => {
       "the partial word at the cut to what is shown is shown"
     ]);
     expect(adr).toContain("Nine of the 182 survived their first run or a replay");
+    expect(adr).toContain("One more survived once in 23 runs on a loaded Linux host");
     for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)", "after the review's eleventh round, 5 were added (117)", "after the review's twelfth round, 6 were added (123)", "after the review's thirteenth round, 6 were added (129)", "after the review's fourteenth round, 10 were added (139)", "at the close grader's third run, 23 were added (162) and two were restated for the new code", "after the review's sixteenth round, 3 were added (165)", "after its seventeenth round, 2 were added (167)", "after its eighteenth round, 2 were added (169)", "after its nineteenth round, 2 were added (171)", "after its twentieth round, 3 were added (174)", "after its twenty-first round, 4 were added (178)", "after its twenty-third round, 2 were added (180)", "after its twenty-fourth round, 2 were added (182)"]) {
       expect(adr, step).toContain(step);
     }
@@ -524,7 +525,7 @@ describe("ADR 0018", () => {
     }
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(11);
     expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(49);
-    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (24,", "`claude_backend.rs` (66,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 49", "are what `cargo test` printed for each file, on Windows and on Linux", "and that is a tripwire and not a proof"]) {
+    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (24,", "`claude_backend.rs` (66,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 49", "are what `cargo test` printed for each file at the commit the review last ran, on Windows and on Linux the same but for `claude_app_death.rs`, whose two tests run on Windows only", "the five files whose tests all run where they run", "and that is a tripwire and not a proof"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });
