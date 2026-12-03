@@ -692,3 +692,46 @@ fn reap(shared: &Shared) -> Option<ExitStatus> {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+#[cfg(test)]
+mod pump_tests {
+    //! What a unit test can hold that no test of a real process can hold on every host: whether the words held back by the
+    //! batching are said before a failure, whatever the time the process took to fail. The time is the test's own, so the
+    //! 50 ms window cannot end by itself between the words and the failure (breakage row "words held are lost when the
+    //! backend fails" survived one run in 23 on a loaded host when only the processes of the stand-in held it).
+    use super::*;
+
+    fn pump_holding_words() -> (Pump, Arc<Mutex<Vec<String>>>) {
+        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let into = seen.clone();
+        let sink: BackendSink = Arc::new(move |e| {
+            let line = match e {
+                BackendEvent::Text(t) => format!("text:{t}"),
+                BackendEvent::Failed(r) => format!("failed:{r}"),
+                _ => "other".to_string(),
+            };
+            lock(&into).push(line);
+        });
+        let (tx, _rx) = mpsc::channel();
+        let shared = Arc::new(Shared {
+            stopping: AtomicBool::new(false),
+            proc: Mutex::new(None),
+            writer: Mutex::new(None),
+            approvals: Mutex::new(Approvals::default()),
+            next_request: AtomicU64::new(0),
+            to_pump: Mutex::new(tx),
+        });
+        let mut batcher = TextBatcher::new();
+        let t0 = Instant::now();
+        assert!(batcher.push("first ", t0).is_some(), "the first words after a quiet moment go out at once");
+        assert!(batcher.push("held", t0).is_none(), "words inside the window are held");
+        (Pump { shared, sink, batcher, reported: false }, seen)
+    }
+
+    #[test]
+    fn a_failure_says_the_words_held_before_it_says_the_failure() {
+        let (mut pump, seen) = pump_holding_words();
+        pump.fail("it broke".to_string());
+        assert_eq!(*lock(&seen), vec!["text:held".to_string(), "failed:it broke".to_string()]);
+    }
+}

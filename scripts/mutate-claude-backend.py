@@ -23,7 +23,7 @@ FILES = {
     "protocol": SRC + r"\protocol.rs",
     "engine": SRC + r"\engine.rs",
 }
-TESTS = "--test claude_stream --test claude_launch --test supervisor_protocol --test supervisor_core --test claude_backend --test claude_app_death"
+TESTS = "--lib --test claude_stream --test claude_launch --test supervisor_protocol --test supervisor_core --test claude_backend --test claude_app_death"
 LIMIT = 400
 
 
