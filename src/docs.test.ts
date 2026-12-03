@@ -508,6 +508,14 @@ describe("ADR 0018", () => {
       expect(windowsOnly, `${name}: the tests the ADR gives as Windows-only`).toHaveLength(name === "claude_app_death.rs" ? 2 : 0);
       const others = lines.filter((l, i) => l.startsWith("#[") && l !== "#[test]" && !(name === "claude_app_death.rs" && l === "#[cfg(windows)]" && lines[i + 1] === "#[test]"));
       expect(others, `${name}: an attribute at the start of a line besides #[test]`).toEqual([]);
+      // an attribute above a `#[test]` may be indented, so the line before each one is looked at too: it is no attribute (but the
+      // allowed `#[cfg(windows)]`)
+      const above = lines.flatMap((l, i) => (l === "#[test]" && lines[i - 1]?.trimStart().startsWith("#[") && !(name === "claude_app_death.rs" && lines[i - 1] === "#[cfg(windows)]") ? [lines[i - 1]] : []));
+      expect(above, `${name}: an attribute above a #[test]`).toEqual([]);
+      // nor does a block comment take tests out, nor an inner attribute (`#![cfg(..)]`) take the whole file out: the only one is the
+      // `allow` of `claude_app_death.rs`, which leaves what is compiled as it is
+      expect(lf(raw), `${name}: a block comment`).not.toContain("/*");
+      expect(lines.filter((l) => l.trimStart().startsWith("#!")), `${name}: an inner attribute`).toEqual(name === "claude_app_death.rs" ? ["#![allow(unused_imports, dead_code)] // the tests are Windows-only: on Unix nothing here is used"] : []);
     }
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(11);
     expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(49);
