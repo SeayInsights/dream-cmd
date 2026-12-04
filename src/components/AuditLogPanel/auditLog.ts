@@ -46,14 +46,16 @@ export interface AuditLogView {
   matched: number;
   /** More matched than `records` holds. */
   truncated: boolean;
+  /** The log has less than 1 MiB of room left before the most it may have (64 MiB): it is time to start a new one. */
+  full: boolean;
   /** Of the whole log, whatever was searched for. */
   verification: Verification;
 }
 
 /** What the owner's repair did (ADR 0019). */
 export interface RepairResult {
-  /** `unfinishedLine`: the last line had no line ending and was set aside; `brokenChain`: the whole log was kept and a new one started. */
-  kind: "unfinishedLine" | "brokenChain";
+  /** `unfinishedLine`: the last line had no line ending and was set aside; `brokenChain`: the whole log was kept and a new one started; `fullLog`: the log verified but had under 1 MiB of room left, and the whole log was kept and a new one started. */
+  kind: "unfinishedLine" | "brokenChain" | "fullLog";
   /** The name of the file, beside the log, that holds what was set aside or kept. */
   keptFile: string;
   keptBytes: number;

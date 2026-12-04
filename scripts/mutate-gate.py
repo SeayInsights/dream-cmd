@@ -119,10 +119,10 @@ m("audit", "        count += 1;\n        if count == MAX_FIELD_CHARS {", "      
 m("audit", "            decision: if index == 0 { entry.decision.clone() } else { None },", "            decision: entry.decision.clone(),", "every part states the decision")
 m("audit", "            what: format!(\"{} (part {} of {parts})\", entry.what, index + 1),", "            what: format!(\"{} (part {} of {parts})\", entry.what, index),", "the parts are numbered from zero")
 m("audit", "filter(|d| d.chars().count() > MAX_FIELD_CHARS)", "filter(|d| d.len() > MAX_FIELD_CHARS)", "the limit of a field is in bytes")
-m("audit", "    if let Some(cut) = complete_prefix(&bytes) {", "    if let Some(cut) = complete_prefix(&bytes).filter(|_| false) {", "an unfinished line is a broken chain")
+m("audit", "    if let Some(cut) = complete_prefix(&bytes).filter(|_| broken.is_some()) {", "    if let Some(cut) = complete_prefix(&bytes).filter(|_| broken.is_some()).filter(|_| false) {", "an unfinished line is a broken chain")
 m("audit", "    check(&bytes[..cut]).1.ok.then_some(cut)", "    Some(cut)", "an unfinished line after a break is set aside as if the rest were whole")
 m("audit", "        Ok(existing) if existing == bytes => return Ok(()),", "        Ok(_) => return Ok(()),", "a file of the same name with other content is taken for the evidence")
-m("audit", "    let kept_file = format!(\"audit.broken-{}.jsonl\", &sha[..16]);", "    let kept_file = \"audit.broken.jsonl\".to_string();", "every broken log is kept under one name")
+m("audit", "Some(broken) => (RepairKind::BrokenChain, format!(\"audit.broken-{}.jsonl\", &sha[..16]),", "Some(broken) => (RepairKind::BrokenChain, \"audit.broken.jsonl\".to_string(),", "every broken log is kept under one name")
 m("audit", "    if at.trim().is_empty() {\n        return Err(\"the repair has no time", "    if false {\n        return Err(\"the repair has no time", "a repair with no time is made")
 m("audit", "        replace_log(path, &content)?;\n        return Ok(Repair { kind: RepairKind::UnfinishedLine,", "        let _ = content;\n        return Ok(Repair { kind: RepairKind::UnfinishedLine,", "an unfinished line is said to be set aside and the log is left as it was")
 m("audit", "        keep_file(&folder.join(&kept_file), partial)?;", "        let _ = partial;", "an unfinished line is not kept")
@@ -157,6 +157,11 @@ m("store", "    if text.len() as u64 > MAX_RULES_BYTES {\n        return Err(for
 m("policy", "#[serde(deny_unknown_fields)]\npub struct Rule {", "pub struct Rule {", "a field of a rule that is not known is ignored")
 m("policy", "#[serde(deny_unknown_fields)]\npub struct ProfileSpec {", "pub struct ProfileSpec {", "a field of a custom profile that is not known is ignored")
 m("gate", "                loaded => Some(loaded.rules().expect(\"a usable file has rules\").clone()),", "                Loaded::Missing(_) => return Err(\"the rules file is missing\".to_string()),\n                loaded => Some(loaded.rules().expect(\"a usable file has rules\").clone()),", "an allow always cannot be made when there is no rules file yet")
+
+# ---- the fix of the review's fifth round (a log could grow past what can be read, and then be neither read nor repaired)
+m("audit", "    if bytes.len() as u64 + buffer.len() as u64 > MAX_LOG_BYTES {", "    if false {", "a log is made larger than it can be read")
+m("audit", "    bytes.saturating_add(FULL_HEADROOM_BYTES) > MAX_LOG_BYTES", "    bytes > MAX_LOG_BYTES", "a log is full only once it is past the limit")
+m("audit", "        if !is_full(bytes.len() as u64) {\n            return Err(", "        if false {\n            return Err(", "a log that verifies and has room is started again")
 
 
 def main():

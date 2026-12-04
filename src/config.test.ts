@@ -338,8 +338,9 @@ describe("Tauri hardening", () => {
     expect(code.indexOf("std::fs::read(")).toBeLessThan(code.indexOf("fn replace_log"));
     // a log that does not verify is not added to
     expect(code).toMatch(/if let Some\(broken\) = &verification\.broken \{\s*return Err/);
-    // a log that verifies is not repaired
-    expect(code).toMatch(/let Some\(broken\) = verification\.broken else \{\s*return Err/);
+    // a log that verifies and has room is not repaired, and a log is never made larger than it can be read
+    expect(code).toContain("the audit log verifies and has room, so there is nothing to repair");
+    expect(code).toMatch(/if bytes\.len\(\) as u64 \+ buffer\.len\(\) as u64 > MAX_LOG_BYTES \{\s*return Err/);
     // the hash is the one the independent script computes: a fixed tag and the fields as lengths and bytes
     expect(code).toContain('hasher.update(b"dream-command-audit-v1\\n");');
     expect(libRaw).toMatch(/use commands::audit_log::\{audit_log_read, audit_log_repair\};/);

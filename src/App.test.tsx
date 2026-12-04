@@ -271,7 +271,7 @@ describe("App shell", () => {
     records: [],
     total: 0,
     matched: 0,
-    truncated: false,
+    truncated: false, full: false,
     verification: { ok: true, records: 0, verified: 0, unreadableLines: 0, broken: null, newestRecordsChecked: false }
   });
 

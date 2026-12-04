@@ -489,7 +489,7 @@ fn the_view_is_sent_to_the_webview_with_these_names() {
     let json = serde_json::to_value(view(&path)).unwrap();
     let mut keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["matched", "records", "total", "truncated", "verification"]);
+    assert_eq!(keys, ["full", "matched", "records", "total", "truncated", "verification"]);
     let record = &json["records"][0];
     let mut record_keys: Vec<&str> = record.as_object().unwrap().keys().map(String::as_str).collect();
     record_keys.sort_unstable();

@@ -735,6 +735,14 @@ describe("ADR 0019", () => {
     // the files the repair makes, and the words of its record
     expect(audit).toContain('format!("audit.unfinished-{}.part", &sha[..16])');
     expect(audit).toContain('format!("audit.broken-{}.jsonl", &sha[..16])');
+    expect(audit).toContain('format!("audit.full-{}.jsonl", &sha[..16])');
+    expect(audit).toContain("pub const FULL_HEADROOM_BYTES: u64 = 1024 * 1024;");
+    expect(audit).toContain("pub const MAX_LOG_BYTES: u64 = 64 * 1024 * 1024;");
+    expect(adr).toContain("`audit.full-<first 16 hex digits of the sha-256>.jsonl`");
+    expect(adr).toContain("less than 1 MiB of room left of the 64 MiB a log may have");
+    expect(adr).toContain("A log is never made larger than 64 MiB: a write that would pass the limit is refused whole");
+    expect(adr).toContain("A log that verifies and has room is not repaired.");
+    expect(adr15).toContain("never makes the log larger than `MAX_LOG_BYTES`");
     expect(adr).toContain("`audit.unfinished-<first 16 hex digits of the sha-256>.part`");
     expect(adr).toContain("`audit.broken-<first 16 hex digits of the sha-256>.jsonl`");
     expect(audit).toContain('pub const REPAIR_WHAT: &str = "audit log repaired";');

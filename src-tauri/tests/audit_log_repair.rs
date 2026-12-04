@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use dream_command_lib::commands::audit_log::{
-    append, append_split, log_path, read_log, repair, replace_log_with, rfc3339_utc, NewEntry, RepairKind, GENESIS, MAX_DETAIL_PARTS, MAX_FIELD_CHARS,
+    append, append_many, append_split, log_path, read_log, repair, replace_log_with, rfc3339_utc, NewEntry, RepairKind, FULL_HEADROOM_BYTES, GENESIS, MAX_DETAIL_PARTS, MAX_FIELD_CHARS, MAX_LOG_BYTES,
 };
 use sha2::{Digest, Sha256};
 
@@ -495,4 +495,58 @@ fn the_time_of_a_repair_is_rfc_3339_in_utc() {
     assert_eq!(rfc3339_utc(0), "1970-01-01T00:00:00Z");
     assert_eq!(rfc3339_utc(1_796_389_200), "2026-12-04T13:00:00Z");
     assert_eq!(rfc3339_utc(1_709_251_199), "2024-02-29T23:59:59Z");
+}
+
+// ---- a log that is full ------------------------------------------------------------------------------------------
+
+/// `count` records of a detail of `chars` characters, as one write.
+fn many(count: usize, chars: usize) -> Vec<NewEntry> {
+    (0..count).map(|n| NewEntry { detail: Some("d".repeat(chars)), ..entry(n as u32) }).collect()
+}
+
+#[test]
+fn a_log_is_never_made_larger_than_it_can_be_read_it_says_when_it_is_nearly_full_and_a_repair_starts_a_new_one_keeping_the_old() {
+    let dir = Dir::new("full");
+    let path = dir.log();
+    let limit = MAX_LOG_BYTES as usize;
+    // about 62 MiB of records of 16,000 characters: room left, so not full
+    let each = 16_000 + 330;
+    append_many(&path, many((limit - 2 * FULL_HEADROOM_BYTES as usize) / each, 16_000)).unwrap();
+    let view = read_log(&path, None).unwrap();
+    assert!(view.verification.ok, "{:?}", view.verification);
+    assert!(!view.full, "there is room for a good deal more");
+    assert!(repair(&path, NOW).unwrap_err().contains("nothing to repair"), "a log with room is not repaired");
+
+    // a little under a megabyte of room: full, and still added to
+    let size = std::fs::metadata(&path).unwrap().len() as usize;
+    let more = (limit - FULL_HEADROOM_BYTES as usize + 4096 - size) / each + 1;
+    append_many(&path, many(more, 16_000)).unwrap();
+    let view = read_log(&path, None).unwrap();
+    assert!(view.verification.ok && view.full, "{:?} full={}", view.verification, view.full);
+    assert!(std::fs::metadata(&path).unwrap().len() <= MAX_LOG_BYTES);
+
+    // a write that would pass the limit is refused whole, and the log is as it was
+    let before = std::fs::read(&path).unwrap();
+    let room = limit - before.len();
+    let error = append_many(&path, many(room / each + 2, 16_000)).unwrap_err();
+    assert!(error.contains("audit log is full") && error.contains("nothing was added"), "{error}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    // so it can always be read, and a small record that fits is still taken
+    assert!(read_log(&path, None).unwrap().verification.ok);
+
+    // the owner starts a new log: the old one is kept whole, byte for byte, and the new chain says so
+    let done = repair(&path, NOW).unwrap();
+    assert_eq!(done.kind, RepairKind::FullLog);
+    assert!(done.kept_file.starts_with("audit.full-") && done.kept_file.ends_with(".jsonl"), "{}", done.kept_file);
+    assert_eq!(done.kept_bytes, before.len() as u64);
+    assert_eq!(done.kept_sha256, sha256(&before));
+    assert_eq!(std::fs::read(dir.folder().join(&done.kept_file)).unwrap(), before);
+    let view = read_log(&path, None).unwrap();
+    assert!(view.verification.ok && !view.full);
+    assert_eq!(view.total, 1);
+    let detail = done.record.detail.as_deref().unwrap();
+    assert!(detail.contains("verified and was full") && detail.contains(&done.kept_file) && detail.contains(&sha256(&before)), "{detail}");
+    // the kept log is still a log that verifies and reads on its own
+    assert!(read_log(&dir.folder().join(&done.kept_file), None).unwrap().verification.ok);
+    append(&path, entry(1)).unwrap();
 }

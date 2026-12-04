@@ -33,6 +33,9 @@ use sha2::{Digest, Sha256};
 pub const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 /// The most of the log that is read. A log that is larger is an error, never a verified beginning of one.
 pub const MAX_LOG_BYTES: u64 = 64 * 1024 * 1024;
+/// A log with less than this much room left before `MAX_LOG_BYTES` is full: `append_many` still adds what fits, the Audit page offers
+/// the owner to start a new log, and `repair` does (the old log is kept whole). A log is never made larger than `MAX_LOG_BYTES`.
+pub const FULL_HEADROOM_BYTES: u64 = 1024 * 1024;
 /// The most records one read returns, newest first.
 pub const MAX_ROWS: usize = 500;
 /// The longest search text.
@@ -129,6 +132,8 @@ pub struct AuditLogView {
     pub matched: u64,
     /// More matched than are in `records`.
     pub truncated: bool,
+    /// The log has less than `FULL_HEADROOM_BYTES` of room left before `MAX_LOG_BYTES`: it is time to start a new one (`repair`).
+    pub full: bool,
     /// Of the whole log, whatever was searched for.
     pub verification: Verification,
 }
@@ -305,6 +310,11 @@ pub fn read_limited(source: impl std::io::Read, limit: u64) -> Result<Vec<u8>, S
     Ok(bytes)
 }
 
+/// Whether a log of this many bytes has less than `FULL_HEADROOM_BYTES` of room left.
+fn is_full(bytes: u64) -> bool {
+    bytes.saturating_add(FULL_HEADROOM_BYTES) > MAX_LOG_BYTES
+}
+
 fn matches(record: &AuditRecord, needle: &str) -> bool {
     let has = |text: &str| text.to_lowercase().contains(needle);
     has(&record.at)
@@ -326,6 +336,7 @@ pub fn read_log(path: &Path, query: Option<&str>) -> Result<AuditLogView, String
     }
     let needle = needle.map(str::to_lowercase);
     let bytes = read_bytes(path)?;
+    let bytes_len = bytes.len() as u64;
     let (records, verification) = check(&bytes);
     let total = records.len() as u64;
     let verified = verification.verified as usize;
@@ -339,7 +350,8 @@ pub fn read_log(path: &Path, query: Option<&str>) -> Result<AuditLogView, String
     shown.reverse();
     let truncated = shown.len() > MAX_ROWS;
     shown.truncate(MAX_ROWS);
-    Ok(AuditLogView { records: shown, total, matched, truncated, verification })
+    let full = is_full(bytes_len);
+    Ok(AuditLogView { records: shown, total, matched, truncated, full, verification })
 }
 
 fn check_field(name: &str, text: &str, required: bool) -> Result<(), String> {
@@ -406,6 +418,10 @@ pub fn append_many(path: &Path, entries: Vec<NewEntry>) -> Result<Vec<AuditRecor
         seq += 1;
         prev = record.hash.clone();
         written.push(record);
+    }
+    // a log is never made larger than it can be read: one that is too large cannot be shown or repaired
+    if bytes.len() as u64 + buffer.len() as u64 > MAX_LOG_BYTES {
+        return Err(format!("the audit log is full ({} of the {} bytes it may have), so nothing was added; the owner starts a new log with the repair", bytes.len(), MAX_LOG_BYTES));
     }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("the audit folder could not be made: {e}; nothing was added"))?;
@@ -477,6 +493,8 @@ pub enum RepairKind {
     UnfinishedLine,
     /// The chain failed somewhere else: the whole log was kept and a new one started.
     BrokenChain,
+    /// The log verified but had less than `FULL_HEADROOM_BYTES` of room left: the whole log was kept and a new one started.
+    FullLog,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -571,7 +589,10 @@ fn complete_prefix(bytes: &[u8]) -> Option<usize> {
 ///
 /// What is kept is written and made durable before the log is replaced, and the log is replaced in one step, so a repair that
 /// fails leaves the log as it was and can be run again. A file of the same name with other content is never overwritten.
-/// A log that verifies is not repaired. This is an owner's action: the command that calls it takes no path.
+/// - **A log that verifies but is nearly full** (`FULL_HEADROOM_BYTES` of room left or less) is kept whole in `audit.full-<sha256>.jsonl`, and a
+///   new log starts the same way.
+///
+/// A log that verifies and has room is not repaired. This is an owner's action: the command that calls it takes no path.
 pub fn repair(path: &Path, at: &str) -> Result<Repair, String> {
     if at.trim().is_empty() {
         return Err("the repair has no time, so nothing was changed".into());
@@ -579,13 +600,19 @@ pub fn repair(path: &Path, at: &str) -> Result<Repair, String> {
     let _guard = APPEND_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let bytes = read_bytes(path).map_err(|e| format!("the audit log could not be read ({e}), so nothing was changed"))?;
     let (records, verification) = check(&bytes);
-    let Some(broken) = verification.broken else {
-        return Err(if bytes.is_empty() { "there is no audit log, so there is nothing to repair" } else { "the audit log verifies, so there is nothing to repair" }.into());
-    };
+    let broken = verification.broken;
+    if broken.is_none() {
+        if bytes.is_empty() {
+            return Err("there is no audit log, so there is nothing to repair".into());
+        }
+        if !is_full(bytes.len() as u64) {
+            return Err("the audit log verifies and has room, so there is nothing to repair".into());
+        }
+    }
     let folder = path.parent().ok_or_else(|| "the audit log has no folder, so nothing was changed".to_string())?;
     let entry = |detail: String| NewEntry { at: at.to_string(), who: "owner".into(), what: REPAIR_WHAT.into(), scope: "audit log".into(), decision: None, detail: Some(detail) };
 
-    if let Some(cut) = complete_prefix(&bytes) {
+    if let Some(cut) = complete_prefix(&bytes).filter(|_| broken.is_some()) {
         let partial = &bytes[cut..];
         let sha = sha256_hex(partial);
         let kept_file = format!("audit.unfinished-{}.part", &sha[..16]);
@@ -605,18 +632,19 @@ pub fn repair(path: &Path, at: &str) -> Result<Repair, String> {
     }
 
     let sha = sha256_hex(&bytes);
-    let kept_file = format!("audit.broken-{}.jsonl", &sha[..16]);
+    let (kind, kept_file, cause) = match &broken {
+        Some(broken) => (RepairKind::BrokenChain, format!("audit.broken-{}.jsonl", &sha[..16]), format!("the log did not verify at line {} ({})", broken.line, broken.reason)),
+        None => (RepairKind::FullLog, format!("audit.full-{}.jsonl", &sha[..16]), format!("the log verified and was full ({} of the {} bytes it may have)", bytes.len(), MAX_LOG_BYTES)),
+    };
     keep_file(&folder.join(&kept_file), &bytes)?;
     let detail = format!(
-        "the log did not verify at line {} ({}); the whole log, {} bytes with {} lines read as records (sha256 {sha}), was kept as the file {kept_file}, and this is the first record of a new log",
-        broken.line,
-        broken.reason,
+        "{cause}; the whole log, {} bytes with {} lines read as records (sha256 {sha}), was kept as the file {kept_file}, and this is the first record of a new log",
         bytes.len(),
         records.len()
     );
     let record = chained(0, GENESIS, entry(detail));
     replace_log(path, line_of(&record)?.as_bytes())?;
-    Ok(Repair { kind: RepairKind::BrokenChain, kept_file, kept_bytes: bytes.len() as u64, kept_sha256: sha, record })
+    Ok(Repair { kind, kept_file, kept_bytes: bytes.len() as u64, kept_sha256: sha, record })
 }
 
 /// A time as RFC 3339 in UTC, to the second, from seconds since 1970 (the days are counted by the proleptic Gregorian

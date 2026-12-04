@@ -53,7 +53,7 @@ function Chain({ verification, stale }: { verification: Verification; stale: boo
  * The owner's repair of a log that does not verify, behind a confirmation that says what will happen and that nothing is
  * deleted (ADR 0019). It is shown only for a log that is broken as of the last read that worked.
  */
-function Repair({ client, onRepaired }: { client: AuditLogClient; onRepaired: (result: RepairResult) => void }) {
+function Repair({ client, full, onRepaired }: { client: AuditLogClient; full: boolean; onRepaired: (result: RepairResult) => void }) {
   const [step, setStep] = useState<"idle" | "confirm" | "working">("idle");
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -74,19 +74,26 @@ function Repair({ client, onRepaired }: { client: AuditLogClient; onRepaired: (r
 
   return (
     <div className="al-repair" role="group" aria-label="Repair the audit log">
-      <p>
-        While the log does not verify, nothing can be added to it, and an approval gate refuses any request it cannot record, so what it decides is refused until the log is repaired. Repairing it deletes nothing. An unfinished last line is set aside whole in a file beside the log and the chain goes on with a
-        record that says so. Any other break keeps the whole log in a file beside the new one and starts a new log whose first record says where the old one failed.
-      </p>
+      {full ? (
+        <p>
+          The log is nearly full: it has less than 1 MiB of room left of the 64 MiB it may have, and a log that is full refuses what it cannot add, so an approval gate would refuse every request it cannot record. Starting a new log deletes nothing: this one is kept whole in a
+          file beside the new one, and the new log's first record says so.
+        </p>
+      ) : (
+        <p>
+          While the log does not verify, nothing can be added to it, and an approval gate refuses any request it cannot record, so what it decides is refused until the log is repaired. Repairing it deletes nothing. An unfinished last line is set aside whole in a file beside
+          the log and the chain goes on with a record that says so. Any other break keeps the whole log in a file beside the new one and starts a new log whose first record says where the old one failed.
+        </p>
+      )}
       {step === "idle" ? (
         <button type="button" onClick={() => setStep("confirm")}>
-          Repair the log…
+          {full ? "Start a new log…" : "Repair the log…"}
         </button>
       ) : (
         <div role="alertdialog" aria-label="Confirm the repair">
-          <p>Repair the audit log now? The break stays on record, in a file you can open, and the repair is written into the log.</p>
+          <p>{full ? "Start a new audit log now? This one is kept whole, in a file you can open, and the new log says so." : "Repair the audit log now? The break stays on record, in a file you can open, and the repair is written into the log."}</p>
           <button type="button" onClick={run} disabled={step === "working"}>
-            {step === "working" ? "Repairing…" : "Repair now"}
+            {step === "working" ? "Repairing…" : full ? "Start it now" : "Repair now"}
           </button>{" "}
           <button type="button" onClick={() => setStep("idle")} disabled={step === "working"}>
             Cancel
@@ -106,7 +113,9 @@ function Repair({ client, onRepaired }: { client: AuditLogClient; onRepaired: (r
 function Repaired({ done }: { done: RepairResult }) {
   return (
     <p className="al-quiet" role="status" aria-label="Repair result">
-      {done.kind === "unfinishedLine"
+      {done.kind === "fullLog"
+        ? `Started a new log: the whole log (${count(done.keptBytes, "byte", "bytes")}, sha-256 ${done.keptSha256}) was kept as ${done.keptFile}.`
+        : done.kind === "unfinishedLine"
         ? `Repaired: an unfinished last line of ${count(done.keptBytes, "byte was", "bytes were")} set aside whole in ${done.keptFile} (sha-256 ${done.keptSha256}), and the chain goes on.`
         : `Repaired: the whole log (${count(done.keptBytes, "byte", "bytes")}, sha-256 ${done.keptSha256}) was kept as ${done.keptFile}, and a new log was started.`}
     </p>
@@ -207,7 +216,7 @@ export function AuditLogPanel({ client = tauriAuditLogClient }: AuditLogPanelPro
       {view !== null ? (
         <>
           <Chain verification={view.verification} stale={failure !== null} />
-          {!view.verification.ok && failure === null ? <Repair client={client} onRepaired={(result) => { setRepaired(result); setTick((n) => n + 1); }} /> : null}
+          {(!view.verification.ok || view.full) && failure === null ? <Repair client={client} full={view.verification.ok} onRepaired={(result) => { setRepaired(result); setTick((n) => n + 1); }} /> : null}
           {repaired !== null ? <Repaired done={repaired} /> : null}
           {view.total === 0 && view.verification.unreadableLines > 0 ? (
             <p className="al-quiet">No record in the log could be read.</p>
