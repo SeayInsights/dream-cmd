@@ -124,7 +124,7 @@ m("audit", "    check(&bytes[..cut]).1.ok.then_some(cut)", "    Some(cut)", "an 
 m("audit", "        Ok(existing) if existing == bytes => return Ok(()),", "        Ok(_) => return Ok(()),", "a file of the same name with other content is taken for the evidence")
 m("audit", "Some(broken) => (RepairKind::BrokenChain, format!(\"audit.broken-{}.jsonl\", &sha[..16]),", "Some(broken) => (RepairKind::BrokenChain, \"audit.broken.jsonl\".to_string(),", "every broken log is kept under one name")
 m("audit", "    if at.trim().is_empty() {\n        return Err(\"the repair has no time", "    if false {\n        return Err(\"the repair has no time", "a repair with no time is made")
-m("audit", "        replace_log(path, &content)?;\n        return Ok(Repair { kind: RepairKind::UnfinishedLine,", "        let _ = content;\n        return Ok(Repair { kind: RepairKind::UnfinishedLine,", "an unfinished line is said to be set aside and the log is left as it was")
+m("audit", "            replace_log(path, &content)?;\n            return Ok(Repair { kind: RepairKind::UnfinishedLine,", "            let _ = content;\n            return Ok(Repair { kind: RepairKind::UnfinishedLine,", "an unfinished line is said to be set aside and the log is left as it was")
 m("audit", "        keep_file(&folder.join(&kept_file), partial)?;", "        let _ = partial;", "an unfinished line is not kept")
 m("audit", "    keep_file(&folder.join(&kept_file), &bytes)?;", "    let _ = &bytes;", "a broken log is not kept")
 m("audit", "    let record = chained(0, GENESIS, entry(detail));\n    replace_log(path, line_of(&record)?.as_bytes())?;", "    let record = chained(0, GENESIS, entry(detail));", "a new log is not started after a broken one")
