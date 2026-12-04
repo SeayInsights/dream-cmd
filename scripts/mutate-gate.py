@@ -69,7 +69,6 @@ def m(file, old, new, name):
 # ---- policy.rs: the decision
 m("policy", "    if let Some(rule) = matching.iter().find(|r| r.decision == Decision::Deny) {\n        return Verdict { decision: Decision::Deny,", "    if let Some(rule) = matching.iter().find(|r| r.decision == Decision::Deny).filter(|_| false) {\n        return Verdict { decision: Decision::Deny,", "a deny rule is not looked at")
 m("policy", "self.capabilities.get(&capability).copied().unwrap_or(Decision::Deny)", "self.capabilities.get(&capability).copied().unwrap_or(Decision::Ask)", "a capability a profile does not list is asked about")
-m("policy", "    if decision == Decision::Deny {\n        return Verdict { decision, why };\n    }\n", "", "a profile's deny can be loosened by a rule")
 m("policy", "    if decision == Decision::Allow {\n        if let Some(rule) = matching.iter().find(|r| r.decision == Decision::Ask) {", "    if false {\n        if let Some(rule) = matching.iter().find(|r| r.decision == Decision::Ask) {", "a rule that asks does not tighten an allow")
 m("policy", "    } else if decision == Decision::Ask {\n        if let Some(rule) = matching.iter().find(|r| r.decision == Decision::Allow) {", "    } else if false {\n        if let Some(rule) = matching.iter().find(|r| r.decision == Decision::Allow) {", "allow always does not loosen an ask")
 m("policy", "        Scope::User => true,", "        Scope::User => false,", "a rule for the user applies to no one")
@@ -83,7 +82,7 @@ m("policy", "    if capability == Some(Capability::RunCommands) && decision == D
 m("policy", "        \"Edit\" | \"Write\" | \"MultiEdit\" | \"NotebookEdit\" => Capability::EditFiles,", "        \"Edit\" | \"MultiEdit\" | \"NotebookEdit\" => Capability::EditFiles,", "Write is a tool the gate does not know")
 m("policy", "        \"Bash\" | \"BashOutput\" | \"KillShell\" => Capability::RunCommands,", "        \"Bash\" => Capability::RunCommands,", "BashOutput and KillShell are tools the gate does not know")
 m("policy", "        \"WebFetch\" | \"WebSearch\" => Capability::Network,", "        \"WebFetch\" => Capability::Network,", "WebSearch is a tool the gate does not know")
-m("policy", "    Allow,\n    Ask,\n    /// Also what any other word means.\n    #[serde(other)]\n    Deny,", "    #[serde(other)]\n    Allow,\n    Ask,\n    Deny,", "a decision word that is not known is an allow")
+m("policy", "    Allow,\n    Ask,\n    /// Also what any other word means.\n    #[serde(other)]\n    Deny,", "    Ask,\n    Deny,\n    #[serde(other)]\n    Allow,", "a decision word that is not known is an allow")
 m("policy", "[(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny)", "[(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Deny)", "the reviewer may edit")
 m("policy", "(GitPush, Deny), (DreamStudio, Ask)],\n        Deny,", "(GitPush, Deny), (DreamStudio, Ask)],\n        Ask,", "the reviewer is asked about a tool it does not know")
 m("policy", "(GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask)],\n        Ask,", "(GitCommit, Ask), (GitPush, Allow), (DreamStudio, Ask)],\n        Ask,", "the builder may push")

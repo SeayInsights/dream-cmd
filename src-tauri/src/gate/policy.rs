@@ -277,11 +277,8 @@ pub fn decide(profile_name: ProfileName, profile: &ProfileSpec, rules: &[Rule], 
             why = Why::GitHeld;
         }
     }
-    if decision == Decision::Deny {
-        return Verdict { decision, why };
-    }
-
-    // 3. a rule that asks tightens an Allow; a rule that allows loosens an Ask, and nothing else
+    // 3. a rule that asks tightens an Allow; a rule that allows loosens an Ask, and nothing else (a profile's Deny is neither,
+    // so no rule opens it)
     if decision == Decision::Allow {
         if let Some(rule) = matching.iter().find(|r| r.decision == Decision::Ask) {
             return Verdict { decision: Decision::Ask, why: Why::Rule { id: rule.id.clone(), scope: rule.scope.word() } };

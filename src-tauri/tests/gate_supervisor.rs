@@ -58,10 +58,6 @@ impl World {
         self.rig.ok(json!({"type": "send_message", "session_id": session, "from": "owner", "text": format!("ask {tool}")}));
     }
 
-    fn decided(&self, session: &str, n: usize) -> Vec<Event> {
-        self.rig.wait_log(session, "the gate's answer", WAIT, |l| count(l, "approval_decided") >= n)
-    }
-
     fn turn_ended(&self, session: &str, n: usize) -> Vec<Event> {
         self.rig.wait_log(session, "the turn to end", WAIT, |l| count(l, "turn_ended") >= n)
     }
@@ -263,6 +259,23 @@ fn allow_always_does_not_open_what_the_profile_denies_and_a_deny_rule_still_wins
     let log = world.turn_ended("s1", 2);
     let (_, allow, by, _) = decided_of(&log);
     assert!(!allow && by.starts_with("rule no-bash"), "{by}");
+}
+
+#[test]
+fn an_allow_always_for_a_project_or_the_user_is_not_made_against_a_rules_file_that_cannot_be_read() {
+    let world = World::new(None);
+    std::fs::create_dir_all(world.rules_file().parent().unwrap()).unwrap();
+    std::fs::write(world.rules_file(), "{ not json").unwrap();
+    let request = ApprovalRequest { session_id: "s1".into(), cwd: "C:/work/app".into(), request_id: "r1".into(), tool: "Bash".into() };
+    for scope in [AlwaysScope::Project, AlwaysScope::User] {
+        let error = world.gate.allow_always(&request, scope).unwrap_err();
+        assert!(error.contains("rules file is unusable") && error.contains("nothing was kept"), "{error}");
+    }
+    assert_eq!(std::fs::read_to_string(world.rules_file()).unwrap(), "{ not json", "the file is as it was");
+    assert!(read_log(&world.audit_file(), None).unwrap().total == 0, "nothing was recorded for a rule that was not made");
+    // and nothing was kept in memory in its place: once the file is mended, Bash is still asked about
+    std::fs::write(world.rules_file(), serde_json::to_string(&Rules { profile: ProfileName::Builder, ..Rules::default() }).unwrap()).unwrap();
+    assert_eq!(world.gate.verdict(&request).decision, Decision::Ask);
 }
 
 // ---- a decision that cannot be recorded --------------------------------------------------------------------------

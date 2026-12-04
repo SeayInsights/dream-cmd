@@ -84,6 +84,7 @@ fn a_detail_within_the_limit_is_one_record_with_its_what_unchanged() {
     assert!(wide.len() > MAX_FIELD_CHARS);
     let written = append_split(&path, NewEntry { detail: Some(wide.clone()), ..entry(2) }).unwrap();
     assert_eq!(written.len(), 1);
+    assert_eq!(written[0].what, "approval.decision", "one record keeps its name and is not numbered");
     assert_eq!(written[0].detail.as_deref(), Some(wide.as_str()));
 }
 

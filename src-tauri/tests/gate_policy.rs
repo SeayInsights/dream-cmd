@@ -165,6 +165,17 @@ fn an_ask_rule_turns_an_allow_into_an_ask_and_changes_nothing_else() {
 }
 
 #[test]
+fn a_rule_for_a_tool_is_matched_by_the_whole_name() {
+    let rules = vec![rule("web", tool("Web"), Decision::Allow, Scope::User), rule("bas", tool("Ba"), Decision::Allow, Scope::User)];
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &rules, "WebFetch").0, Decision::Ask, "a tool whose name begins with the rule's is not the rule's tool");
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &rules, "Bash").0, Decision::Ask);
+    let exact = vec![rule("web", tool("WebFetch"), Decision::Allow, Scope::User)];
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &exact, "WebFetch").0, Decision::Allow);
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &exact, "WebFetchMore").0, Decision::Ask);
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &exact, "webfetch").0, Decision::Ask, "case matters");
+}
+
+#[test]
 fn a_rule_applies_only_in_its_scope() {
     let in_session = rule("one", tool("Bash"), Decision::Allow, Scope::Session("s1".into()));
     let in_project = rule("two", tool("Bash"), Decision::Allow, Scope::Project("C:/work/app".into()));
