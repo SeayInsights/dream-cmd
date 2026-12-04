@@ -1,7 +1,7 @@
 # Deliberate breakages of the approval gate (src-tauri/src/gate/*.rs), of the audit log's splitting and repair (src-tauri/src/commands/audit_log.rs) and of the
 # supervisor's approval path (src-tauri/src/supervisor/engine.rs and protocol.rs), each tried once against the crate's own tests: gate_policy, gate_supervisor,
 # audit_log_repair, audit_log, supervisor_protocol and supervisor_core; made 2026-12-04 on Windows by scripts/mutate-gate.py, against the code committed as 025e0a5.
-# KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit. The list has 63 rows (the first run had 64: one breakage was in the script twice, and its second row is not kept). Seven rows survived or did not compile in a run, by the run named on the row, and the
+# KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit. The list has 63 rows (the last full run had 64: one breakage was in the script twice, and its second row is not kept). Seven rows survived or did not compile in a run, by the run named on the row, and the
 # tests that missed them were added; each was tried again, against the code committed as d80a384, which differs from 025e0a5 only in tests. One breakage of the first list, "a profile's deny can be loosened by a rule",
 # is not in this one: it survived because the code it broke was redundant (a deny is neither tightened nor loosened by the lines after it), and the code was removed instead. Not every breakage that could be made was made:
 # the list is what the author thought of, and a breakage nobody thought of is not in it. The Linux lane of the review has not run it.

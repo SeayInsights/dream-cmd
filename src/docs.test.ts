@@ -735,8 +735,8 @@ describe("ADR 0019", () => {
     // the files the repair makes, and the words of its record
     expect(audit).toContain('format!("audit.unfinished-{}.part", &sha[..16])');
     expect(audit).toContain('format!("audit.broken-{}.jsonl", &sha[..16])');
-    expect(adr).toContain("`audit.unfinished-<sha256>.part`");
-    expect(adr).toContain("`audit.broken-<sha256>.jsonl`");
+    expect(adr).toContain("`audit.unfinished-<first 16 hex digits of the sha-256>.part`");
+    expect(adr).toContain("`audit.broken-<first 16 hex digits of the sha-256>.jsonl`");
     expect(audit).toContain('pub const REPAIR_WHAT: &str = "audit log repaired";');
     expect(adr).toContain('who "owner", what "audit log repaired"');
     expect(audit).toContain('who: "owner".into(), what: REPAIR_WHAT.into()');
@@ -808,6 +808,9 @@ describe("ADR 0019", () => {
       "a change made that way is not in the audit log",
       "**Two writers are not handled.**",
       "two of them at the same moment could lose one",
+      "**A rule is recorded before it is kept.**",
+      "the log shows a rule that is not in force",
+      "**The gate's `status` is the last write's.**",
       "**A repaired log is a new beginning.**",
       "the new chain does not vouch for anything in the kept file",
       "The gate asks for a record on every request.",
@@ -838,7 +841,7 @@ describe("ADR 0019", () => {
     const first = rows.filter((row) => row.includes("[first survived: "));
     expect(first).toHaveLength(7);
     const header = record.split("\n").filter((l) => l.startsWith("#")).join(" ").replace(/\s+/g, " ").replace(/# /g, "");
-    expect(header).toContain("The list has 63 rows (the first run had 64: one breakage was in the script twice, and its second row is not kept). Seven rows survived or did not compile in a run");
+    expect(header).toContain("The list has 63 rows (the last full run had 64: one breakage was in the script twice, and its second row is not kept). Seven rows survived or did not compile in a run");
     expect(header).toContain("against the code committed as 025e0a5");
     expect(header).toContain("the code committed as d80a384, which differs from 025e0a5 only in tests");
     expect(header).toContain("The Linux lane of the review has not run it.");

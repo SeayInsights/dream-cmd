@@ -316,14 +316,15 @@ describe("Tauri hardening", () => {
     expect(otherProgramsOrFiles(code)).toEqual([]);
     expect(code).not.toMatch(/open_db|Connection::open|rusqlite/);
     // the log is written in two places: by appending lines (`append_many`), and by the owner's repair, which writes a file
-    // beside it that is not there yet (`keep_file`) and puts a new log in place of the old one in one step (`replace_log`).
-    // Nothing cuts the log in place, copies it or removes a folder; the one removal is the repair's own half-made file.
-    expect(code.match(/OpenOptions::new\(\)/g)?.length).toBe(2);
+    // beside it that is not there yet (`keep_file`, written beside and renamed into place) and puts a new log in place of the old
+    // one in one step (`replace_log`). Nothing cuts the log in place, copies it or removes a folder; the removals are the
+    // repair's own half-made files.
+    expect(code.match(/OpenOptions::new\(\)/g)?.length).toBe(1);
     expect(code).toContain(".create(true).append(true).open(path)");
-    expect(code).toContain(".write(true).create_new(true).open(path)");
-    expect(code.match(/File::create\(/g)?.length).toBe(1);
-    expect(code.match(/std::fs::rename\(/g)?.length).toBe(1);
-    expect(code.match(/remove_file\(/g)?.length).toBe(1);
+    // both are written beside and renamed into place, and each removes its own half-made file if it fails
+    expect(code.match(/File::create\(/g)?.length).toBe(2);
+    expect(code.match(/std::fs::rename\b/g)?.length).toBe(2);
+    expect(code.match(/remove_file\(/g)?.length).toBe(2);
     expect(code).not.toMatch(/fs::write\(|remove_dir|set_len|truncate\(true\)|copy\(/);
     // a log that is larger than the limit is refused before it is read, and the read itself stops one byte past the limit
     // (a file can grow after its size was read, and some files report a length that is not their content)

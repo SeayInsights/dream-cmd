@@ -15,9 +15,9 @@
 //! - Nothing in this module redacts: what a record says is what its writer gave. Redacting secrets is the writer's job
 //!   (ADR 0007), and the page shows every field as text.
 //!
-//! Nothing writes to the log yet: the approval gate and the policy store that will are later work. `append` exists so that
-//! the format and the checks are tested now, against a writer, and so the first real writer has one function to call.
-//! It is not a Tauri command, and the command the webview reads through (`audit_log_read`, which takes a search text and
+//! The writer is the approval gate (ADR 0019), through `append_many` (which `append` and `append_split` call); the shipped app
+//! does not create a gate yet, so nothing in it writes to the log so far. The owner's `repair` is the other thing that changes the
+//! file. `append_many` is not a Tauri command, and the command the webview reads through (`audit_log_read`, which takes a search text and
 //! no path) writes nothing. That is all this module can promise about the webview: the file is in the app's data
 //! directory, where the file commands and the terminal (ADR 0013 and 0014) reach any file the user can, so a script in the
 //! webview could rewrite the whole log with a new chain and the check would pass. See ADR 0015.
@@ -511,14 +511,31 @@ fn keep_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(format!("{name} could not be used to keep what was set aside ({e}), so nothing was changed")),
     }
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| format!("{name} could not be made ({e}), so nothing was changed"))?;
-    file.write_all(bytes).map_err(|e| format!("{name} could not be written ({e}), so nothing was changed"))?;
-    file.sync_all().map_err(|e| format!("{name} could not be made durable ({e}), so nothing was changed"))
+    // written beside and renamed into place, so that a stop in the middle never leaves a short file under the name that later
+    // repairs would refuse to replace; a half-made file of an earlier try is written over
+    let temporary = path.with_file_name(format!("{name}.keeping"));
+    let result = (|| -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temporary, path)
+    })();
+    result.map_err(|e| {
+        let _ = std::fs::remove_file(&temporary);
+        format!("{name} could not be written ({e}), so nothing was changed")
+    })
 }
 
 /// Puts `bytes` in place of the log in one step: a new file beside it is written and made durable, then renamed over it, so
 /// that the log is the old one or the new one and never half of either.
 fn replace_log(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    replace_log_with(path, bytes, |from, to| std::fs::rename(from, to))
+}
+
+/// `replace_log`, given the rename that puts the new file in place, so that its failure can be tested (a rename that cannot
+/// be made is an error, the old log stays, and the new file beside it is removed).
+pub fn replace_log_with(path: &Path, bytes: &[u8], rename: impl Fn(&Path, &Path) -> std::io::Result<()>) -> Result<(), String> {
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let temporary = path.with_file_name(format!("{name}.repairing"));
     let result = (|| -> std::io::Result<()> {
@@ -526,7 +543,7 @@ fn replace_log(path: &Path, bytes: &[u8]) -> Result<(), String> {
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        std::fs::rename(&temporary, path)
+        rename(&temporary, path)
     })();
     result.map_err(|e| {
         let _ = std::fs::remove_file(&temporary);

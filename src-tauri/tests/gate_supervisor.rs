@@ -278,6 +278,71 @@ fn an_allow_always_for_a_project_or_the_user_is_not_made_against_a_rules_file_th
     assert_eq!(world.gate.verdict(&request).decision, Decision::Ask);
 }
 
+#[test]
+fn an_allow_always_adds_its_one_rule_and_changes_nothing_else_in_the_file() {
+    use dream_command_lib::gate::policy::{ProfileSpec, Rule as PolicyRule};
+    let world = World::new(None);
+    let custom = ProfileSpec { capabilities: [(Capability::ReadFiles, Decision::Allow), (Capability::GitPush, Decision::Deny)].into_iter().collect(), unknown_tools: Decision::Ask };
+    let existing: Vec<PolicyRule> = vec![
+        Rule { id: "keep-deny".into(), target: Target::Tool("Edit".into()), decision: Decision::Deny, scope: Scope::User, set_at: "2026-12-04T10:00:00Z".into(), set_by: "owner".into() },
+        Rule { id: "keep-ask".into(), target: Target::Capability(Capability::Network), decision: Decision::Ask, scope: Scope::Project("C:/other".into()), set_at: "2026-12-04T10:01:00Z".into(), set_by: "owner".into() },
+    ];
+    let before = Rules { profile: ProfileName::Custom, custom: custom.clone(), rules: existing.clone(), ..Rules::default() };
+    save(&world.rules_file(), &before).unwrap();
+    let request = ApprovalRequest { session_id: "s1".into(), cwd: "C:/work/app".into(), request_id: "r1".into(), tool: "Bash".into() };
+    world.gate.allow_always(&request, AlwaysScope::Project).unwrap();
+    let Loaded::Ok(after) = load(&world.rules_file()) else { panic!("the file is not usable") };
+    assert_eq!(after.profile, ProfileName::Custom, "the profile in use is not changed");
+    assert_eq!(after.custom, custom, "the custom profile is not changed");
+    assert_eq!(&after.rules[..2], &existing[..], "the rules there were are kept, in their order");
+    assert_eq!(after.rules.len(), 3);
+    assert_eq!((&after.rules[2].target, after.rules[2].decision), (&Target::Tool("Bash".into()), Decision::Allow));
+}
+
+#[test]
+fn an_allow_always_that_cannot_be_saved_says_so_and_leaves_a_record_that_it_was_not_kept() {
+    let world = World::new(Some(ProfileName::Builder));
+    // a folder stands where the new file of the rules would be written, so the write fails
+    std::fs::create_dir_all(world.rules_file().with_file_name("rules.json.saving")).unwrap();
+    let before = std::fs::read(world.rules_file()).unwrap();
+    let request = ApprovalRequest { session_id: "s1".into(), cwd: "C:/work/app".into(), request_id: "r1".into(), tool: "Bash".into() };
+    let error = world.gate.allow_always(&request, AlwaysScope::Project).unwrap_err();
+    assert!(error.contains("not saved"), "{error}");
+    assert_eq!(std::fs::read(world.rules_file()).unwrap(), before, "the file is as it was");
+    let records = world.audit();
+    assert_eq!(records.iter().map(|r| r.what.as_str()).collect::<Vec<_>>(), ["policy.change", "policy.change.failed"]);
+    assert!(records[1].detail.as_deref().unwrap().contains("was recorded but not kept"), "{:?}", records[1].detail);
+    assert_eq!(world.gate.verdict(&request).decision, Decision::Ask, "the rule is not in force");
+}
+
+#[test]
+fn a_gate_s_answer_that_comes_after_the_session_started_again_is_not_given_to_the_new_start_s_request() {
+    let (rig, release, asked) = held_rig();
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask Bash"}));
+    let first = asked.recv_timeout(WAIT).unwrap();
+    assert_eq!(first.request_id, "fake-req-1");
+    // the turn is interrupted, the session suspended and resumed: a new process, whose first request has the same id
+    rig.ok(json!({"type": "interrupt", "session_id": "s1"}));
+    rig.wait_log("s1", "the turn to end", WAIT, |l| count(l, "turn_ended") == 1);
+    rig.ok(json!({"type": "suspend", "session_id": "s1"}));
+    rig.ok(json!({"type": "resume", "session_id": "s1"}));
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask Bash"}));
+    rig.wait_log("s1", "the new request", WAIT, |l| count(l, "approval_requested") == 2);
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval));
+    // the first start's gate answers now, late: its answer is not for this request
+    release.send(GateOutcome::Answer { allow: true, by: "late answer of the first start".into(), audit_unavailable: None }).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let log = rig.log("s1");
+    assert_eq!(count(&log, "approval_decided"), 0, "{:?}", support::types(&log));
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval));
+    // the new request is asked about in its own right and can be answered by the gate for it
+    asked.recv_timeout(WAIT).expect("the gate is asked about the new request");
+    release.send(GateOutcome::Answer { allow: false, by: "answer for the new request".into(), audit_unavailable: None }).unwrap();
+    let log = rig.wait_log("s1", "the answer for the new request", WAIT, |l| count(l, "approval_decided") == 1);
+    assert!(matches!(log.iter().rev().find_map(|e| if let EventKind::ApprovalDecided { by, .. } = &e.kind { Some(by.clone()) } else { None }), Some(by) if by == "answer for the new request"));
+}
+
 // ---- a decision that cannot be recorded --------------------------------------------------------------------------
 
 #[test]

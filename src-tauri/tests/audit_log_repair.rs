@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use dream_command_lib::commands::audit_log::{
-    append, append_split, log_path, read_log, repair, rfc3339_utc, NewEntry, RepairKind, GENESIS, MAX_DETAIL_PARTS, MAX_FIELD_CHARS,
+    append, append_split, log_path, read_log, repair, replace_log_with, rfc3339_utc, NewEntry, RepairKind, GENESIS, MAX_DETAIL_PARTS, MAX_FIELD_CHARS,
 };
 use sha2::{Digest, Sha256};
 
@@ -418,6 +418,37 @@ fn a_file_of_the_same_name_and_length_with_other_content_is_never_taken_for_the_
     assert_eq!(done.kept_file, name);
     assert_eq!(std::fs::read(dir.folder().join(&name)).unwrap(), broken);
     assert!(read_log(&path, None).unwrap().verification.ok);
+}
+
+#[test]
+fn what_is_kept_is_written_beside_and_renamed_in_so_a_half_made_file_of_an_earlier_try_does_not_stop_a_repair() {
+    let dir = Dir::new("half-made");
+    let path = log_of(&dir, 3);
+    let broken = change_second_record(&path);
+    let name = format!("audit.broken-{}.jsonl", &sha256(&broken)[..16]);
+    // a stop in the middle of writing it left this behind: it is not under the name a repair looks for
+    std::fs::write(dir.folder().join(format!("{name}.keeping")), b"a short half").unwrap();
+    let done = repair(&path, NOW).unwrap();
+    assert_eq!(done.kept_file, name);
+    assert_eq!(std::fs::read(dir.folder().join(&name)).unwrap(), broken);
+    assert!(!dir.folder().join(format!("{name}.keeping")).exists(), "no half-made file is left");
+    assert!(read_log(&path, None).unwrap().verification.ok);
+}
+
+#[test]
+fn a_replacement_whose_last_step_fails_is_an_error_leaves_the_old_log_and_removes_the_new_file_beside_it() {
+    let dir = Dir::new("rename-fails");
+    let path = log_of(&dir, 3);
+    let before = std::fs::read(&path).unwrap();
+    let files = dir.files();
+    let error = replace_log_with(&path, b"the new log", |_, _| Err(std::io::Error::other("the log is in use"))).unwrap_err();
+    assert!(error.contains("could not be replaced") && error.contains("in use") && error.contains("nothing was changed"), "{error}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(dir.files(), files, "the half-made file is gone");
+    // and when it works, the new bytes are the log
+    replace_log_with(&path, b"the new log", |from, to| std::fs::rename(from, to)).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"the new log");
+    assert_eq!(dir.files(), files);
 }
 
 #[test]

@@ -165,6 +165,16 @@ fn an_ask_rule_turns_an_allow_into_an_ask_and_changes_nothing_else() {
 }
 
 #[test]
+fn a_rule_for_a_capability_is_not_about_a_tool_the_gate_does_not_know() {
+    let allow_net = vec![rule("net", Target::Capability(Capability::Network), Decision::Allow, Scope::User)];
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &allow_net, "WebFetch").0, Decision::Allow);
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &allow_net, "SomeNewTool").0, Decision::Ask, "an allow for the network is not an allow for a tool nobody placed");
+    let deny_net = vec![rule("net", Target::Capability(Capability::Network), Decision::Deny, Scope::User)];
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &deny_net, "SomeNewTool").0, Decision::Ask, "nor a deny");
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &deny_net, "WebFetch").0, Decision::Deny);
+}
+
+#[test]
 fn a_rule_for_a_tool_is_matched_by_the_whole_name() {
     let rules = vec![rule("web", tool("Web"), Decision::Allow, Scope::User), rule("bas", tool("Ba"), Decision::Allow, Scope::User)];
     assert_eq!(verdict(ProfileName::Builder, &builder(), &rules, "WebFetch").0, Decision::Ask, "a tool whose name begins with the rule's is not the rule's tool");

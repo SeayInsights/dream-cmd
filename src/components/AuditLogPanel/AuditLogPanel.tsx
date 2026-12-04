@@ -75,7 +75,7 @@ function Repair({ client, onRepaired }: { client: AuditLogClient; onRepaired: (r
   return (
     <div className="al-repair" role="group" aria-label="Repair the audit log">
       <p>
-        While the log does not verify, nothing can be added to it, so agents are paused: a decision that cannot be recorded is refused. Repairing it deletes nothing. An unfinished last line is set aside whole in a file beside the log and the chain goes on with a
+        While the log does not verify, nothing can be added to it, and an approval gate refuses any request it cannot record, so the agents it gates cannot act until the log is repaired. Repairing it deletes nothing. An unfinished last line is set aside whole in a file beside the log and the chain goes on with a
         record that says so. Any other break keeps the whole log in a file beside the new one and starts a new log whose first record says where the old one failed.
       </p>
       {step === "idle" ? (

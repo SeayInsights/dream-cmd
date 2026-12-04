@@ -402,7 +402,9 @@ describe("AuditLogPanel repair", () => {
     await settle();
     const group = repairGroup();
     expect(group).not.toBeNull();
-    expect(group!.textContent).toMatch(/agents are paused/i);
+    expect(group!.textContent).toMatch(/an approval gate refuses any request it cannot record/i);
+    // it does not say that agents are paused: this page knows of no gate or session, and says only what holds of a gate
+    expect(group!.textContent).not.toMatch(/agents are paused/i);
     expect(group!.textContent).toMatch(/deletes nothing/i);
     expect(group!.textContent).toMatch(/unfinished last line is set aside whole in a file beside the log/i);
     expect(group!.textContent).toMatch(/keeps the whole log in a file beside the new one/i);

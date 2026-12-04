@@ -139,6 +139,15 @@ m("engine", "            return rej(RejectCode::LogUnavailable, format!(\"the ru
 m("engine", "            return rej(RejectCode::LogUnavailable, format!(\"the rule was kept, but this answer could not be recorded ({why}), so it was not given and the approval keeps waiting\"));", "            let _ = why;", "allow always delivers an answer that could not be recorded")
 m("protocol", "        (EventKind::ApprovalDecided { .. }, WaitingApproval) => Some(Running),", "        (EventKind::ApprovalDecided { .. }, WaitingApproval) => Some(WaitingApproval),", "a decision of the gate leaves the session waiting")
 
+# ---- found by the review's second round (the lane of test truth), none of them in the first list
+m("gate", "                rules.rules.push(rule.clone());\n", "                rules.rules.clear();\n                rules.rules.push(rule.clone());\n", "an allow always deletes the rules there were")
+m("gate", "                rules.rules.push(rule.clone());\n", "                rules.rules.push(rule.clone());\n                rules.profile = ProfileName::Reviewer;\n", "an allow always resets the profile in use")
+m("gate", "was recorded but not kept: {why}\", rule.id)));\n                    return Err(why);", "was recorded but not kept: {why}\", rule.id)));\n                    return Ok(());", "a rule that could not be saved is said to be kept")
+m("gate", "                    let _ = self.write(self.entry(\"owner\", \"policy.change.failed\", scope.word(), None, format!(\"rule {} was recorded but not kept: {why}\", rule.id)));\n", "                    let _ = why.len();\n", "a rule that was recorded and not kept leaves no record of it")
+m("audit", "        rename(&temporary, path)\n    })();", "        let _ = rename(&temporary, path);\n        Ok(())\n    })();", "a rename that fails is not noticed")
+m("policy", "        Target::Capability(c) => Some(*c) == capability,", "        Target::Capability(c) => capability.is_none() || Some(*c) == capability,", "a rule for a capability is about every tool the gate does not know")
+m("engine", ".is_some_and(|l| l.generation == generation);", ".is_some_and(|_| true);", "a gate's answer for an older start of the session is given to the new one")
+
 
 def main():
     out = sys.argv[1]
