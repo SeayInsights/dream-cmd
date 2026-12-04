@@ -15,6 +15,24 @@ import supervisorLogTestsRaw from "../src-tauri/tests/supervisor_event_log.rs?ra
 import supervisorCoreTestsRaw from "../src-tauri/tests/supervisor_core.rs?raw";
 import supervisorCostRaw from "../docs/measurements/2026-11-20-supervisor-log-cost.json?raw";
 import supervisorMutantsRawAsIs from "../docs/measurements/2026-11-20-supervisor-mutants.txt?raw";
+import adr18Raw from "../docs/adr/0018-claude-backend-over-stream-json.md?raw";
+import claudeStreamSrcAsIs from "../src-tauri/src/supervisor/claude/stream.rs?raw";
+import claudeLaunchSrcAsIs from "../src-tauri/src/supervisor/claude/launch.rs?raw";
+import claudeBatchSrcAsIs from "../src-tauri/src/supervisor/claude/batch.rs?raw";
+import claudeBackendSrcAsIs from "../src-tauri/src/supervisor/claude/backend.rs?raw";
+import claudeStreamTestsRaw from "../src-tauri/tests/claude_stream.rs?raw";
+import claudeLaunchTestsRaw from "../src-tauri/tests/claude_launch.rs?raw";
+import claudeBackendTestsRaw from "../src-tauri/tests/claude_backend.rs?raw";
+import claudeDeathTestsRaw from "../src-tauri/tests/claude_app_death.rs?raw";
+import claudeRealTestsRaw from "../src-tauri/tests/claude_real.rs?raw";
+import claudeRecordRaw from "../docs/measurements/2026-11-23-claude-backend.json?raw";
+import claudeMutantsRawAsIs from "../docs/measurements/2026-11-23-claude-backend-mutants.txt?raw";
+import claudeMutantScriptRawAsIs from "../scripts/mutate-claude-backend.py?raw";
+import claudeHostExampleRaw from "../src-tauri/examples/claude_host.rs?raw";
+import claudeRecordScriptRaw from "../scripts/record-claude-stream.mjs?raw";
+
+// the folder of the CLI's recorded lines, by the names of its files (the contents are not wanted here)
+const claudeFixtureFiles = import.meta.glob("../src-tauri/tests/fixtures/claude/*.jsonl", { query: "?raw", import: "default", eager: true });
 
 // A checkout with CRLF line endings (a Windows git with autocrlf, and the review lane's) and one with LF read the same here.
 const lf = (text: string) => text.replace(/\r\n/g, "\n");
@@ -164,9 +182,9 @@ describe("ADR 0017", () => {
     const commands = variants("Command");
     const kinds = variants("EventKind");
     expect(commands).toHaveLength(9);
-    expect(kinds).toHaveLength(11);
+    expect(kinds).toHaveLength(12);
     expect(adr).toContain("nine commands");
-    expect(adr).toContain("eleven kinds of event");
+    expect(adr).toContain("twelve kinds of event");
     // the two sentences that list them, in the order the source declares them
     const listed = (names: string[]) => `${names.slice(0, -1).map((n) => `\`${snake(n)}\``).join(", ")} and \`${snake(names[names.length - 1])}\``;
     expect(adr).toContain(`The commands are ${listed(commands)}.`);
@@ -303,5 +321,342 @@ describe("ADR 0017", () => {
     expect(adrIndexRaw).toContain("[0017](0017-session-supervisor-message-contract-and-log.md)");
     expect(adr).toContain("Status: proposed (2026-11-20)");
     expect(adr).toContain("Dream Command's own database");
+  });
+});
+
+// ADR 0018 states constants, figures and counts. Each is held to the file it comes from, and the limits it declares are
+// held word for word so that none is dropped quietly.
+describe("ADR 0018", () => {
+  const adr = lf(adr18Raw).replace(/\s+/g, " ");
+  const stream = lf(claudeStreamSrcAsIs);
+  const launch = lf(claudeLaunchSrcAsIs);
+  const batch = lf(claudeBatchSrcAsIs);
+  const backend = lf(claudeBackendSrcAsIs);
+  const count = (raw: string, needle: string) => raw.split(needle).length - 1;
+
+  it("holds the evidence it names: every fixture is read by a test, the files named are there, and the counts the pull request gives are true", () => {
+    const fixtures = Object.keys(claudeFixtureFiles).map((p) => p.split("/").pop() as string);
+    // "11 recordings" (the pull request) and "claude_stream.rs reads every line of every fixture" (this ADR)
+    expect(fixtures).toHaveLength(11);
+    // "every line of every fixture": each one is named, and each one is in the list the every-line tests go through
+    const streamTests = lf(claudeStreamTestsRaw);
+    const listed = streamTests.slice(streamTests.indexOf("fn all_fixtures()"), streamTests.indexOf("fn classify_all("));
+    // the entries as they are written, a line at a time: a line that is a comment is no entry, and each entry's constant must be
+    // declared as the include of that very fixture (a constant of another fixture, or of none, reads nothing of this one)
+    const entries = listed.split("\n").filter((l) => !l.trim().startsWith("//")).flatMap((l) => {
+      const m = /^\s*\("([a-z-]+)", ([A-Z_]+)\),\s*$/.exec(l);
+      return m ? [{ stem: m[1], constant: m[2] }] : [];
+    });
+    const declaredAs = (constant: string) => new RegExp(`^const ${constant}: &str = include_str!\\("fixtures/claude/([a-z-]+)\\.jsonl"\\);$`, "m").exec(streamTests)?.[1];
+    expect(entries.map((e) => e.stem).sort(), "the list of claude_stream.rs the every-line tests go through, as the fixtures folder has it").toEqual(fixtures.map((f) => f.replace(/\.jsonl$/, "")).sort());
+    for (const e of entries) {
+      expect(declaredAs(e.constant), `the entry ${e.stem} of that list is read through ${e.constant}, which is not the include of ${e.stem}`).toBe(e.stem);
+    }
+    for (const name of fixtures) {
+      expect(streamTests, `no test of claude_stream.rs reads the fixture ${name}`).toContain(`fixtures/claude/${name}`);
+    }
+    // the two files the Evidence names besides the sources
+    expect(claudeHostExampleRaw.length).toBeGreaterThan(0);
+    expect(claudeRecordScriptRaw.length).toBeGreaterThan(0);
+    // "ADR 0018 lists ten observations" (the pull request): the numbered list of what the CLI was seen to do
+    const raw = lf(adr18Raw);
+    const seen = raw.slice(raw.indexOf("## What the CLI was seen to do"), raw.indexOf("## Decision"));
+    const numbers = [...seen.matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]));
+    expect(numbers).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it("gives the constants the code has", () => {
+    expect(stream).toContain("pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;");
+    expect(adr).toContain("A line over 16 MiB fails the session");
+    expect(stream).toContain("pub const MAX_REASON_BYTES: usize = 1000;");
+    expect(adr).toContain("cut to 1000 bytes on a character boundary");
+    expect(batch).toContain("pub const WINDOW: Duration = Duration::from_millis(50);");
+    expect(batch).toContain("pub const MAX_BATCH_BYTES: usize = 16 * 1024;");
+    expect(adr).toContain("words that follow within 50 ms are held and go out together when the window ends, or when they reach 16 KiB");
+    expect(backend).toContain("const CONTROL_WAIT: Duration = Duration::from_secs(5);");
+    expect(adr).toContain("waits at most 5 s for its line to be taken");
+    expect(backend).toContain("const STDERR_TAIL: usize = 3500;");
+    expect(adr).toContain("the last 3,500 bytes of what it wrote to stderr");
+    expect(backend).toContain("const READER_GRACE: Duration = Duration::from_secs(2);");
+    expect(adr).toContain("the readers are given at most 2 seconds");
+    expect(launch).toContain("probe_timeout: Duration::from_secs(30)");
+    expect(adr).toContain("The question is bounded: 30 seconds");
+    expect(launch).toContain('b"dream-command/claude-session/v1/"');
+    expect(adr).toContain("`dream-command/claude-session/v1/`");
+    expect(backend).toContain('pub const BACKEND_NAME: &str = "claude";');
+  });
+
+  it("gives the arguments the code builds, and none that loosens a check", () => {
+    for (const flag of ["-p", "--input-format", "--output-format", "--verbose", "--include-partial-messages", "--session-id", "--resume", "--permission-prompts", "--permission-prompt-tool"]) {
+      expect(launch, flag).toContain(`"${flag}"`);
+      expect(adr, flag).toContain(flag);
+    }
+    expect(launch).not.toMatch(/dangerously|bypass|no-session-persistence|"--permission-mode"/);
+  });
+
+  it("names the host variables the code removes and the owner's configuration it keeps", () => {
+    const markers = [...launch.matchAll(/^ {4}"(CLAUDE[A-Z_]*)",$/gm)].map((m) => m[1]);
+    expect(markers).toHaveLength(16);
+    expect(launch).toContain("const SESSION_MARKERS: [&str; 16] = [");
+    expect(adr).toContain("without the sixteen variables the spike found set in a child of Claude Code");
+    for (const prefix of ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_"]) {
+      expect(launch, prefix).toContain(`"${prefix}"`);
+      expect(adr, prefix).toContain(`\`${prefix}\``);
+    }
+    // the owner's configuration is not on the list, and the ADR says it is kept
+    for (const kept of ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_GIT_BASH_PATH"]) {
+      expect(markers, kept).not.toContain(kept);
+      expect(adr, kept).toContain(kept);
+    }
+  });
+
+  it("gives the figures it measured, as the committed record gives them", () => {
+    type Run = { start_ms: number; resume_with_history_ms: number; resume_without_history_ms: number; long_reply_ms: number; long_reply_bytes: number; long_reply_agent_text_events: number; owner_settings_turn_ms: number; isolated_turn_ms: number };
+    const record = JSON.parse(claudeRecordRaw) as { claude_version: string; idle: { lines_before_any_input: number[]; exit_code_when_input_closed: number[]; waited_ms: number }; runs: Run[] };
+    const runs = record.runs;
+    expect(runs).toHaveLength(3);
+    const n = (x: number) => x.toLocaleString("en-US");
+    const range = (pick: (r: Run) => number) => `${n(Math.min(...runs.map(pick)))} to ${n(Math.max(...runs.map(pick)))}`;
+    expect(record.claude_version).toBe("2.1.330 (Claude Code)");
+    expect(new Set(runs.map((r) => r.start_ms)).size).toBe(1);
+    expect(adr).toContain(`the CLI prints nothing until it has input) took ${runs[0].start_ms} ms in each run`);
+    expect(adr).toContain(`${range((r) => r.resume_with_history_ms)} ms for a session with history and ${range((r) => r.resume_without_history_ms)} ms for one without`);
+    const bytes = new Set(runs.map((r) => r.long_reply_bytes));
+    expect(bytes.size).toBe(1);
+    expect(adr).toContain(`(${n([...bytes][0])} bytes), took ${range((r) => r.long_reply_ms)} ms and reached the log as ${range((r) => r.long_reply_agent_text_events)} \`agent_text\` events`);
+    for (const r of runs) {
+      const every = r.long_reply_ms / r.long_reply_agent_text_events;
+      expect(every).toBeGreaterThan(55);
+      expect(every).toBeLessThan(65);
+      expect(r.long_reply_agent_text_events).toBeLessThanOrEqual(r.long_reply_ms / 50 + 3);
+    }
+    expect(adr).toContain("about one event every 60 ms");
+    expect(adr).toContain(`took ${range((r) => r.isolated_turn_ms)} ms with project-only settings and **${range((r) => r.owner_settings_turn_ms)} ms with the owner's own settings and hooks** (${((xs) => `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`)(runs.map((r) => n(r.owner_settings_turn_ms)))})`);
+    // what is said of the idle CLI
+    expect(record.idle.lines_before_any_input.every((x) => x === 0)).toBe(true);
+    expect(record.idle.exit_code_when_input_closed.every((x) => x === 0)).toBe(true);
+    expect(adr).toContain("it printed no line in 1.5 s and ended with exit code 0 when its input was closed");
+    expect(record.idle.waited_ms).toBe(1500);
+  });
+
+  it("gives how many deliberate breakages were tried, and that a test failed for every one", () => {
+    const rows = lf(claudeMutantsRawAsIs).split("\n").filter((l) => /^(KILLED|KILLED-TIMEOUT|SURVIVED|ERROR)\t/.test(l));
+    const n = (status: string) => rows.filter((l) => l.startsWith(`${status}\t`)).length;
+    expect(rows).toHaveLength(182);
+    expect(n("KILLED")).toBe(182);
+    expect(n("KILLED-TIMEOUT") + n("SURVIVED") + n("ERROR")).toBe(0);
+    expect(adr).toContain("**182 deliberate breakages**");
+    expect(adr).toContain("**a test failed for every one**");
+    // the seven that survived once are named on their rows, in the order of the list
+    expect(rows.filter((l) => l.includes("[first survived")).map((l) => l.split("\t")[1].split(" [")[0])).toEqual([
+      "a cut can fall inside a character",
+      "a tool with an empty name is asked about",
+      "requests waiting when a turn ends are still waiting",
+      "a withdrawn request is still waiting",
+      "a stopped backend goes on saying what its process says",
+      "words held are lost when the backend fails",
+      "the stderr is cut before its control characters are replaced",
+      "the value after a name and a colon with no quotes is kept",
+      "the partial word at the cut to what is shown is shown"
+    ]);
+    expect(adr).toContain("Nine of the 182 survived their first run or a replay");
+    // the row that survived a second time is one of the nine, not a tenth: the ADR, the record's header and its annotated rows agree on that
+    expect(adr).toContain("One of the nine, the removal of the flush of held words when the backend fails, survived a second time, once in 23 runs on a loaded Linux host");
+    expect(adr).not.toContain("One more survived");
+    // the two rows on a value's mask are named for the branch each breaks: the colon of a JSON key is a word of its own and is held by the spaced-sign row
+    expect(adr).toContain("after a spaced equals sign or the colon of a JSON key and after a name and a colon with no quotes");
+    expect(lf(claudeMutantScriptRawAsIs)).not.toContain("the value after a JSON key is kept");
+    // a row's label says what its breakage does: three that said the behaviour that is right, or only part of what breaks, were renamed
+    for (const label of [
+      "an answer to a request the CLI withdrew is refused as one that is not waiting and not as withdrawn",
+      "a text is cut from the back and its front kept",
+      "the value after a spaced equals sign or after the colon of a JSON key is kept"
+    ]) {
+      expect(lf(claudeMutantScriptRawAsIs)).toContain(`"${label}")`);
+      expect(lf(claudeMutantsRawAsIs)).toContain(`KILLED\t${label}\n`);
+    }
+    for (const old of ["an answer to a request the CLI withdrew is refused\n", "the end of a text is cut from the front", "the value after a spaced equals sign is kept"]) {
+      expect(lf(claudeMutantsRawAsIs)).not.toContain(old);
+    }
+    const firstSurvivedRows = lf(claudeMutantsRawAsIs).split("\n").filter((l) => l.includes("[first survived"));
+    expect(firstSurvivedRows.length).toBe(9);
+    expect(firstSurvivedRows.filter((l) => l.includes("once in 23 runs on a loaded Linux host")).map((l) => l.split("	")[1].split(" [first survived")[0])).toEqual(["words held are lost when the backend fails"]);
+    expect(lf(claudeMutantsRawAsIs)).toContain("Nine rows survived their first run or a replay (one of them twice)");
+    expect(adr).toContain("a unit test of `Pump::fail`, in `backend.rs`, now holds it with a time of its own and no process");
+    expect(backend).toContain("fn a_failure_says_the_words_held_before_it_says_the_failure()");
+    expect(claudeMutantScriptRawAsIs).toContain('TESTS = "--lib --test claude_stream');
+    // the record's header names the targets the script runs, all of them and no other: it says what the rows were tried against
+    const targets = /^TESTS = "([^"]+)"$/m.exec(lf(claudeMutantScriptRawAsIs))?.[1] ?? "";
+    const ran = targets.split("--").filter(Boolean).map((t) => t.trim()).map((t) => (t === "lib" ? "the crate's own tests (--lib)" : t.replace(/^test /, "")));
+    const header = lf(claudeMutantsRawAsIs).split("\n").filter((l) => l.startsWith("#")).join(" ").replace(/\s+/g, " ").replace(/# /g, "");
+    const named = header.slice(header.indexOf("each tried once against ") + "each tried once against ".length, header.indexOf(", all against the final code")).replace(" and ", ", ").split(", ").map((t) => t.trim());
+    expect(named, "the targets the record's header names, as the script's TESTS line has them").toEqual(ran);
+    for (const step of ["it was 74 at first; after the review's first round 11 were restated and 18 added (92)", "after the second, 4 were added (96)", "after the third, 2 were added (98)", "after the fourth, 1 was added (99)", "after the grader at close, 3 were added (102)", "after the seventh round, 1 was added (103)", "after the grader's second run at close, 4 were added (107)", "after the review's tenth round, 5 were added (112)", "after the review's eleventh round, 5 were added (117)", "after the review's twelfth round, 6 were added (123)", "after the review's thirteenth round, 6 were added (129)", "after the review's fourteenth round, 10 were added (139)", "at the close grader's third run, 23 were added (162) and two were restated for the new code", "after the review's sixteenth round, 3 were added (165)", "after its seventeenth round, 2 were added (167)", "after its eighteenth round, 2 were added (169)", "after its nineteenth round, 2 were added (171)", "after its twentieth round, 3 were added (174)", "after its twenty-first round, 4 were added (178)", "after its twenty-third round, 2 were added (180)", "after its twenty-fourth round, 2 were added (182)"]) {
+      expect(adr, step).toContain(step);
+    }
+    expect(adr).toContain("those five were hangs in my tests and not in the code");
+  });
+
+  it("holds a record of breakages whose rows are the rows of the script that makes it", () => {
+    // the review's twelfth round found a record of 117 rows made by a script that held 112: each row is one `m(...)` of the script,
+    // in its order, and the last quoted word of the call is the row's name
+    const labels = lf(claudeMutantScriptRawAsIs)
+      .split("\n")
+      .filter((l) => l.startsWith("m("))
+      .map((l) => {
+        const hit = /, (?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")\)$/.exec(l);
+        expect(hit, l.slice(0, 80)).not.toBeNull();
+        return (hit![1] ?? hit![2]).replace(/\\'/g, "'");
+      });
+    const rows = lf(claudeMutantsRawAsIs)
+      .split("\n")
+      .filter((l) => /^(KILLED|KILLED-TIMEOUT|SURVIVED|ERROR)\t/.test(l))
+      .map((l) => l.split("\t")[1].split(" [first survived")[0]);
+    expect(labels.length).toBeGreaterThan(100);
+    expect(rows).toEqual(labels);
+  });
+
+  it("gives the counts of tests it states, as the test files have them", () => {
+    expect(count(claudeStreamTestsRaw, "#[test]")).toBe(36);
+    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(24);
+    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(66);
+    expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
+    expect(count(claudeRealTestsRaw, "#[test]")).toBe(11);
+    expect(count(claudeRealTestsRaw, "#[ignore")).toBe(11);
+    // a test that is counted but ignored does not run: the files whose count the ADR gives as all running have no ignore in them
+    // (the ones that have are `claude_real.rs`, above, and `supervisor_core.rs`, below, which gives its count less its ignored)
+    for (const [name, raw] of [["claude_stream.rs", claudeStreamTestsRaw], ["claude_launch.rs", claudeLaunchTestsRaw], ["claude_backend.rs", claudeBackendTestsRaw], ["claude_app_death.rs", claudeDeathTestsRaw], ["supervisor_protocol.rs", supervisorProtocolTestsRaw]] as const) {
+      expect(count(raw, "#[ignore"), `${name} has a test that is counted and does not run`).toBe(0);
+      // and a test is a `#[test]` alone on a line at the start of it, with the `fn` on the next line, and no other attribute stands
+      // at the start of a line in these files: a commented `#[test]`, a `#[cfg(..)]` or `#[cfg_attr(..)]` over a test, an attribute
+      // between the two lines, or a test indented inside a module is not counted and so shows as a count that differs from the text's
+      const lines = lf(raw).split("\n");
+      const tests = lines.flatMap((l, i) => (l === "#[test]" ? [lines[i + 1]] : []));
+      expect(tests.filter((next) => /^(async )?fn \w+\(/.test(next ?? "")).length, `${name}: a #[test] that is not followed by its fn`).toBe(count(raw, "#[test]"));
+      expect(tests.length, `${name}: a #[test] that is commented, indented or not alone on its line`).toBe(count(raw, "#[test]"));
+      // the two tests of `claude_app_death.rs` are Windows-only and the ADR says so: `#[cfg(windows)]` is allowed there, over a `#[test]`
+      const windowsOnly = name === "claude_app_death.rs" ? lines.flatMap((l, i) => (l === "#[cfg(windows)]" && lines[i + 1] === "#[test]" ? [l] : [])) : [];
+      expect(windowsOnly, `${name}: the tests the ADR gives as Windows-only`).toHaveLength(name === "claude_app_death.rs" ? 2 : 0);
+      const others = lines.filter((l, i) => l.startsWith("#[") && l !== "#[test]" && !(name === "claude_app_death.rs" && l === "#[cfg(windows)]" && lines[i + 1] === "#[test]"));
+      expect(others, `${name}: an attribute at the start of a line besides #[test]`).toEqual([]);
+      // an attribute above a `#[test]` may be indented, so the line before each one is looked at too: it is no attribute (but the
+      // allowed `#[cfg(windows)]`)
+      const above = lines.flatMap((l, i) => (l === "#[test]" && lines[i - 1]?.trimStart().startsWith("#[") && !(name === "claude_app_death.rs" && lines[i - 1] === "#[cfg(windows)]") ? [lines[i - 1]] : []));
+      expect(above, `${name}: an attribute above a #[test]`).toEqual([]);
+      // a test is not put in a block that is never built (a `macro_rules!` never invoked, a raw string) by a line before it that opens one:
+      // what stands above a `#[test]` is a blank line, a closing brace, a comment or the allowed `cfg(windows)`
+      const opened = lines.flatMap((l, i) => (l === "#[test]" && !(lines[i - 1] === "" || lines[i - 1] === "}" || lines[i - 1].startsWith("//") || (name === "claude_app_death.rs" && lines[i - 1] === "#[cfg(windows)]")) ? [lines[i - 1]] : []));
+      expect(opened, `${name}: a line above a #[test] that may open a block`).toEqual([]);
+      expect(lf(raw), `${name}: a macro`).not.toContain("macro_rules!");
+      // nor does a block comment take tests out, nor an inner attribute (`#![cfg(..)]`) take the whole file out: the only one is the
+      // `allow` of `claude_app_death.rs`, which leaves what is compiled as it is
+      expect(lf(raw), `${name}: a block comment`).not.toContain("/*");
+      expect(lines.filter((l) => l.trimStart().startsWith("#!")), `${name}: an inner attribute`).toEqual(name === "claude_app_death.rs" ? ["#![allow(unused_imports, dead_code)] // the tests are Windows-only: on Unix nothing here is used"] : []);
+    }
+    expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(11);
+    expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(49);
+    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (24,", "`claude_backend.rs` (66,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` still has 11 tests and `supervisor_core.rs` has 49", "are what `cargo test` printed for each file at the commit the review last ran, on Windows and on Linux the same but for `claude_app_death.rs`, whose two tests run on Windows only", "the five files whose tests all run where they run", "and that is a tripwire and not a proof"]) {
+      expect(adr, sentence).toContain(sentence);
+    }
+  });
+
+  it("changes ADR 0017's rules where ADR 0017 says they changed", () => {
+    expect(lf(supervisorProtocolRawAsIs)).toContain("(EventKind::MessageSent { .. }, Idle) => Some(Running),");
+    expect(lf(supervisorProtocolRawAsIs)).toContain("(EventKind::TurnEnded { .. }, Running | WaitingApproval) => Some(Idle),");
+    expect(adr).toContain("**only an idle session takes a message**");
+    expect(adr).toContain("**A turn can end while an approval waits.**");
+    expect(lf(adr17Raw)).toContain("**Only an idle session takes a message.**");
+    expect(lf(adr17Raw)).toContain("which is why that file had 43 tests when it was made");
+    expect(lf(adr17Raw)).toContain("`supervisor_core.rs` has 49 tests");
+    expect(lf(supervisorProtocolRawAsIs)).toContain("(EventKind::AgentText { .. }, Running | WaitingApproval) => Some(Running),");
+    expect(adr).toContain("**Words can follow a request.**");
+    expect(lf(adr17Raw)).toContain("words that follow a request for an approval");
+  });
+
+  it("holds the limits it declares, word for word", () => {
+    for (const hedge of [
+      "Each scenario was run once, so each is one observation and not a distribution",
+      "That is a fact about the process list on this machine, not about a contract the vendor has published",
+      "which was **not recorded** (the reader's test of it uses a line the author wrote)",
+      "one observation), so the backend was not seen to need to hold a request back",
+      "The author ran nothing of the backend on Linux or macOS",
+      "The job object's guarantee (death of the app) does not exist there",
+      "a machine with only the shim gets",
+      "Only the native `claude.exe` was run",
+      "A grandchild that keeps the running CLI's output open",
+      "The deny-by-hook proof is work order b9e78b4d",
+      "What the CLI prints then was not recorded (work order d505509d)",
+      "A tool result larger than 16 MiB",
+      "The process group of a CLI that was reaped",
+      "are still open (ADR 0017)",
+      "A cap on warm sessions waits for a measurement under work",
+      "which is after them",
+      "is a limit and not a tested property",
+      "it says nothing about whether that model is right, which only the real tests can",
+      "a withdrawal that is not followed by the end of the turn was not seen from the real CLI either",
+      "a withdrawal with no words after it has an event of its own, `approval_withdrawn`",
+      "a second version replaced control characters after the cut",
+      "A request withdrawn while another waits** is followed by the second, put to the owner at once",
+      "It errs towards masking (the word after `key:` in a sentence is masked too, and so are the words after `Invalid token:` and the value of `TOKEN_LIMIT=4096`, and a `Bearer` at the end of a line masks the word on the next)",
+      "a credential in a URL, Basic authorization, a JSON web token, a key that begins `sk_live_`, the body of a private key block, and a key broken in two by an escape sequence that is not colour or cursor movement (`ESC ] … BEL`) are not masked",
+      "that partial first word is dropped, since at a cut it can be the end of a key whose prefix is gone and no match can see it",
+      "so a window that begins cleanly loses its first word (`ROOTCAUSE: the disk is full` is shown as `the disk is full`)",
+      "and one word with no gap in it that is longer than what is shown leaves nothing of stderr in the reason (the exit code is still in it)",
+      "A name is read as a secret's name when one of its words is `key`, `token`, `secret`, `password`, `passwd`, `passphrase` or `credentials`.",
+      "A spelling that is none of these is kept (`SIGNINGKEY`, `MASTERKEY`).",
+      "(`sk-`, which is also Anthropic's `sk-ant-`, `ghp_`, `AKIA` and the other prefixes in `stream.rs`)",
+      "and so does a flag with a secret's word in its name that is not one (`--key-file /tmp/x`, `--no-key foo`), as does `KeyError: 'x'`, and so are counts that have such a name (`input_tokens=100`, `max_tokens: 4096`, `keys=3`)",
+      "and a name that is none of the listed words (`PASS`, `PWD`, a `Cookie` header) keeps its value, which the twelfth round named.",
+      "a first version cut first and left 56 characters of a key in the log, which the review showed",
+      "This is a list of shapes and not a promise: a secret of another shape is kept, and so are paths",
+      "The agent's own words are not masked: the log keeps what the agent says",
+      "so without a flag the CLI reads the folder's `.claude/settings.json`, its local settings and its `.mcp.json`",
+      "The owner decided on 2026-11-24 that a session must not automatically read a folder they have not chosen to trust, so the default fails closed",
+      "`user,project,local` for the owner's settings in a trusted folder, `user` in a folder that is not, `project` for `Settings::Isolated` in a trusted folder and nothing at all in one that is not",
+      "a folder inside a trusted one is not trusted, and a folder that cannot be found is not",
+      "with no flag both ran; with `--setting-sources user` and with an empty value neither did; with `project` both did",
+      "nothing yet tells the owner that a folder's settings were left out",
+      "**What `--setting-sources user` still lets a folder contribute** that is not a setting",
+      "**The check and the start of a session are two steps.**",
+      "on Windows, which folds `..` as text before it follows a link",
+      "each start is given the flag once, with its value and no other, in the form with a space",
+      "a limit chosen and not measured: a test holds that it does not wait longer",
+      "a limit, held from above only",
+      "a margin chosen to be longer than a key and not measured",
+      "for the session's folder or for a folder on the list, is held by a test only on Unix",
+      "`project` and the empty value were observed by hand once and are not in a test",
+      "**An interrupt the CLI refuses fails the session.**",
+      "The real CLI was not seen to refuse an interrupt, which it answered every time",
+      "that is an error and not a success, so the session is failed, and the log reads the answer and then the reason",
+      "What the CLI does with an error reply to a request of a kind this host does not handle.",
+      "A request with no id fails the session each time one comes",
+      "A request with no id cannot be answered at all, so it fails the session with that reason",
+      "because a backend and a log that disagreed about it left a second request waiting for ever",
+      "A log written before the first of these changes that holds a second message during a turn would now replay as a damaged session",
+      "A withdrawal that is not followed by the end of the turn** was not seen from the real CLI; the `approval_withdrawn` event and the rule that takes words after a request are tested against the stand-in only",
+      "which the review's third round showed with a one-line breakage that left the suite hung",
+      "This is tested against the stand-in only.",
+      "The resume question's process group.",
+      "has a limit, so that a stalled writer or a backend that says nothing fails a test by assertion and does not hang the run",
+      "Two tool requests outstanding at once** were not seen from the real CLI",
+      "the queue that holds the second one back is tested against the stand-in only",
+      "cannot be told from a lost conversation, and is refused as one",
+      "which no test reaches: a refused job cannot be made to happen",
+      "A first version removed every name that began with `CLAUDE`, which did exactly that, and the review showed it",
+      "The list is exact names and prefixes, so a marker a later version adds passes until it is added",
+      "The review found it by running the case through the supervisor, which no test had",
+      "a first version kept 4 KiB and the supervisor cut the end off",
+      "a first version assumed a folder layout that a newer cargo does not have",
+      "and how much varies a great deal between runs",
+      "This was a defect of the earlier work order's design that only a real backend could show",
+      "The 112 breakages above were tried before the change and were not tried again for it"
+    ]) {
+      expect(adr + " " + lf(adr17Raw).replace(/\s+/g, " "), hedge).toContain(hedge);
+    }
+  });
+
+  it("is listed in the index of decisions", () => {
+    expect(adrIndexRaw).toContain("[0018](0018-claude-backend-over-stream-json.md)");
+    expect(adr).toContain("Status: proposed (2026-11-23)");
   });
 });

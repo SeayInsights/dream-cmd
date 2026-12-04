@@ -1,0 +1,187 @@
+//! What it takes to start Claude for a session: the session id the CLI accepts, the arguments and the environment.
+//! Pure: nothing here starts a process (ADR 0018).
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use sha2::{Digest, Sha256};
+
+/// How a session's tools are decided when the owner's settings do not decide them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Approvals {
+    /// Nothing that would prompt runs: the CLI refuses it itself (`--permission-prompts none`). The default: a session
+    /// nobody is watching cannot be waiting for an answer, and it fails closed.
+    Refuse,
+    /// The CLI asks this host, over the stream, and waits for the answer (`--permission-prompt-tool stdio`).
+    AskHost,
+}
+
+/// Whose settings the CLI reads, in a folder the owner has chosen to trust. In a folder they have not, a session never reads
+/// the folder's own settings, whichever this is (`setting_sources`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settings {
+    /// The owner's: their hooks (which Dream Studio relies on), their plugins and their MCP servers; in a trusted folder,
+    /// the folder's own settings too.
+    Owner,
+    /// The folder's own only, if it is trusted, and no MCP servers of the owner's: for tests and measurements.
+    Isolated,
+}
+
+/// The setting sources the CLI is told to read (`--setting-sources`): the owner decided (2026-11-24) that a session must not
+/// automatically read the settings of a folder they have not chosen to trust, because `claude -p` skips the CLI's own trust
+/// question and a folder's hooks, allow rules, `apiKeyHelper`, environment and MCP servers then run with the owner's authority.
+/// So in a folder that is not trusted the project and local sources are never read, and in a trusted one they are. Observed
+/// on the real CLI (2.1.330): with no flag a folder's hook and its `.mcp.json` server both ran; with `user` or with an empty
+/// value neither did; with `project` both did.
+pub fn setting_sources(settings: Settings, trusted: bool) -> &'static str {
+    match (settings, trusted) {
+        (Settings::Owner, true) => "user,project,local",
+        (Settings::Owner, false) => "user",
+        (Settings::Isolated, true) => "project",
+        (Settings::Isolated, false) => "",
+    }
+}
+
+/// Whether the owner has chosen to trust this folder: it is on the list, by the folder itself and not by what it holds or
+/// what holds it (a folder inside a trusted one is not trusted). Both sides are the folder the file system says they are, so
+/// `..`, a link and a different spelling of the same folder cannot make one trusted that is not, or hide one that is. A folder
+/// that cannot be found is not trusted. The list starts empty: nothing is trusted until the owner says so.
+pub fn is_trusted(options: &ClaudeOptions, cwd: &Path) -> bool {
+    let Ok(here) = std::fs::canonicalize(cwd) else { return false };
+    options.trusted_folders.iter().filter_map(|f| std::fs::canonicalize(f).ok()).any(|f| f == here)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    New,
+    Resume,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaudeOptions {
+    /// The program to start. `claude`, found on the PATH, unless a test or the owner says where it is.
+    pub program: PathBuf,
+    pub model: Option<String>,
+    pub settings: Settings,
+    pub approvals: Approvals,
+    /// How long the CLI has to say whether a session can be resumed.
+    pub probe_timeout: Duration,
+    /// The folders the owner has chosen to trust: a session in one of them reads the folder's own settings. Empty by default.
+    pub trusted_folders: Vec<PathBuf>,
+}
+
+impl Default for ClaudeOptions {
+    fn default() -> ClaudeOptions {
+        ClaudeOptions { program: PathBuf::from("claude"), model: None, settings: Settings::Owner, approvals: Approvals::Refuse, probe_timeout: Duration::from_secs(30), trusted_folders: Vec::new() }
+    }
+}
+
+impl ClaudeOptions {
+    /// The defaults with a model. A model is a name: it cannot be given in a form the CLI would read as an option.
+    pub fn with_model(model: &str) -> Result<ClaudeOptions, String> {
+        let ok = !model.is_empty()
+            && model.len() <= 128
+            && !model.starts_with('-')
+            && model.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':' | b'[' | b']' | b'/'));
+        if !ok {
+            return Err(format!("{model:?} is not a model name: 1 to 128 letters, digits and . - _ : [ ] /, not starting with -"));
+        }
+        Ok(ClaudeOptions { model: Some(model.to_string()), ..ClaudeOptions::default() })
+    }
+}
+
+/// The id the CLI is given for a session: the same for the same name, so a resumed session finds its history without
+/// anything stored, and a UUID, which is all `--session-id` takes. Changing it orphans every session that exists.
+pub fn session_uuid(session_name: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"dream-command/claude-session/v1/");
+    hasher.update(session_name.as_bytes());
+    let digest = hasher.finalize();
+    let mut b = [0u8; 16];
+    b.copy_from_slice(&digest[..16]);
+    b[6] = (b[6] & 0x0F) | 0x40;
+    b[8] = (b[8] & 0x3F) | 0x80;
+    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
+}
+
+/// The arguments for the long-lived process. None of them loosens a check or stops the session being kept. `trusted` is
+/// whether the owner has chosen to trust the session's folder (`is_trusted`): it decides which settings the CLI reads.
+pub fn arguments(options: &ClaudeOptions, uuid: &str, mode: Mode, trusted: bool) -> Vec<String> {
+    let mut args: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"].iter().map(|s| s.to_string()).collect();
+    args.push(match mode {
+        Mode::New => "--session-id".to_string(),
+        Mode::Resume => "--resume".to_string(),
+    });
+    args.push(uuid.to_string());
+    if let Some(model) = &options.model {
+        args.push("--model".to_string());
+        args.push(model.clone());
+    }
+    args.push("--setting-sources".to_string());
+    args.push(setting_sources(options.settings, trusted).to_string());
+    if options.settings == Settings::Isolated {
+        args.push("--strict-mcp-config".to_string());
+    }
+    match options.approvals {
+        Approvals::Refuse => args.extend(["--permission-prompts", "none"].iter().map(|s| s.to_string())),
+        Approvals::AskHost => args.extend(["--permission-prompt-tool", "stdio"].iter().map(|s| s.to_string())),
+    }
+    args
+}
+
+/// The environment a backend is given, and the names (never the values) of what was taken out.
+#[derive(Debug)]
+pub struct Environment {
+    pub kept: Vec<(OsString, OsString)>,
+    pub removed: Vec<String>,
+}
+
+/// The variables a host sets to say "this is inside a Claude Code session": the sixteen the spike (ADR 0016) found set in
+/// a child of Claude Code, and the families they belong to. A CLI started with them behaves as a child of that session.
+/// What the owner sets to configure the CLI (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`,
+/// `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_GIT_BASH_PATH`) is not on the list and is kept: removing it would break a sign-in
+/// or the Bash tool without a word. The list is exact names and prefixes, so a marker a later version adds passes until it
+/// is added; an app started by the owner, and not from inside Claude Code, has none of them in any case.
+const SESSION_MARKERS: [&str; 16] = [
+    "CLAUDECODE",
+    "CLAUDE_AGENT_SDK_VERSION",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+    "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+    "CLAUDE_CODE_ENABLE_TASKS",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_EXECPATH",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
+    "CLAUDE_EFFORT",
+    "CLAUDE_PID",
+];
+const SESSION_MARKER_PREFIXES: [&str; 4] = ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_"];
+
+fn is_session_marker(upper: &str) -> bool {
+    SESSION_MARKERS.contains(&upper) || SESSION_MARKER_PREFIXES.iter().any(|p| upper.starts_with(p))
+}
+
+/// The parent's environment without the markers of a host (above), in any case. Everything else is kept, including the
+/// owner's own API key or login settings, which are what the CLI would use in the owner's terminal.
+pub fn scrub_environment<I: IntoIterator<Item = (OsString, OsString)>>(vars: I) -> Environment {
+    let mut kept = Vec::new();
+    let mut removed = Vec::new();
+    for (name, value) in vars {
+        let text = name.to_string_lossy();
+        let upper = text.to_uppercase();
+        if is_session_marker(&upper) {
+            removed.push(text.into_owned());
+        } else {
+            kept.push((name, value));
+        }
+    }
+    removed.sort();
+    Environment { kept, removed }
+}

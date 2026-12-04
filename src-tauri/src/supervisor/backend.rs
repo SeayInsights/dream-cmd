@@ -15,6 +15,9 @@ pub struct StartSpec {
     pub cwd: String,
     /// True when the session already has a history and the new process continues it, by the session's id.
     pub resume: bool,
+    /// True when a message was recorded for the session before: a conversation exists, or should, for a resume to continue.
+    /// A session that was started and suspended without one has nothing to resume, and that is not an error.
+    pub had_messages: bool,
 }
 
 /// What a backend reports, from any thread, as it happens.
@@ -24,6 +27,9 @@ pub enum BackendEvent {
     /// The backend's own word that the turn is over. The supervisor does not guess it.
     TurnEnded { ok: bool, reason: Option<String> },
     ApprovalRequested { request_id: String, tool: String },
+    /// The backend's own word that a request it put to the owner is withdrawn (the CLI took it back). One that is not the
+    /// request the log waits for any more (it was answered, or the turn ended) is dropped by the supervisor.
+    ApprovalWithdrawn { request_id: String },
     /// The process ended or broke without being asked to.
     Failed(String),
 }

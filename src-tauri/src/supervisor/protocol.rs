@@ -64,6 +64,9 @@ pub enum EventKind {
     TurnEnded { ok: bool, reason: Option<String> },
     ApprovalRequested { request_id: String, tool: String },
     ApprovalAnswered { request_id: String, allow: bool },
+    /// The backend says the request it put to the owner is withdrawn: the CLI took it back and nobody waits for an answer. The
+    /// session runs again; an answer that comes after is refused, and one that was recorded just before is failed (ADR 0018).
+    ApprovalWithdrawn { request_id: String },
     Interrupted {},
     Suspended { reason: String },
     Resumed {},
@@ -155,11 +158,18 @@ pub fn next_state(state: Option<SessionState>, kind: &EventKind) -> Option<Sessi
     }
     match (kind, state) {
         (EventKind::SessionStarted { .. }, _) => None,
-        (EventKind::MessageSent { .. }, Idle | Running) => Some(Running),
-        (EventKind::AgentText { .. }, Running) => Some(Running),
-        (EventKind::TurnEnded { .. }, Running) => Some(Idle),
+        // Only an idle session takes a message. The CLI runs a message sent during a turn as a turn of its own after this
+        // one (ADR 0018), and one `turn_ended` would then make the session look idle while the second turn is still said.
+        (EventKind::MessageSent { .. }, Idle) => Some(Running),
+        // Words that follow a request for an approval mean the CLI withdrew the request and went on (ADR 0018): it is moot,
+        // and the session is running again. (The CLI was seen to withdraw only to end the turn, which `turn_ended` covers.)
+        (EventKind::AgentText { .. }, Running | WaitingApproval) => Some(Running),
+        // An interrupt of a turn that waits for an approval ends the turn: the CLI withdraws the request and prints an
+        // aborted `result` (ADR 0018), and the approval that waited is then moot.
+        (EventKind::TurnEnded { .. }, Running | WaitingApproval) => Some(Idle),
         (EventKind::ApprovalRequested { .. }, Running) => Some(WaitingApproval),
         (EventKind::ApprovalAnswered { .. }, WaitingApproval) => Some(Running),
+        (EventKind::ApprovalWithdrawn { .. }, WaitingApproval) => Some(Running),
         (EventKind::Interrupted {}, Running | WaitingApproval) => Some(state),
         (EventKind::Suspended { .. }, Idle | Running | WaitingApproval) => Some(Suspended),
         (EventKind::Resumed {}, Suspended) => Some(Idle),

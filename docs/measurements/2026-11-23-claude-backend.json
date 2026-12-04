@@ -1,0 +1,48 @@
+{
+  "what": "Three runs of the ignored tests a_real_start_a_resume_and_a_long_reply_are_measured, a_real_turn_streams_its_text_and_ends_and_the_same_process_takes_the_next and a_real_turn_ends_with_the_owner_s_own_settings_and_hooks in src-tauri/tests/claude_real.rs, against the installed claude CLI, model haiku, Windows 11, 2026-11-23. Times in milliseconds. A start is the supervisor's start_session up to the process being spawned; a resume with history and without it each include the question put to the CLI first; the long reply is the request to write the whole numbers 1 to 1500 and its events are the agent_text events the log got for it; a turn is a one-word reply from the message to the turn's end, with project-only settings (isolated) and with the owner's own settings and hooks (owner_settings). The hooks' time varies a great deal between runs.",
+  "claude_version": "2.1.330 (Claude Code)",
+  "idle": {
+    "what": "scripts/record-claude-stream.mjs, scenario stdin-close-idle, on a session that exists and on a new one: the lines the CLI printed before it had any input, in 1500 ms, and its exit code when its input was then closed",
+    "waited_ms": 1500,
+    "lines_before_any_input": [
+      0,
+      0
+    ],
+    "exit_code_when_input_closed": [
+      0,
+      0
+    ]
+  },
+  "runs": [
+    {
+      "long_reply_agent_text_events": 165,
+      "long_reply_bytes": 6392,
+      "long_reply_ms": 9949,
+      "resume_with_history_ms": 623,
+      "resume_without_history_ms": 647,
+      "start_ms": 8,
+      "owner_settings_turn_ms": 8732,
+      "isolated_turn_ms": 920
+    },
+    {
+      "long_reply_agent_text_events": 164,
+      "long_reply_bytes": 6392,
+      "long_reply_ms": 9853,
+      "resume_with_history_ms": 619,
+      "resume_without_history_ms": 603,
+      "start_ms": 8,
+      "owner_settings_turn_ms": 3351,
+      "isolated_turn_ms": 1014
+    },
+    {
+      "long_reply_agent_text_events": 162,
+      "long_reply_bytes": 6392,
+      "long_reply_ms": 9949,
+      "resume_with_history_ms": 920,
+      "resume_without_history_ms": 765,
+      "start_ms": 8,
+      "owner_settings_turn_ms": 3339,
+      "isolated_turn_ms": 938
+    }
+  ]
+}

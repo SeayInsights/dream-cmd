@@ -338,7 +338,7 @@ fn a_session_starts_and_the_start_is_the_first_event_in_its_log() {
     let sessions = rig.sessions();
     assert_eq!(sessions, vec![SessionSummary { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), state: SessionState::Idle, last_seq: 1 }]);
     let spec = rig.world.started.lock().unwrap().clone();
-    assert_eq!(spec, vec![StartSpec { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: false }]);
+    assert_eq!(spec, vec![StartSpec { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: false, had_messages: false }]);
     assert_eq!(rig.log("s1"), events, "the log holds what the reply said it appended");
 }
 
@@ -483,6 +483,86 @@ fn an_interrupt_reaches_the_backend_and_is_recorded_while_a_turn_runs_and_not_ot
     sink(BackendEvent::TurnEnded { ok: false, reason: Some("interrupted".into()) });
     assert_eq!(rig.state("s1"), Some(SessionState::Idle));
     assert_eq!(types(&rig.log("s1")), vec!["session_started", "message_sent", "interrupted", "turn_ended"]);
+}
+
+#[test]
+fn a_message_to_a_session_whose_turn_is_running_is_refused_and_reaches_nobody() {
+    let rig = Rig::new();
+    rig.start("s1");
+    rig.send("s1", "quiet");
+    assert_eq!(rig.state("s1"), Some(SessionState::Running));
+    let (code, message) = rig.refused(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "meanwhile"}));
+    assert_eq!(code, RejectCode::WrongState);
+    assert!(message.contains("turn") || message.contains("running"), "{message}");
+    assert_eq!(rig.world.count("send"), 1, "the second message reached no backend");
+    assert_eq!(types(&rig.log("s1")), vec!["session_started", "message_sent"], "and left nothing in the log");
+    // once the backend says the turn is over, the next message is accepted
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    sink(BackendEvent::TurnEnded { ok: true, reason: None });
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle));
+    rig.send("s1", "now");
+    assert_eq!(rig.world.count("send"), 2);
+}
+
+#[test]
+fn an_interrupt_while_an_approval_waits_ends_the_turn_and_does_not_fail_the_session() {
+    // the real CLI withdraws the request and prints an aborted result (ADR 0018): the turn ends while the session waits on an approval
+    let rig = Rig::new();
+    rig.start("s1");
+    rig.send("s1", "ask:Bash");
+    rig.wait_for("s1", SessionState::WaitingApproval);
+    let interrupted = rig.ok(json!({"type": "interrupt", "session_id": "s1"}));
+    assert_eq!(interrupted[0].kind, EventKind::Interrupted {});
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval));
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    sink(BackendEvent::TurnEnded { ok: false, reason: Some("error_during_execution (aborted_tools)".into()) });
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle), "not suspended by a backend that broke the rules");
+    assert_eq!(types(&rig.log("s1")), vec!["session_started", "message_sent", "agent_text", "approval_requested", "interrupted", "turn_ended"]);
+    // the request that waited is moot, and the session takes the next message
+    assert_eq!(rig.refused(json!({"type": "answer_approval", "session_id": "s1", "request_id": "req-1", "allow": true})).0, RejectCode::WrongState);
+    rig.send("s1", "quiet");
+    assert_eq!(rig.world.count("send"), 2);
+}
+
+#[test]
+fn words_after_a_request_for_an_approval_mean_it_was_withdrawn_and_nothing_waits_any_more() {
+    let rig = Rig::new();
+    rig.start("s1");
+    rig.send("s1", "ask:Bash");
+    rig.wait_for("s1", SessionState::WaitingApproval);
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    sink(BackendEvent::Text("carried on".into()));
+    assert_eq!(rig.state("s1"), Some(SessionState::Running), "not suspended by a backend that broke the rules");
+    // the request is moot: nobody can answer it
+    assert_eq!(rig.refused(json!({"type": "answer_approval", "session_id": "s1", "request_id": "req-1", "allow": true})).0, RejectCode::WrongState);
+    assert_eq!(rig.world.count("answer"), 0);
+    sink(BackendEvent::TurnEnded { ok: true, reason: None });
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle));
+    assert_eq!(types(&rig.log("s1")), vec!["session_started", "message_sent", "agent_text", "approval_requested", "agent_text", "turn_ended"]);
+}
+
+#[test]
+fn a_backend_is_told_whether_the_session_has_had_a_message_when_it_is_resumed() {
+    let rig = Rig::new();
+    rig.start("quiet");
+    rig.ok(json!({"type": "suspend", "session_id": "quiet"}));
+    rig.ok(json!({"type": "resume", "session_id": "quiet"}));
+    rig.start("talked");
+    rig.send("talked", "quiet");
+    let sink = rig.world.sinks.lock().unwrap()["talked"].clone();
+    sink(BackendEvent::TurnEnded { ok: true, reason: None });
+    rig.ok(json!({"type": "suspend", "session_id": "talked"}));
+    rig.ok(json!({"type": "resume", "session_id": "talked"}));
+    let specs = rig.world.started.lock().unwrap().clone();
+    let of = |id: &str| specs.iter().filter(|s| s.session_id == id).map(|s| (s.resume, s.had_messages)).collect::<Vec<_>>();
+    assert_eq!(of("quiet"), vec![(false, false), (true, false)]);
+    assert_eq!(of("talked"), vec![(false, false), (true, true)]);
+    // and it is the same after the app is closed and opened again: the count comes from the log
+    let mut rig = rig;
+    rig.reopen();
+    rig.ok(json!({"type": "resume", "session_id": "talked"}));
+    let specs = rig.world.started.lock().unwrap().clone();
+    assert_eq!(specs.iter().filter(|s| s.session_id == "talked").last().map(|s| (s.resume, s.had_messages)), Some((true, true)));
 }
 
 #[test]
@@ -1410,4 +1490,57 @@ fn measure_the_cost() {
         "log_of_20000_events": {"file_bytes": size, "event_log_open_us": log_open, "damaged_sessions_us": damaged, "read_10000_event_session_us": read_big, "supervisor_open_us_first_then_four_more": supervisor_opens},
     });
     std::fs::write(&out, serde_json::to_string_pretty(&report).unwrap()).unwrap();
+}
+
+#[test]
+fn a_request_the_backend_withdraws_is_in_the_log_and_nothing_waits_for_an_answer_any_more() {
+    // the CLI withdrew a request and ended no turn and said no words: the log still showed the session waiting for it, and an
+    // answer was recorded as an allow that did nothing (the close grader's finding, ADR 0018)
+    let rig = Rig::new();
+    rig.start("s1");
+    rig.send("s1", "ask:Bash");
+    rig.wait_for("s1", SessionState::WaitingApproval);
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    sink(BackendEvent::ApprovalWithdrawn { request_id: "req-1".into() });
+    assert_eq!(rig.state("s1"), Some(SessionState::Running), "not suspended, and not still waiting");
+    assert_eq!(rig.refused(json!({"type": "answer_approval", "session_id": "s1", "request_id": "req-1", "allow": true})).0, RejectCode::WrongState);
+    assert_eq!(rig.world.count("answer"), 0);
+    // said twice, it is the same withdrawal: the second finds nothing waiting and is dropped, and does not suspend the session
+    sink(BackendEvent::ApprovalWithdrawn { request_id: "req-1".into() });
+    assert_eq!(rig.state("s1"), Some(SessionState::Running));
+    sink(BackendEvent::TurnEnded { ok: true, reason: None });
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle));
+    assert_eq!(types(&rig.log("s1")), vec!["session_started", "message_sent", "agent_text", "approval_requested", "approval_withdrawn", "turn_ended"]);
+}
+
+#[test]
+fn a_withdrawal_of_a_request_nothing_waits_for_any_more_is_dropped_and_changes_nothing() {
+    // the owner answered, and then the backend says it withdrew the request: there is nothing to withdraw, and the log is not
+    // refused for it (a refused event from a backend suspends the session)
+    let rig = Rig::new();
+    rig.start("s1");
+    rig.send("s1", "ask:Bash");
+    rig.wait_for("s1", SessionState::WaitingApproval);
+    rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "req-1", "allow": true}));
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    // the backend's own reply to the answer (it ends the turn) arrives on its own thread: wait for it before looking
+    rig.wait_for("s1", SessionState::Idle);
+    let before = types(&rig.log("s1"));
+    sink(BackendEvent::ApprovalWithdrawn { request_id: "req-1".into() });
+    assert_eq!(types(&rig.log("s1")), before, "the stale withdrawal changed the log");
+    assert!(!before.contains(&"approval_withdrawn".to_string()) && !before.contains(&"backend_failed".to_string()), "{before:?}");
+    assert_ne!(rig.state("s1"), Some(SessionState::Suspended), "the stale withdrawal suspended the session");
+}
+
+#[test]
+fn a_withdrawal_of_another_request_than_the_one_that_waits_is_dropped() {
+    let rig = Rig::new();
+    rig.start("s1");
+    rig.send("s1", "ask:Bash");
+    rig.wait_for("s1", SessionState::WaitingApproval);
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    sink(BackendEvent::ApprovalWithdrawn { request_id: "some-other-request".into() });
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval), "the request that waits is still waited for");
+    rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "req-1", "allow": false}));
+    assert_eq!(rig.world.count("answer"), 1);
 }

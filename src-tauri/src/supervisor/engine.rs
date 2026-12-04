@@ -68,6 +68,8 @@ struct Live {
     generation: u64,
     backend: Option<Backend>,
     pending_request: Option<String>,
+    /// How many messages the log holds for it: whether a conversation can be resumed.
+    messages: u64,
 }
 
 struct Inner {
@@ -222,7 +224,8 @@ impl Inner {
         live.last_seq = event.seq;
         match &kind {
             EventKind::ApprovalRequested { request_id, .. } => live.pending_request = Some(request_id.clone()),
-            EventKind::ApprovalAnswered { .. } | EventKind::TurnEnded { .. } | EventKind::Suspended { .. } | EventKind::BackendFailed { .. } | EventKind::SessionEnded { .. } | EventKind::Resumed {} => {
+            EventKind::MessageSent { .. } => live.messages += 1,
+            EventKind::ApprovalAnswered { .. } | EventKind::ApprovalWithdrawn { .. } | EventKind::TurnEnded { .. } | EventKind::Suspended { .. } | EventKind::BackendFailed { .. } | EventKind::SessionEnded { .. } | EventKind::Resumed {} => {
                 live.pending_request = None
             }
             _ => {}
@@ -247,7 +250,7 @@ impl Inner {
         };
         self.live.insert(
             session.to_string(),
-            Live { backend_name: backend.to_string(), cwd: cwd.to_string(), state, last_seq: event.seq, generation: 0, backend: None, pending_request: None },
+            Live { backend_name: backend.to_string(), cwd: cwd.to_string(), state, last_seq: event.seq, generation: 0, backend: None, pending_request: None, messages: 0 },
         );
         self.order.push(session.to_string());
         self.publish(&event);
@@ -350,7 +353,7 @@ impl Supervisor {
                     };
                     inner.live.insert(
                         session.clone(),
-                        Live { backend_name, cwd, state, last_seq: events.len() as u64, generation: 0, backend: None, pending_request: None },
+                        Live { backend_name, cwd, state, last_seq: events.len() as u64, generation: 0, backend: None, pending_request: None, messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64 },
                     );
                     inner.order.push(session);
                 }
@@ -507,7 +510,7 @@ impl Supervisor {
         let spec = {
             let inner = self.inner();
             let live = inner.live.get(session).ok_or_else(|| "no such session".to_string())?;
-            StartSpec { session_id: session.to_string(), backend: live.backend_name.clone(), cwd: live.cwd.clone(), resume }
+            StartSpec { session_id: session.to_string(), backend: live.backend_name.clone(), cwd: live.cwd.clone(), resume, had_messages: live.messages > 0 }
         };
         let sink = self.sink_for(session, generation);
         let backend: Backend = self.shared.factory.start(&spec, sink)?;
@@ -703,10 +706,17 @@ impl Supervisor {
                 Some(live) if live.generation == generation => live.state,
                 _ => return, // an old process, a stopped one, or a session that is over
             };
+            if let BackendEvent::ApprovalWithdrawn { request_id } = &event {
+                // a request that nothing waits for any more (the owner answered it, or the turn ended) has nothing to withdraw
+                if inner.live[session].pending_request.as_deref() != Some(request_id.as_str()) {
+                    return;
+                }
+            }
             let (kind, ends_backend) = match event {
                 BackendEvent::Text(text) => (EventKind::AgentText { text }, false),
                 BackendEvent::TurnEnded { ok, reason } => (EventKind::TurnEnded { ok, reason: reason.map(clip) }, false),
                 BackendEvent::ApprovalRequested { request_id, tool } => (EventKind::ApprovalRequested { request_id, tool }, false),
+                BackendEvent::ApprovalWithdrawn { request_id } => (EventKind::ApprovalWithdrawn { request_id }, false),
                 BackendEvent::Failed(reason) => (EventKind::BackendFailed { reason: clip(reason) }, true),
             };
             let too_big = match &kind {

@@ -63,6 +63,7 @@ fn kinds() -> Vec<(EventKind, &'static str)> {
         (EventKind::TurnEnded { ok: false, reason: Some("boom".into()) }, r#"{"type":"turn_ended","ok":false,"reason":"boom"}"#),
         (EventKind::ApprovalRequested { request_id: "r1".into(), tool: "Bash".into() }, r#"{"type":"approval_requested","request_id":"r1","tool":"Bash"}"#),
         (EventKind::ApprovalAnswered { request_id: "r1".into(), allow: false }, r#"{"type":"approval_answered","request_id":"r1","allow":false}"#),
+        (EventKind::ApprovalWithdrawn { request_id: "r1".into() }, r#"{"type":"approval_withdrawn","request_id":"r1"}"#),
         (EventKind::Interrupted {}, r#"{"type":"interrupted"}"#),
         (EventKind::Suspended { reason: "idle".into() }, r#"{"type":"suspended","reason":"idle"}"#),
         (EventKind::Resumed {}, r#"{"type":"resumed"}"#),
@@ -79,6 +80,7 @@ fn kind_name(k: &EventKind) -> &'static str {
         EventKind::TurnEnded { .. } => "turn_ended",
         EventKind::ApprovalRequested { .. } => "approval_requested",
         EventKind::ApprovalAnswered { .. } => "approval_answered",
+        EventKind::ApprovalWithdrawn { .. } => "approval_withdrawn",
         EventKind::Interrupted { .. } => "interrupted",
         EventKind::Suspended { .. } => "suspended",
         EventKind::Resumed { .. } => "resumed",
@@ -109,12 +111,12 @@ fn the_table_names_every_command_and_event_kind_once() {
     names.sort();
     names.dedup();
     assert_eq!(names.len(), 9, "each of the nine commands has one row");
-    // turn_ended has two rows (ok and failed), every other kind has one: eleven kinds, twelve rows.
+    // turn_ended has two rows (ok and failed), every other kind has one: twelve kinds, thirteen rows.
     let mut kinds_seen: Vec<_> = kinds().iter().map(|(k, _)| kind_name(k)).collect();
     kinds_seen.sort();
     kinds_seen.dedup();
-    assert_eq!(kinds_seen.len(), 11);
-    assert_eq!(kinds().len(), 12);
+    assert_eq!(kinds_seen.len(), 12);
+    assert_eq!(kinds().len(), 13);
 }
 
 #[test]
@@ -193,14 +195,24 @@ fn a_session_replays_to_the_state_its_events_left_it_in() {
         (vec![started()], SessionState::Idle),
         (vec![started(), sent()], SessionState::Running),
         (vec![started(), sent(), EventKind::AgentText { text: "a".into() }], SessionState::Running),
-        (vec![started(), sent(), sent()], SessionState::Running),
         (vec![started(), sent(), ended_turn()], SessionState::Idle),
+        (vec![started(), sent(), ended_turn(), sent()], SessionState::Running),
         (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }], SessionState::WaitingApproval),
         (
             vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::ApprovalAnswered { request_id: "r".into(), allow: true }],
             SessionState::Running,
         ),
+        // the backend says the request it put to the owner is withdrawn (ADR 0018): the session runs again, with nothing to answer
+        (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::ApprovalWithdrawn { request_id: "r".into() }], SessionState::Running),
+        (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::ApprovalWithdrawn { request_id: "r".into() }, ended_turn()], SessionState::Idle),
         (vec![started(), sent(), EventKind::Interrupted {}], SessionState::Running),
+        // an interrupt of a turn that waits for an approval ends the turn (the CLI withdraws the request and aborts): ADR 0018
+        (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::Interrupted {}], SessionState::WaitingApproval),
+        (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::Interrupted {}, ended_turn()], SessionState::Idle),
+        (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, ended_turn(), sent()], SessionState::Running),
+        // words after a request mean it was withdrawn and the turn went on: ADR 0018
+        (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::AgentText { text: "on".into() }], SessionState::Running),
+        (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::AgentText { text: "on".into() }, ended_turn()], SessionState::Idle),
         (vec![started(), EventKind::Suspended { reason: "idle".into() }], SessionState::Suspended),
         (vec![started(), sent(), EventKind::Suspended { reason: "app closed".into() }], SessionState::Suspended),
         (vec![started(), EventKind::Suspended { reason: "idle".into() }, EventKind::Resumed {}], SessionState::Idle),
@@ -218,11 +230,17 @@ fn a_session_replays_to_the_state_its_events_left_it_in() {
 fn an_event_that_cannot_follow_the_state_is_refused_and_names_where() {
     let bad: Vec<(&str, Vec<EventKind>, u64)> = vec![
         ("a turn ended with none running", vec![started(), ended_turn()], 2),
-        ("a turn ended while an approval is waiting", vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "t".into() }, ended_turn()], 4),
         ("text from an idle agent", vec![started(), EventKind::AgentText { text: "a".into() }], 2),
         ("an approval with no turn", vec![started(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "t".into() }], 2),
+        ("a withdrawal of a request when none waits", vec![started(), sent(), EventKind::ApprovalWithdrawn { request_id: "r".into() }], 3),
+        ("a withdrawal from an idle session", vec![started(), EventKind::ApprovalWithdrawn { request_id: "r".into() }], 2),
+        ("an answer after the withdrawal", vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::ApprovalWithdrawn { request_id: "r".into() }, EventKind::ApprovalAnswered { request_id: "r".into(), allow: true }], 5),
         ("an answer to nothing", vec![started(), sent(), EventKind::ApprovalAnswered { request_id: "r".into(), allow: true }], 3),
-        ("a message to a session waiting on an approval", vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "t".into() }, sent()], 4),
+        // Found with the real CLI (2.1.330, ADR 0018): a message sent while a turn runs is run as a turn of its own after
+        // this one, so the turn's end would make the session look idle while the second turn is still being said.
+        ("a message to a session whose turn is running", vec![started(), sent(), sent()], 3),
+        ("a message to a session whose turn is running and has said something", vec![started(), sent(), EventKind::AgentText { text: "a".into() }, sent()], 4),
+        ("a message to a session waiting on an approval",vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "t".into() }, sent()], 4),
         ("resumed while not suspended", vec![started(), EventKind::Resumed {}], 2),
         ("an interrupt while idle", vec![started(), EventKind::Interrupted {}], 2),
         ("a message to a suspended session", vec![started(), EventKind::Suspended { reason: "x".into() }, sent()], 3),
