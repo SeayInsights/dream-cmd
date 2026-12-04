@@ -174,6 +174,37 @@ fn an_ask_rule_turns_an_allow_into_an_ask_and_changes_nothing_else() {
 }
 
 #[test]
+fn a_command_is_held_when_either_git_capability_is_not_allowed_whichever_one_it_is() {
+    let mut spec = builder();
+    spec.capabilities.insert(Capability::RunCommands, Decision::Allow);
+    // a push is open and a commit is asked: a command could be a commit
+    spec.capabilities.insert(Capability::GitPush, Decision::Allow);
+    spec.capabilities.insert(Capability::GitCommit, Decision::Ask);
+    assert_eq!(verdict(ProfileName::Builder, &spec, &[], "Bash"), (Decision::Ask, Why::GitHeld));
+    spec.capabilities.insert(Capability::GitCommit, Decision::Deny);
+    assert_eq!(verdict(ProfileName::Builder, &spec, &[], "Bash"), (Decision::Ask, Why::GitHeld));
+    // a commit is open and a push is asked
+    spec.capabilities.insert(Capability::GitCommit, Decision::Allow);
+    spec.capabilities.insert(Capability::GitPush, Decision::Ask);
+    assert_eq!(verdict(ProfileName::Builder, &spec, &[], "Bash"), (Decision::Ask, Why::GitHeld));
+    // a capability the profile does not list is a deny, which holds the command too
+    spec.capabilities.remove(&Capability::GitPush);
+    assert_eq!(verdict(ProfileName::Builder, &spec, &[], "Bash"), (Decision::Ask, Why::GitHeld));
+    spec.capabilities.insert(Capability::GitPush, Decision::Allow);
+    assert_eq!(verdict(ProfileName::Builder, &spec, &[], "Bash").0, Decision::Allow);
+}
+
+#[test]
+fn a_rule_for_a_session_is_for_that_session_and_not_for_one_whose_name_begins_with_it() {
+    let rules = vec![rule("one", tool("Bash"), Decision::Allow, Scope::Session("s1".into()))];
+    for (session, applies) in [("s1", true), ("s10", false), ("s11", false), ("s", false), ("S1", false), ("xs1", false)] {
+        let request = Request { session_id: session, cwd: "C:/work/app", tool: "Bash" };
+        let v = decide(ProfileName::Builder, &builder(), &rules, &request);
+        assert_eq!(v.decision == Decision::Allow, applies, "session {session}");
+    }
+}
+
+#[test]
 fn an_allow_rule_opens_a_command_that_is_held_for_git_because_that_is_an_ask_and_the_owner_chose_it() {
     let mut spec = builder();
     spec.capabilities.insert(Capability::RunCommands, Decision::Allow);
@@ -376,6 +407,43 @@ fn a_decision_word_that_is_not_one_of_the_three_in_the_file_is_read_as_a_deny_no
     let Loaded::Ok(rules) = load(&dir.file()) else { panic!("it was refused") };
     assert_eq!(rules.rules[0].decision, Decision::Deny);
     assert_eq!(verdict(rules.profile, &rules.profile_spec(), &rules.rules, "Bash").0, Decision::Deny, "a typo in an allow denies, it never allows");
+}
+
+#[test]
+fn a_file_that_cannot_even_be_looked_at_is_unusable_and_not_a_missing_one() {
+    // a path with a NUL in it cannot be asked about: the error is not "not found", so it is not "no file"
+    let dir = Dir::new("nul");
+    let path = dir.file().with_file_name("rules\0.json");
+    let why = unusable(load(&path));
+    assert!(why.contains("could not be looked at"), "{why}");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_that_another_program_holds_so_that_it_cannot_be_read_is_unusable_and_not_a_missing_one() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = Dir::new("locked");
+    dir.put(r#"{"version":1,"profile":"builder","rules":[{"id":"deny-bash","target":{"tool":"Bash"},"decision":"deny","scope":{"kind":"user"},"set_at":"x","set_by":"o"}]}"#);
+    // held with no sharing at all, so that opening it to read fails although it is there
+    let _held = std::fs::OpenOptions::new().read(true).share_mode(0).open(dir.file()).unwrap();
+    let why = unusable(load(&dir.file()));
+    assert!(why.contains("could not be read"), "{why}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_for_want_of_permission_is_unusable_and_not_a_missing_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Dir::new("unreadable");
+    dir.put(r#"{"version":1,"profile":"builder","rules":[]}"#);
+    std::fs::set_permissions(dir.file(), std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::File::open(dir.file()).is_ok() {
+        // a program that may read anything (root) cannot make the file unreadable: there is nothing to show
+        return;
+    }
+    let why = unusable(load(&dir.file()));
+    assert!(why.contains("could not be read"), "{why}");
+    std::fs::set_permissions(dir.file(), std::fs::Permissions::from_mode(0o600)).unwrap();
 }
 
 #[test]

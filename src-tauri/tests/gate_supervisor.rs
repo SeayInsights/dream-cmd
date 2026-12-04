@@ -141,6 +141,8 @@ fn a_tool_the_profile_asks_about_waits_for_the_owner_and_the_owner_s_answer_is_r
         ("gate", "approval.request", "ask".to_string()),
         ("owner", "approval.answer", "allow".to_string()),
     ]);
+    assert_eq!(records[1].scope, "session:s1", "the record says which session the owner answered for");
+    assert!(records[1].detail.as_deref().unwrap().contains("request fake-req-1"));
 }
 
 #[test]
@@ -186,6 +188,9 @@ fn allow_always_for_a_project_is_kept_in_the_file_recorded_with_its_scope_and_co
     assert_eq!(kept.set_by, "owner");
     let records = world.audit();
     let change = records.iter().find(|r| r.what == "policy.change").expect("the rule is in the audit log");
+    // the answer that went with it is recorded too, as an allow, for the session it was for
+    let answer = records.iter().find(|r| r.what == "approval.answer").expect("the owner's answer is in the audit log");
+    assert_eq!((answer.who.as_str(), answer.scope.as_str(), answer.decision.as_deref()), ("owner", "session:s1", Some("allow")));
     assert_eq!((change.who.as_str(), change.scope.clone(), change.decision.as_deref()), ("owner", format!("project:{}", world.rig.work_text()), Some("allow")));
     assert!(change.detail.as_deref().unwrap().contains(&kept.id));
 

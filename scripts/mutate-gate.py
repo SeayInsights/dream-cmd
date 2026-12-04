@@ -163,6 +163,14 @@ m("audit", "    if bytes.len() as u64 + buffer.len() as u64 > MAX_LOG_BYTES {", 
 m("audit", "    bytes.saturating_add(FULL_HEADROOM_BYTES) > MAX_LOG_BYTES", "    bytes > MAX_LOG_BYTES", "a log is full only once it is past the limit")
 m("audit", "        if !is_full(bytes.len() as u64) {\n            return Err(", "        if false {\n            return Err(", "a log that verifies and has room is started again")
 
+# ---- found by the review's fifth round (the lane of test truth)
+m("policy", "profile.policy(Capability::GitCommit) == Decision::Allow && profile.policy(Capability::GitPush) == Decision::Allow;", "profile.policy(Capability::GitPush) == Decision::Allow;", "a command is held for git by looking only at push")
+m("policy", "        Scope::Session(id) => id == request.session_id,", "        Scope::Session(id) => request.session_id.starts_with(id.as_str()),", "a rule for a session is for every session whose name begins with it")
+m("store", "        Err(e) => return Loaded::Unusable(format!(\"the file could not be looked at: {e}\")),", "        Err(_) => return Loaded::Missing(Rules::default()),", "a file that cannot be looked at is no file")
+m("store", "            Err(e) => return Loaded::Unusable(format!(\"the file could not be read: {e}\")),", "            Err(_) => return Loaded::Missing(Rules::default()),", "a file that cannot be read is no file")
+m("gate", "            format!(\"session:{}\", request.session_id),\n            Some(decision),", "            \"user\".to_string(),\n            Some(decision),", "an owner's answer is recorded for the user and not for its session")
+m("engine", "        if let Err(why) = gate.record_owner_answer(&request, true) {", "        if let Err(why) = gate.record_owner_answer(&request, false) {", "an owner's allow always is recorded as a deny")
+
 
 def main():
     out = sys.argv[1]
