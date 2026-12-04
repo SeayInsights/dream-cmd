@@ -499,9 +499,15 @@ fn sha256_hex(bytes: &[u8]) -> String {
 /// before, and is left; any other file or folder in its place is an error, and is never overwritten.
 fn keep_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    match std::fs::read(path) {
-        Ok(existing) if existing == bytes => return Ok(()),
-        Ok(_) => return Err(format!("a file named {name} is already there with other content, so nothing was changed")),
+    match std::fs::metadata(path) {
+        // only a file of the very length, which is then read, can be the same evidence: nothing larger is read here
+        Ok(meta) if meta.is_file() && meta.len() == bytes.len() as u64 => match std::fs::read(path) {
+            Ok(existing) if existing == bytes => return Ok(()),
+            Ok(_) => return Err(format!("a file named {name} is already there with other content, so nothing was changed")),
+            Err(e) => return Err(format!("{name} could not be read to compare it ({e}), so nothing was changed")),
+        },
+        Ok(meta) if meta.is_file() => return Err(format!("a file named {name} is already there with other content, so nothing was changed")),
+        Ok(_) => return Err(format!("{name} is not a file, so nothing was changed")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(format!("{name} could not be used to keep what was set aside ({e}), so nothing was changed")),
     }

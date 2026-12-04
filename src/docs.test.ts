@@ -30,6 +30,12 @@ import claudeMutantsRawAsIs from "../docs/measurements/2026-11-23-claude-backend
 import claudeMutantScriptRawAsIs from "../scripts/mutate-claude-backend.py?raw";
 import claudeHostExampleRaw from "../src-tauri/examples/claude_host.rs?raw";
 import claudeRecordScriptRaw from "../scripts/record-claude-stream.mjs?raw";
+import adr19Raw from "../docs/adr/0019-approval-gate-v1.md?raw";
+import adr15Raw from "../docs/adr/0015-audit-log-owned-by-dream-command.md?raw";
+import gatePolicySrcAsIs from "../src-tauri/src/gate/policy.rs?raw";
+import gateStoreSrcAsIs from "../src-tauri/src/gate/store.rs?raw";
+import gateModSrcAsIs from "../src-tauri/src/gate/mod.rs?raw";
+import auditLogSrcAsIs from "../src-tauri/src/commands/audit_log.rs?raw";
 
 // the folder of the CLI's recorded lines, by the names of its files (the contents are not wanted here)
 const claudeFixtureFiles = import.meta.glob("../src-tauri/tests/fixtures/claude/*.jsonl", { query: "?raw", import: "default", eager: true });
@@ -181,10 +187,12 @@ describe("ADR 0017", () => {
   it("counts the commands and the kinds of event the contract has, and names each one", () => {
     const commands = variants("Command");
     const kinds = variants("EventKind");
-    expect(commands).toHaveLength(9);
-    expect(kinds).toHaveLength(12);
-    expect(adr).toContain("nine commands");
-    expect(adr).toContain("twelve kinds of event");
+    expect(commands).toHaveLength(10);
+    expect(kinds).toHaveLength(13);
+    expect(adr).toContain("ten commands");
+    expect(adr).toContain("thirteen kinds of event");
+    // what the decision had when it was made, and who added the rest
+    expect(adr).toContain("This decision had nine commands and twelve kinds of event when it was made; work order 8aba9518 added `allow_always` and `approval_decided`");
     // the two sentences that list them, in the order the source declares them
     const listed = (names: string[]) => `${names.slice(0, -1).map((n) => `\`${snake(n)}\``).join(", ")} and \`${snake(names[names.length - 1])}\``;
     expect(adr).toContain(`The commands are ${listed(commands)}.`);
@@ -658,5 +666,156 @@ describe("ADR 0018", () => {
   it("is listed in the index of decisions", () => {
     expect(adrIndexRaw).toContain("[0018](0018-claude-backend-over-stream-json.md)");
     expect(adr).toContain("Status: proposed (2026-11-23)");
+  });
+});
+
+// ADR 0019 states constants, file and event names, the built-in profiles, the tools it places and the limits it declares. Each is
+// held to the source it comes from, and the limits and the owner's decisions are held word for word so that none is dropped
+// quietly. It is a tripwire on the text, not a proof that the code does what the sentences say: the tests of the gate, of the
+// audit log's repair and of the supervisor are that.
+describe("ADR 0019", () => {
+  const adr = lf(adr19Raw).replace(/\s+/g, " ");
+  const adr12 = lf(adr12Raw).replace(/\s+/g, " ");
+  const adr15 = lf(adr15Raw).replace(/\s+/g, " ");
+  const policy = lf(gatePolicySrcAsIs);
+  const store = lf(gateStoreSrcAsIs);
+  const gate = lf(gateModSrcAsIs);
+  const audit = lf(auditLogSrcAsIs);
+  const protocol = lf(supervisorProtocolRawAsIs);
+  const engine = lf(supervisorEngineRawAsIs);
+
+  it("is listed in the index of decisions, and amends ADR 0012's third decision as the owner decided, in both records", () => {
+    expect(adrIndexRaw).toContain("[0019](0019-approval-gate-v1.md)");
+    expect(adr).toContain("Status: proposed (2026-12-04)");
+    for (const part of [
+      "Rules and profiles are a file of Dream Command's own, and this changes ADR 0012's third decision for version 1.",
+      "`gate/rules.json`",
+      "the dependency of this work order on the Dream Studio change (4b83b742) was removed on this basis",
+      "Dream Studio tables for policy may come later as a mirror",
+      "the interface must not show it as Dream Studio's"
+    ]) {
+      expect(adr, part).toContain(part);
+    }
+    // ADR 0012 says it too, so that the two decisions do not contradict each other
+    for (const part of [
+      "Amended 2026-12-04, for version 1 of the approval gate (ADR 0019)",
+      "`gate/rules.json` in the app's data directory beside the audit log",
+      "Dream Studio tables for policy may come later as a mirror of the file",
+      "The Context rows are unchanged by this amendment and stay Dream Studio tables",
+      "For the policy rules, version 1 does exactly this, by the owner's decision of 2026-12-04",
+      "must show policy as Dream Command's own file and not as Dream Studio's (ADR 0019)"
+    ]) {
+      expect(adr12, part).toContain(part);
+    }
+    // and the file is where the source says it is
+    expect(store).toContain('app_data_dir.join("gate").join("rules.json")');
+    expect(audit).toContain('app_data_dir.join("audit").join("audit.jsonl")');
+  });
+
+  it("holds the decisions of the owner of 2026-12-04, word for word", () => {
+    for (const part of [
+      "the rules live in a file of Dream Command's own, beside the audit log; \"allow always\" is in scope, with an explicit scope of session, project or user; and gating the merged Claude backend is correct for this work order",
+      "the log needs a repair for a broken chain and for an unfinished last line, and that a field that is too long is handled by making more records",
+      "A repair never makes a break disappear; it moves it into a file and says so in the chain."
+    ]) {
+      expect(adr, part).toContain(part);
+    }
+  });
+
+  it("holds the constants and names to the source", () => {
+    // the limits
+    expect(audit).toContain("pub const MAX_DETAIL_PARTS: usize = 64;");
+    expect(audit).toContain("pub const MAX_FIELD_CHARS: usize = 16 * 1024;");
+    expect(adr).toContain("More than 64 parts (1 MiB of text) is refused whole and nothing is added");
+    expect(store).toContain("pub const MAX_RULES_BYTES: u64 = 1024 * 1024;");
+    expect(adr).toContain("is larger than 1 MiB");
+    expect(store).toContain("pub const RULES_VERSION: u32 = 1;");
+    // the files the repair makes, and the words of its record
+    expect(audit).toContain('format!("audit.unfinished-{}.part", &sha[..16])');
+    expect(audit).toContain('format!("audit.broken-{}.jsonl", &sha[..16])');
+    expect(adr).toContain("`audit.unfinished-<sha256>.part`");
+    expect(adr).toContain("`audit.broken-<sha256>.jsonl`");
+    expect(audit).toContain('pub const REPAIR_WHAT: &str = "audit log repaired";');
+    expect(adr).toContain('who "owner", what "audit log repaired"');
+    expect(audit).toContain('who: "owner".into(), what: REPAIR_WHAT.into()');
+    // the parts of a split are numbered as the ADR says, and the decision is on the first
+    expect(audit).toContain('format!("{} (part {} of {parts})", entry.what, index + 1)');
+    expect(audit).toContain("decision: if index == 0 { entry.decision.clone() } else { None }");
+    expect(adr).toContain('"what (part i of n)"');
+    // the event the supervisor records, with the field that says the audit log is why
+    expect(protocol).toContain("ApprovalDecided { request_id: String, allow: bool, by: String, audit_unavailable: bool }");
+    expect(adr).toContain("`approval_decided` (request id, allow, who decided in words, and `audit_unavailable`)");
+    expect(adr).toContain("`allow_always`");
+    expect(protocol).toContain("AllowAlways { session_id: String, request_id: String, scope: AlwaysScope }");
+  });
+
+  it("holds the built-in profiles to the source, and the tools it places to the names the source matches", () => {
+    const reviewer = policy.slice(policy.indexOf("pub fn reviewer()"), policy.indexOf("pub fn builder()"));
+    const builder = policy.slice(policy.indexOf("pub fn builder()"), policy.indexOf("pub fn custom_default()"));
+    expect(reviewer).toContain("[(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask)],\n        Deny,");
+    expect(adr).toContain("Reviewer: read files allow; run commands and Dream Studio ask; edit files, network, git commit and git push deny; a tool it does not know deny.");
+    expect(builder).toContain("[(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask)],\n        Ask,");
+    expect(adr).toContain("Builder: read files and edit files allow; run commands, network, git commit and Dream Studio ask; git push deny; a tool it does not know ask.");
+    expect(policy).toContain("(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask)],\n        Ask,");
+    expect(adr).toContain("With no file the Reviewer applies and there are no rules");
+    expect(store).toContain("profile: ProfileName::Reviewer, custom: custom_default(), rules: Vec::new()");
+    expect(adr).toContain("These defaults are the author's proposal, not a decision recorded elsewhere.");
+    // each tool the ADR names is a name the source matches, under the capability the ADR puts it in
+    const arms = [...policy.matchAll(/^\s*((?:"[A-Za-z]+"\s*\|?\s*)+)=> Capability::(\w+),/gm)].map((m) => [[...m[1].matchAll(/"([A-Za-z]+)"/g)].map((n) => n[1]), m[2]] as const);
+    expect(Object.fromEntries(arms.map(([names, capability]) => [capability, names]))).toEqual({
+      ReadFiles: ["Read", "Glob", "Grep", "LS", "NotebookRead"],
+      EditFiles: ["Edit", "Write", "MultiEdit", "NotebookEdit"],
+      RunCommands: ["Bash", "BashOutput", "KillShell"],
+      Network: ["WebFetch", "WebSearch"]
+    });
+    expect(adr).toContain("`Read`, `Glob`, `Grep`, `LS` and `NotebookRead` read files; `Edit`, `Write`, `MultiEdit` and `NotebookEdit` edit files; `Bash`, `BashOutput` and `KillShell` run commands; `WebFetch` and `WebSearch` use the network");
+    expect(policy).toContain('tool.starts_with("mcp__dream-studio__") || tool.starts_with("mcp__dream_studio__")');
+    expect(adr).toContain("`mcp__dream-studio__` or `mcp__dream_studio__`");
+  });
+
+  it("holds the order of the decision and the refusals to the source", () => {
+    // a deny rule first, then the profile, then ask rules tighten and allow rules loosen an ask only
+    const decide = policy.slice(policy.indexOf("pub fn decide("));
+    const order = ["// 1. a deny rule beats everything", "// 2. the profile is the envelope", "// 3. a rule that asks tightens an Allow"].map((marker) => decide.indexOf(marker));
+    expect(order.every((at) => at > -1) && order[0] < order[1] && order[1] < order[2]).toBe(true);
+    // an unknown decision word is a deny, and a capability not listed is a deny
+    expect(policy).toContain("#[serde(other)]\n    Deny,");
+    expect(policy).toContain("self.capabilities.get(&capability).copied().unwrap_or(Decision::Deny)");
+    // a record that cannot be written: a deny still refuses, anything else is refused
+    expect(gate).toContain("(Decision::Deny, written) => GateOutcome::Answer { allow: false, by, audit_unavailable: written.err() },");
+    expect(gate).toContain("(_, Err(why)) => GateOutcome::Answer { allow: false,");
+    // the supervisor: a gate that leaves it, panics or is late approves nothing
+    expect(engine).toContain("std::thread::Builder::new().name(\"approval-gate\".into())");
+    expect(engine).toContain("l.generation == generation");
+    expect(adr).toContain("a gate that panics leaves it waiting; a gate that answers for a session whose backend has been replaced or ended is not delivered");
+    // the rule is recorded before it is kept
+    const always = gate.slice(gate.indexOf("fn allow_always("));
+    expect(always.indexOf("self.write(")).toBeGreaterThan(-1);
+    expect(always.indexOf("self.write(")).toBeLessThan(always.indexOf("save(&self.rules_file"));
+  });
+
+  it("declares what is not built and what the gate cannot see, word for word", () => {
+    for (const part of [
+      "the app does not create a supervisor yet, so nothing in the shipped app is gated",
+      "no screen edits the rules file or chooses a profile",
+      "the proof that each backend is held (spec SC-002) is work order b9e78b4d, and only the Claude backend exists",
+      "**The gate sees a name, not an input.**",
+      "Git commit and git push are told apart from other commands by nothing",
+      "**A project rule matches the folder string the session was started with.**",
+      "**The rules file is not signed or chained.**",
+      "a change made that way is not in the audit log",
+      "**Two writers are not handled.**",
+      "two of them at the same moment could lose one",
+      "**A repaired log is a new beginning.**",
+      "the new chain does not vouch for anything in the kept file",
+      "The gate asks for a record on every request.",
+      "so a long log makes every request slower"
+    ]) {
+      expect(adr, part).toContain(part);
+    }
+    // ADR 0015 no longer says there is no repair, or that `append` is the function: it points at this record
+    expect(adr15).not.toContain("there is no repair tool yet");
+    expect(adr15).toContain("the owner repairs it with the command of ADR 0019");
+    expect(adr15).toContain("`append_many`, which `append` and `append_split` call");
   });
 });

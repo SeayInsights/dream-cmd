@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AuditLogView, AuditRecord, Verification } from "./auditLog";
+import type { AuditLogView, AuditRecord, RepairResult, Verification } from "./auditLog";
 import { AuditLogPanel } from "./AuditLogPanel";
 import { FakeAuditLogClient } from "./fakeAuditLog";
 
@@ -368,5 +368,134 @@ describe("AuditLogPanel", () => {
     release();
     await settle();
     expect((screen.getByRole("button", { name: /^refresh$/i }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+// ---- the owner's repair (ADR 0019) ----------------------------------------------------------------------------------
+
+const brokenView = (): AuditLogView => ({
+  records: [record(1, { verified: false }), record(0)],
+  total: 2,
+  matched: 2,
+  truncated: false,
+  verification: { ok: false, records: 2, verified: 1, unreadableLines: 0, broken: { line: 2, reason: "this record was changed: what it says does not match its hash" }, newestRecordsChecked: false }
+});
+const repairedBroken: RepairResult = {
+  kind: "brokenChain",
+  keptFile: "audit.broken-0123456789abcdef.jsonl",
+  keptBytes: 812,
+  keptSha256: "f".repeat(64),
+  record: { seq: 0, at: "2026-12-04T13:00:00Z", who: "owner", what: "audit log repaired", scope: "audit log", decision: null, detail: "the log did not verify at line 2", prev: "0".repeat(64), hash: "b".repeat(64) }
+};
+const repairedUnfinished: RepairResult = { ...repairedBroken, kind: "unfinishedLine", keptFile: "audit.unfinished-fedcba9876543210.part", keptBytes: 1, keptSha256: "e".repeat(64) };
+const repairGroup = () => screen.queryByRole("group", { name: /repair the audit log/i });
+const startRepair = () => fireEvent.click(screen.getByRole("button", { name: /repair the log/i }));
+
+describe("AuditLogPanel repair", () => {
+  it("offers the repair only for a log that does not verify, and says what it does and that it deletes nothing", async () => {
+    render(<AuditLogPanel client={new FakeAuditLogClient(view(2))} />);
+    await settle();
+    expect(repairGroup()).toBeNull();
+    cleanup();
+    const client = new FakeAuditLogClient(brokenView());
+    render(<AuditLogPanel client={client} />);
+    await settle();
+    const group = repairGroup();
+    expect(group).not.toBeNull();
+    expect(group!.textContent).toMatch(/agents are paused/i);
+    expect(group!.textContent).toMatch(/deletes nothing/i);
+    expect(group!.textContent).toMatch(/unfinished last line is set aside whole in a file beside the log/i);
+    expect(group!.textContent).toMatch(/keeps the whole log in a file beside the new one/i);
+    expect(client.repairCalls).toBe(0);
+  });
+
+  it("asks for a confirmation first, and cancelling does nothing", async () => {
+    const client = new FakeAuditLogClient(brokenView());
+    render(<AuditLogPanel client={client} />);
+    await settle();
+    startRepair();
+    expect(screen.getByRole("alertdialog", { name: /confirm the repair/i }).textContent).toMatch(/the break stays on record/i);
+    expect(client.repairCalls).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    await settle();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(client.repairCalls).toBe(0);
+    expect(screen.getByRole("button", { name: /repair the log/i })).toBeTruthy();
+  });
+
+  it("repairs once when confirmed, says what was kept and where, and reads the log again", async () => {
+    const client = new FakeAuditLogClient(brokenView());
+    client.setRepair(repairedBroken, view(1));
+    render(<AuditLogPanel client={client} />);
+    await settle();
+    startRepair();
+    fireEvent.click(screen.getByRole("button", { name: /repair now/i }));
+    await settle();
+    expect(client.repairCalls).toBe(1);
+    expect(client.calls).toEqual([null, null]);
+    const said = screen.getByLabelText("Repair result").textContent!;
+    expect(said).toContain("audit.broken-0123456789abcdef.jsonl");
+    expect(said).toContain("812 bytes");
+    expect(said).toContain("f".repeat(64));
+    expect(said).toMatch(/a new log was started/i);
+    // the log verifies now, so the repair is no longer offered, and what was done stays on the page
+    expect(chain().textContent).toContain("Chain verified:");
+    expect(repairGroup()).toBeNull();
+    expect(screen.getByLabelText("Repair result")).toBeTruthy();
+  });
+
+  it("says what an unfinished line's repair set aside, in the singular too", async () => {
+    const client = new FakeAuditLogClient(brokenView());
+    client.setRepair(repairedUnfinished, view(1));
+    render(<AuditLogPanel client={client} />);
+    await settle();
+    startRepair();
+    fireEvent.click(screen.getByRole("button", { name: /repair now/i }));
+    await settle();
+    expect(screen.getByLabelText("Repair result").textContent).toMatch(/an unfinished last line of 1 byte was set aside whole in audit\.unfinished-fedcba9876543210\.part/);
+  });
+
+  it("says why a repair did not happen, keeps the break in view and lets the owner try again", async () => {
+    const client = new FakeAuditLogClient(brokenView());
+    client.setRepair(new Error("a file named audit.broken-0123456789abcdef.jsonl is already there with other content, so nothing was changed"));
+    render(<AuditLogPanel client={client} />);
+    await settle();
+    startRepair();
+    fireEvent.click(screen.getByRole("button", { name: /repair now/i }));
+    await settle();
+    const alert = screen.getAllByRole("alert").find((el) => /the repair did not happen/i.test(el.textContent ?? ""))!;
+    expect(alert.textContent).toMatch(/already there with other content/);
+    expect(alert.textContent).toMatch(/the log is as it was/i);
+    expect(chain().getAttribute("role")).toBe("alert");
+    expect(screen.queryByLabelText("Repair result")).toBeNull();
+    expect(screen.getByRole("button", { name: /repair the log/i })).toBeTruthy();
+  });
+
+  it("cannot be asked twice while it is working", async () => {
+    const client = new FakeAuditLogClient(brokenView());
+    client.setRepair(repairedBroken, view(1));
+    const release = client.holdNextRepair();
+    render(<AuditLogPanel client={client} />);
+    await settle();
+    startRepair();
+    fireEvent.click(screen.getByRole("button", { name: /repair now/i }));
+    await settle();
+    expect(screen.getByRole("button", { name: /repairing/i }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: /cancel/i }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /repairing/i }));
+    release();
+    await settle();
+    expect(client.repairCalls).toBe(1);
+  });
+
+  it("does not offer the repair for a log it could not read this time: what it knows is out of date", async () => {
+    const client = new FakeAuditLogClient(brokenView());
+    render(<AuditLogPanel client={client} />);
+    await settle();
+    expect(repairGroup()).not.toBeNull();
+    client.setFallback(new Error("the audit log could not be read"));
+    fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
+    await settle();
+    expect(repairGroup()).toBeNull();
   });
 });

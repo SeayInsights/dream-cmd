@@ -50,7 +50,21 @@ export interface AuditLogView {
   verification: Verification;
 }
 
+/** What the owner's repair did (ADR 0019). */
+export interface RepairResult {
+  /** `unfinishedLine`: the last line had no line ending and was set aside; `brokenChain`: the whole log was kept and a new one started. */
+  kind: "unfinishedLine" | "brokenChain";
+  /** The name of the file, beside the log, that holds what was set aside or kept. */
+  keptFile: string;
+  keptBytes: number;
+  keptSha256: string;
+  /** The record the repair added to the log. */
+  record: Omit<AuditRecord, "verified">;
+}
+
 export interface AuditLogClient {
   /** `null` is no search. Rejects with an Error carrying the reason. */
   read(query: string | null): Promise<AuditLogView>;
+  /** The owner's repair of a log that does not verify. It sends nothing: where the log is, is Rust's to know. Rejects with an Error carrying the reason. */
+  repair(): Promise<RepairResult>;
 }
