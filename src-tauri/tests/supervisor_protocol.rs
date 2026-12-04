@@ -203,6 +203,16 @@ fn a_session_replays_to_the_state_its_events_left_it_in() {
         (vec![started(), sent()], SessionState::Running),
         (vec![started(), sent(), EventKind::AgentText { text: "a".into() }], SessionState::Running),
         (vec![started(), sent(), ended_turn()], SessionState::Idle),
+        (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }], SessionState::WaitingApproval),
+        (
+            vec![
+                started(),
+                sent(),
+                EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() },
+                EventKind::ApprovalDecided { request_id: "r".into(), allow: false, by: "gate".into(), audit_unavailable: false },
+            ],
+            SessionState::Running,
+        ),
         (vec![started(), sent(), ended_turn(), sent()], SessionState::Running),
         (vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }], SessionState::WaitingApproval),
         (
@@ -243,6 +253,7 @@ fn an_event_that_cannot_follow_the_state_is_refused_and_names_where() {
         ("a withdrawal from an idle session", vec![started(), EventKind::ApprovalWithdrawn { request_id: "r".into() }], 2),
         ("an answer after the withdrawal", vec![started(), sent(), EventKind::ApprovalRequested { request_id: "r".into(), tool: "Bash".into() }, EventKind::ApprovalWithdrawn { request_id: "r".into() }, EventKind::ApprovalAnswered { request_id: "r".into(), allow: true }], 5),
         ("an answer to nothing", vec![started(), sent(), EventKind::ApprovalAnswered { request_id: "r".into(), allow: true }], 3),
+        ("a decision of the gate on nothing", vec![started(), sent(), EventKind::ApprovalDecided { request_id: "r".into(), allow: true, by: "gate".into(), audit_unavailable: false }], 3),
         // Found with the real CLI (2.1.330, ADR 0018): a message sent while a turn runs is run as a turn of its own after
         // this one, so the turn's end would make the session look idle while the second turn is still being said.
         ("a message to a session whose turn is running", vec![started(), sent(), sent()], 3),

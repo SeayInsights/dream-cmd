@@ -1,0 +1,518 @@
+//! The approval gate run in front of the Claude backend (work order 8aba9518; ADR 0007, 0017, 0018 and 0019): real processes
+//! (the stand-in `claude`, which asks to use whatever tool a message names), the real supervisor and its real log, the real gate
+//! with its real rules file and the real audit log. The milestone's deliverable is here: a tool set to Deny is refused and logged.
+
+mod support;
+
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+
+use dream_command_lib::commands::audit_log::{append, log_path, read_log, repair, AuditRecord, NewEntry, RepairKind};
+use dream_command_lib::gate::policy::{Capability, Decision, ProfileName, Rule, Scope, Target};
+use dream_command_lib::gate::store::{load, rules_path, save, Loaded, Rules};
+use dream_command_lib::gate::Gate;
+use dream_command_lib::supervisor::approval::{ApprovalGate, ApprovalRequest, GateOutcome};
+use dream_command_lib::supervisor::claude::{Approvals, ClaudeOptions};
+use dream_command_lib::supervisor::protocol::{AlwaysScope, Event, EventKind, RejectCode, SessionState};
+use serde_json::json;
+use support::{count, fake_claude, wait_until, words, Dir, Rig, WAIT};
+
+struct World {
+    // dropped first: the supervisor and its processes before the folders they use
+    rig: Rig,
+    gate: Arc<Gate>,
+    app: Dir,
+}
+
+impl World {
+    fn new(profile: Option<ProfileName>) -> World {
+        let app = Dir::new();
+        if let Some(profile) = profile {
+            save(&rules_path(app.path()), &Rules { profile, ..Rules::default() }).unwrap();
+        }
+        let gate = Arc::new(Gate::new(app.path()));
+        let options = ClaudeOptions { program: fake_claude(), approvals: Approvals::AskHost, ..ClaudeOptions::default() };
+        let rig = Rig::with_gate(options, gate.clone());
+        World { rig, gate, app }
+    }
+
+    fn audit_file(&self) -> PathBuf {
+        log_path(self.app.path())
+    }
+
+    fn rules_file(&self) -> PathBuf {
+        rules_path(self.app.path())
+    }
+
+    /// The audit log's records, oldest first, once it has been checked to verify.
+    fn audit(&self) -> Vec<AuditRecord> {
+        let view = read_log(&self.audit_file(), None).unwrap();
+        assert!(view.verification.ok, "the audit log does not verify: {:?}", view.verification);
+        let mut records: Vec<AuditRecord> = view.records.into_iter().map(|v| v.record).collect();
+        records.reverse();
+        records
+    }
+
+    fn ask(&self, session: &str, tool: &str) {
+        self.rig.ok(json!({"type": "send_message", "session_id": session, "from": "owner", "text": format!("ask {tool}")}));
+    }
+
+    fn decided(&self, session: &str, n: usize) -> Vec<Event> {
+        self.rig.wait_log(session, "the gate's answer", WAIT, |l| count(l, "approval_decided") >= n)
+    }
+
+    fn turn_ended(&self, session: &str, n: usize) -> Vec<Event> {
+        self.rig.wait_log(session, "the turn to end", WAIT, |l| count(l, "turn_ended") >= n)
+    }
+}
+
+fn decided_of(log: &[Event]) -> (String, bool, String, bool) {
+    log.iter()
+        .rev()
+        .find_map(|e| match &e.kind {
+            EventKind::ApprovalDecided { request_id, allow, by, audit_unavailable } => Some((request_id.clone(), *allow, by.clone(), *audit_unavailable)),
+            _ => None,
+        })
+        .expect("the gate answered")
+}
+
+fn break_the_audit_log(world: &World) {
+    let mut text = std::fs::read(world.audit_file()).unwrap_or_default();
+    text.extend_from_slice(b"this line is not a record\n");
+    std::fs::create_dir_all(world.audit_file().parent().unwrap()).unwrap();
+    std::fs::write(world.audit_file(), text).unwrap();
+}
+
+// ---- the deliverable: a tool set to Deny is refused and logged -------------------------------------------------------
+
+#[test]
+fn a_tool_the_profile_denies_is_refused_without_asking_anyone_and_is_in_the_audit_log() {
+    let world = World::new(None); // no rules file: the Reviewer
+    world.rig.start("s1");
+    world.ask("s1", "Edit");
+    let log = world.turn_ended("s1", 1);
+    let (request_id, allow, by, unavailable) = decided_of(&log);
+    assert_eq!((request_id.as_str(), allow, unavailable), ("fake-req-1", false, false));
+    assert_eq!(by, "profile reviewer sets edit_files");
+    assert_eq!(count(&log, "approval_answered"), 0, "no one was asked");
+    assert_eq!(words(&log), "refused Edit: The owner did not allow this.", "the model was told it was refused, and the tool did not run");
+    assert_eq!(world.rig.state("s1"), Some(SessionState::Idle));
+
+    let records = world.audit();
+    assert_eq!(records.len(), 1);
+    let record = &records[0];
+    assert_eq!((record.who.as_str(), record.what.as_str(), record.scope.as_str()), ("gate", "approval.request", "session:s1"));
+    assert_eq!(record.decision.as_deref(), Some("deny"));
+    let detail = record.detail.as_deref().unwrap();
+    for part in ["tool Edit", "request fake-req-1", "profile reviewer sets edit_files"] {
+        assert!(detail.contains(part), "{part} is missing from: {detail}");
+    }
+    assert!(!detail.contains("echo hi"), "the tool's input is not in the record");
+    assert!(world.gate.status().is_none());
+}
+
+#[test]
+fn a_tool_the_profile_allows_runs_and_the_decision_is_recorded_before_it_is_delivered() {
+    let world = World::new(Some(ProfileName::Builder));
+    world.rig.start("s1");
+    world.ask("s1", "Edit");
+    let log = world.turn_ended("s1", 1);
+    let (_, allow, by, unavailable) = decided_of(&log);
+    assert_eq!((allow, unavailable), (true, false));
+    assert_eq!(by, "profile builder sets edit_files");
+    assert_eq!(words(&log), "ran Edit input=echo hi");
+    // by the time the supervisor's own log has the answer, the audit log has the record
+    let records = world.audit();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].decision.as_deref(), Some("allow"));
+}
+
+#[test]
+fn a_tool_the_profile_asks_about_waits_for_the_owner_and_the_owner_s_answer_is_recorded_too() {
+    let world = World::new(Some(ProfileName::Builder));
+    world.rig.start("s1");
+    world.ask("s1", "Bash");
+    world.rig.wait_log("s1", "the request", WAIT, |l| count(l, "approval_requested") == 1);
+    wait_until("the ask to be recorded", WAIT, || read_log(&world.audit_file(), None).map(|v| v.total).unwrap_or(0) == 1);
+    assert_eq!(world.rig.state("s1"), Some(SessionState::WaitingApproval));
+    assert_eq!(count(&world.rig.log("s1"), "approval_decided"), 0);
+    world.rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-1", "allow": true}));
+    let log = world.turn_ended("s1", 1);
+    assert_eq!(words(&log), "ran Bash input=echo hi");
+    let records = world.audit();
+    assert_eq!(records.iter().map(|r| (r.who.as_str(), r.what.as_str(), r.decision.clone().unwrap_or_default())).collect::<Vec<_>>(), [
+        ("gate", "approval.request", "ask".to_string()),
+        ("owner", "approval.answer", "allow".to_string()),
+    ]);
+}
+
+#[test]
+fn an_owner_s_deny_is_recorded_as_a_deny_and_an_answer_to_a_request_that_is_not_waiting_is_not_recorded() {
+    let world = World::new(Some(ProfileName::Builder));
+    world.rig.start("s1");
+    world.ask("s1", "Bash");
+    world.rig.wait_log("s1", "the request", WAIT, |l| count(l, "approval_requested") == 1);
+    wait_until("the ask to be recorded", WAIT, || world.audit().len() == 1);
+    let (code, _) = world.rig.refused(json!({"type": "answer_approval", "session_id": "s1", "request_id": "some-other-request", "allow": false}));
+    assert_eq!(code, RejectCode::WrongState);
+    assert_eq!(world.audit().len(), 1, "nothing was recorded for a request that was not waiting");
+    world.rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-1", "allow": false}));
+    world.turn_ended("s1", 1);
+    let records = world.audit();
+    assert_eq!(records.len(), 2);
+    assert_eq!((records[1].who.as_str(), records[1].what.as_str(), records[1].decision.as_deref()), ("owner", "approval.answer", Some("deny")));
+}
+
+// ---- allow always, with its scope ----------------------------------------------------------------------------------
+
+fn allow_always(world: &World, session: &str, scope: &str) {
+    world.rig.wait_log(session, "the request", WAIT, |l| count(l, "approval_requested") == 1);
+    world.rig.ok(json!({"type": "allow_always", "session_id": session, "request_id": "fake-req-1", "scope": scope}));
+    world.turn_ended(session, 1);
+}
+
+fn start_in(world: &World, session: &str, cwd: &str) {
+    world.rig.ok(json!({"type": "start_session", "session_id": session, "backend": "claude", "cwd": cwd}));
+}
+
+#[test]
+fn allow_always_for_a_project_is_kept_in_the_file_recorded_with_its_scope_and_covers_that_folder_only() {
+    let world = World::new(Some(ProfileName::Builder));
+    world.rig.start("s1");
+    world.ask("s1", "Bash");
+    allow_always(&world, "s1", "project");
+
+    let Loaded::Ok(rules) = load(&world.rules_file()) else { panic!("the file is not usable") };
+    assert_eq!(rules.rules.len(), 1);
+    let kept = &rules.rules[0];
+    assert_eq!((&kept.target, kept.decision, &kept.scope), (&Target::Tool("Bash".into()), Decision::Allow, &Scope::Project(world.rig.work_text())));
+    assert_eq!(kept.set_by, "owner");
+    let records = world.audit();
+    let change = records.iter().find(|r| r.what == "policy.change").expect("the rule is in the audit log");
+    assert_eq!((change.who.as_str(), change.scope.clone(), change.decision.as_deref()), ("owner", format!("project:{}", world.rig.work_text()), Some("allow")));
+    assert!(change.detail.as_deref().unwrap().contains(&kept.id));
+
+    // the same folder: decided by the rule, no one is asked
+    world.rig.start("s2");
+    world.ask("s2", "Bash");
+    let log = world.turn_ended("s2", 1);
+    let (_, allow, by, _) = decided_of(&log);
+    assert!(allow && by.starts_with(&format!("rule {}", kept.id)), "{by}");
+    // another folder: asked again
+    let other = format!("{}/sub", world.rig.work_text());
+    std::fs::create_dir_all(&other).unwrap();
+    start_in(&world, "s3", &other);
+    world.ask("s3", "Bash");
+    world.rig.wait_log("s3", "the request", WAIT, |l| count(l, "approval_requested") == 1);
+    wait_until("the ask to be recorded", WAIT, || world.audit().iter().any(|r| r.scope == "session:s3"));
+    assert_eq!(world.rig.state("s3"), Some(SessionState::WaitingApproval));
+}
+
+#[test]
+fn allow_always_for_a_session_is_not_written_to_the_file_and_covers_that_session_only() {
+    let world = World::new(Some(ProfileName::Builder));
+    world.rig.start("s1");
+    world.ask("s1", "Bash");
+    allow_always(&world, "s1", "session");
+    let Loaded::Ok(rules) = load(&world.rules_file()) else { panic!("the file is not usable") };
+    assert!(rules.rules.is_empty(), "a session's rule is not kept");
+    world.ask("s1", "Bash");
+    let log = world.turn_ended("s1", 2);
+    assert!(decided_of(&log).1, "the same session is not asked again");
+    world.rig.start("s2");
+    world.ask("s2", "Bash");
+    world.rig.wait_log("s2", "the request", WAIT, |l| count(l, "approval_requested") == 1);
+    wait_until("the ask to be recorded", WAIT, || world.audit().iter().any(|r| r.scope == "session:s2"));
+    assert_eq!(world.rig.state("s2"), Some(SessionState::WaitingApproval), "another session is asked");
+    let change = world.audit().into_iter().find(|r| r.what == "policy.change").unwrap();
+    assert_eq!(change.scope, "session:s1");
+}
+
+#[test]
+fn allow_always_for_the_user_covers_every_folder() {
+    let world = World::new(Some(ProfileName::Builder));
+    world.rig.start("s1");
+    world.ask("s1", "Bash");
+    allow_always(&world, "s1", "user");
+    let other = format!("{}/elsewhere", world.rig.work_text());
+    std::fs::create_dir_all(&other).unwrap();
+    start_in(&world, "s2", &other);
+    world.ask("s2", "Bash");
+    assert!(decided_of(&world.turn_ended("s2", 1)).1);
+    let change = world.audit().into_iter().find(|r| r.what == "policy.change").unwrap();
+    assert_eq!(change.scope, "user");
+}
+
+#[test]
+fn allow_always_does_not_open_what_the_profile_denies_and_a_deny_rule_still_wins() {
+    let world = World::new(None); // the Reviewer denies Edit
+    let rules = Rules {
+        rules: vec![
+            Rule { id: "edit-ok".into(), target: Target::Tool("Edit".into()), decision: Decision::Allow, scope: Scope::User, set_at: "2026-12-04T10:00:00Z".into(), set_by: "owner".into() },
+            Rule { id: "no-bash".into(), target: Target::Capability(Capability::RunCommands), decision: Decision::Deny, scope: Scope::User, set_at: "2026-12-04T10:00:00Z".into(), set_by: "owner".into() },
+        ],
+        ..Rules::default()
+    };
+    save(&world.rules_file(), &rules).unwrap();
+    world.rig.start("s1");
+    world.ask("s1", "Edit");
+    let log = world.turn_ended("s1", 1);
+    assert_eq!(decided_of(&log).1, false);
+    world.ask("s1", "Bash");
+    let log = world.turn_ended("s1", 2);
+    let (_, allow, by, _) = decided_of(&log);
+    assert!(!allow && by.starts_with("rule no-bash"), "{by}");
+}
+
+// ---- a decision that cannot be recorded --------------------------------------------------------------------------
+
+#[test]
+fn an_allow_that_cannot_be_recorded_is_refused_and_says_the_audit_log_is_unavailable_and_a_repair_gets_it_going_again() {
+    let world = World::new(Some(ProfileName::Builder));
+    world.rig.start("s1");
+    world.ask("s1", "Edit");
+    world.turn_ended("s1", 1);
+    break_the_audit_log(&world);
+
+    world.ask("s1", "Edit");
+    let log = world.turn_ended("s1", 2);
+    let (_, allow, by, unavailable) = decided_of(&log);
+    assert!(!allow, "an allow that cannot be recorded is not given");
+    assert!(unavailable, "and it says why, as data, not only in words: {by}");
+    assert!(by.contains("could not be recorded"), "{by}");
+    assert!(words(&log).ends_with("refused Edit: The owner did not allow this."));
+    let why = world.gate.status().expect("the gate says its audit log is unavailable");
+    assert!(why.contains("does not verify"), "{why}");
+
+    // the owner repairs the log; agents carry on
+    let done = repair(&world.audit_file(), "2026-12-04T15:00:00Z").unwrap();
+    assert_eq!(done.kind, RepairKind::BrokenChain);
+    world.ask("s1", "Edit");
+    let log = world.turn_ended("s1", 3);
+    let (_, allow, _, unavailable) = decided_of(&log);
+    assert!(allow && !unavailable);
+    assert!(world.gate.status().is_none());
+    let records = world.audit();
+    assert_eq!(records[0].what, "audit log repaired");
+    assert_eq!(records.last().unwrap().decision.as_deref(), Some("allow"));
+}
+
+#[test]
+fn an_unfinished_last_line_stops_the_agents_until_it_is_repaired_and_the_repair_loses_nothing() {
+    let world = World::new(Some(ProfileName::Builder));
+    world.rig.start("s1");
+    world.ask("s1", "Edit");
+    world.turn_ended("s1", 1);
+    let mut bytes = std::fs::read(world.audit_file()).unwrap();
+    bytes.extend_from_slice(b"{\"seq\":1,\"at\":\"2026-12-04T1");
+    std::fs::write(world.audit_file(), &bytes).unwrap();
+
+    world.ask("s1", "Edit");
+    let log = world.turn_ended("s1", 2);
+    let (_, allow, _, unavailable) = decided_of(&log);
+    assert!(!allow && unavailable);
+    assert!(world.gate.status().unwrap().contains("not complete"));
+
+    let done = repair(&world.audit_file(), "2026-12-04T15:00:00Z").unwrap();
+    assert_eq!(done.kind, RepairKind::UnfinishedLine);
+    assert_eq!(std::fs::read(world.audit_file().with_file_name(&done.kept_file)).unwrap(), b"{\"seq\":1,\"at\":\"2026-12-04T1");
+    world.ask("s1", "Edit");
+    assert!(decided_of(&world.turn_ended("s1", 3)).1);
+}
+
+#[test]
+fn a_deny_is_never_failed_open_when_it_cannot_be_recorded() {
+    let world = World::new(None); // the Reviewer denies Edit
+    break_the_audit_log(&world);
+    world.rig.start("s1");
+    world.ask("s1", "Edit");
+    let log = world.turn_ended("s1", 1);
+    let (_, allow, by, unavailable) = decided_of(&log);
+    assert!(!allow, "{by}");
+    assert!(unavailable, "and it says it could not be recorded");
+    assert_eq!(by, "profile reviewer sets edit_files", "the reason is still the rule's, the log being unavailable is a separate field");
+    assert_eq!(words(&log), "refused Edit: The owner did not allow this.");
+}
+
+#[test]
+fn an_ask_that_cannot_be_recorded_is_refused_and_does_not_wait_for_an_owner_who_could_not_be_recorded() {
+    let world = World::new(Some(ProfileName::Builder));
+    break_the_audit_log(&world);
+    world.rig.start("s1");
+    world.ask("s1", "Bash");
+    let (_, allow, _, unavailable) = decided_of(&world.turn_ended("s1", 1));
+    assert!(!allow && unavailable);
+}
+
+#[test]
+fn an_owner_s_allow_that_cannot_be_recorded_is_refused_and_the_approval_keeps_waiting_but_a_deny_goes_through() {
+    let world = World::new(Some(ProfileName::Builder));
+    world.rig.start("s1");
+    world.ask("s1", "Bash");
+    world.rig.wait_log("s1", "the request", WAIT, |l| count(l, "approval_requested") == 1);
+    wait_until("the ask to be recorded", WAIT, || world.audit().len() == 1);
+    break_the_audit_log(&world);
+
+    let (code, message) = world.rig.refused(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-1", "allow": true}));
+    assert_eq!(code, RejectCode::LogUnavailable);
+    assert!(message.contains("audit log is unavailable") && message.contains("keeps waiting"), "{message}");
+    assert_eq!(world.rig.state("s1"), Some(SessionState::WaitingApproval));
+    let (code, _) = world.rig.refused(json!({"type": "allow_always", "session_id": "s1", "request_id": "fake-req-1", "scope": "user"}));
+    assert_eq!(code, RejectCode::LogUnavailable);
+    let Loaded::Ok(rules) = load(&world.rules_file()) else { panic!("the file is not usable") };
+    assert!(rules.rules.is_empty(), "a rule that could not be recorded was not kept");
+    assert_eq!(world.rig.state("s1"), Some(SessionState::WaitingApproval));
+
+    world.rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-1", "allow": false}));
+    let log = world.turn_ended("s1", 1);
+    assert_eq!(words(&log), "refused Bash: The owner did not allow this.");
+}
+
+// ---- the rules file ------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_rules_file_that_cannot_be_understood_denies_everything_and_says_so_in_the_record() {
+    let world = World::new(None);
+    std::fs::create_dir_all(world.rules_file().parent().unwrap()).unwrap();
+    std::fs::write(world.rules_file(), "{ this is not json").unwrap();
+    world.rig.start("s1");
+    world.ask("s1", "Read"); // the Reviewer would allow this
+    let log = world.turn_ended("s1", 1);
+    let (_, allow, by, unavailable) = decided_of(&log);
+    assert!(!allow && !unavailable);
+    assert!(by.contains("rules file is unusable"), "{by}");
+    assert_eq!(world.audit()[0].decision.as_deref(), Some("deny"));
+    // the owner mends it, and the very next request is decided by the profile again
+    std::fs::write(world.rules_file(), serde_json::to_string(&Rules::default()).unwrap()).unwrap();
+    world.ask("s1", "Read");
+    assert!(decided_of(&world.turn_ended("s1", 2)).1);
+}
+
+// ---- the supervisor's side of the contract -------------------------------------------------------------------------
+
+/// A gate that decides when the test says so, to show what the supervisor does while the gate has not answered.
+struct Held {
+    release: Mutex<Receiver<GateOutcome>>,
+    asked: Sender<ApprovalRequest>,
+}
+
+impl ApprovalGate for Held {
+    fn on_request(&self, request: &ApprovalRequest) -> GateOutcome {
+        self.asked.send(request.clone()).unwrap();
+        self.release.lock().unwrap().recv().unwrap()
+    }
+
+    fn record_owner_answer(&self, _: &ApprovalRequest, _: bool) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn allow_always(&self, _: &ApprovalRequest, _: AlwaysScope) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn held_rig() -> (Rig, Sender<GateOutcome>, Receiver<ApprovalRequest>) {
+    let (release_tx, release_rx) = channel();
+    let (asked_tx, asked_rx) = channel();
+    let gate = Arc::new(Held { release: Mutex::new(release_rx), asked: asked_tx });
+    let options = ClaudeOptions { program: fake_claude(), approvals: Approvals::AskHost, ..ClaudeOptions::default() };
+    (Rig::with_gate(options, gate), release_tx, asked_rx)
+}
+
+#[test]
+fn nothing_is_answered_while_the_gate_has_not_decided_and_the_gate_is_told_the_session_the_folder_the_tool_and_the_request() {
+    let (rig, release, asked) = held_rig();
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask Bash"}));
+    let request = asked.recv_timeout(WAIT).expect("the gate was asked");
+    assert_eq!(request, ApprovalRequest { session_id: "s1".into(), cwd: rig.work_text(), request_id: "fake-req-1".into(), tool: "Bash".into() });
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let log = rig.log("s1");
+    assert_eq!((count(&log, "approval_requested"), count(&log, "approval_decided")), (1, 0));
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval));
+    release.send(GateOutcome::Answer { allow: true, by: "test".into(), audit_unavailable: None }).unwrap();
+    let log = rig.wait_log("s1", "the turn to end", WAIT, |l| count(l, "turn_ended") == 1);
+    assert_eq!(words(&log), "ran Bash input=echo hi");
+}
+
+#[test]
+fn a_gate_that_leaves_it_to_the_owner_leaves_the_request_waiting() {
+    let (rig, release, asked) = held_rig();
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask Bash"}));
+    asked.recv_timeout(WAIT).unwrap();
+    release.send(GateOutcome::AskOwner).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval));
+    rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-1", "allow": false}));
+    let log = rig.wait_log("s1", "the turn to end", WAIT, |l| count(l, "turn_ended") == 1);
+    assert_eq!(words(&log), "refused Bash: The owner did not allow this.");
+}
+
+#[test]
+fn a_gate_that_breaks_cannot_approve_anything_the_request_waits_for_the_owner() {
+    struct Broken;
+    impl ApprovalGate for Broken {
+        fn on_request(&self, _: &ApprovalRequest) -> GateOutcome {
+            panic!("the gate broke");
+        }
+        fn record_owner_answer(&self, _: &ApprovalRequest, _: bool) -> Result<(), String> {
+            Ok(())
+        }
+        fn allow_always(&self, _: &ApprovalRequest, _: AlwaysScope) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let options = ClaudeOptions { program: fake_claude(), approvals: Approvals::AskHost, ..ClaudeOptions::default() };
+    let rig = Rig::with_gate(options, Arc::new(Broken));
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask Bash"}));
+    rig.wait_log("s1", "the request", WAIT, |l| count(l, "approval_requested") == 1);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval));
+    assert_eq!(count(&rig.log("s1"), "approval_decided"), 0);
+}
+
+#[test]
+fn a_gate_s_answer_for_a_session_that_has_since_ended_is_not_delivered() {
+    let (rig, release, asked) = held_rig();
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask Bash"}));
+    asked.recv_timeout(WAIT).unwrap();
+    rig.ok(json!({"type": "end", "session_id": "s1"}));
+    release.send(GateOutcome::Answer { allow: true, by: "late".into(), audit_unavailable: None }).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let log = rig.log("s1");
+    assert_eq!(count(&log, "approval_decided"), 0);
+    assert_eq!(count(&log, "session_ended"), 1);
+}
+
+#[test]
+fn without_a_gate_the_supervisor_asks_the_owner_as_it_did_before() {
+    let rig = Rig::with(ClaudeOptions { program: fake_claude(), approvals: Approvals::AskHost, ..ClaudeOptions::default() });
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask Bash"}));
+    rig.wait_log("s1", "the request", WAIT, |l| count(l, "approval_requested") == 1);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval));
+    let (code, _) = rig.refused(json!({"type": "allow_always", "session_id": "s1", "request_id": "fake-req-1", "scope": "user"}));
+    assert_eq!(code, RejectCode::WrongState, "there is nowhere to keep a rule");
+}
+
+#[test]
+fn the_audit_log_s_first_write_is_the_gate_s_and_an_existing_log_is_added_to() {
+    let world = World::new(None);
+    append(
+        &world.audit_file(),
+        NewEntry { at: "2026-12-04T09:00:00Z".into(), who: "owner".into(), what: "policy.change".into(), scope: "user".into(), decision: None, detail: Some("before".into()) },
+    )
+    .unwrap();
+    world.rig.start("s1");
+    world.ask("s1", "Edit");
+    world.turn_ended("s1", 1);
+    let records = world.audit();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0].detail.as_deref(), Some("before"));
+    assert_eq!(records[1].what, "approval.request");
+}

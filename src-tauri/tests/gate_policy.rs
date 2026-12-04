@@ -36,6 +36,15 @@ fn a_tool_is_placed_by_its_exact_name_and_a_near_name_is_not_known() {
         ("Bash", Capability::RunCommands),
         ("WebFetch", Capability::Network),
         ("mcp__dream-studio__get_project_state", Capability::DreamStudio),
+        ("Glob", Capability::ReadFiles),
+        ("LS", Capability::ReadFiles),
+        ("NotebookRead", Capability::ReadFiles),
+        ("MultiEdit", Capability::EditFiles),
+        ("NotebookEdit", Capability::EditFiles),
+        ("BashOutput", Capability::RunCommands),
+        ("KillShell", Capability::RunCommands),
+        ("WebSearch", Capability::Network),
+        ("mcp__dream_studio__anything", Capability::DreamStudio),
     ] {
         assert_eq!(capability_of(name), Some(capability), "{name}");
     }
@@ -182,8 +191,6 @@ fn a_decision_word_the_gate_does_not_know_is_a_deny() {
     assert_eq!(serde_json::from_str::<Decision>("\"allow\"").unwrap(), Decision::Allow);
     assert_eq!(serde_json::from_str::<Decision>("\"ask\"").unwrap(), Decision::Ask);
     assert_eq!(serde_json::to_string(&Decision::Deny).unwrap(), "\"deny\"");
-    assert_eq!(Decision::Allow.stricter(Decision::Ask), Decision::Ask);
-    assert_eq!(Decision::Deny.stricter(Decision::Allow), Decision::Deny);
 }
 
 // ---- the rules file -------------------------------------------------------------------------------------------------

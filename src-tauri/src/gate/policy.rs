@@ -39,22 +39,6 @@ impl Decision {
             Decision::Deny => "deny",
         }
     }
-
-    /// The more restrictive of two: Deny, then Ask, then Allow.
-    pub fn stricter(self, other: Decision) -> Decision {
-        fn rank(d: Decision) -> u8 {
-            match d {
-                Decision::Allow => 0,
-                Decision::Ask => 1,
-                Decision::Deny => 2,
-            }
-        }
-        if rank(other) > rank(self) {
-            other
-        } else {
-            self
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

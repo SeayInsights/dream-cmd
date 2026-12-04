@@ -79,6 +79,12 @@ fn a_detail_within_the_limit_is_one_record_with_its_what_unchanged() {
     assert_eq!(written.len(), 1);
     assert_eq!(written[0].what, "approval.decision");
     assert_eq!(written[0].detail.as_deref(), Some(long.as_str()));
+    // the limit is in characters: this is twice the limit in bytes and is still one record
+    let wide = "é".repeat(MAX_FIELD_CHARS);
+    assert!(wide.len() > MAX_FIELD_CHARS);
+    let written = append_split(&path, NewEntry { detail: Some(wide.clone()), ..entry(2) }).unwrap();
+    assert_eq!(written.len(), 1);
+    assert_eq!(written[0].detail.as_deref(), Some(wide.as_str()));
 }
 
 #[test]
