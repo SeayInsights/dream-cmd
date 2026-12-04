@@ -54,6 +54,15 @@ fn a_tool_is_placed_by_its_exact_name_and_a_near_name_is_not_known() {
 }
 
 #[test]
+fn a_tool_of_dream_studio_is_one_whose_name_begins_with_the_whole_prefix() {
+    for name in ["mcp__dream-studio-evil__x", "mcp__dream-studio", "mcp__dream_studio", "mcp__dream_studio-evil__x", "mcp__dream_studio_evil__x", "mcp__dream-studios__x", "mcp__Dream-Studio__x"] {
+        assert_eq!(capability_of(name), None, "{name:?} is not a tool of Dream Studio");
+    }
+    assert_eq!(capability_of("mcp__dream-studio__"), Some(Capability::DreamStudio));
+    assert_eq!(capability_of("mcp__dream_studio__get"), Some(Capability::DreamStudio));
+}
+
+#[test]
 fn every_capability_has_a_name_and_every_built_in_profile_says_something_about_each() {
     for profile in [reviewer(), builder(), custom_default()] {
         for capability in CAPABILITIES {
@@ -162,6 +171,22 @@ fn an_ask_rule_turns_an_allow_into_an_ask_and_changes_nothing_else() {
     let rules = vec![rule("ask-edit", tool("Edit"), Decision::Ask, Scope::User)];
     assert_eq!(verdict(ProfileName::Builder, &builder(), &rules, "Edit").0, Decision::Ask);
     assert_eq!(verdict(ProfileName::Reviewer, &reviewer(), &rules, "Edit").0, Decision::Deny, "a deny is not softened");
+}
+
+#[test]
+fn an_allow_rule_opens_a_command_that_is_held_for_git_because_that_is_an_ask_and_the_owner_chose_it() {
+    let mut spec = builder();
+    spec.capabilities.insert(Capability::RunCommands, Decision::Allow);
+    // held to an ask because a push is denied
+    assert_eq!(verdict(ProfileName::Builder, &spec, &[], "Bash").1, Why::GitHeld);
+    let rules = vec![rule("bash-ok", tool("Bash"), Decision::Allow, Scope::User)];
+    let (decision, why) = verdict(ProfileName::Builder, &spec, &rules, "Bash");
+    assert_eq!((decision, why), (Decision::Allow, Why::Rule { id: "bash-ok".into(), scope: "user".into() }));
+    // a rule that asks leaves it asked, and one that denies denies it
+    let asks = vec![rule("bash-ask", tool("Bash"), Decision::Ask, Scope::User)];
+    assert_eq!(verdict(ProfileName::Builder, &spec, &asks, "Bash").0, Decision::Ask);
+    let denies = vec![rule("bash-no", tool("Bash"), Decision::Deny, Scope::User)];
+    assert_eq!(verdict(ProfileName::Builder, &spec, &denies, "Bash").0, Decision::Deny);
 }
 
 #[test]
@@ -307,6 +332,41 @@ fn a_file_that_cannot_be_understood_is_unusable_and_says_why() {
         let why = unusable(load(&dir.file()));
         assert!(why.contains(said), "{what}: {why}");
     }
+}
+
+#[test]
+fn a_profile_that_is_custom_with_no_custom_profile_in_the_file_asks_about_everything() {
+    let dir = Dir::new("custom-default");
+    dir.put(r#"{"version":1,"profile":"custom"}"#);
+    let Loaded::Ok(rules) = load(&dir.file()) else { panic!("it was refused") };
+    assert_eq!(rules.custom, custom_default());
+    assert_eq!(rules.profile_spec(), custom_default());
+    for tool_name in ["Read", "Edit", "Bash", "WebFetch", "SomeNewTool"] {
+        assert_eq!(verdict(rules.profile, &rules.profile_spec(), &rules.rules, tool_name).0, Decision::Ask, "{tool_name}");
+    }
+}
+
+#[test]
+fn a_field_a_rule_or_a_custom_profile_does_not_know_makes_the_file_unusable() {
+    let dir = Dir::new("rule-extra");
+    dir.put(r#"{"version":1,"profile":"builder","rules":[{"id":"r","target":{"tool":"Bash"},"decision":"allow","scope":{"kind":"user"},"set_at":"x","set_by":"o","expires":"never"}]}"#);
+    assert!(unusable(load(&dir.file())).contains("expires"));
+    dir.put(r#"{"version":1,"profile":"custom","custom":{"capabilities":{"read_files":"allow"},"unknown_tools":"ask","note":"x"},"rules":[]}"#);
+    assert!(unusable(load(&dir.file())).contains("note"));
+    dir.put(r#"{"version":1,"profile":"builder","rules":[{"id":"r","target":{"tool":"Bash","extra":1},"decision":"allow","scope":{"kind":"user"},"set_at":"x","set_by":"o"}]}"#);
+    assert!(!matches!(load(&dir.file()), Loaded::Ok(_)));
+}
+
+#[test]
+fn rules_that_would_be_larger_than_the_limit_are_not_written() {
+    let dir = Dir::new("save-large");
+    let big = Rules {
+        rules: (0..6000).map(|n| rule(&format!("rule-{n:06}-{}", "x".repeat(40)), tool("Bash"), Decision::Ask, Scope::Project(format!("C:/work/{}", "p".repeat(60))))).collect(),
+        ..Rules::default()
+    };
+    let error = save(&dir.file(), &big).unwrap_err();
+    assert!(error.contains("larger than") && error.contains("not saved"), "{error}");
+    assert!(!dir.file().exists(), "nothing was written");
 }
 
 #[test]

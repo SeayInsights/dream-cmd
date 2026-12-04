@@ -148,6 +148,16 @@ m("audit", "        rename(&temporary, path)\n    })();", "        let _ = renam
 m("policy", "        Target::Capability(c) => Some(*c) == capability,", "        Target::Capability(c) => capability.is_none() || Some(*c) == capability,", "a rule for a capability is about every tool the gate does not know")
 m("engine", ".is_some_and(|l| l.generation == generation);", ".is_some_and(|_| true);", "a gate's answer for an older start of the session is given to the new one")
 
+# ---- found by the review's fourth round (the lane of test truth), none of them in the earlier lists
+m("store", "    #[serde(default = \"custom_default\")]\n", "    #[serde(default = \"builder\")]\n", "a file that is custom with no custom profile gets the builder's policy")
+m("policy", "_ if tool.starts_with(\"mcp__dream-studio__\") ||", "_ if tool.starts_with(\"mcp__dream-studio\") ||", "a tool whose name begins like a tool of Dream Studio, with a dash, is one")
+m("policy", "|| tool.starts_with(\"mcp__dream_studio__\") =>", "|| tool.starts_with(\"mcp__dream_studio\") =>", "a tool whose name begins like a tool of Dream Studio, with an underscore, is one")
+m("policy", "            decision = Decision::Ask;\n            why = Why::GitHeld;\n", "            return Verdict { decision: Decision::Ask, why: Why::GitHeld };\n", "a command held for git cannot be opened by the owner's allow always")
+m("store", "    if text.len() as u64 > MAX_RULES_BYTES {\n        return Err(format!(\"the rules were not saved: they would be larger than {MAX_RULES_BYTES} bytes\"));\n    }\n", "", "rules larger than the limit are written")
+m("policy", "#[serde(deny_unknown_fields)]\npub struct Rule {", "pub struct Rule {", "a field of a rule that is not known is ignored")
+m("policy", "#[serde(deny_unknown_fields)]\npub struct ProfileSpec {", "pub struct ProfileSpec {", "a field of a custom profile that is not known is ignored")
+m("gate", "                loaded => Some(loaded.rules().expect(\"a usable file has rules\").clone()),", "                Loaded::Missing(_) => return Err(\"the rules file is missing\".to_string()),\n                loaded => Some(loaded.rules().expect(\"a usable file has rules\").clone()),", "an allow always cannot be made when there is no rules file yet")
+
 
 def main():
     out = sys.argv[1]

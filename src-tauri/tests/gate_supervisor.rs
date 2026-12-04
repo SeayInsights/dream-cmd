@@ -300,6 +300,19 @@ fn an_allow_always_adds_its_one_rule_and_changes_nothing_else_in_the_file() {
 }
 
 #[test]
+fn an_allow_always_with_no_rules_file_yet_makes_the_file_with_the_reviewer_and_its_one_rule() {
+    let world = World::new(None);
+    assert!(!world.rules_file().exists());
+    let request = ApprovalRequest { session_id: "s1".into(), cwd: "C:/work/app".into(), request_id: "r1".into(), tool: "Bash".into() };
+    world.gate.allow_always(&request, AlwaysScope::User).unwrap();
+    let Loaded::Ok(after) = load(&world.rules_file()) else { panic!("the file is not usable") };
+    assert_eq!(after.profile, ProfileName::Reviewer);
+    assert_eq!(after.rules.len(), 1);
+    assert_eq!((&after.rules[0].target, &after.rules[0].scope), (&Target::Tool("Bash".into()), &Scope::User));
+    assert_eq!(world.audit().iter().filter(|r| r.what == "policy.change").count(), 1);
+}
+
+#[test]
 fn an_allow_always_that_cannot_be_saved_says_so_and_leaves_a_record_that_it_was_not_kept() {
     let world = World::new(Some(ProfileName::Builder));
     // a folder stands where the new file of the rules would be written, so the write fails
