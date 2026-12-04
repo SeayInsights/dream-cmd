@@ -171,6 +171,9 @@ m("store", "            Err(e) => return Loaded::Unusable(format!(\"the file cou
 m("gate", "            format!(\"session:{}\", request.session_id),\n            Some(decision),", "            \"user\".to_string(),\n            Some(decision),", "an owner's answer is recorded for the user and not for its session")
 m("engine", "        if let Err(why) = gate.record_owner_answer(&request, true) {", "        if let Err(why) = gate.record_owner_answer(&request, false) {", "an owner's allow always is recorded as a deny")
 
+# ---- found by the review's sixth round (the honest-data and webview-boundary lanes, the same defect)
+m("audit", "        if content.len() as u64 <= MAX_LOG_BYTES {", "        if true {", "a repair of an unfinished line makes the log larger than it can be read")
+
 
 def main():
     out = sys.argv[1]

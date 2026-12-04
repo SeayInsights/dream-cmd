@@ -742,6 +742,8 @@ describe("ADR 0019", () => {
     expect(adr).toContain("less than 1 MiB of room left of the 64 MiB a log may have");
     expect(adr).toContain("A log is never made larger than 64 MiB: a write that would pass the limit is refused whole");
     expect(adr).toContain("A log that verifies and has room is not repaired.");
+    expect(adr).toContain("so that the repair never makes the log larger than it can be read");
+    expect(audit).toContain("if content.len() as u64 <= MAX_LOG_BYTES {");
     expect(adr15).toContain("never makes the log larger than `MAX_LOG_BYTES`");
     expect(adr).toContain("`audit.unfinished-<first 16 hex digits of the sha-256>.part`");
     expect(adr).toContain("`audit.broken-<first 16 hex digits of the sha-256>.jsonl`");
@@ -821,6 +823,8 @@ describe("ADR 0019", () => {
       "**The repair's temporary files follow a link.**",
       "The temporary files are not made with `create_new`.",
       "nothing shows the gate's state yet (no screen reads `Gate::status` or the `audit_unavailable` field of the event)",
+      "**The supervisor does not check who calls `handle_json`.**",
+      "such a command must be owner-gated when it is written",
       "**A rule is recorded before it is kept.**",
       "the log shows a rule that is not in force",
       "**The gate's `status` is the last write's.**",
@@ -871,6 +875,7 @@ describe("ADR 0019", () => {
     expect(header).toContain("The review's Linux lane ran the list of 63 rows once, all KILLED, and has not run the 87.");
     expect(adr).toContain("lists 87 deliberate breakages");
     expect(adr).toContain("Twenty-eight were not caught or did not compile in a first run");
+    expect(adr).toContain("(a breakage that only did not compile was written again)");
     expect(adr).toContain("the review's Linux lane ran the first 63 and has not run the 87");
     // the script says what it breaks and where its tests are
     expect(script).toContain("TESTS = \"--test gate_policy --test gate_supervisor --test audit_log_repair --test audit_log --test supervisor_protocol --test supervisor_core\"");

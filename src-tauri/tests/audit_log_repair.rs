@@ -550,3 +550,46 @@ fn a_log_is_never_made_larger_than_it_can_be_read_it_says_when_it_is_nearly_full
     assert!(read_log(&dir.folder().join(&done.kept_file), None).unwrap().verification.ok);
     append(&path, entry(1)).unwrap();
 }
+
+#[test]
+fn a_repair_never_makes_the_log_larger_than_it_can_be_read_and_one_with_no_room_for_its_record_keeps_the_whole_log_instead() {
+    let dir = Dir::new("full-torn");
+    let path = dir.log();
+    let limit = MAX_LOG_BYTES as usize;
+    let each = 16_000 + 330;
+    append_many(&path, many((limit - 40_000) / each, 16_000)).unwrap();
+    // fill what is left, a record at a time, until fewer than 150 bytes of room are left (a record that does not fit is refused, and a
+    // smaller one is tried)
+    let mut margin = 420;
+    let mut tries = 0;
+    loop {
+        let room = limit - std::fs::metadata(&path).unwrap().len() as usize;
+        if room < 150 {
+            break;
+        }
+        tries += 1;
+        assert!(tries < 600, "the log could not be filled: {room} bytes of room");
+        let wanted = room.saturating_sub(margin).clamp(1, 16_000);
+        if append_many(&path, many(1, wanted)).is_err() {
+            margin += 40;
+        }
+    }
+    let size = std::fs::metadata(&path).unwrap().len() as usize;
+    assert!(size <= limit && limit - size < 150, "{size}");
+    // a stop in the middle of one more write: 40 bytes of a line with no ending
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes.extend_from_slice(b"{\"seq\":99999,\"at\":\"2026-12-04T1\",\"who\":\"");
+    std::fs::write(&path, &bytes).unwrap();
+    assert!(!read_log(&path, None).unwrap().verification.ok, "the unfinished line is a break");
+    assert!(bytes.len() <= limit, "the log with the torn line can still be read");
+
+    let done = repair(&path, NOW).unwrap();
+    // the repair's record (about 500 bytes) does not fit after these records, so nothing was set aside in place: the whole log is kept and a new one started
+    assert_eq!(done.kind, RepairKind::BrokenChain);
+    assert_eq!(std::fs::read(dir.folder().join(&done.kept_file)).unwrap(), bytes);
+    let after = std::fs::metadata(&path).unwrap().len();
+    assert!(after <= MAX_LOG_BYTES && after < 4096, "{after}");
+    let view = read_log(&path, None).unwrap();
+    assert!(view.verification.ok && !view.full, "{:?}", view.verification);
+    append(&path, entry(1)).unwrap();
+}

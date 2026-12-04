@@ -616,7 +616,6 @@ pub fn repair(path: &Path, at: &str) -> Result<Repair, String> {
         let partial = &bytes[cut..];
         let sha = sha256_hex(partial);
         let kept_file = format!("audit.unfinished-{}.part", &sha[..16]);
-        keep_file(&folder.join(&kept_file), partial)?;
         let (before, _) = check(&bytes[..cut]);
         let prev = before.last().map(|r| r.hash.clone()).unwrap_or_else(|| GENESIS.to_string());
         let detail = format!(
@@ -627,8 +626,13 @@ pub fn repair(path: &Path, at: &str) -> Result<Repair, String> {
         let record = chained(before.len() as u64, &prev, entry(detail));
         let mut content = bytes[..cut].to_vec();
         content.extend_from_slice(line_of(&record)?.as_bytes());
-        replace_log(path, &content)?;
-        return Ok(Repair { kind: RepairKind::UnfinishedLine, kept_file, kept_bytes: partial.len() as u64, kept_sha256: sha, record });
+        // the repair must not make the log larger than it can be read: if the record would not fit after the records that are
+        // there, the whole log is kept and a new one started instead (below), as for any other break
+        if content.len() as u64 <= MAX_LOG_BYTES {
+            keep_file(&folder.join(&kept_file), partial)?;
+            replace_log(path, &content)?;
+            return Ok(Repair { kind: RepairKind::UnfinishedLine, kept_file, kept_bytes: partial.len() as u64, kept_sha256: sha, record });
+        }
     }
 
     let sha = sha256_hex(&bytes);
