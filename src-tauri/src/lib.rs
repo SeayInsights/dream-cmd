@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod gate;
 pub mod process_tree;
 pub mod pty;
 pub mod supervisor;

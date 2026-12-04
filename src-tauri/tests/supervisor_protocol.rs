@@ -3,7 +3,7 @@
 // itself, not only that a value survives a round trip, and pin the rules for folding a session's events into a state.
 
 use dream_command_lib::supervisor::protocol::{
-    check_version, replay, Command, Event, EventKind, Outcome, ProtocolError, RejectCode, Request, Response, ReplayError, SessionState, SessionSummary,
+    check_version, replay, AlwaysScope, Command, Event, EventKind, Outcome, ProtocolError, RejectCode, Request, Response, ReplayError, SessionState, SessionSummary,
     PROTOCOL_VERSION,
 };
 
@@ -32,6 +32,7 @@ fn commands() -> Vec<(Command, &'static str)> {
         (Command::SendMessage { session_id: s(), from: "owner".into(), text: "hi".into() }, r#"{"type":"send_message","session_id":"s1","from":"owner","text":"hi"}"#),
         (Command::Interrupt { session_id: s() }, r#"{"type":"interrupt","session_id":"s1"}"#),
         (Command::AnswerApproval { session_id: s(), request_id: "r1".into(), allow: true }, r#"{"type":"answer_approval","session_id":"s1","request_id":"r1","allow":true}"#),
+        (Command::AllowAlways { session_id: s(), request_id: "r1".into(), scope: AlwaysScope::Project }, r#"{"type":"allow_always","session_id":"s1","request_id":"r1","scope":"project"}"#),
         (Command::Suspend { session_id: s() }, r#"{"type":"suspend","session_id":"s1"}"#),
         (Command::Resume { session_id: s() }, r#"{"type":"resume","session_id":"s1"}"#),
         (Command::End { session_id: s() }, r#"{"type":"end","session_id":"s1"}"#),
@@ -46,6 +47,7 @@ fn command_name(c: &Command) -> &'static str {
         Command::SendMessage { .. } => "send_message",
         Command::Interrupt { .. } => "interrupt",
         Command::AnswerApproval { .. } => "answer_approval",
+        Command::AllowAlways { .. } => "allow_always",
         Command::Suspend { .. } => "suspend",
         Command::Resume { .. } => "resume",
         Command::End { .. } => "end",
@@ -63,6 +65,10 @@ fn kinds() -> Vec<(EventKind, &'static str)> {
         (EventKind::TurnEnded { ok: false, reason: Some("boom".into()) }, r#"{"type":"turn_ended","ok":false,"reason":"boom"}"#),
         (EventKind::ApprovalRequested { request_id: "r1".into(), tool: "Bash".into() }, r#"{"type":"approval_requested","request_id":"r1","tool":"Bash"}"#),
         (EventKind::ApprovalAnswered { request_id: "r1".into(), allow: false }, r#"{"type":"approval_answered","request_id":"r1","allow":false}"#),
+        (
+            EventKind::ApprovalDecided { request_id: "r1".into(), allow: false, by: "profile reviewer sets edit_files".into(), audit_unavailable: false },
+            r#"{"type":"approval_decided","request_id":"r1","allow":false,"by":"profile reviewer sets edit_files","audit_unavailable":false}"#,
+        ),
         (EventKind::ApprovalWithdrawn { request_id: "r1".into() }, r#"{"type":"approval_withdrawn","request_id":"r1"}"#),
         (EventKind::Interrupted {}, r#"{"type":"interrupted"}"#),
         (EventKind::Suspended { reason: "idle".into() }, r#"{"type":"suspended","reason":"idle"}"#),
@@ -80,6 +86,7 @@ fn kind_name(k: &EventKind) -> &'static str {
         EventKind::TurnEnded { .. } => "turn_ended",
         EventKind::ApprovalRequested { .. } => "approval_requested",
         EventKind::ApprovalAnswered { .. } => "approval_answered",
+        EventKind::ApprovalDecided { .. } => "approval_decided",
         EventKind::ApprovalWithdrawn { .. } => "approval_withdrawn",
         EventKind::Interrupted { .. } => "interrupted",
         EventKind::Suspended { .. } => "suspended",
@@ -110,13 +117,13 @@ fn the_table_names_every_command_and_event_kind_once() {
     let mut names: Vec<_> = commands().iter().map(|(c, _)| command_name(c)).collect();
     names.sort();
     names.dedup();
-    assert_eq!(names.len(), 9, "each of the nine commands has one row");
-    // turn_ended has two rows (ok and failed), every other kind has one: twelve kinds, thirteen rows.
+    assert_eq!(names.len(), 10, "each of the ten commands has one row");
+    // turn_ended has two rows (ok and failed), every other kind has one: thirteen kinds, fourteen rows.
     let mut kinds_seen: Vec<_> = kinds().iter().map(|(k, _)| kind_name(k)).collect();
     kinds_seen.sort();
     kinds_seen.dedup();
-    assert_eq!(kinds_seen.len(), 12);
-    assert_eq!(kinds().len(), 13);
+    assert_eq!(kinds_seen.len(), 13);
+    assert_eq!(kinds().len(), 14);
 }
 
 #[test]

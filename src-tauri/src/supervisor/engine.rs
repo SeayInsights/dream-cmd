@@ -34,9 +34,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
+use super::approval::{ApprovalGate, ApprovalRequest, GateOutcome};
 use super::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
 use super::event_log::{EventLog, LogError};
-use super::protocol::{check_version, next_state, replay, Command, Event, EventKind, Outcome, RejectCode, ReplayError, Request, Response, SessionState, SessionSummary, PROTOCOL_VERSION};
+use super::protocol::{check_version, AlwaysScope, next_state, replay, Command, Event, EventKind, Outcome, RejectCode, ReplayError, Request, Response, SessionState, SessionSummary, PROTOCOL_VERSION};
 
 /// The most text one message, or one piece of agent text, may carry. The log keeps whole events, and a backend reads a turn in one go.
 pub const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
@@ -68,6 +69,8 @@ struct Live {
     generation: u64,
     backend: Option<Backend>,
     pending_request: Option<String>,
+    /// The tool the pending request is for.
+    pending_tool: Option<String>,
     /// How many messages the log holds for it: whether a conversation can be resumed.
     messages: u64,
 }
@@ -89,6 +92,8 @@ struct Shared {
     /// One lock per session, held only while a message is recorded and delivered, so the log's order is the delivery order.
     delivery_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     factory: Arc<dyn BackendFactory>,
+    /// The approval gate, when there is one: with none, every request waits for the owner, as before the gate.
+    gate: Option<Arc<dyn ApprovalGate>>,
 }
 
 #[derive(Clone)]
@@ -223,10 +228,14 @@ impl Inner {
         live.state = after;
         live.last_seq = event.seq;
         match &kind {
-            EventKind::ApprovalRequested { request_id, .. } => live.pending_request = Some(request_id.clone()),
+            EventKind::ApprovalRequested { request_id, tool } => {
+                live.pending_request = Some(request_id.clone());
+                live.pending_tool = Some(tool.clone());
+            }
             EventKind::MessageSent { .. } => live.messages += 1,
-            EventKind::ApprovalAnswered { .. } | EventKind::ApprovalWithdrawn { .. } | EventKind::TurnEnded { .. } | EventKind::Suspended { .. } | EventKind::BackendFailed { .. } | EventKind::SessionEnded { .. } | EventKind::Resumed {} => {
-                live.pending_request = None
+            EventKind::ApprovalAnswered { .. } | EventKind::ApprovalDecided { .. } | EventKind::ApprovalWithdrawn { .. } | EventKind::TurnEnded { .. } | EventKind::Suspended { .. } | EventKind::BackendFailed { .. } | EventKind::SessionEnded { .. } | EventKind::Resumed {} => {
+                live.pending_request = None;
+                live.pending_tool = None;
             }
             _ => {}
         }
@@ -250,7 +259,7 @@ impl Inner {
         };
         self.live.insert(
             session.to_string(),
-            Live { backend_name: backend.to_string(), cwd: cwd.to_string(), state, last_seq: event.seq, generation: 0, backend: None, pending_request: None, messages: 0 },
+            Live { backend_name: backend.to_string(), cwd: cwd.to_string(), state, last_seq: event.seq, generation: 0, backend: None, pending_request: None, pending_tool: None, messages: 0 },
         );
         self.order.push(session.to_string());
         self.publish(&event);
@@ -318,6 +327,7 @@ fn session_of(c: &Command) -> Option<&str> {
         | Command::SendMessage { session_id, .. }
         | Command::Interrupt { session_id }
         | Command::AnswerApproval { session_id, .. }
+        | Command::AllowAlways { session_id, .. }
         | Command::Suspend { session_id }
         | Command::Resume { session_id }
         | Command::End { session_id }
@@ -330,6 +340,15 @@ impl Supervisor {
     /// Opens the log at `path` and rebuilds every session from it. A session that was open is suspended (no process
     /// outlived the app); one whose log breaks the rules is named in `damaged` and left alone.
     pub fn open(path: &std::path::Path, factory: Arc<dyn BackendFactory>, clock: Clock) -> Result<Supervisor, LogError> {
+        Supervisor::open_with(path, factory, clock, None)
+    }
+
+    /// `open`, with the approval gate that decides every request a backend puts to the owner (ADR 0007 and 0019).
+    pub fn open_with_gate(path: &std::path::Path, factory: Arc<dyn BackendFactory>, clock: Clock, gate: Arc<dyn ApprovalGate>) -> Result<Supervisor, LogError> {
+        Supervisor::open_with(path, factory, clock, Some(gate))
+    }
+
+    fn open_with(path: &std::path::Path, factory: Arc<dyn BackendFactory>, clock: Clock, gate: Option<Arc<dyn ApprovalGate>>) -> Result<Supervisor, LogError> {
         let log = EventLog::open(path)?;
         let mut inner = Inner { log, live: HashMap::new(), order: Vec::new(), damaged: Vec::new(), subs: Vec::new(), clock, pending_stops: Vec::new() };
         let holes = inner.log.damaged_sessions()?;
@@ -353,7 +372,7 @@ impl Supervisor {
                     };
                     inner.live.insert(
                         session.clone(),
-                        Live { backend_name, cwd, state, last_seq: events.len() as u64, generation: 0, backend: None, pending_request: None, messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64 },
+                        Live { backend_name, cwd, state, last_seq: events.len() as u64, generation: 0, backend: None, pending_request: None, pending_tool: None, messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64 },
                     );
                     inner.order.push(session);
                 }
@@ -367,7 +386,7 @@ impl Supervisor {
                 Err(Rec::Log(e)) => inner.set_aside(&session, e.to_string()),
             }
         }
-        Ok(Supervisor { shared: Arc::new(Shared { inner: Mutex::new(inner), delivery_locks: Mutex::new(HashMap::new()), factory }) })
+        Ok(Supervisor { shared: Arc::new(Shared { inner: Mutex::new(inner), delivery_locks: Mutex::new(HashMap::new()), factory, gate }) })
     }
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -464,6 +483,7 @@ impl Supervisor {
             Command::SendMessage { session_id, from, text } => self.send_message(&session_id, from, text),
             Command::Interrupt { session_id } => self.interrupt(&session_id),
             Command::AnswerApproval { session_id, request_id, allow } => self.answer_approval(&session_id, &request_id, allow),
+            Command::AllowAlways { session_id, request_id, scope } => self.allow_always(&session_id, &request_id, scope),
             Command::Suspend { session_id } => self.suspend(&session_id),
             Command::Resume { session_id } => self.resume(&session_id),
             Command::End { session_id } => self.end(&session_id),
@@ -617,8 +637,57 @@ impl Supervisor {
         }
     }
 
+    /// What the gate needs to know about the approval the session is waiting on, or why there is none.
+    fn waiting_request(&self, session: &str, request_id: &str) -> Result<ApprovalRequest, Outcome> {
+        let inner = self.inner();
+        let Some(live) = inner.live.get(session) else {
+            return Err(inner.missing(session));
+        };
+        match (live.pending_request.as_deref(), live.pending_tool.as_deref()) {
+            (Some(pending), Some(tool)) if pending == request_id => {
+                Ok(ApprovalRequest { session_id: session.to_string(), cwd: live.cwd.clone(), request_id: request_id.to_string(), tool: tool.to_string() })
+            }
+            _ => Err(rej(RejectCode::WrongState, format!("no approval is waiting with the id {request_id}"))),
+        }
+    }
+
     fn answer_approval(&self, session: &str, request_id: &str, allow: bool) -> Outcome {
-        let kind = EventKind::ApprovalAnswered { request_id: request_id.to_string(), allow };
+        if let Some(gate) = self.shared.gate.clone() {
+            let request = match self.waiting_request(session, request_id) {
+                Ok(request) => request,
+                Err(refusal) => return refusal,
+            };
+            // recorded in the audit log before it is delivered; an allow that cannot be recorded is refused, a deny is not
+            if let Err(why) = gate.record_owner_answer(&request, allow) {
+                if allow {
+                    return rej(RejectCode::LogUnavailable, format!("the audit log is unavailable ({why}), so the approval was not given and keeps waiting"));
+                }
+            }
+        }
+        self.deliver_answer(session, request_id, EventKind::ApprovalAnswered { request_id: request_id.to_string(), allow }, allow)
+    }
+
+    /// The owner's "allow always": the rule is recorded and kept by the gate first, and then the approval is allowed.
+    fn allow_always(&self, session: &str, request_id: &str, scope: AlwaysScope) -> Outcome {
+        let Some(gate) = self.shared.gate.clone() else {
+            return rej(RejectCode::WrongState, "there is no approval gate, so there is nowhere to keep a rule");
+        };
+        let request = match self.waiting_request(session, request_id) {
+            Ok(request) => request,
+            Err(refusal) => return refusal,
+        };
+        if let Err(why) = gate.allow_always(&request, scope) {
+            return rej(RejectCode::LogUnavailable, format!("the rule was not kept and the approval keeps waiting: {why}"));
+        }
+        if let Err(why) = gate.record_owner_answer(&request, true) {
+            // the rule is kept and recorded; this one answer cannot be, so it is not given, and the next request is decided by the rule
+            return rej(RejectCode::LogUnavailable, format!("the rule was kept, but this answer could not be recorded ({why}), so it was not given and the approval keeps waiting"));
+        }
+        self.deliver_answer(session, request_id, EventKind::ApprovalAnswered { request_id: request_id.to_string(), allow: true }, true)
+    }
+
+    /// Records an answer to the waiting approval in the session's log and then tells the backend (log before delivery).
+    fn deliver_answer(&self, session: &str, request_id: &str, kind: EventKind, allow: bool) -> Outcome {
         let (event, backend, generation) = {
             let mut inner = self.inner();
             if let Some(refusal) = inner.gate(session, &kind) {
@@ -640,6 +709,26 @@ impl Supervisor {
             Ok(()) => Outcome::Ok { events: vec![event] },
             Err(reason) => self.backend_error(session, generation, reason),
         }
+    }
+
+    /// Asks the gate about a request the log now holds, on a thread of its own (the gate writes to disk, and the backend's
+    /// reader must not wait for it), and does what it says. A request the gate leaves to the owner stays waiting.
+    fn consult_gate(&self, gate: Arc<dyn ApprovalGate>, request: ApprovalRequest, generation: u64) {
+        let supervisor = self.clone();
+        let spawned = std::thread::Builder::new().name("approval-gate".into()).spawn(move || {
+            let outcome = gate.on_request(&request);
+            if let GateOutcome::Answer { allow, by, audit_unavailable } = outcome {
+                // an old process's request is not answered for the new one: the generation of the start decides
+                let current = supervisor.inner().live.get(&request.session_id).is_some_and(|l| l.generation == generation);
+                if current {
+                    let kind = EventKind::ApprovalDecided { request_id: request.request_id.clone(), allow, by, audit_unavailable: audit_unavailable.is_some() };
+                    let _ = supervisor.deliver_answer(&request.session_id, &request.request_id, kind, allow);
+                    supervisor.flush_stops();
+                }
+            }
+        });
+        // with no thread to decide on, the request waits for the owner, which is what the supervisor did before there was a gate
+        let _ = spawned;
     }
 
     fn suspend(&self, session: &str) -> Outcome {
@@ -700,6 +789,7 @@ impl Supervisor {
 
     /// What a backend reports, on whatever thread it reports it.
     fn on_backend_event(&self, session: &str, generation: u64, event: BackendEvent) {
+        let mut consult: Option<(Arc<dyn ApprovalGate>, ApprovalRequest, u64)> = None;
         let to_stop = {
             let mut inner = self.inner();
             let current = match inner.live.get(session) {
@@ -729,6 +819,10 @@ impl Supervisor {
             } else {
                 inner.record(session, kind.clone())
             };
+            if let (Ok(_), EventKind::ApprovalRequested { request_id, tool }, Some(gate)) = (&recorded, &kind, self.shared.gate.clone()) {
+                let request = ApprovalRequest { session_id: session.to_string(), cwd: inner.live[session].cwd.clone(), request_id: request_id.clone(), tool: tool.clone() };
+                consult = Some((gate, request, generation));
+            }
             match recorded {
                 Ok(_) if ends_backend => inner.take_backend(session),
                 Ok(_) | Err(Rec::Exists) | Err(Rec::Conflict(_)) => None,
@@ -746,6 +840,9 @@ impl Supervisor {
         };
         if let Some(backend) = to_stop {
             backend.stop();
+        }
+        if let Some((gate, request, generation)) = consult {
+            self.consult_gate(gate, request, generation);
         }
         self.flush_stops();
     }

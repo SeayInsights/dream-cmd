@@ -4,6 +4,7 @@
 //! every session is rebuilt from (ADR 0006), `backend` is what a Claude or Codex backend implements (ADR 0009),
 //! `engine` is the supervisor, and `loopback` is the transport that reaches it with nothing but JSON text.
 
+pub mod approval;
 pub mod backend;
 pub mod claude;
 pub mod engine;
