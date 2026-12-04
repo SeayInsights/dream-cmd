@@ -466,6 +466,18 @@ describe("ADR 0018", () => {
     // the two rows on a value's mask are named for the branch each breaks: the colon of a JSON key is a word of its own and is held by the spaced-sign row
     expect(adr).toContain("after a spaced equals sign or the colon of a JSON key and after a name and a colon with no quotes");
     expect(lf(claudeMutantScriptRawAsIs)).not.toContain("the value after a JSON key is kept");
+    // a row's label says what its breakage does: three that said the behaviour that is right, or only part of what breaks, were renamed
+    for (const label of [
+      "an answer to a request the CLI withdrew is refused as one that is not waiting and not as withdrawn",
+      "a text is cut from the back and its front kept",
+      "the value after a spaced equals sign or after the colon of a JSON key is kept"
+    ]) {
+      expect(lf(claudeMutantScriptRawAsIs)).toContain(`"${label}")`);
+      expect(lf(claudeMutantsRawAsIs)).toContain(`KILLED\t${label}\n`);
+    }
+    for (const old of ["an answer to a request the CLI withdrew is refused\n", "the end of a text is cut from the front", "the value after a spaced equals sign is kept"]) {
+      expect(lf(claudeMutantsRawAsIs)).not.toContain(old);
+    }
     const firstSurvivedRows = lf(claudeMutantsRawAsIs).split("\n").filter((l) => l.includes("[first survived"));
     expect(firstSurvivedRows.length).toBe(9);
     expect(firstSurvivedRows.filter((l) => l.includes("once in 23 runs on a loaded Linux host")).map((l) => l.split("	")[1].split(" [first survived")[0])).toEqual(["words held are lost when the backend fails"]);

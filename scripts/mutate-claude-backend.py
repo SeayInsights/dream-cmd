@@ -175,10 +175,10 @@ m("engine", "messages: events.iter().filter(|e| matches!(e.kind, EventKind::Mess
 
 
 # ---- the fixes of the review's second round
-m("backend", "            if approvals.withdrawn.remove(request_id) {", "            if false && approvals.withdrawn.remove(request_id) {", "an answer to a request the CLI withdrew is refused")
+m("backend", "            if approvals.withdrawn.remove(request_id) {", "            if false && approvals.withdrawn.remove(request_id) {", "an answer to a request the CLI withdrew is refused as one that is not waiting and not as withdrawn")
 m("backend", "                    approvals.withdrawn.insert(request_id.clone());", "                    let _ = &approvals;", "a withdrawn request is not remembered as withdrawn")
 m('backend', '                    let masked = plain(String::from_utf8_lossy(&raw).trim());', '                    let masked = plain(clip_end(String::from_utf8_lossy(&raw).trim(), STDERR_TAIL).as_str());', 'the stderr is cut before its control characters are replaced')
-m("stream", "    text[start..].to_string()\n}", "    text[..max.min(text.len())].to_string()\n}", "the end of a text is cut from the front")
+m("stream", "    text[start..].to_string()\n}", "    text[..max.min(text.len())].to_string()\n}", "a text is cut from the back and its front kept")
 
 
 # ---- the fixes of the review's third round
@@ -211,7 +211,7 @@ m("stream", "value.len() >= p.len() + 16", "value.len() >= p.len() + 1600", "a k
 m("backend", "        if tail.len() > STDERR_HELD {\n            let cut = tail.len() - STDERR_HELD;", "        if tail.len() > STDERR_TAIL {\n            let cut = tail.len() - STDERR_TAIL;", "the raw stderr held is no more than is shown")
 m("stream", "    let controls: String = strip_escape_sequences(text).chars()", "    let controls: String = text.chars()", "escape sequences are left in what the CLI said")
 m("stream", "                // `NAME=\"value\"` and `NAME= value`: the value is the next word\n                *next = Next::Value;", "                // `NAME=\"value\"` and `NAME= value`: the value is the next word\n                *next = Next::Nothing;", "the value after NAME= is kept")
-m("stream", "            if word == \"=\" || word == \":\" {\n                *next = Next::Value;", "            if word == \"=\" || word == \":\" {\n                *next = Next::Nothing;", "the value after a spaced equals sign is kept")
+m("stream", "            if word == \"=\" || word == \":\" {\n                *next = Next::Value;", "            if word == \"=\" || word == \":\" {\n                *next = Next::Nothing;", "the value after a spaced equals sign or after the colon of a JSON key is kept")
 m("stream", "        if is_secret_name(stem) {\n            *next = Next::Value;", "        if is_secret_name(stem) {\n            *next = Next::Nothing;", "the value after a name and a colon with no quotes is kept")
 
 

@@ -96,10 +96,10 @@ KILLED	a family of host variables is not removed
 KILLED	a message is not counted
 KILLED	a backend is told no message was ever sent
 KILLED	the messages of a log are not counted when it is opened
-KILLED	an answer to a request the CLI withdrew is refused
+KILLED	an answer to a request the CLI withdrew is refused as one that is not waiting and not as withdrawn
 KILLED	a withdrawn request is not remembered as withdrawn
 KILLED	the stderr is cut before its control characters are replaced [first survived: its first run; the test was added or made deterministic and it was tried again]
-KILLED	the end of a text is cut from the front
+KILLED	a text is cut from the back and its front kept
 KILLED	a message is written and never reported as written
 KILLED	words after a request are refused
 KILLED	words after a request leave it waiting in the backend
@@ -114,7 +114,7 @@ KILLED	a key that begins like one is kept
 KILLED	the raw stderr held is no more than is shown
 KILLED	escape sequences are left in what the CLI said
 KILLED	the value after NAME= is kept
-KILLED	the value after a spaced equals sign is kept
+KILLED	the value after a spaced equals sign or after the colon of a JSON key is kept
 KILLED	the value after a name and a colon with no quotes is kept [first survived: its first run; the test was added or made deterministic and it was tried again]
 KILLED	a name in camel case is not known
 KILLED	a name with hyphens is not known
