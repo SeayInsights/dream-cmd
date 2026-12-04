@@ -808,6 +808,11 @@ describe("ADR 0019", () => {
       "a change made that way is not in the audit log",
       "**Two writers are not handled.**",
       "two of them at the same moment could lose one",
+      "**An allow always names a request, and the rule is for the tool pending under that id when the command arrives**",
+      "a CLI that reused one after a withdrawal could make a rule for a different tool than the one on the screen",
+      "**The repair's temporary files follow a link.**",
+      "The temporary files are not made with `create_new`.",
+      "nothing shows the gate's state yet (no screen reads `Gate::status` or the `audit_unavailable` field of the event)",
       "**A rule is recorded before it is kept.**",
       "the log shows a rule that is not in force",
       "**The gate's `status` is the last write's.**",
@@ -846,7 +851,9 @@ describe("ADR 0019", () => {
     expect(header).toContain("Seven of the fourteen were found by the review's second round");
     expect(header).toContain("against the code committed as 34325a4");
     expect(header).toContain("differs from 34325a4 only in the script");
+    expect(header).toContain("The commits after that change words and comments in the code");
     expect(header).toContain("another was in the script twice and its second row is not kept");
+    expect(header).toContain("by the run or the review named on the row");
     expect(header).toContain("The review's Linux lane ran the list of 63 rows once, all KILLED, and has not run the 70.");
     expect(adr).toContain("lists 70 deliberate breakages");
     expect(adr).toContain("Fourteen were not caught or did not compile in a first run");
