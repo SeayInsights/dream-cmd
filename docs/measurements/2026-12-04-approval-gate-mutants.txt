@@ -1,0 +1,70 @@
+# Deliberate breakages of the approval gate (src-tauri/src/gate/*.rs), of the audit log's splitting and repair (src-tauri/src/commands/audit_log.rs) and of the
+# supervisor's approval path (src-tauri/src/supervisor/engine.rs and protocol.rs), each tried once against the crate's own tests: gate_policy, gate_supervisor,
+# audit_log_repair, audit_log, supervisor_protocol and supervisor_core; made 2026-12-04 on Windows by scripts/mutate-gate.py, against the code committed as 025e0a5.
+# KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit. The list has 63 rows (the first run had 64: one breakage was in the script twice, and its second row is not kept). Seven rows survived or did not compile in a run, by the run named on the row, and the
+# tests that missed them were added; each was tried again, against the code committed as d80a384, which differs from 025e0a5 only in tests. One breakage of the first list, "a profile's deny can be loosened by a rule",
+# is not in this one: it survived because the code it broke was redundant (a deny is neither tightened nor loosened by the lines after it), and the code was removed instead. Not every breakage that could be made was made:
+# the list is what the author thought of, and a breakage nobody thought of is not in it. The Linux lane of the review has not run it.
+KILLED	a deny rule is not looked at
+KILLED	a capability a profile does not list is asked about
+KILLED	a rule that asks does not tighten an allow
+KILLED	allow always does not loosen an ask
+KILLED	a rule for the user applies to no one
+KILLED	a rule for a session applies to every session
+KILLED	a rule for a project applies to every folder
+KILLED	a rule for a tool matches any tool that begins with its name [first survived: run 1: a test was added (a rule for a tool is matched by the whole name) and it was tried again]
+KILLED	a rule for a capability matches every tool
+KILLED	a command is not held while git is restricted
+KILLED	one open git capability frees commands
+KILLED	a denied command is softened to a question
+KILLED	Write is a tool the gate does not know
+KILLED	BashOutput and KillShell are tools the gate does not know
+KILLED	WebSearch is a tool the gate does not know
+KILLED	a decision word that is not known is an allow [first survived: run 1: the breakage did not compile (the attribute must be on the last variant); it was written again and tried again]
+KILLED	the reviewer may edit
+KILLED	the reviewer is asked about a tool it does not know
+KILLED	the builder may push
+KILLED	the builder is allowed a tool it does not know
+KILLED	no file is an unusable file
+KILLED	a field of the file that is not known is ignored
+KILLED	another version of the file is read
+KILLED	two rules may share an id
+KILLED	a rule for a session is kept in the file
+KILLED	rules the file would refuse to read are written
+KILLED	the new file is copied over the old one and the temporary one is left
+KILLED	a file that is too large is a missing one
+KILLED	a rule that cannot be kept is kept
+KILLED	a deny that cannot be recorded is allowed
+KILLED	an allow that cannot be recorded is given
+KILLED	an ask is an allow
+KILLED	the gate never says its audit log is unavailable
+KILLED	an owner's deny is recorded as an allow
+KILLED	a rule for a project is made for the user
+KILLED	a rule for a session is made for the user
+KILLED	a rule is kept though it could not be recorded
+KILLED	the decision is not in the record
+KILLED	a file that cannot be understood asks instead of denying
+KILLED	the rules of a session are not applied
+KILLED	a rule is added to a file that cannot be read, and lost [first survived: run 1: a test was added (an allow always is not made against a file that cannot be read) and it was tried again]
+KILLED	a detail of exactly the most parts is refused
+KILLED	pieces are cut by bytes and not by characters
+KILLED	every part states the decision
+KILLED	the parts are numbered from zero
+KILLED	the limit of a field is in bytes [first survived: run 1: a test was added (a detail of exactly the limit in characters stays one record that keeps its name) and it was tried again]
+KILLED	an unfinished line is a broken chain
+KILLED	an unfinished line after a break is set aside as if the rest were whole
+KILLED	a file of the same name with other content is taken for the evidence [first survived: run 3: a test was added (a file of the same length and other content) and it was tried again]
+KILLED	every broken log is kept under one name
+KILLED	a repair with no time is made
+KILLED	an unfinished line is said to be set aside and the log is left as it was
+KILLED	an unfinished line is not kept
+KILLED	a broken log is not kept
+KILLED	a new log is not started after a broken one
+KILLED	an owner's allow is delivered and a deny refused when the record cannot be made
+KILLED	an answer to another request is taken for the waiting one
+KILLED	the gate is never asked
+KILLED	the tool of the waiting request is forgotten
+KILLED	a refusal for want of a record is not marked
+KILLED	allow always goes on when the rule was not kept [first survived: run 3: a test was added (a gate that cannot keep the rule) and it was tried again]
+KILLED	allow always delivers an answer that could not be recorded [first survived: run 3: a test was added (a gate that cannot record the answer) and it was tried again]
+KILLED	a decision of the gate leaves the session waiting

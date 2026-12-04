@@ -94,7 +94,6 @@ m("store", "#[serde(deny_unknown_fields)]\npub struct Rules {", "pub struct Rule
 m("store", "        if self.version != RULES_VERSION {", "        if false {", "another version of the file is read")
 m("store", "            if !seen.insert(rule.id.as_str()) {", "            if false {", "two rules may share an id")
 m("store", "                Scope::Session(_) => return Err(format!(\"rule {} has a session scope, which is not kept in the file (it lasts as long as the session)\", rule.id)),", "                Scope::Session(_) => {}", "a rule for a session is kept in the file")
-m("store", "                Scope::Session(_) => return Err(format!(\"rule {} has a session scope, which is not kept in the file (it lasts as long as the session)\", rule.id)),", "                Scope::Session(_) => {}", "a rule for a session is kept in the file")
 m("store", "    rules.validate().map_err(|why| format!(\"the rules were not saved: {why}\"))?;\n", "", "rules the file would refuse to read are written")
 m("store", "        std::fs::rename(&temporary, path)\n    })();", "        std::fs::copy(&temporary, path).map(|_| ())\n    })();", "the new file is copied over the old one and the temporary one is left")
 m("store", "                return Loaded::Unusable(format!(\"the file is too large to read ({} bytes; the limit is {MAX_RULES_BYTES})\", meta.len()));", "                return Loaded::Missing(Rules::default());", "a file that is too large is a missing one")

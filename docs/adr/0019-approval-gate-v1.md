@@ -39,3 +39,6 @@ Work order 8aba9518 is the first writer of the audit log and the first thing tha
 - **The gate asks for a record on every request.** A write reads and checks the whole log (ADR 0015), so a long log makes every request slower; the log is at most 64 MiB.
 
 ## Evidence
+The tests are `src-tauri/tests/gate_policy.rs` (the decision and the rules file), `gate_supervisor.rs` (the gate through the real supervisor and the stand-in `claude`: a tool set to Deny is refused and logged, an allow or an ask that cannot be recorded is refused, a deny is never failed open, allow always in each scope, the supervisor's side of the contract), `audit_log_repair.rs` (the split and the repair), the Audit page's tests in `src/components/AuditLogPanel/`, and the docs tests in `src/docs.test.ts` that hold this record to the source.
+
+`docs/measurements/2026-12-04-approval-gate-mutants.txt` lists 63 deliberate breakages of the gate, the audit log's split and repair, and the supervisor's approval path, made by `scripts/mutate-gate.py` on Windows. Every one is caught by a test. Seven were not caught or did not compile in a first run, and the tests that missed them were added; the record says which. A breakage nobody thought of is not in it, and the review's Linux lane has not run it.

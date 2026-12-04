@@ -31,6 +31,8 @@ import claudeMutantScriptRawAsIs from "../scripts/mutate-claude-backend.py?raw";
 import claudeHostExampleRaw from "../src-tauri/examples/claude_host.rs?raw";
 import claudeRecordScriptRaw from "../scripts/record-claude-stream.mjs?raw";
 import adr19Raw from "../docs/adr/0019-approval-gate-v1.md?raw";
+import gateMutantsRawAsIs from "../docs/measurements/2026-12-04-approval-gate-mutants.txt?raw";
+import gateMutantScriptRawAsIs from "../scripts/mutate-gate.py?raw";
 import adr15Raw from "../docs/adr/0015-audit-log-owned-by-dream-command.md?raw";
 import gatePolicySrcAsIs from "../src-tauri/src/gate/policy.rs?raw";
 import gateStoreSrcAsIs from "../src-tauri/src/gate/store.rs?raw";
@@ -817,5 +819,36 @@ describe("ADR 0019", () => {
     expect(adr15).not.toContain("there is no repair tool yet");
     expect(adr15).toContain("the owner repairs it with the command of ADR 0019");
     expect(adr15).toContain("`append_many`, which `append` and `append_split` call");
+  });
+
+  it("holds the record of the breakages to the script that made it, row for row, and every row is KILLED", () => {
+    const record = lf(gateMutantsRawAsIs);
+    const script = lf(gateMutantScriptRawAsIs);
+    const rows = record.split("\n").filter((l) => /^(KILLED|KILLED-TIMEOUT|SURVIVED|ERROR)\t/.test(l));
+    // the script's rows: the name is the last string of each call of `m(`
+    const names = [...script.matchAll(/^m\("[a-z]+", ".*", ".*", "([^"]+)"\)$/gm)].map((m) => m[1]);
+    expect(names).toHaveLength(63);
+    expect(rows).toHaveLength(63);
+    expect(new Set(names).size).toBe(63);
+    // every row is KILLED, and carries the name of one breakage of the script, once
+    const labels = rows.map((row) => row.split("\t")[1].replace(/ \[first survived: .*\]$/, ""));
+    expect([...labels].sort()).toEqual([...names].sort());
+    expect(rows.every((row) => row.startsWith("KILLED\t"))).toBe(true);
+    // the seven that were not caught or did not compile in a run, named as the header says
+    const first = rows.filter((row) => row.includes("[first survived: "));
+    expect(first).toHaveLength(7);
+    const header = record.split("\n").filter((l) => l.startsWith("#")).join(" ").replace(/\s+/g, " ").replace(/# /g, "");
+    expect(header).toContain("The list has 63 rows (the first run had 64: one breakage was in the script twice, and its second row is not kept). Seven rows survived or did not compile in a run");
+    expect(header).toContain("against the code committed as 025e0a5");
+    expect(header).toContain("the code committed as d80a384, which differs from 025e0a5 only in tests");
+    expect(header).toContain("The Linux lane of the review has not run it.");
+    expect(adr).toContain("lists 63 deliberate breakages");
+    expect(adr).toContain("Seven were not caught or did not compile in a first run");
+    expect(adr).toContain("the review's Linux lane has not run it");
+    // the script says what it breaks and where its tests are
+    expect(script).toContain("TESTS = \"--test gate_policy --test gate_supervisor --test audit_log_repair --test audit_log --test supervisor_protocol --test supervisor_core\"");
+    for (const file of ["gate\\policy.rs", "gate\\store.rs", "gate\\mod.rs", "commands\\audit_log.rs", "supervisor\\engine.rs", "supervisor\\protocol.rs"]) {
+      expect(script).toContain(file);
+    }
   });
 });
