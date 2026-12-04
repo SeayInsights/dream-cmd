@@ -463,6 +463,55 @@ fn a_gate_that_leaves_it_to_the_owner_leaves_the_request_waiting() {
     assert_eq!(words(&log), "refused Bash: The owner did not allow this.");
 }
 
+/// A gate that leaves every request to the owner and answers the owner's calls as the test says.
+struct Scripted {
+    keeps_rule: Result<(), String>,
+    records_answer: Result<(), String>,
+}
+
+impl ApprovalGate for Scripted {
+    fn on_request(&self, _: &ApprovalRequest) -> GateOutcome {
+        GateOutcome::AskOwner
+    }
+
+    fn record_owner_answer(&self, _: &ApprovalRequest, _: bool) -> Result<(), String> {
+        self.records_answer.clone()
+    }
+
+    fn allow_always(&self, _: &ApprovalRequest, _: AlwaysScope) -> Result<(), String> {
+        self.keeps_rule.clone()
+    }
+}
+
+fn waiting_with(gate: Scripted) -> Rig {
+    let options = ClaudeOptions { program: fake_claude(), approvals: Approvals::AskHost, ..ClaudeOptions::default() };
+    let rig = Rig::with_gate(options, Arc::new(gate));
+    rig.start("s1");
+    rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask Bash"}));
+    rig.wait_log("s1", "the request", WAIT, |l| count(l, "approval_requested") == 1);
+    rig
+}
+
+#[test]
+fn an_allow_always_that_the_gate_could_not_keep_does_not_allow_the_request() {
+    let rig = waiting_with(Scripted { keeps_rule: Err("the file is read-only".into()), records_answer: Ok(()) });
+    let (code, message) = rig.refused(json!({"type": "allow_always", "session_id": "s1", "request_id": "fake-req-1", "scope": "project"}));
+    assert_eq!(code, RejectCode::LogUnavailable);
+    assert!(message.contains("rule was not kept") && message.contains("read-only") && message.contains("keeps waiting"), "{message}");
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval));
+    assert_eq!(count(&rig.log("s1"), "approval_answered"), 0);
+}
+
+#[test]
+fn an_allow_always_whose_answer_could_not_be_recorded_is_not_delivered_and_the_request_keeps_waiting() {
+    let rig = waiting_with(Scripted { keeps_rule: Ok(()), records_answer: Err("the disk is full".into()) });
+    let (code, message) = rig.refused(json!({"type": "allow_always", "session_id": "s1", "request_id": "fake-req-1", "scope": "project"}));
+    assert_eq!(code, RejectCode::LogUnavailable);
+    assert!(message.contains("rule was kept") && message.contains("disk is full") && message.contains("keeps waiting"), "{message}");
+    assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval));
+    assert_eq!(count(&rig.log("s1"), "approval_answered"), 0);
+}
+
 #[test]
 fn a_gate_that_breaks_cannot_approve_anything_the_request_waits_for_the_owner() {
     struct Broken;

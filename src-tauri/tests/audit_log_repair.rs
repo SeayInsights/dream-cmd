@@ -400,6 +400,27 @@ fn a_file_of_the_same_name_with_other_content_is_never_overwritten() {
 }
 
 #[test]
+fn a_file_of_the_same_name_and_length_with_other_content_is_never_taken_for_the_evidence() {
+    let dir = Dir::new("collision-same-length");
+    let path = log_of(&dir, 3);
+    let broken = change_second_record(&path);
+    let name = format!("audit.broken-{}.jsonl", &sha256(&broken)[..16]);
+    let mut other = broken.clone();
+    other[0] ^= 1;
+    std::fs::write(dir.folder().join(&name), &other).unwrap();
+    let error = repair(&path, NOW).unwrap_err();
+    assert!(error.contains("other content") && error.contains("nothing was changed"), "{error}");
+    assert_eq!(std::fs::read(dir.folder().join(&name)).unwrap(), other);
+    assert_eq!(std::fs::read(&path).unwrap(), broken);
+    // the same bytes already kept, by an earlier repair that was stopped before the log was replaced, are the same evidence: the repair goes on
+    std::fs::write(dir.folder().join(&name), &broken).unwrap();
+    let done = repair(&path, NOW).unwrap();
+    assert_eq!(done.kept_file, name);
+    assert_eq!(std::fs::read(dir.folder().join(&name)).unwrap(), broken);
+    assert!(read_log(&path, None).unwrap().verification.ok);
+}
+
+#[test]
 fn a_second_repair_keeps_the_first_one_s_evidence_and_adds_its_own() {
     let dir = Dir::new("twice");
     let path = log_of(&dir, 3);
