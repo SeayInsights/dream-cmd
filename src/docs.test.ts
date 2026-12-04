@@ -843,33 +843,35 @@ describe("ADR 0019", () => {
     const rows = record.split("\n").filter((l) => /^(KILLED|KILLED-TIMEOUT|SURVIVED|ERROR)\t/.test(l));
     // the script's rows: the name is the last string of each call of `m(`
     const names = [...script.matchAll(/^m\("[a-z]+", ".*", ".*", "([^"]+)"\)$/gm)].map((m) => m[1]);
-    expect(names).toHaveLength(81);
-    expect(rows).toHaveLength(81);
-    expect(new Set(names).size).toBe(81);
+    expect(names).toHaveLength(87);
+    expect(rows).toHaveLength(87);
+    expect(new Set(names).size).toBe(87);
     // every row is KILLED, and carries the name of one breakage of the script, once
     const labels = rows.map((row) => row.split("\t")[1].replace(/ \[first survived: .*\]$/, ""));
     expect([...labels].sort()).toEqual([...names].sort());
     expect(rows.every((row) => row.startsWith("KILLED\t"))).toBe(true);
-    // the twenty-two that were not caught or did not compile in a run, named as the header says: fifteen of them by the review
+    // the twenty-eight that were not caught or did not compile in a run, named as the header says: twenty-one of them by the review
     const first = rows.filter((row) => row.includes("[first survived: "));
-    expect(first).toHaveLength(22);
+    expect(first).toHaveLength(28);
     expect(first.filter((row) => row.includes("found by the review's second round"))).toHaveLength(7);
     expect(first.filter((row) => row.includes("found by the review's fourth round"))).toHaveLength(8);
+    expect(first.filter((row) => row.includes("found by the review's fifth round"))).toHaveLength(6);
     const header = record.split("\n").filter((l) => l.startsWith("#")).join(" ").replace(/\s+/g, " ").replace(/# /g, "");
-    expect(header).toContain("The list has 81 rows. Twenty-two rows survived or did not compile in a run");
-    expect(header).toContain("Fifteen of the twenty-two were found by the review: seven by its second round and eight by its fourth");
+    expect(header).toContain("The list has 87 rows. Twenty-eight rows survived or did not compile in a run");
+    expect(header).toContain("Twenty-one of the twenty-eight were found by the review: seven by its second round, eight by its fourth and six by its fifth");
     expect(header).toContain("against the code committed as 34325a4");
     expect(header).toContain("differs from 34325a4 only in the script");
     expect(header).toContain("The eight rows of the fourth round were tried against the commit 79462c2");
     expect(header).toContain("The commits after 34325a4 change words and comments in the code");
     expect(header).toContain("until 18d2be8, which changes src-tauri/src/commands/audit_log.rs");
-    expect(header).toContain("The 18 rows that break that file (the last three of the list came with that change) were tried against 18d2be8");
+    expect(header).toContain("The 18 rows that break that file (three of them, listed after the fourth round's, came with that change) were tried against 18d2be8");
+    expect(header).toContain("The six rows of the fifth round (the last six of the list) were tried against the commit 80cae34, which differs from 18d2be8 only in tests and the script.");
     expect(header).toContain("another was in the script twice and its second row is not kept");
     expect(header).toContain("by the run or the review named on the row");
-    expect(header).toContain("The review's Linux lane ran the list of 63 rows once, all KILLED, and has not run the 81.");
-    expect(adr).toContain("lists 81 deliberate breakages");
-    expect(adr).toContain("Twenty-two were not caught or did not compile in a first run");
-    expect(adr).toContain("the review's Linux lane ran the first 63 and has not run the 81");
+    expect(header).toContain("The review's Linux lane ran the list of 63 rows once, all KILLED, and has not run the 87.");
+    expect(adr).toContain("lists 87 deliberate breakages");
+    expect(adr).toContain("Twenty-eight were not caught or did not compile in a first run");
+    expect(adr).toContain("the review's Linux lane ran the first 63 and has not run the 87");
     // the script says what it breaks and where its tests are
     expect(script).toContain("TESTS = \"--test gate_policy --test gate_supervisor --test audit_log_repair --test audit_log --test supervisor_protocol --test supervisor_core\"");
     for (const file of ["gate\\policy.rs", "gate\\store.rs", "gate\\mod.rs", "commands\\audit_log.rs", "supervisor\\engine.rs", "supervisor\\protocol.rs"]) {
