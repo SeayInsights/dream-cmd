@@ -141,7 +141,7 @@ m("protocol", "        (EventKind::ApprovalDecided { .. }, WaitingApproval) => S
 
 # ---- found by the review's second round (the lane of test truth), none of them in the first list
 m("gate", "                rules.rules.push(rule.clone());\n", "                rules.rules.clear();\n                rules.rules.push(rule.clone());\n", "an allow always deletes the rules there were")
-m("gate", "                rules.rules.push(rule.clone());\n", "                rules.rules.push(rule.clone());\n                rules.profile = ProfileName::Reviewer;\n", "an allow always resets the profile in use")
+m("gate", "                rules.rules.push(rule.clone());\n", "                rules.rules.push(rule.clone());\n                rules.profile = policy::ProfileName::Reviewer;\n", "an allow always resets the profile in use")
 m("gate", "was recorded but not kept: {why}\", rule.id)));\n                    return Err(why);", "was recorded but not kept: {why}\", rule.id)));\n                    return Ok(());", "a rule that could not be saved is said to be kept")
 m("gate", "                    let _ = self.write(self.entry(\"owner\", \"policy.change.failed\", scope.word(), None, format!(\"rule {} was recorded but not kept: {why}\", rule.id)));\n", "                    let _ = why.len();\n", "a rule that was recorded and not kept leaves no record of it")
 m("audit", "        rename(&temporary, path)\n    })();", "        let _ = rename(&temporary, path);\n        Ok(())\n    })();", "a rename that fails is not noticed")
