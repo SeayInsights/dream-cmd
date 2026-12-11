@@ -338,18 +338,20 @@ fn a_session_s_allow_always_that_cannot_be_recorded_is_not_kept_even_after_the_l
 fn stale_choice_leaves_nothing(how: &str) {
     let world = World::new(Some(ProfileName::Builder));
     world.rig.start("s1");
-    world.ask("s1", "Bash");
-    world.rig.wait_log("s1", "the request", WAIT, |l| count(l, "approval_requested") == 1);
-    wait_until("the ask to be recorded", WAIT, || world.audit().len() == 1);
     match how {
+        // the turn ends with the request outstanding and no withdrawal of it (the stand-in's `ask-abort`)
         "turn ended" => {
-            world.rig.ok(json!({"type": "interrupt", "session_id": "s1"}));
-            world.rig.wait_log("s1", "the turn to end", WAIT, |l| count(l, "turn_ended") == 1);
+            world.rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask-abort"}));
+            world.rig.wait_log("s1", "the turn to end", WAIT, |l| count(l, "approval_requested") == 1 && count(l, "turn_ended") == 1);
+            assert_eq!(count(&world.rig.log("s1"), "approval_withdrawn"), 0, "no withdrawal came: only the end of the turn");
         }
         _ => {
+            world.ask("s1", "Bash");
+            world.rig.wait_log("s1", "the request", WAIT, |l| count(l, "approval_requested") == 1);
             world.rig.ok(json!({"type": "end", "session_id": "s1"}));
         }
     }
+    wait_until("the ask to be recorded", WAIT, || !world.audit().is_empty());
     let (code, message) = world.rig.refused(json!({"type": "allow_always", "session_id": "s1", "request_id": "fake-req-1", "scope": "user"}));
     assert_eq!(code, RejectCode::WrongState, "{how}: {message}");
     let (code, _) = world.rig.refused(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-1", "allow": true}));
