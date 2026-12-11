@@ -233,7 +233,7 @@ impl Inner {
                 live.pending_tool = Some(tool.clone());
             }
             EventKind::MessageSent { .. } => live.messages += 1,
-            EventKind::ApprovalAnswered { .. } | EventKind::ApprovalDecided { .. } | EventKind::ApprovalWithdrawn { .. } | EventKind::TurnEnded { .. } | EventKind::Suspended { .. } | EventKind::BackendFailed { .. } | EventKind::SessionEnded { .. } | EventKind::Resumed {} => {
+            EventKind::ApprovalAnswered { .. } | EventKind::ApprovalDecided { .. } | EventKind::ApprovalWithdrawn { .. } | EventKind::AgentText { .. } | EventKind::TurnEnded { .. } | EventKind::Suspended { .. } | EventKind::BackendFailed { .. } | EventKind::SessionEnded { .. } | EventKind::Resumed {} => {
                 live.pending_request = None;
                 live.pending_tool = None;
             }

@@ -291,3 +291,15 @@ fn events_of_two_sessions_are_not_folded_together() {
     other.session_id = "s2".to_string();
     assert_eq!(replay(&[ev(1, started()), other]), Err(ReplayError::MixedSessions { first: "s1".into(), found: "s2".into() }));
 }
+
+#[test]
+fn an_allow_always_scope_the_contract_does_not_name_is_refused_and_never_read_as_a_wider_one() {
+    for word in ["everywhere", "User", "PROJECT", "all", "", "global"] {
+        let text = format!(r#"{{"type":"allow_always","session_id":"s1","request_id":"r1","scope":"{word}"}}"#);
+        assert!(serde_json::from_str::<Command>(&text).is_err(), "{word:?} was read as a scope");
+    }
+    for (word, scope) in [("session", AlwaysScope::Session), ("project", AlwaysScope::Project), ("user", AlwaysScope::User)] {
+        let text = format!(r#"{{"type":"allow_always","session_id":"s1","request_id":"r1","scope":"{word}"}}"#);
+        assert_eq!(serde_json::from_str::<Command>(&text).unwrap(), Command::AllowAlways { session_id: "s1".into(), request_id: "r1".into(), scope });
+    }
+}

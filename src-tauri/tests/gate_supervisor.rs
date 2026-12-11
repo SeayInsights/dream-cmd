@@ -322,6 +322,54 @@ fn an_allow_always_with_no_rules_file_yet_makes_the_file_with_the_reviewer_and_i
 }
 
 #[test]
+fn a_session_s_allow_always_that_cannot_be_recorded_is_not_kept_even_after_the_log_is_repaired() {
+    let world = World::new(Some(ProfileName::Builder));
+    let request = ApprovalRequest { session_id: "s1".into(), cwd: "C:/work/app".into(), request_id: "r1".into(), tool: "Bash".into() };
+    break_the_audit_log(&world);
+    let error = world.gate.allow_always(&request, AlwaysScope::Session).unwrap_err();
+    assert!(error.contains("nothing was kept"), "{error}");
+    assert_eq!(world.gate.verdict(&request).decision, Decision::Ask, "not kept");
+    repair(&world.audit_file(), "2026-12-04T15:00:00Z").unwrap();
+    assert_eq!(world.gate.verdict(&request).decision, Decision::Ask, "and not in force once the log works again");
+    assert!(world.audit().iter().all(|r| r.what != "policy.change"), "nothing was recorded for a rule that was not made");
+}
+
+/// An approval is waiting and then stops waiting: the owner's choice for it is refused, and nothing is recorded or kept for a choice that was not given.
+fn stale_choice_leaves_nothing(how: &str) {
+    let world = World::new(Some(ProfileName::Builder));
+    world.rig.start("s1");
+    world.ask("s1", "Bash");
+    world.rig.wait_log("s1", "the request", WAIT, |l| count(l, "approval_requested") == 1);
+    wait_until("the ask to be recorded", WAIT, || world.audit().len() == 1);
+    match how {
+        "turn ended" => {
+            world.rig.ok(json!({"type": "interrupt", "session_id": "s1"}));
+            world.rig.wait_log("s1", "the turn to end", WAIT, |l| count(l, "turn_ended") == 1);
+        }
+        _ => {
+            world.rig.ok(json!({"type": "end", "session_id": "s1"}));
+        }
+    }
+    let (code, message) = world.rig.refused(json!({"type": "allow_always", "session_id": "s1", "request_id": "fake-req-1", "scope": "user"}));
+    assert_eq!(code, RejectCode::WrongState, "{how}: {message}");
+    let (code, _) = world.rig.refused(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-1", "allow": true}));
+    assert_eq!(code, RejectCode::WrongState, "{how}");
+    let Loaded::Ok(rules) = load(&world.rules_file()) else { panic!("the file is not usable") };
+    assert!(rules.rules.is_empty(), "{how}: no rule was kept for a choice that was not given");
+    assert!(world.audit().iter().all(|r| r.what != "policy.change" && r.what != "approval.answer"), "{how}: nothing was recorded for it");
+}
+
+#[test]
+fn an_allow_always_for_a_request_whose_turn_has_ended_is_refused_and_leaves_no_rule_and_no_record() {
+    stale_choice_leaves_nothing("turn ended");
+}
+
+#[test]
+fn an_allow_always_for_a_request_of_a_session_that_has_ended_is_refused_and_leaves_no_rule_and_no_record() {
+    stale_choice_leaves_nothing("session ended");
+}
+
+#[test]
 fn an_allow_always_that_cannot_be_saved_says_so_and_leaves_a_record_that_it_was_not_kept() {
     let world = World::new(Some(ProfileName::Builder));
     // a folder stands where the new file of the rules would be written, so the write fails

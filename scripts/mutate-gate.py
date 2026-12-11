@@ -189,6 +189,12 @@ m("policy", "(GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask)],\n        As
 m("policy", "(GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask)],\n        Ask,", "(GitCommit, Ask), (GitPush, Ask), (DreamStudio, Allow)],\n        Ask,", "a custom profile may use Dream Studio without asking")
 m("engine", "EventKind::ApprovalAnswered { request_id: request_id.to_string(), allow: true }, true)", "EventKind::ApprovalAnswered { request_id: request_id.to_string(), allow: true }, false)", "an owner's allow always tells the backend no")
 
+# ---- found by the review's ninth round (the lane of test truth)
+m("gate", "        // recorded first: a rule that cannot be recorded is not kept\n", "        if persisted.is_none() {\n            self.session_rules.lock().unwrap_or_else(|e| e.into_inner()).push(rule.clone());\n        }\n", "a rule for a session is kept before it is recorded")
+m("engine", "| EventKind::TurnEnded { .. } | EventKind::Suspended { .. }", "| EventKind::Suspended { .. }", "a request is still waiting after its turn ended")
+m("engine", "| EventKind::SessionEnded { .. } | EventKind::Resumed {} => {", "| EventKind::Resumed {} => {", "a request is still waiting after its session ended")
+m("protocol", "    Project,\n    User,\n}\n\n/// What the owner or the interface asks", "    Project,\n    #[serde(other)]\n    User,\n}\n\n/// What the owner or the interface asks", "a scope the contract does not name is read as the whole user's")
+
 
 def main():
     out = sys.argv[1]
