@@ -1,16 +1,17 @@
 # Deliberate breakages of the approval gate (src-tauri/src/gate/*.rs), of the audit log's splitting and repair (src-tauri/src/commands/audit_log.rs) and of the
 # supervisor's approval path (src-tauri/src/supervisor/engine.rs and protocol.rs), each tried once against the crate's own tests: gate_policy, gate_supervisor,
 # audit_log_repair, audit_log, supervisor_protocol and supervisor_core; made 2026-12-04 on Windows by scripts/mutate-gate.py, against the code committed as 34325a4.
-# KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit. The list has 87 rows. Twenty-eight rows survived or did not compile in a run, by the run or the review named on the row, and the
-# tests that missed them were added; each was tried again. Twenty-one of the twenty-eight were found by the review: seven by its second round, eight by its fourth and six by its fifth, which broke the code in ways the author's list did not (the list was 63 rows
+# KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit. The list has 88 rows. Twenty-nine rows survived or did not compile in a run, by the run or the review named on the row, and the
+# tests that missed them were added (a breakage that only did not compile was written again); each was tried again. Twenty-two of the twenty-nine were found by the review: seven by its second round, eight by its fourth, six by its fifth and one by its sixth, which broke the code in ways the author's list did not (the list was 63 rows
 # before the second round). One row, the profile reset, did not compile in the full run at 34325a4 (the breakage named a type without its path) and was tried again against the commit after it, which differs from 34325a4 only in the script.
 # The eight rows of the fourth round were tried against the commit 79462c2, which differs from 34325a4 in tests, the script, comments and words and in no code that a breakage touches. The commits after 34325a4 change words and comments in the code
 # (a comment on Gate::status, the text of the Audit page's Repair paragraph) and no code that a breakage touches, until 18d2be8, which changes src-tauri/src/commands/audit_log.rs (a log is never made larger than it can be read, and a log that is nearly full is
 # started again by the repair). The 18 rows that break that file (three of them, listed after the fourth round's, came with that change) were tried against 18d2be8; the other rows were not tried against it, and the code they break is the same in it as in 34325a4.
-# The six rows of the fifth round (the last six of the list) were tried against the commit 80cae34, which differs from 18d2be8 only in tests and the script.
+# The six rows of the fifth round were tried against the commit 80cae34, which differs from 18d2be8 only in tests and the script. The sixth round's row, and the 19 rows that break the audit log's file, were tried against 45f870d, which changes that file again (the repair of
+# an unfinished line keeps the whole log when its record would not fit); one of them, the unfinished line's replacement, named text that had moved and was tried again against e135a83, which differs from 45f870d only in the script.
 # One breakage of the first list, "a profile's deny can be loosened by a rule", is not in this one: it survived because the code it broke was redundant (a deny is neither tightened nor loosened by the lines after it),
 # and the code was removed instead; another was in the script twice and its second row is not kept. Not every breakage that could be made was made: the list is what the author and the review thought of,
-# and a breakage nobody thought of is not in it. The review's Linux lane ran the list of 63 rows once, all KILLED, and has not run the 87.
+# and a breakage nobody thought of is not in it. The review's Linux lane ran the list of 63 rows once, all KILLED, and has not run the 88.
 KILLED	a deny rule is not looked at
 KILLED	a capability a profile does not list is asked about
 KILLED	a rule that asks does not tighten an allow
@@ -98,3 +99,4 @@ KILLED	a file that cannot be looked at is no file [first survived: found by the 
 KILLED	a file that cannot be read is no file [first survived: found by the review's fifth round, in no list before it; a test was added and it was tried again]
 KILLED	an owner's answer is recorded for the user and not for its session [first survived: found by the review's fifth round, in no list before it; a test was added and it was tried again]
 KILLED	an owner's allow always is recorded as a deny [first survived: found by the review's fifth round, in no list before it; a test was added and it was tried again]
+KILLED	a repair of an unfinished line makes the log larger than it can be read [first survived: found by the review's sixth round (two lanes, the same defect), in no list before it; a test was added and it was tried again]
