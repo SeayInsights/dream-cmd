@@ -627,3 +627,24 @@ fn a_file_of_the_kept_name_that_cannot_be_read_to_compare_stops_the_repair_and_c
     }
     assert_eq!(std::fs::read(&path).unwrap(), broken, "the log is as it was");
 }
+
+#[test]
+fn a_repair_whose_new_log_could_not_be_put_in_place_says_so_and_leaves_the_log_as_it_was() {
+    // a folder stands where the new file beside the log is made, so that putting a new log in place fails, as a full disk would
+    for broken_by in ["a changed record", "an unfinished line"] {
+        let dir = Dir::new(&format!("not-replaced-{}", broken_by.len()));
+        let (path, bytes) = if broken_by == "a changed record" {
+            let path = log_of(&dir, 3);
+            let bytes = change_second_record(&path);
+            (path, bytes)
+        } else {
+            let (path, _, _) = with_unfinished_line(&dir, 2, 25);
+            let bytes = std::fs::read(&path).unwrap();
+            (path, bytes)
+        };
+        std::fs::create_dir_all(dir.folder().join("audit.jsonl.repairing")).unwrap();
+        let error = repair(&path, NOW).unwrap_err();
+        assert!(error.contains("could not be replaced") && error.contains("nothing was changed"), "{broken_by}: {error}");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "{broken_by}: the log is as it was");
+    }
+}

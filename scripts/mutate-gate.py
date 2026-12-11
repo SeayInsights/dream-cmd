@@ -181,6 +181,14 @@ m("policy", "        Target::Capability(c) => Some(*c) == capability,", "       
 m("policy", "        Target::Tool(name) => name == request.tool,", "        Target::Tool(_) => false,", "a rule for a tool is about nothing")
 m("audit", "            Err(e) => return Err(format!(\"{name} could not be read to compare it ({e}), so nothing was changed\")),", "            Err(_) => return Ok(()),", "a kept file that cannot be read to compare is taken for the evidence")
 
+# ---- found by the review's eighth round (the lane of test truth)
+m("audit", "    replace_log(path, line_of(&record)?.as_bytes())?;", "    let _ = replace_log(path, line_of(&record)?.as_bytes());", "a repair of a broken log says it is done when the new log was not put in place")
+m("audit", "            replace_log(path, &content)?;\n", "            let _ = replace_log(path, &content);\n", "a repair of an unfinished line says it is done when the new log was not put in place")
+m("policy", "(GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask)],\n        Deny,", "(GitCommit, Deny), (GitPush, Deny), (DreamStudio, Allow)],\n        Deny,", "the reviewer may use Dream Studio")
+m("policy", "(GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask)],\n        Ask,", "(GitCommit, Ask), (GitPush, Deny), (DreamStudio, Allow)],\n        Ask,", "the builder may use Dream Studio without asking")
+m("policy", "(GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask)],\n        Ask,", "(GitCommit, Ask), (GitPush, Ask), (DreamStudio, Allow)],\n        Ask,", "a custom profile may use Dream Studio without asking")
+m("engine", "EventKind::ApprovalAnswered { request_id: request_id.to_string(), allow: true }, true)", "EventKind::ApprovalAnswered { request_id: request_id.to_string(), allow: true }, false)", "an owner's allow always tells the backend no")
+
 
 def main():
     out = sys.argv[1]

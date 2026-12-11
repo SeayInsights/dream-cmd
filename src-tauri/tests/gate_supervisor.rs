@@ -167,7 +167,11 @@ fn an_owner_s_deny_is_recorded_as_a_deny_and_an_answer_to_a_request_that_is_not_
 fn allow_always(world: &World, session: &str, scope: &str) {
     world.rig.wait_log(session, "the request", WAIT, |l| count(l, "approval_requested") == 1);
     world.rig.ok(json!({"type": "allow_always", "session_id": session, "request_id": "fake-req-1", "scope": scope}));
-    world.turn_ended(session, 1);
+    let log = world.turn_ended(session, 1);
+    // the answer is an allow, in the session's log and as far as the tool: it ran with the input it was asked with
+    let answered: Vec<bool> = log.iter().filter_map(|e| if let EventKind::ApprovalAnswered { allow, .. } = &e.kind { Some(*allow) } else { None }).collect();
+    assert_eq!(answered, [true], "one answer, and it allows");
+    assert_eq!(words(&log), "ran Bash input=echo hi", "the backend was told yes");
 }
 
 fn start_in(world: &World, session: &str, cwd: &str) {

@@ -76,6 +76,22 @@ fn every_capability_has_a_name_and_every_built_in_profile_says_something_about_e
 // ---- the profile is the envelope ----------------------------------------------------------------------------------
 
 #[test]
+fn each_built_in_profile_is_exactly_what_adr_0019_says() {
+    use Capability::*;
+    use Decision::*;
+    let table = |entries: [(Capability, Decision); 7]| entries.into_iter().collect::<std::collections::BTreeMap<_, _>>();
+    let r = reviewer();
+    assert_eq!(r.capabilities, table([(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask)]));
+    assert_eq!(r.unknown_tools, Deny);
+    let b = builder();
+    assert_eq!(b.capabilities, table([(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask)]));
+    assert_eq!(b.unknown_tools, Ask);
+    let c = custom_default();
+    assert_eq!(c.capabilities, table([(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask)]));
+    assert_eq!(c.unknown_tools, Ask);
+}
+
+#[test]
 fn the_reviewer_reads_and_is_asked_for_commands_and_denied_the_rest() {
     let spec = reviewer();
     let name = ProfileName::Reviewer;
