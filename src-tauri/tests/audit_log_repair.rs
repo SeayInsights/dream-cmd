@@ -593,3 +593,37 @@ fn a_repair_never_makes_the_log_larger_than_it_can_be_read_and_one_with_no_room_
     assert!(view.verification.ok && !view.full, "{:?}", view.verification);
     append(&path, entry(1)).unwrap();
 }
+
+/// A file of the kept name and the same length as the log, which cannot be read, so that it cannot be compared with the log.
+#[cfg(any(windows, unix))]
+#[test]
+fn a_file_of_the_kept_name_that_cannot_be_read_to_compare_stops_the_repair_and_changes_nothing() {
+    let dir = Dir::new("kept-unreadable");
+    let path = log_of(&dir, 3);
+    let broken = change_second_record(&path);
+    let name = format!("audit.broken-{}.jsonl", &sha256(&broken)[..16]);
+    let kept = dir.folder().join(&name);
+    std::fs::write(&kept, &broken).unwrap();
+    #[cfg(windows)]
+    let _held = {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().read(true).share_mode(0).open(&kept).unwrap()
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&kept, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::File::open(&kept).is_ok() {
+            // a program that may read anything (root) cannot make the file unreadable: there is nothing to show
+            return;
+        }
+    }
+    let error = repair(&path, NOW).unwrap_err();
+    assert!(error.contains("could not be read to compare") && error.contains("nothing was changed"), "{error}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&kept, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), broken, "the log is as it was");
+}

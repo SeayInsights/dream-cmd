@@ -174,6 +174,13 @@ m("engine", "        if let Err(why) = gate.record_owner_answer(&request, true) 
 # ---- found by the review's sixth round (the honest-data and webview-boundary lanes, the same defect)
 m("audit", "        if content.len() as u64 <= MAX_LOG_BYTES {", "        if true {", "a repair of an unfinished line makes the log larger than it can be read")
 
+# ---- found by the review's seventh round (the lane of test truth)
+m("policy", "        Scope::Project(folder) => folder == request.cwd,", "        Scope::Project(_) => false,", "a rule for a project applies nowhere")
+m("policy", "        Scope::Session(id) => id == request.session_id,", "        Scope::Session(_) => false,", "a rule for a session applies nowhere")
+m("policy", "        Target::Capability(c) => Some(*c) == capability,", "        Target::Capability(_) => false,", "a rule for a capability is about nothing")
+m("policy", "        Target::Tool(name) => name == request.tool,", "        Target::Tool(_) => false,", "a rule for a tool is about nothing")
+m("audit", "            Err(e) => return Err(format!(\"{name} could not be read to compare it ({e}), so nothing was changed\")),", "            Err(_) => return Ok(()),", "a kept file that cannot be read to compare is taken for the evidence")
+
 
 def main():
     out = sys.argv[1]

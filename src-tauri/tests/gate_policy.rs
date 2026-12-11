@@ -242,6 +242,45 @@ fn a_rule_for_a_tool_is_matched_by_the_whole_name() {
 }
 
 #[test]
+fn every_kind_of_rule_applies_in_every_scope_and_for_a_tool_and_for_a_capability_and_only_there() {
+    let inside = Request { session_id: "s1", cwd: "C:/work/app", tool: "Edit" };
+    let other_session = Request { session_id: "s2", cwd: "C:/work/app", tool: "Edit" };
+    let other_folder = Request { session_id: "s1", cwd: "C:/elsewhere", tool: "Edit" };
+    let scopes = [("user", Scope::User), ("project", Scope::Project("C:/work/app".into())), ("session", Scope::Session("s1".into()))];
+    let targets = [("tool", tool("Edit")), ("capability", Target::Capability(Capability::EditFiles))];
+    // the Builder allows Edit, so a rule that asks or denies is seen; a rule that allows is seen on Bash, which the Builder asks about
+    for (decision, expected_inside, expected_outside) in [(Decision::Deny, Decision::Deny, Decision::Allow), (Decision::Ask, Decision::Ask, Decision::Allow)] {
+        for (scope_name, scope) in &scopes {
+            for (target_name, target) in &targets {
+                let rules = vec![rule("r", target.clone(), decision, scope.clone())];
+                let got = decide(ProfileName::Builder, &builder(), &rules, &inside).decision;
+                assert_eq!(got, expected_inside, "{decision:?} rule for a {target_name} in the {scope_name} scope");
+                if *scope_name == "project" {
+                    assert_eq!(decide(ProfileName::Builder, &builder(), &rules, &other_folder).decision, expected_outside, "another folder, {decision:?} {target_name}");
+                    assert_eq!(decide(ProfileName::Builder, &builder(), &rules, &other_session).decision, expected_inside, "another session in the folder, {decision:?} {target_name}");
+                }
+                if *scope_name == "session" {
+                    assert_eq!(decide(ProfileName::Builder, &builder(), &rules, &other_session).decision, expected_outside, "another session, {decision:?} {target_name}");
+                    assert_eq!(decide(ProfileName::Builder, &builder(), &rules, &other_folder).decision, expected_inside, "the session in another folder, {decision:?} {target_name}");
+                }
+                if *scope_name == "user" {
+                    assert_eq!(decide(ProfileName::Builder, &builder(), &rules, &other_folder).decision, expected_inside);
+                    assert_eq!(decide(ProfileName::Builder, &builder(), &rules, &other_session).decision, expected_inside);
+                }
+            }
+        }
+    }
+    // a rule that allows loosens an ask in the same scopes, for a tool and for a capability
+    let bash = Request { session_id: "s1", cwd: "C:/work/app", tool: "Bash" };
+    for (scope_name, scope) in &scopes {
+        for (target_name, target) in [("tool", tool("Bash")), ("capability", Target::Capability(Capability::RunCommands))] {
+            let rules = vec![rule("r", target, Decision::Allow, scope.clone())];
+            assert_eq!(decide(ProfileName::Builder, &builder(), &rules, &bash).decision, Decision::Allow, "allow rule for a {target_name} in the {scope_name} scope");
+        }
+    }
+}
+
+#[test]
 fn a_rule_applies_only_in_its_scope() {
     let in_session = rule("one", tool("Bash"), Decision::Allow, Scope::Session("s1".into()));
     let in_project = rule("two", tool("Bash"), Decision::Allow, Scope::Project("C:/work/app".into()));
