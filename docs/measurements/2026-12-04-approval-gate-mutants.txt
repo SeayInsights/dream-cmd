@@ -1,8 +1,8 @@
 # Deliberate breakages of the approval gate (src-tauri/src/gate/*.rs), of the audit log's splitting and repair (src-tauri/src/commands/audit_log.rs) and of the
 # supervisor's approval path (src-tauri/src/supervisor/engine.rs and protocol.rs), each tried once against the crate's own tests: gate_policy, gate_supervisor,
 # audit_log_repair, audit_log, supervisor_protocol and supervisor_core; made 2026-12-04 on Windows by scripts/mutate-gate.py, against the code committed as 34325a4.
-# KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit. The list has 109 rows. Forty-four rows survived or did not compile in a run, by the run or the review named on the row, and the
-# tests that missed them were added (a breakage that only did not compile was written again); each was tried again. Thirty-seven of the forty-four were found by the review: seven by its second round, eight by its fourth, six by its fifth, one by its sixth, five by its seventh, six by its eighth, two by its ninth and two by its tenth (the ninth round's turn-ended and session-ended rows are replaced by the two rows of the state rule that cover them and the backend's failure, which the tenth found), which broke the code in ways the author's list did not (the list was 63 rows
+# KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit. The list has 111 rows. Forty-six rows survived or did not compile in a run, by the run or the review named on the row, and the
+# tests that missed them were added (a breakage that only did not compile was written again); each was tried again. Thirty-nine of the forty-six were found by the review: seven by its second round, eight by its fourth, six by its fifth, one by its sixth, five by its seventh, six by its eighth, two by its ninth, two by its tenth and two by its eleventh (the ninth round's turn-ended and session-ended rows are replaced by the two rows of the state rule that cover them and the backend's failure, which the tenth found), which broke the code in ways the author's list did not (the list was 63 rows
 # before the second round). One row, the profile reset, did not compile in the full run at 34325a4 (the breakage named a type without its path) and was tried again against the commit after it, which differs from 34325a4 only in the script.
 # The eight rows of the fourth round were tried against the commit 79462c2, which differs from 34325a4 in tests, the script, comments and words and in no code that a breakage touches. The commits after 34325a4 change words and comments in the code
 # (a comment on Gate::status, the text of the Audit page's Repair paragraph) and no code that a breakage touches, until 18d2be8, which changes src-tauri/src/commands/audit_log.rs (a log is never made larger than it can be read, and a log that is nearly full is
@@ -13,10 +13,10 @@
 # The six rows of the eighth round (listed after the seventh round's) were tried against the commit 1062256, which differs from 542f1bc only in tests, the script and documents.
 # The rows of the ninth round were tried against the commit 86c1876 (the turn-ended row against 2add8e0). After the tenth round the engine no longer keeps a list of the events that end a wait: a request waits only while the session waits for an approval, and the ninth round's turn-ended and session-ended rows were replaced
 # by the two rows of that rule. Those two rows, the engine's and the protocol's other rows, and the six rows after them in the list (the owner's decisions of 2026-12-11: the owner's allow is decided again when it arrives, and one answer is recorded for one request) were tried against 29d6721, and the five engine rows
-# whose text had moved against 33e6005, which differs from 29d6721 only in the script.
+# whose text had moved against 33e6005, which differs from 29d6721 only in the script. The two rows of the eleventh round (the last two of the list) were tried against 4b3c8be, which differs from 33e6005 only in tests, the script and documents.
 # One breakage of the first list, "a profile's deny can be loosened by a rule", is not in this one: it survived because the code it broke was redundant (a deny is neither tightened nor loosened by the lines after it),
 # and the code was removed instead; another was in the script twice and its second row is not kept. Not every breakage that could be made was made: the list is what the author and the review thought of,
-# and a breakage nobody thought of is not in it. The review's Linux lane ran the list of 63 rows once, all KILLED, and has not run the 109.
+# and a breakage nobody thought of is not in it. The review's Linux lane ran the list of 63 rows once, all KILLED, and has not run the 111.
 KILLED	a deny rule is not looked at
 KILLED	a capability a profile does not list is asked about
 KILLED	a rule that asks does not tighten an allow
@@ -126,3 +126,5 @@ KILLED	an owner's allow is refused when the rules only ask
 KILLED	a refusal of the owner's allow is recorded as an allow
 KILLED	a second answer to a request that is being answered is taken
 KILLED	a refused answer keeps its claim
+KILLED	the owner's allow is decided again without the request's folder and session [first survived: found by the review's eleventh round, in no list before it; a test was added and it was tried again]
+KILLED	an owner's deny is recorded in the session's log as an allow [first survived: found by the review's eleventh round, in no list before it; a test was added and it was tried again]
