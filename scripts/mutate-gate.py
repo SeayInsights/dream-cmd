@@ -130,8 +130,8 @@ m("audit", "    keep_file(&folder.join(&kept_file), &bytes)?;", "    let _ = &by
 m("audit", "    let record = chained(0, GENESIS, entry(detail));\n    replace_log(path, line_of(&record)?.as_bytes())?;", "    let record = chained(0, GENESIS, entry(detail));", "a new log is not started after a broken one")
 
 # ---- engine.rs and protocol.rs: the supervisor's side
-m("engine", "                if allow {\n                    return rej(RejectCode::LogUnavailable, format!(\"the audit log is unavailable ({why}), so the approval was not given and keeps waiting\"));", "                if !allow {\n                    return rej(RejectCode::LogUnavailable, format!(\"the audit log is unavailable ({why}), so the approval was not given and keeps waiting\"));", "an owner's allow is delivered and a deny refused when the record cannot be made")
-m("engine", "            (Some(pending), Some(tool)) if pending == request_id => {", "            (Some(_), Some(tool)) => {", "an answer to another request is taken for the waiting one")
+m("engine", "            if allow {\n                return rej(RejectCode::LogUnavailable, format!(\"the audit log is unavailable ({why}), so the approval was not given and keeps waiting\"));", "            if !allow {\n                return rej(RejectCode::LogUnavailable, format!(\"the audit log is unavailable ({why}), so the approval was not given and keeps waiting\"));", "an owner's allow is delivered and a deny refused when the record cannot be made")
+m("engine", "            (Some(pending), Some(tool)) if pending == request_id => tool.to_string(),", "            (Some(_), Some(tool)) => tool.to_string(),", "an answer to another request is taken for the waiting one")
 m("engine", "                consult = Some((gate, request, generation));", "                let _ = (gate, request, generation);", "the gate is never asked")
 m("engine", "                live.pending_tool = Some(tool.clone());", "                live.pending_tool = None;", "the tool of the waiting request is forgotten")
 m("engine", "audit_unavailable: audit_unavailable.is_some() };", "audit_unavailable: false };", "a refusal for want of a record is not marked")
@@ -169,7 +169,7 @@ m("policy", "        Scope::Session(id) => id == request.session_id,", "        
 m("store", "        Err(e) => return Loaded::Unusable(format!(\"the file could not be looked at: {e}\")),", "        Err(_) => return Loaded::Missing(Rules::default()),", "a file that cannot be looked at is no file")
 m("store", "            Err(e) => return Loaded::Unusable(format!(\"the file could not be read: {e}\")),", "            Err(_) => return Loaded::Missing(Rules::default()),", "a file that cannot be read is no file")
 m("gate", "            format!(\"session:{}\", request.session_id),\n            Some(decision),", "            \"user\".to_string(),\n            Some(decision),", "an owner's answer is recorded for the user and not for its session")
-m("engine", "        if let Err(why) = gate.record_owner_answer(&request, true) {", "        if let Err(why) = gate.record_owner_answer(&request, false) {", "an owner's allow always is recorded as a deny")
+m("engine", "        if let Err(why) = gate.record_owner_answer(request, true) {", "        if let Err(why) = gate.record_owner_answer(request, false) {", "an owner's allow always is recorded as a deny")
 
 # ---- found by the review's sixth round (the honest-data and webview-boundary lanes, the same defect)
 m("audit", "        if content.len() as u64 <= MAX_LOG_BYTES {", "        if true {", "a repair of an unfinished line makes the log larger than it can be read")
@@ -187,11 +187,11 @@ m("audit", "            replace_log(path, &content)?;\n", "            let _ = r
 m("policy", "(GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask)],\n        Deny,", "(GitCommit, Deny), (GitPush, Deny), (DreamStudio, Allow)],\n        Deny,", "the reviewer may use Dream Studio")
 m("policy", "(GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask)],\n        Ask,", "(GitCommit, Ask), (GitPush, Deny), (DreamStudio, Allow)],\n        Ask,", "the builder may use Dream Studio without asking")
 m("policy", "(GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask)],\n        Ask,", "(GitCommit, Ask), (GitPush, Ask), (DreamStudio, Allow)],\n        Ask,", "a custom profile may use Dream Studio without asking")
-m("engine", "EventKind::ApprovalAnswered { request_id: request_id.to_string(), allow: true }, true)", "EventKind::ApprovalAnswered { request_id: request_id.to_string(), allow: true }, false)", "an owner's allow always tells the backend no")
+m("engine", "EventKind::ApprovalAnswered { request_id: request.request_id.clone(), allow: true }, true)", "EventKind::ApprovalAnswered { request_id: request.request_id.clone(), allow: true }, false)", "an owner's allow always tells the backend no")
 
 # ---- found by the review's ninth round (the lane of test truth)
 m("gate", "        // recorded first: a rule that cannot be recorded is not kept\n", "        if persisted.is_none() {\n            self.session_rules.lock().unwrap_or_else(|e| e.into_inner()).push(rule.clone());\n        }\n", "a rule for a session is kept before it is recorded")
-m("engine", "        if after != SessionState::WaitingApproval {\n            live.pending_request = None;\n            live.pending_tool = None;\n        }\n", "", "a request is still waiting after the session stopped waiting for an approval")
+m("engine", "        if after != SessionState::WaitingApproval {\n            live.pending_request = None;\n            live.pending_tool = None;\n            live.claimed = None;\n        }\n", "", "a request is still waiting after the session stopped waiting for an approval")
 m("engine", "        if after != SessionState::WaitingApproval {", "        if after == SessionState::Running {", "a request stops waiting only when the session runs again")
 m("protocol", "    Project,\n    User,\n}\n\n/// What the owner or the interface asks", "    Project,\n    #[serde(other)]\n    User,\n}\n\n/// What the owner or the interface asks", "a scope the contract does not name is read as the whole user's")
 
