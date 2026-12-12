@@ -141,21 +141,53 @@ fn the_process_starts_in_the_session_s_folder() {
     assert!(got.eq_ignore_ascii_case(&rig.work_text()) || got.ends_with("/work"), "{got} is not {}", rig.work_text());
 }
 
-#[test]
-fn the_process_does_not_inherit_the_claude_variables_of_the_app_but_keeps_the_owner_s_configuration_dir() {
-    let rig = Rig::fake();
-    // the environment is built when the session's process is started, so the variables are set before the start
-    // two markers of a host, and what the owner sets to configure the CLI
-    std::env::set_var("CLAUDECODE", "1");
-    std::env::set_var("CLAUDE_CODE_SESSION_ID", "x");
-    std::env::set_var("CLAUDE_CONFIG_DIR", rig.work_text());
-    std::env::set_var("CLAUDE_CODE_OAUTH_TOKEN", "the owner's own login");
-    rig.start("s1");
-    for name in ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"] {
+/// The variables of the process that name Claude, taken away and put back, so that what a test sets is all the CLI could inherit and what
+/// the test's own host (these tests are run from inside Claude Code too) has set does not decide the answer. One test at a time: the
+/// environment is the process's.
+static CLAUDE_ENVIRONMENT: Mutex<()> = Mutex::new(());
+
+fn started_with_only(set: &[(&str, &str)], ask: impl FnOnce(&Rig) -> String) -> String {
+    let _alone = CLAUDE_ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
+    let kept: Vec<(String, String)> = std::env::vars().filter(|(k, _)| k.to_uppercase().starts_with("CLAUDE")).collect();
+    for (name, _) in &kept {
         std::env::remove_var(name);
     }
-    let said = rig.said("s1", "env");
+    let rig = Rig::fake();
+    // the environment is built when the session's process is started, so the variables are set before the start
+    for (name, value) in set {
+        std::env::set_var(name, value);
+    }
+    rig.start("s1");
+    for (name, _) in set {
+        std::env::remove_var(name);
+    }
+    let said = ask(&rig);
+    for (name, value) in &kept {
+        std::env::set_var(name, value);
+    }
+    said
+}
+
+#[test]
+fn the_process_does_not_inherit_the_claude_variables_of_the_app_but_keeps_the_owner_s_configuration_dir() {
+    // two markers of a host, and what the owner sets to configure the CLI
+    let work = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+    let said = started_with_only(
+        &[("CLAUDECODE", "1"), ("CLAUDE_CODE_SESSION_ID", "x"), ("CLAUDE_CONFIG_DIR", work.as_str()), ("CLAUDE_CODE_OAUTH_TOKEN", "the owner's own login")],
+        |rig| rig.said("s1", "env"),
+    );
     assert_eq!(said, "env:CLAUDE_CODE_OAUTH_TOKEN,CLAUDE_CONFIG_DIR", "the markers of a host are not passed on and the owner's configuration is");
+}
+
+#[test]
+fn the_markers_a_newer_cli_sets_in_a_host_are_not_inherited_either() {
+    // seen set in a child of Claude Code 2.1.x: they say what the host does with the CLI's output and where the CLI reads folder settings,
+    // and a CLI started with them behaves as a child of that host
+    let said = started_with_only(
+        &[("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1"), ("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "1"), ("CLAUDE_CODE_OAUTH_TOKEN", "the owner's own login")],
+        |rig| rig.said("s1", "env"),
+    );
+    assert_eq!(said, "env:CLAUDE_CODE_OAUTH_TOKEN", "the markers of a host a newer CLI sets are not passed on, and the owner's login is");
 }
 
 #[test]

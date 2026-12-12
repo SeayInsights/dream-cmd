@@ -139,7 +139,8 @@ pub struct Environment {
 }
 
 /// The variables a host sets to say "this is inside a Claude Code session": the sixteen the spike (ADR 0016) found set in
-/// a child of Claude Code, and the families they belong to. A CLI started with them behaves as a child of that session.
+/// a child of Claude Code, and the families they belong to (a newer Claude Code, 2.1.x, was seen setting two more families, `CLAUDE_CODE_HOST_*`
+/// and `CLAUDE_CODE_STARTER_*`, on 2026-12-12). A CLI started with them behaves as a child of that session.
 /// What the owner sets to configure the CLI (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`,
 /// `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_GIT_BASH_PATH`) is not on the list and is kept: removing it would break a sign-in
 /// or the Bash tool without a word. The list is exact names and prefixes, so a marker a later version adds passes until it
@@ -162,7 +163,7 @@ const SESSION_MARKERS: [&str; 16] = [
     "CLAUDE_EFFORT",
     "CLAUDE_PID",
 ];
-const SESSION_MARKER_PREFIXES: [&str; 4] = ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_"];
+const SESSION_MARKER_PREFIXES: [&str; 6] = ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_", "CLAUDE_CODE_HOST_", "CLAUDE_CODE_STARTER_"];
 
 fn is_session_marker(upper: &str) -> bool {
     SESSION_MARKERS.contains(&upper) || SESSION_MARKER_PREFIXES.iter().any(|p| upper.starts_with(p))

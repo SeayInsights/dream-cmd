@@ -410,10 +410,11 @@ describe("ADR 0018", () => {
     expect(markers).toHaveLength(16);
     expect(launch).toContain("const SESSION_MARKERS: [&str; 16] = [");
     expect(adr).toContain("without the sixteen variables the spike found set in a child of Claude Code");
-    for (const prefix of ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_"]) {
+    for (const prefix of ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_", "CLAUDE_CODE_HOST_", "CLAUDE_CODE_STARTER_"]) {
       expect(launch, prefix).toContain(`"${prefix}"`);
       expect(adr, prefix).toContain(`\`${prefix}\``);
     }
+    expect(launch).toContain("const SESSION_MARKER_PREFIXES: [&str; 6] = [");
     // the owner's configuration is not on the list, and the ADR says it is kept
     for (const kept of ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_GIT_BASH_PATH"]) {
       expect(markers, kept).not.toContain(kept);
@@ -530,7 +531,7 @@ describe("ADR 0018", () => {
   it("gives the counts of tests it states, as the test files have them", () => {
     expect(count(claudeStreamTestsRaw, "#[test]")).toBe(36);
     expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(24);
-    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(66);
+    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(67);
     expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
     expect(count(claudeRealTestsRaw, "#[test]")).toBe(11);
     expect(count(claudeRealTestsRaw, "#[ignore")).toBe(11);
@@ -566,7 +567,7 @@ describe("ADR 0018", () => {
     }
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(12);
     expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(49);
-    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (24,", "`claude_backend.rs` (66,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` had 11 tests when this was written (12 now: work order 8aba9518 added one) and `supervisor_core.rs` has 49", "are what `cargo test` printed for each file at the commit the review last ran, on Windows and on Linux the same but for `claude_app_death.rs`, whose two tests run on Windows only", "the five files whose tests all run where they run", "and that is a tripwire and not a proof"]) {
+    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (24,", "`claude_backend.rs` (67,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` had 11 tests when this was written (12 now: work order 8aba9518 added one) and `supervisor_core.rs` has 49", "are what `cargo test` printed for each file at the commit the review last ran, on Windows and on Linux the same but for `claude_app_death.rs`, whose two tests run on Windows only", "the five files whose tests all run where they run", "and that is a tripwire and not a proof"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });
