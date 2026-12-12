@@ -191,9 +191,17 @@ m("engine", "EventKind::ApprovalAnswered { request_id: request_id.to_string(), a
 
 # ---- found by the review's ninth round (the lane of test truth)
 m("gate", "        // recorded first: a rule that cannot be recorded is not kept\n", "        if persisted.is_none() {\n            self.session_rules.lock().unwrap_or_else(|e| e.into_inner()).push(rule.clone());\n        }\n", "a rule for a session is kept before it is recorded")
-m("engine", "| EventKind::TurnEnded { .. } | EventKind::Suspended { .. }", "| EventKind::Suspended { .. }", "a request is still waiting after its turn ended")
-m("engine", "| EventKind::SessionEnded { .. } | EventKind::Resumed {} => {", "| EventKind::Resumed {} => {", "a request is still waiting after its session ended")
+m("engine", "        if after != SessionState::WaitingApproval {\n            live.pending_request = None;\n            live.pending_tool = None;\n        }\n", "", "a request is still waiting after the session stopped waiting for an approval")
+m("engine", "        if after != SessionState::WaitingApproval {", "        if after == SessionState::Running {", "a request stops waiting only when the session runs again")
 m("protocol", "    Project,\n    User,\n}\n\n/// What the owner or the interface asks", "    Project,\n    #[serde(other)]\n    User,\n}\n\n/// What the owner or the interface asks", "a scope the contract does not name is read as the whole user's")
+
+# ---- the owner's allow is decided again, and one answer for one request (decision 11 and the claim; the owner's decision of 2026-12-11)
+m("engine", "        if allow {\n            if let Recheck::Denied { why } = gate.recheck(request) {", "        if false {\n            if let Recheck::Denied { why } = gate.recheck(request) {", "an owner's allow is delivered for a request the rules now deny")
+m("engine", "        if let Recheck::Denied { why } = gate.recheck(request) {\n            return rej(RejectCode::WrongState, format!(\"the gate now denies this request ({why}), so no rule was kept", "        if let (true, Recheck::Denied { why }) = (false, gate.recheck(request)) {\n            return rej(RejectCode::WrongState, format!(\"the gate now denies this request ({why}), so no rule was kept", "an allow always is made for a request the rules now deny")
+m("gate", "        if verdict.decision != Decision::Deny {\n            return Recheck::Allowed;", "        if verdict.decision == Decision::Allow {\n            return Recheck::Allowed;", "an owner's allow is refused when the rules only ask")
+m("gate", "            Some(Decision::Deny),\n            format!(\"the owner's allow for tool", "            Some(Decision::Allow),\n            format!(\"the owner's allow for tool", "a refusal of the owner's allow is recorded as an allow")
+m("engine", "        if live.claimed.as_deref() == Some(request_id) {\n            return Err(rej(", "        if false {\n            return Err(rej(", "a second answer to a request that is being answered is taken")
+m("engine", "            if live.claimed.as_deref() == Some(request_id) {\n                live.claimed = None;", "            if false {\n                live.claimed = None;", "a refused answer keeps its claim")
 
 
 def main():

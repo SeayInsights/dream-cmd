@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::commands::audit_log::{append_split, log_path, now_rfc3339, NewEntry};
-use crate::supervisor::approval::{ApprovalGate, ApprovalRequest, GateOutcome};
+use crate::supervisor::approval::{ApprovalGate, ApprovalRequest, GateOutcome, Recheck};
 use crate::supervisor::protocol::AlwaysScope;
 
 use policy::{decide, Decision, Request, Rule, Scope, Target, Verdict, Why};
@@ -120,6 +120,23 @@ impl ApprovalGate for Gate {
             Some(decision),
             format!("tool {}; request {}", request.tool, request.request_id),
         ))
+    }
+
+    fn recheck(&self, request: &ApprovalRequest) -> Recheck {
+        let verdict = self.verdict(request);
+        if verdict.decision != Decision::Deny {
+            return Recheck::Allowed;
+        }
+        let why = verdict.why.text();
+        // the refusal is recorded as a decision of the gate; one that cannot be recorded is still a refusal
+        let _ = self.write(self.entry(
+            "gate",
+            "approval.answer.refused",
+            format!("session:{}", request.session_id),
+            Some(Decision::Deny),
+            format!("the owner's allow for tool {}; request {}; was refused because the gate now denies it: {why}", request.tool, request.request_id),
+        ));
+        Recheck::Denied { why }
     }
 
     fn allow_always(&self, request: &ApprovalRequest, scope: AlwaysScope) -> Result<(), String> {

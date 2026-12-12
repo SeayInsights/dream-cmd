@@ -34,7 +34,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
-use super::approval::{ApprovalGate, ApprovalRequest, GateOutcome};
+use super::approval::{ApprovalGate, ApprovalRequest, GateOutcome, Recheck};
 use super::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
 use super::event_log::{EventLog, LogError};
 use super::protocol::{check_version, AlwaysScope, next_state, replay, Command, Event, EventKind, Outcome, RejectCode, ReplayError, Request, Response, SessionState, SessionSummary, PROTOCOL_VERSION};
@@ -71,6 +71,9 @@ struct Live {
     pending_request: Option<String>,
     /// The tool the pending request is for.
     pending_tool: Option<String>,
+    /// The request an owner's answer is being recorded for: one answer at a time, so that two answers to one request are not both
+    /// recorded (the second is refused until the first has failed or been delivered).
+    claimed: Option<String>,
     /// How many messages the log holds for it: whether a conversation can be resumed.
     messages: u64,
 }
@@ -231,13 +234,17 @@ impl Inner {
             EventKind::ApprovalRequested { request_id, tool } => {
                 live.pending_request = Some(request_id.clone());
                 live.pending_tool = Some(tool.clone());
+                live.claimed = None;
             }
             EventKind::MessageSent { .. } => live.messages += 1,
-            EventKind::ApprovalAnswered { .. } | EventKind::ApprovalDecided { .. } | EventKind::ApprovalWithdrawn { .. } | EventKind::AgentText { .. } | EventKind::TurnEnded { .. } | EventKind::Suspended { .. } | EventKind::BackendFailed { .. } | EventKind::SessionEnded { .. } | EventKind::Resumed {} => {
-                live.pending_request = None;
-                live.pending_tool = None;
-            }
             _ => {}
+        }
+        // a request is waited on only while the session waits for an approval: whatever ends that wait (an answer, a withdrawal, words, the
+        // end of a turn or of a session, a failure of the backend, a suspension) ends it, by the state rule and not by a list of events
+        if after != SessionState::WaitingApproval {
+            live.pending_request = None;
+            live.pending_tool = None;
+            live.claimed = None;
         }
         self.publish(&event);
         Ok(event)
@@ -259,7 +266,7 @@ impl Inner {
         };
         self.live.insert(
             session.to_string(),
-            Live { backend_name: backend.to_string(), cwd: cwd.to_string(), state, last_seq: event.seq, generation: 0, backend: None, pending_request: None, pending_tool: None, messages: 0 },
+            Live { backend_name: backend.to_string(), cwd: cwd.to_string(), state, last_seq: event.seq, generation: 0, backend: None, pending_request: None, pending_tool: None, claimed: None, messages: 0 },
         );
         self.order.push(session.to_string());
         self.publish(&event);
@@ -372,7 +379,7 @@ impl Supervisor {
                     };
                     inner.live.insert(
                         session.clone(),
-                        Live { backend_name, cwd, state, last_seq: events.len() as u64, generation: 0, backend: None, pending_request: None, pending_tool: None, messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64 },
+                        Live { backend_name, cwd, state, last_seq: events.len() as u64, generation: 0, backend: None, pending_request: None, pending_tool: None, claimed: None, messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64 },
                     );
                     inner.order.push(session);
                 }
@@ -637,34 +644,64 @@ impl Supervisor {
         }
     }
 
-    /// What the gate needs to know about the approval the session is waiting on, or why there is none.
-    fn waiting_request(&self, session: &str, request_id: &str) -> Result<ApprovalRequest, Outcome> {
-        let inner = self.inner();
-        let Some(live) = inner.live.get(session) else {
+    /// Claims the approval the session is waiting on for one answer: what the gate needs to know about it, or why there is none. A
+    /// request whose answer is already being recorded is refused (one answer for one request), and the claim is given back by
+    /// `release` when the answer fails, and is over with the request when it is delivered.
+    fn claim_request(&self, session: &str, request_id: &str) -> Result<ApprovalRequest, Outcome> {
+        let mut inner = self.inner();
+        if !inner.live.contains_key(session) {
             return Err(inner.missing(session));
+        }
+        let live = inner.live.get_mut(session).expect("checked above, under the same lock");
+        let waiting = match (live.pending_request.as_deref(), live.pending_tool.as_deref()) {
+            (Some(pending), Some(tool)) if pending == request_id => tool.to_string(),
+            _ => return Err(rej(RejectCode::WrongState, format!("no approval is waiting with the id {request_id}"))),
         };
-        match (live.pending_request.as_deref(), live.pending_tool.as_deref()) {
-            (Some(pending), Some(tool)) if pending == request_id => {
-                Ok(ApprovalRequest { session_id: session.to_string(), cwd: live.cwd.clone(), request_id: request_id.to_string(), tool: tool.to_string() })
+        if live.claimed.as_deref() == Some(request_id) {
+            return Err(rej(RejectCode::WrongState, format!("an answer to the approval {request_id} is already being recorded, so this one was not taken")));
+        }
+        live.claimed = Some(request_id.to_string());
+        Ok(ApprovalRequest { session_id: session.to_string(), cwd: live.cwd.clone(), request_id: request_id.to_string(), tool: waiting })
+    }
+
+    /// Gives the claim back: the answer was refused or failed, and the approval is waiting for another.
+    fn release(&self, session: &str, request_id: &str) {
+        if let Some(live) = self.inner().live.get_mut(session) {
+            if live.claimed.as_deref() == Some(request_id) {
+                live.claimed = None;
             }
-            _ => Err(rej(RejectCode::WrongState, format!("no approval is waiting with the id {request_id}"))),
         }
     }
 
     fn answer_approval(&self, session: &str, request_id: &str, allow: bool) -> Outcome {
-        if let Some(gate) = self.shared.gate.clone() {
-            let request = match self.waiting_request(session, request_id) {
-                Ok(request) => request,
-                Err(refusal) => return refusal,
-            };
-            // recorded in the audit log before it is delivered; an allow that cannot be recorded is refused, a deny is not
-            if let Err(why) = gate.record_owner_answer(&request, allow) {
-                if allow {
-                    return rej(RejectCode::LogUnavailable, format!("the audit log is unavailable ({why}), so the approval was not given and keeps waiting"));
-                }
+        let Some(gate) = self.shared.gate.clone() else {
+            return self.deliver_answer(session, request_id, EventKind::ApprovalAnswered { request_id: request_id.to_string(), allow }, allow);
+        };
+        let request = match self.claim_request(session, request_id) {
+            Ok(request) => request,
+            Err(refusal) => return refusal,
+        };
+        let outcome = self.answer_claimed(&*gate, &request, allow);
+        if !matches!(outcome, Outcome::Ok { .. }) {
+            self.release(session, request_id);
+        }
+        outcome
+    }
+
+    fn answer_claimed(&self, gate: &dyn ApprovalGate, request: &ApprovalRequest, allow: bool) -> Outcome {
+        // an allow is decided again by the gate, from the rules as they are now: it is not delivered for a request that is denied now
+        if allow {
+            if let Recheck::Denied { why } = gate.recheck(request) {
+                return rej(RejectCode::WrongState, format!("the gate now denies this request ({why}), so the allow was not given and the approval keeps waiting; answer it with a deny to end it"));
             }
         }
-        self.deliver_answer(session, request_id, EventKind::ApprovalAnswered { request_id: request_id.to_string(), allow }, allow)
+        // recorded in the audit log before it is delivered; an allow that cannot be recorded is refused, a deny is not
+        if let Err(why) = gate.record_owner_answer(request, allow) {
+            if allow {
+                return rej(RejectCode::LogUnavailable, format!("the audit log is unavailable ({why}), so the approval was not given and keeps waiting"));
+            }
+        }
+        self.deliver_answer(&request.session_id, &request.request_id, EventKind::ApprovalAnswered { request_id: request.request_id.clone(), allow }, allow)
     }
 
     /// The owner's "allow always": the rule is recorded and kept by the gate first, and then the approval is allowed.
@@ -672,18 +709,30 @@ impl Supervisor {
         let Some(gate) = self.shared.gate.clone() else {
             return rej(RejectCode::WrongState, "there is no approval gate, so there is nowhere to keep a rule");
         };
-        let request = match self.waiting_request(session, request_id) {
+        let request = match self.claim_request(session, request_id) {
             Ok(request) => request,
             Err(refusal) => return refusal,
         };
-        if let Err(why) = gate.allow_always(&request, scope) {
+        let outcome = self.allow_always_claimed(&*gate, &request, scope);
+        if !matches!(outcome, Outcome::Ok { .. }) {
+            self.release(session, request_id);
+        }
+        outcome
+    }
+
+    fn allow_always_claimed(&self, gate: &dyn ApprovalGate, request: &ApprovalRequest, scope: AlwaysScope) -> Outcome {
+        // an allow always is an allow: it is decided again first, and one that is refused keeps no rule
+        if let Recheck::Denied { why } = gate.recheck(request) {
+            return rej(RejectCode::WrongState, format!("the gate now denies this request ({why}), so no rule was kept, the allow was not given and the approval keeps waiting; answer it with a deny to end it"));
+        }
+        if let Err(why) = gate.allow_always(request, scope) {
             return rej(RejectCode::LogUnavailable, format!("the rule was not kept and the approval keeps waiting: {why}"));
         }
-        if let Err(why) = gate.record_owner_answer(&request, true) {
+        if let Err(why) = gate.record_owner_answer(request, true) {
             // the rule is kept and recorded; this one answer cannot be, so it is not given, and the next request is decided by the rule
             return rej(RejectCode::LogUnavailable, format!("the rule was kept, but this answer could not be recorded ({why}), so it was not given and the approval keeps waiting"));
         }
-        self.deliver_answer(session, request_id, EventKind::ApprovalAnswered { request_id: request_id.to_string(), allow: true }, true)
+        self.deliver_answer(&request.session_id, &request.request_id, EventKind::ApprovalAnswered { request_id: request.request_id.clone(), allow: true }, true)
     }
 
     /// Records an answer to the waiting approval in the session's log and then tells the backend (log before delivery).

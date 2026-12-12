@@ -32,6 +32,15 @@ pub enum GateOutcome {
     AskOwner,
 }
 
+/// What the gate says when the owner's allow arrives for a request that has been waiting (ADR 0019, decision 11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recheck {
+    /// The request is not denied now: the owner's allow may be delivered.
+    Allowed,
+    /// The rules now deny it. `why` says what decides, in words. The gate has recorded the refusal if it could.
+    Denied { why: String },
+}
+
 pub trait ApprovalGate: Send + Sync {
     /// Decides and records a request. May do disk work: the supervisor calls it off the backend's thread.
     fn on_request(&self, request: &ApprovalRequest) -> GateOutcome;
@@ -40,4 +49,9 @@ pub trait ApprovalGate: Send + Sync {
     /// Records and keeps the owner's "allow always" for the request's tool, in the scope the owner chose. An error is why
     /// nothing was kept.
     fn allow_always(&self, request: &ApprovalRequest, scope: AlwaysScope) -> Result<(), String>;
+    /// Decides the request again, from the rules as they are now, when the owner's allow arrives. A gate that has no rules to
+    /// ask again says `Allowed` (the default), which leaves the owner's word as it is.
+    fn recheck(&self, _request: &ApprovalRequest) -> Recheck {
+        Recheck::Allowed
+    }
 }

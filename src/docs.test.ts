@@ -37,6 +37,7 @@ import adr15Raw from "../docs/adr/0015-audit-log-owned-by-dream-command.md?raw";
 import gatePolicySrcAsIs from "../src-tauri/src/gate/policy.rs?raw";
 import gateStoreSrcAsIs from "../src-tauri/src/gate/store.rs?raw";
 import gateModSrcAsIs from "../src-tauri/src/gate/mod.rs?raw";
+import approvalSrcAsIs from "../src-tauri/src/supervisor/approval.rs?raw";
 import auditLogSrcAsIs from "../src-tauri/src/commands/audit_log.rs?raw";
 
 // the folder of the CLI's recorded lines, by the names of its files (the contents are not wanted here)
@@ -890,5 +891,39 @@ describe("ADR 0019", () => {
     for (const file of ["gate\\policy.rs", "gate\\store.rs", "gate\\mod.rs", "commands\\audit_log.rs", "supervisor\\engine.rs", "supervisor\\protocol.rs"]) {
       expect(script).toContain(file);
     }
+  });
+
+  it("holds decisions 11 and 12, the owner's of 2026-12-11, to the engine and the gate, and says what they leave open", () => {
+    for (const part of [
+      "11. **An owner's allow is checked against the rules as they are when it arrives (decided by the owner 2026-12-11).**",
+      "an allow is delivered only if that decision is not a deny",
+      "An \"allow always\" that is refused this way keeps no rule.",
+      "The owner answers a refused approval with a deny, which is delivered; the gate does not answer it for them",
+      "It is `ApprovalGate::recheck`; a gate that has none says `Allowed`",
+      "12. **One answer is recorded for one request",
+      "a second answer or allow always to the same request is refused (WrongState) and is not recorded",
+      "The claim (decision 12) closes the gap between two answers; it does not close this one.",
+      "A refused allow leaves the approval waiting with nothing on screen to say so."
+    ]) {
+      expect(adr, part).toContain(part);
+    }
+    expect(adr).not.toContain("not built, and the engine delivers");
+    expect(adr).not.toContain("Decision 11 is not built");
+    // the code says what the ADR says
+    const approval = lf(approvalSrcAsIs);
+    expect(approval).toContain("pub enum Recheck {");
+    expect(approval).toContain("fn recheck(&self, _request: &ApprovalRequest) -> Recheck {\n        Recheck::Allowed\n    }");
+    expect(gate).toContain("fn recheck(&self, request: &ApprovalRequest) -> Recheck {");
+    expect(gate).toContain('"approval.answer.refused"');
+    expect(engine).toContain("the gate now denies this request ({why}), so the allow was not given and the approval keeps waiting; answer it with a deny to end it");
+    expect(engine).toContain("the gate now denies this request ({why}), so no rule was kept, the allow was not given and the approval keeps waiting; answer it with a deny to end it");
+    expect(engine).toContain("an answer to the approval {request_id} is already being recorded, so this one was not taken");
+    // an allow is decided again; a deny is not
+    const claimed = engine.slice(engine.indexOf("fn answer_claimed("), engine.indexOf("/// The owner's \"allow always\""));
+    expect(claimed.indexOf("if allow {")).toBeGreaterThan(-1);
+    expect(claimed.indexOf("gate.recheck(request)")).toBeLessThan(claimed.indexOf("gate.record_owner_answer(request, allow)"));
+    // and in the allow always, before the rule is kept
+    const always = engine.slice(engine.indexOf("fn allow_always_claimed("));
+    expect(always.indexOf("gate.recheck(request)")).toBeLessThan(always.indexOf("gate.allow_always(request, scope)"));
   });
 });
