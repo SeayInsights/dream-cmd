@@ -1,8 +1,8 @@
 # Deliberate breakages of the approval gate (src-tauri/src/gate/*.rs), of the audit log's splitting and repair (src-tauri/src/commands/audit_log.rs) and of the
 # supervisor's approval path (src-tauri/src/supervisor/engine.rs and protocol.rs), each tried once against the crate's own tests: gate_policy, gate_supervisor,
 # audit_log_repair, audit_log, supervisor_protocol and supervisor_core; made 2026-12-04 on Windows by scripts/mutate-gate.py, against the code committed as 34325a4.
-# KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit. The list has 99 rows. Forty rows survived or did not compile in a run, by the run or the review named on the row, and the
-# tests that missed them were added (a breakage that only did not compile was written again); each was tried again. Thirty-three of the forty were found by the review: seven by its second round, eight by its fourth, six by its fifth, one by its sixth, five by its seventh and six by its eighth, which broke the code in ways the author's list did not (the list was 63 rows
+# KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit. The list has 103 rows. Forty-four rows survived or did not compile in a run, by the run or the review named on the row, and the
+# tests that missed them were added (a breakage that only did not compile was written again); each was tried again. Thirty-seven of the forty-four were found by the review: seven by its second round, eight by its fourth, six by its fifth, one by its sixth, five by its seventh, six by its eighth and four by its ninth, which broke the code in ways the author's list did not (the list was 63 rows
 # before the second round). One row, the profile reset, did not compile in the full run at 34325a4 (the breakage named a type without its path) and was tried again against the commit after it, which differs from 34325a4 only in the script.
 # The eight rows of the fourth round were tried against the commit 79462c2, which differs from 34325a4 in tests, the script, comments and words and in no code that a breakage touches. The commits after 34325a4 change words and comments in the code
 # (a comment on Gate::status, the text of the Audit page's Repair paragraph) and no code that a breakage touches, until 18d2be8, which changes src-tauri/src/commands/audit_log.rs (a log is never made larger than it can be read, and a log that is nearly full is
@@ -10,10 +10,11 @@
 # The six rows of the fifth round were tried against the commit 80cae34, which differs from 18d2be8 only in tests and the script. The sixth round's row, and the 19 rows that break the audit log's file, were tried against 45f870d, which changes that file again (the repair of
 # an unfinished line keeps the whole log when its record would not fit); one of them, the unfinished line's replacement, named text that had moved and was tried again against e135a83, which differs from 45f870d only in the script.
 # The five rows of the seventh round (listed after the sixth round's) were tried against the commit 542f1bc, which differs from e135a83 only in tests, the script and documents.
-# The six rows of the eighth round (the last six of the list) were tried against the commit 1062256, which differs from 542f1bc only in tests, the script and documents.
+# The six rows of the eighth round (listed after the seventh round's) were tried against the commit 1062256, which differs from 542f1bc only in tests, the script and documents.
+# The four rows of the ninth round (the last four of the list) were tried against the commit 86c1876 (the turn-ended row, whose test was changed, against 2add8e0), which differs from 1062256 in the engine's list of events that end a wait (words end it too) and in tests, the script and documents; the engine's and the protocol's other rows were tried again against it.
 # One breakage of the first list, "a profile's deny can be loosened by a rule", is not in this one: it survived because the code it broke was redundant (a deny is neither tightened nor loosened by the lines after it),
 # and the code was removed instead; another was in the script twice and its second row is not kept. Not every breakage that could be made was made: the list is what the author and the review thought of,
-# and a breakage nobody thought of is not in it. The review's Linux lane ran the list of 63 rows once, all KILLED, and has not run the 99.
+# and a breakage nobody thought of is not in it. The review's Linux lane ran the list of 63 rows once, all KILLED, and has not run the 103.
 KILLED	a deny rule is not looked at
 KILLED	a capability a profile does not list is asked about
 KILLED	a rule that asks does not tighten an allow
@@ -113,3 +114,7 @@ KILLED	the reviewer may use Dream Studio [first survived: found by the review's 
 KILLED	the builder may use Dream Studio without asking [first survived: found by the review's eighth round, in no list before it; a test was added and it was tried again]
 KILLED	a custom profile may use Dream Studio without asking [first survived: found by the review's eighth round, in no list before it; a test was added and it was tried again]
 KILLED	an owner's allow always tells the backend no [first survived: found by the review's eighth round, in no list before it; a test was added and it was tried again]
+KILLED	a rule for a session is kept before it is recorded [first survived: found by the review's ninth round, in no list before it; a test was added and it was tried again]
+KILLED	a request is still waiting after its session ended [first survived: found by the review's ninth round, in no list before it; a test was added and it was tried again]
+KILLED	a scope the contract does not name is read as the whole user's [first survived: found by the review's ninth round, in no list before it; a test was added and it was tried again]
+KILLED	a request is still waiting after its turn ended [first survived: found by the review's ninth round, in no list before it; a test was added and it was tried again (the first test, which interrupted the turn, did not kill it, because the interrupt's withdrawal clears the request first; the test was changed to the stand-in's request that ends with no withdrawal)]
