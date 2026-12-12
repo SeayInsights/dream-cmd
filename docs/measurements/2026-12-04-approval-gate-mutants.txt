@@ -1,0 +1,130 @@
+# Deliberate breakages of the approval gate (src-tauri/src/gate/*.rs), of the audit log's splitting and repair (src-tauri/src/commands/audit_log.rs) and of the
+# supervisor's approval path (src-tauri/src/supervisor/engine.rs and protocol.rs), each tried once against the crate's own tests: gate_policy, gate_supervisor,
+# audit_log_repair, audit_log, supervisor_protocol and supervisor_core; made 2026-12-04 on Windows by scripts/mutate-gate.py, against the code committed as 34325a4.
+# KILLED: a test failed. Every row is KILLED: no test had to be ended after a time limit. The list has 111 rows. Forty-six rows survived or did not compile in a run, by the run or the review named on the row, and the
+# tests that missed them were added (a breakage that only did not compile was written again); each was tried again. Thirty-nine of the forty-six were found by the review: seven by its second round, eight by its fourth, six by its fifth, one by its sixth, five by its seventh, six by its eighth, two by its ninth, two by its tenth and two by its eleventh (the ninth round's turn-ended and session-ended rows are replaced by the two rows of the state rule that cover them and the backend's failure, which the tenth found), which broke the code in ways the author's list did not (the list was 63 rows
+# before the second round). One row, the profile reset, did not compile in the full run at 34325a4 (the breakage named a type without its path) and was tried again against the commit after it, which differs from 34325a4 only in the script.
+# The eight rows of the fourth round were tried against the commit 79462c2, which differs from 34325a4 in tests, the script, comments and words and in no code that a breakage touches. The commits after 34325a4 change words and comments in the code
+# (a comment on Gate::status, the text of the Audit page's Repair paragraph) and no code that a breakage touches, until 18d2be8, which changes src-tauri/src/commands/audit_log.rs (a log is never made larger than it can be read, and a log that is nearly full is
+# started again by the repair). The 18 rows that break that file (three of them, listed after the fourth round's, came with that change) were tried against 18d2be8; the other rows were not tried against it, and the code they break is the same in it as in 34325a4.
+# The six rows of the fifth round were tried against the commit 80cae34, which differs from 18d2be8 only in tests and the script. The sixth round's row, and the 19 rows that break the audit log's file, were tried against 45f870d, which changes that file again (the repair of
+# an unfinished line keeps the whole log when its record would not fit); one of them, the unfinished line's replacement, named text that had moved and was tried again against e135a83, which differs from 45f870d only in the script.
+# The five rows of the seventh round (listed after the sixth round's) were tried against the commit 542f1bc, which differs from e135a83 only in tests, the script and documents.
+# The six rows of the eighth round (listed after the seventh round's) were tried against the commit 1062256, which differs from 542f1bc only in tests, the script and documents.
+# The rows of the ninth round were tried against the commit 86c1876 (the turn-ended row against 2add8e0). After the tenth round the engine no longer keeps a list of the events that end a wait: a request waits only while the session waits for an approval, and the ninth round's turn-ended and session-ended rows were replaced
+# by the two rows of that rule. Those two rows, the engine's and the protocol's other rows, and the six rows after them in the list (the owner's decisions of 2026-12-11: the owner's allow is decided again when it arrives, and one answer is recorded for one request) were tried against 29d6721, and the five engine rows
+# whose text had moved against 33e6005, which differs from 29d6721 only in the script. The two rows of the eleventh round (the last two of the list) were tried against 4b3c8be, which differs from 33e6005 only in tests, the script and documents.
+# One breakage of the first list, "a profile's deny can be loosened by a rule", is not in this one: it survived because the code it broke was redundant (a deny is neither tightened nor loosened by the lines after it),
+# and the code was removed instead; another was in the script twice and its second row is not kept. Not every breakage that could be made was made: the list is what the author and the review thought of,
+# and a breakage nobody thought of is not in it. The review's Linux lane ran the list of 63 rows once, all KILLED, and has not run the 111.
+KILLED	a deny rule is not looked at
+KILLED	a capability a profile does not list is asked about
+KILLED	a rule that asks does not tighten an allow
+KILLED	allow always does not loosen an ask
+KILLED	a rule for the user applies to no one
+KILLED	a rule for a session applies to every session
+KILLED	a rule for a project applies to every folder
+KILLED	a rule for a tool matches any tool that begins with its name [first survived: run 1: a test was added (a rule for a tool is matched by the whole name) and it was tried again]
+KILLED	a rule for a capability matches every tool
+KILLED	a command is not held while git is restricted
+KILLED	one open git capability frees commands
+KILLED	a denied command is softened to a question
+KILLED	Write is a tool the gate does not know
+KILLED	BashOutput and KillShell are tools the gate does not know
+KILLED	WebSearch is a tool the gate does not know
+KILLED	a decision word that is not known is an allow [first survived: run 1: the breakage did not compile (the attribute must be on the last variant); it was written again and tried again]
+KILLED	the reviewer may edit
+KILLED	the reviewer is asked about a tool it does not know
+KILLED	the builder may push
+KILLED	the builder is allowed a tool it does not know
+KILLED	no file is an unusable file
+KILLED	a field of the file that is not known is ignored
+KILLED	another version of the file is read
+KILLED	two rules may share an id
+KILLED	a rule for a session is kept in the file
+KILLED	rules the file would refuse to read are written
+KILLED	the new file is copied over the old one and the temporary one is left
+KILLED	a file that is too large is a missing one
+KILLED	a rule that cannot be kept is kept
+KILLED	a deny that cannot be recorded is allowed
+KILLED	an allow that cannot be recorded is given
+KILLED	an ask is an allow
+KILLED	the gate never says its audit log is unavailable
+KILLED	an owner's deny is recorded as an allow
+KILLED	a rule for a project is made for the user
+KILLED	a rule for a session is made for the user
+KILLED	a rule is kept though it could not be recorded
+KILLED	the decision is not in the record
+KILLED	a file that cannot be understood asks instead of denying
+KILLED	the rules of a session are not applied
+KILLED	a rule is added to a file that cannot be read, and lost [first survived: run 1: a test was added (an allow always is not made against a file that cannot be read) and it was tried again]
+KILLED	a detail of exactly the most parts is refused
+KILLED	pieces are cut by bytes and not by characters
+KILLED	every part states the decision
+KILLED	the parts are numbered from zero
+KILLED	the limit of a field is in bytes [first survived: run 1: a test was added (a detail of exactly the limit in characters stays one record that keeps its name) and it was tried again]
+KILLED	an unfinished line is a broken chain
+KILLED	an unfinished line after a break is set aside as if the rest were whole
+KILLED	a file of the same name with other content is taken for the evidence [first survived: run 3: a test was added (a file of the same length and other content) and it was tried again]
+KILLED	every broken log is kept under one name
+KILLED	a repair with no time is made
+KILLED	an unfinished line is said to be set aside and the log is left as it was
+KILLED	an unfinished line is not kept
+KILLED	a broken log is not kept
+KILLED	a new log is not started after a broken one
+KILLED	an owner's allow is delivered and a deny refused when the record cannot be made
+KILLED	an answer to another request is taken for the waiting one
+KILLED	the gate is never asked
+KILLED	the tool of the waiting request is forgotten
+KILLED	a refusal for want of a record is not marked
+KILLED	allow always goes on when the rule was not kept [first survived: run 3: a test was added (a gate that cannot keep the rule) and it was tried again]
+KILLED	allow always delivers an answer that could not be recorded [first survived: run 3: a test was added (a gate that cannot record the answer) and it was tried again]
+KILLED	a decision of the gate leaves the session waiting
+KILLED	an allow always deletes the rules there were [first survived: found by the review's second round, in no list of the author's; a test was added and it was tried again]
+KILLED	an allow always resets the profile in use [first survived: found by the review's second round, in no list of the author's; a test was added and it was tried again (the first try of the breakage did not compile: it named a type without its path)]
+KILLED	a rule that could not be saved is said to be kept [first survived: found by the review's second round, in no list of the author's; a test was added and it was tried again]
+KILLED	a rule that was recorded and not kept leaves no record of it [first survived: found by the review's second round, in no list of the author's; a test was added and it was tried again]
+KILLED	a rename that fails is not noticed [first survived: found by the review's second round, in no list of the author's; a test was added and it was tried again]
+KILLED	a rule for a capability is about every tool the gate does not know [first survived: found by the review's second round, in no list of the author's; a test was added and it was tried again]
+KILLED	a gate's answer for an older start of the session is given to the new one [first survived: found by the review's second round, in no list of the author's; a test was added and it was tried again]
+KILLED	a file that is custom with no custom profile gets the builder's policy [first survived: found by the review's fourth round, in no list before it; a test was added and it was tried again]
+KILLED	a tool whose name begins like a tool of Dream Studio, with a dash, is one [first survived: found by the review's fourth round, in no list before it; a test was added and it was tried again]
+KILLED	a tool whose name begins like a tool of Dream Studio, with an underscore, is one [first survived: found by the review's fourth round, in no list before it; a test was added and it was tried again]
+KILLED	a command held for git cannot be opened by the owner's allow always [first survived: found by the review's fourth round, in no list before it; a test was added and it was tried again]
+KILLED	rules larger than the limit are written [first survived: found by the review's fourth round, in no list before it; a test was added and it was tried again]
+KILLED	a field of a rule that is not known is ignored [first survived: found by the review's fourth round, in no list before it; a test was added and it was tried again]
+KILLED	a field of a custom profile that is not known is ignored [first survived: found by the review's fourth round, in no list before it; a test was added and it was tried again]
+KILLED	an allow always cannot be made when there is no rules file yet [first survived: found by the review's fourth round, in no list before it; a test was added and it was tried again]
+KILLED	a log is made larger than it can be read
+KILLED	a log is full only once it is past the limit
+KILLED	a log that verifies and has room is started again
+KILLED	a command is held for git by looking only at push [first survived: found by the review's fifth round, in no list before it; a test was added and it was tried again]
+KILLED	a rule for a session is for every session whose name begins with it [first survived: found by the review's fifth round, in no list before it; a test was added and it was tried again]
+KILLED	a file that cannot be looked at is no file [first survived: found by the review's fifth round, in no list before it; a test was added and it was tried again]
+KILLED	a file that cannot be read is no file [first survived: found by the review's fifth round, in no list before it; a test was added and it was tried again]
+KILLED	an owner's answer is recorded for the user and not for its session [first survived: found by the review's fifth round, in no list before it; a test was added and it was tried again]
+KILLED	an owner's allow always is recorded as a deny [first survived: found by the review's fifth round, in no list before it; a test was added and it was tried again]
+KILLED	a repair of an unfinished line makes the log larger than it can be read [first survived: found by the review's sixth round (two lanes, the same defect), in no list before it; a test was added and it was tried again]
+KILLED	a rule for a project applies nowhere [first survived: found by the review's seventh round, in no list before it; a test was added and it was tried again]
+KILLED	a rule for a session applies nowhere [first survived: found by the review's seventh round, in no list before it; a test was added and it was tried again]
+KILLED	a rule for a capability is about nothing [first survived: found by the review's seventh round, in no list before it; a test was added and it was tried again]
+KILLED	a rule for a tool is about nothing [first survived: found by the review's seventh round, in no list before it; a test was added and it was tried again]
+KILLED	a kept file that cannot be read to compare is taken for the evidence [first survived: found by the review's seventh round, in no list before it; a test was added and it was tried again]
+KILLED	a repair of a broken log says it is done when the new log was not put in place [first survived: found by the review's eighth round, in no list before it; a test was added and it was tried again]
+KILLED	a repair of an unfinished line says it is done when the new log was not put in place [first survived: found by the review's eighth round, in no list before it; a test was added and it was tried again]
+KILLED	the reviewer may use Dream Studio [first survived: found by the review's eighth round, in no list before it; a test was added and it was tried again]
+KILLED	the builder may use Dream Studio without asking [first survived: found by the review's eighth round, in no list before it; a test was added and it was tried again]
+KILLED	a custom profile may use Dream Studio without asking [first survived: found by the review's eighth round, in no list before it; a test was added and it was tried again]
+KILLED	an owner's allow always tells the backend no [first survived: found by the review's eighth round, in no list before it; a test was added and it was tried again]
+KILLED	a rule for a session is kept before it is recorded [first survived: found by the review's ninth round, in no list before it; a test was added and it was tried again]
+KILLED	a request is still waiting after the session stopped waiting for an approval [first survived: found by the review's tenth round, in no list before it; a test was added and it was tried again]
+KILLED	a request stops waiting only when the session runs again [first survived: found by the review's tenth round, in no list before it; a test was added and it was tried again]
+KILLED	a scope the contract does not name is read as the whole user's [first survived: found by the review's ninth round, in no list before it; a test was added and it was tried again]
+KILLED	an owner's allow is delivered for a request the rules now deny
+KILLED	an allow always is made for a request the rules now deny
+KILLED	an owner's allow is refused when the rules only ask
+KILLED	a refusal of the owner's allow is recorded as an allow
+KILLED	a second answer to a request that is being answered is taken
+KILLED	a refused answer keeps its claim
+KILLED	the owner's allow is decided again without the request's folder and session [first survived: found by the review's eleventh round, in no list before it; a test was added and it was tried again]
+KILLED	an owner's deny is recorded in the session's log as an allow [first survived: found by the review's eleventh round, in no list before it; a test was added and it was tried again]

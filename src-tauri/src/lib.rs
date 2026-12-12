@@ -1,9 +1,10 @@
 pub mod commands;
+pub mod gate;
 pub mod process_tree;
 pub mod pty;
 pub mod supervisor;
 
-use commands::audit_log::audit_log_read;
+use commands::audit_log::{audit_log_read, audit_log_repair};
 use commands::fs::{fs_list, fs_read, fs_write};
 use commands::git::{git_diff, git_review_changes, git_review_diff, git_status, git_worktrees};
 use commands::git_watch::{git_unwatch, git_watch, GitWatchState, Watchers};
@@ -53,6 +54,7 @@ pub fn run() {
             get_work_orders,
             get_work_order_graph,
             audit_log_read,
+            audit_log_repair,
             get_approvals,
             get_capabilities,
             get_freshness,

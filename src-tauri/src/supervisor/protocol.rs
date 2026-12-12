@@ -23,6 +23,15 @@ pub fn check_version(got: u32) -> Result<(), ProtocolError> {
     }
 }
 
+/// How far an "allow always" reaches: this session, the sessions in this session's folder, or every session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlwaysScope {
+    Session,
+    Project,
+    User,
+}
+
 /// What the owner or the interface asks of the supervisor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -34,6 +43,10 @@ pub enum Command {
     Interrupt { session_id: String },
     /// The answer to the approval a session is waiting on. Who may give it is the approval gate's rule (ADR 0007), not this contract's.
     AnswerApproval { session_id: String, request_id: String, allow: bool },
+    /// Allow the approval the session is waiting on, and every later request for the same tool in `scope` (ADR 0007: "allow
+    /// always" carries an explicit scope). The gate records the rule before the answer is delivered; one it cannot record or
+    /// keep is refused and the approval keeps waiting.
+    AllowAlways { session_id: String, request_id: String, scope: AlwaysScope },
     /// Stop the backend process but keep the session; only an idle session is suspended this way.
     Suspend { session_id: String },
     /// Start a backend again for a suspended session, by its id.
@@ -64,6 +77,10 @@ pub enum EventKind {
     TurnEnded { ok: bool, reason: Option<String> },
     ApprovalRequested { request_id: String, tool: String },
     ApprovalAnswered { request_id: String, allow: bool },
+    /// The approval gate answered the request by its rules (ADR 0007), so that no one was asked. `by` says what decided it, in
+    /// words. `audit_unavailable` is true when the answer is a refusal because the decision could not be recorded in the audit
+    /// log, or when a deny could not be recorded: a state to show as "audit log unavailable", not as a rule's deny.
+    ApprovalDecided { request_id: String, allow: bool, by: String, audit_unavailable: bool },
     /// The backend says the request it put to the owner is withdrawn: the CLI took it back and nobody waits for an answer. The
     /// session runs again; an answer that comes after is refused, and one that was recorded just before is failed (ADR 0018).
     ApprovalWithdrawn { request_id: String },
@@ -169,6 +186,7 @@ pub fn next_state(state: Option<SessionState>, kind: &EventKind) -> Option<Sessi
         (EventKind::TurnEnded { .. }, Running | WaitingApproval) => Some(Idle),
         (EventKind::ApprovalRequested { .. }, Running) => Some(WaitingApproval),
         (EventKind::ApprovalAnswered { .. }, WaitingApproval) => Some(Running),
+        (EventKind::ApprovalDecided { .. }, WaitingApproval) => Some(Running),
         (EventKind::ApprovalWithdrawn { .. }, WaitingApproval) => Some(Running),
         (EventKind::Interrupted {}, Running | WaitingApproval) => Some(state),
         (EventKind::Suspended { .. }, Idle | Running | WaitingApproval) => Some(Suspended),

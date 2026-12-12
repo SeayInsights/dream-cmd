@@ -300,6 +300,14 @@ fn main() {
                     }
                 }
             }
+            "ask-exit" => {
+                // a request is put, and the process ends before it is answered
+                requests += 1;
+                let id = format!("fake-req-{requests}");
+                emit(&json!({"type":"control_request","request_id":id,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hi"}}}));
+                std::thread::sleep(Duration::from_millis(500));
+                std::process::exit(3);
+            }
             "ask-abort" => {
                 // the turn ends with a request outstanding and no withdrawal of it
                 requests += 1;

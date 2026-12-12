@@ -1,0 +1,292 @@
+//! The approval gate's decision (ADR 0007, 0011 and 0019): pure, so that every answer can be tested and nothing here reads a
+//! file, a clock or a log.
+//!
+//! What decides, in this order:
+//! 1. A rule that **denies** the tool, or its capability, in a scope that applies, is a deny. It beats everything.
+//! 2. Otherwise the **profile's** answer is the envelope: the policy for the tool's capability (Allow, Ask or Deny), or the
+//!    profile's answer for a tool it does not know. A profile's Deny cannot be undone by a rule.
+//! 3. A rule that asks tightens an Allow to an Ask. A rule that allows ("allow always") loosens an **Ask** to an Allow and
+//!    nothing else: it never opens what the profile denies.
+//!
+//! A decision word that is not allow, ask or deny is a Deny (ADR 0007: an unknown decision is denied); that is the
+//! deserializer's rule, so that a file with a typo in it cannot allow anything.
+//!
+//! What v1 knows about a request is the tool's **name** (the backend's request carries nothing else), so a tool is placed in a
+//! capability by its name, and git commit and git push, which are commands, cannot be told from other commands: a command
+//! (`Bash`) is decided by the profile's "run commands" policy and then **held to Ask** unless both git capabilities are Allow,
+//! so that a profile that restricts git is never silently bypassed by a command. Matching on a tool's input (a path, a
+//! command line) is not done in v1.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    Allow,
+    Ask,
+    /// Also what any other word means.
+    #[serde(other)]
+    Deny,
+}
+
+impl Decision {
+    pub fn word(self) -> &'static str {
+        match self {
+            Decision::Allow => "allow",
+            Decision::Ask => "ask",
+            Decision::Deny => "deny",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Capability {
+    ReadFiles,
+    EditFiles,
+    RunCommands,
+    Network,
+    GitCommit,
+    GitPush,
+    DreamStudio,
+}
+
+pub const CAPABILITIES: [Capability; 7] = [
+    Capability::ReadFiles,
+    Capability::EditFiles,
+    Capability::RunCommands,
+    Capability::Network,
+    Capability::GitCommit,
+    Capability::GitPush,
+    Capability::DreamStudio,
+];
+
+impl Capability {
+    pub fn word(self) -> &'static str {
+        match self {
+            Capability::ReadFiles => "read_files",
+            Capability::EditFiles => "edit_files",
+            Capability::RunCommands => "run_commands",
+            Capability::Network => "network",
+            Capability::GitCommit => "git_commit",
+            Capability::GitPush => "git_push",
+            Capability::DreamStudio => "dream_studio",
+        }
+    }
+}
+
+/// Where a tool belongs, by its name. None for a tool that is not known: the profile's answer for those applies. A name that
+/// is merely close (another case, a prefix) is not known.
+pub fn capability_of(tool: &str) -> Option<Capability> {
+    Some(match tool {
+        "Read" | "Glob" | "Grep" | "LS" | "NotebookRead" => Capability::ReadFiles,
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => Capability::EditFiles,
+        "Bash" | "BashOutput" | "KillShell" => Capability::RunCommands,
+        "WebFetch" | "WebSearch" => Capability::Network,
+        _ if tool.starts_with("mcp__dream-studio__") || tool.starts_with("mcp__dream_studio__") => Capability::DreamStudio,
+        _ => return None,
+    })
+}
+
+/// A profile: what each capability may do, and what a tool the gate does not know may do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileSpec {
+    pub capabilities: BTreeMap<Capability, Decision>,
+    pub unknown_tools: Decision,
+}
+
+impl ProfileSpec {
+    /// A capability the profile does not list is a Deny.
+    pub fn policy(&self, capability: Capability) -> Decision {
+        self.capabilities.get(&capability).copied().unwrap_or(Decision::Deny)
+    }
+
+    fn of(entries: [(Capability, Decision); 7], unknown_tools: Decision) -> ProfileSpec {
+        ProfileSpec { capabilities: entries.into_iter().collect(), unknown_tools }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProfileName {
+    Reviewer,
+    Builder,
+    Custom,
+}
+
+impl ProfileName {
+    pub fn word(self) -> &'static str {
+        match self {
+            ProfileName::Reviewer => "reviewer",
+            ProfileName::Builder => "builder",
+            ProfileName::Custom => "custom",
+        }
+    }
+}
+
+/// The built-in Reviewer: reads, and nothing that changes anything without a person saying so. Edits, the network, git and a
+/// tool it does not know are denied; commands and Dream Studio are asked.
+pub fn reviewer() -> ProfileSpec {
+    use Capability::*;
+    use Decision::*;
+    ProfileSpec::of(
+        [(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask)],
+        Deny,
+    )
+}
+
+/// The built-in Builder: reads and edits freely. Commands, the network, a commit, Dream Studio and a tool it does not know are
+/// asked; a push is denied until the owner changes it.
+pub fn builder() -> ProfileSpec {
+    use Capability::*;
+    use Decision::*;
+    ProfileSpec::of(
+        [(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask)],
+        Ask,
+    )
+}
+
+/// What a Custom profile is until the owner changes it: everything asked.
+pub fn custom_default() -> ProfileSpec {
+    use Capability::*;
+    use Decision::*;
+    ProfileSpec::of(
+        [(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask)],
+        Ask,
+    )
+}
+
+/// What a rule is about: one tool by its exact name, or every tool of a capability.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Target {
+    Tool(String),
+    Capability(Capability),
+}
+
+/// Where a rule applies (ADR 0007: "allow always" carries an explicit scope). A session rule lives as long as the session and
+/// is never written to the file; a project rule applies to the sessions in that folder; a user rule applies to all.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Scope {
+    Session(String),
+    Project(String),
+    User,
+}
+
+impl Scope {
+    /// The words the audit log and the page use: `session:<id>`, `project:<folder>`, `user`.
+    pub fn word(&self) -> String {
+        match self {
+            Scope::Session(id) => format!("session:{id}"),
+            Scope::Project(folder) => format!("project:{folder}"),
+            Scope::User => "user".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rule {
+    pub id: String,
+    pub target: Target,
+    pub decision: Decision,
+    pub scope: Scope,
+    /// When and by whom it was set (RFC 3339, UTC; the owner).
+    pub set_at: String,
+    pub set_by: String,
+}
+
+/// What a request is, as far as the gate knows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Request<'a> {
+    pub session_id: &'a str,
+    /// The folder the session runs in: what a project rule is matched against.
+    pub cwd: &'a str,
+    pub tool: &'a str,
+}
+
+/// Why the decision is what it is: kept in the audit record and shown to the owner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    /// The profile's policy for the tool's capability (or its answer for an unknown tool).
+    Profile { profile: ProfileName, capability: Option<Capability> },
+    /// A rule decided it, by id.
+    Rule { id: String, scope: String },
+    /// A command was held to Ask because a git capability is not Allow (see the module's note).
+    GitHeld,
+    /// The rules file could not be read or understood, so everything is denied.
+    RulesUnreadable(String),
+}
+
+impl Why {
+    pub fn text(&self) -> String {
+        match self {
+            Why::Profile { profile, capability: Some(c) } => format!("profile {} sets {}", profile.word(), c.word()),
+            Why::Profile { profile, capability: None } => format!("profile {} sets tools it does not know", profile.word()),
+            Why::Rule { id, scope } => format!("rule {id} ({scope})"),
+            Why::GitHeld => "a command may be a git commit or push, and the profile does not allow both".to_string(),
+            Why::RulesUnreadable(reason) => format!("the rules file is unusable, so everything is denied: {reason}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verdict {
+    pub decision: Decision,
+    pub why: Why,
+}
+
+fn applies(scope: &Scope, request: &Request) -> bool {
+    match scope {
+        Scope::User => true,
+        Scope::Session(id) => id == request.session_id,
+        Scope::Project(folder) => folder == request.cwd,
+    }
+}
+
+fn is_about(target: &Target, request: &Request, capability: Option<Capability>) -> bool {
+    match target {
+        Target::Tool(name) => name == request.tool,
+        Target::Capability(c) => Some(*c) == capability,
+    }
+}
+
+/// The decision for a request, from the profile and the rules. See the module's note for the order.
+pub fn decide(profile_name: ProfileName, profile: &ProfileSpec, rules: &[Rule], request: &Request) -> Verdict {
+    let capability = capability_of(request.tool);
+    let matching: Vec<&Rule> = rules.iter().filter(|r| applies(&r.scope, request) && is_about(&r.target, request, capability)).collect();
+
+    // 1. a deny rule beats everything, and the first one (in the order of the file) is the one named
+    if let Some(rule) = matching.iter().find(|r| r.decision == Decision::Deny) {
+        return Verdict { decision: Decision::Deny, why: Why::Rule { id: rule.id.clone(), scope: rule.scope.word() } };
+    }
+
+    // 2. the profile is the envelope
+    let (mut decision, mut why) = match capability {
+        Some(c) => (profile.policy(c), Why::Profile { profile: profile_name, capability: Some(c) }),
+        None => (profile.unknown_tools, Why::Profile { profile: profile_name, capability: None }),
+    };
+    if capability == Some(Capability::RunCommands) && decision == Decision::Allow {
+        let git_open = profile.policy(Capability::GitCommit) == Decision::Allow && profile.policy(Capability::GitPush) == Decision::Allow;
+        if !git_open {
+            decision = Decision::Ask;
+            why = Why::GitHeld;
+        }
+    }
+    // 3. a rule that asks tightens an Allow; a rule that allows loosens an Ask, and nothing else (a profile's Deny is neither,
+    // so no rule opens it)
+    if decision == Decision::Allow {
+        if let Some(rule) = matching.iter().find(|r| r.decision == Decision::Ask) {
+            return Verdict { decision: Decision::Ask, why: Why::Rule { id: rule.id.clone(), scope: rule.scope.word() } };
+        }
+    } else if decision == Decision::Ask {
+        if let Some(rule) = matching.iter().find(|r| r.decision == Decision::Allow) {
+            return Verdict { decision: Decision::Allow, why: Why::Rule { id: rule.id.clone(), scope: rule.scope.word() } };
+        }
+    }
+    Verdict { decision, why }
+}

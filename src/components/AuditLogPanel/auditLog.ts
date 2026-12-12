@@ -46,11 +46,27 @@ export interface AuditLogView {
   matched: number;
   /** More matched than `records` holds. */
   truncated: boolean;
+  /** The log has less than 1 MiB of room left before the most it may have (64 MiB): it is time to start a new one. */
+  full: boolean;
   /** Of the whole log, whatever was searched for. */
   verification: Verification;
+}
+
+/** What the owner's repair did (ADR 0019). */
+export interface RepairResult {
+  /** `unfinishedLine`: the last line had no line ending and was set aside; `brokenChain`: the whole log was kept and a new one started; `fullLog`: the log verified but had under 1 MiB of room left, and the whole log was kept and a new one started. */
+  kind: "unfinishedLine" | "brokenChain" | "fullLog";
+  /** The name of the file, beside the log, that holds what was set aside or kept. */
+  keptFile: string;
+  keptBytes: number;
+  keptSha256: string;
+  /** The record the repair added to the log. */
+  record: Omit<AuditRecord, "verified">;
 }
 
 export interface AuditLogClient {
   /** `null` is no search. Rejects with an Error carrying the reason. */
   read(query: string | null): Promise<AuditLogView>;
+  /** The owner's repair of a log that does not verify. It sends nothing: where the log is, is Rust's to know. Rejects with an Error carrying the reason. */
+  repair(): Promise<RepairResult>;
 }

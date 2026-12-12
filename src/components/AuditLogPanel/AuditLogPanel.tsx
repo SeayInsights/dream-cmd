@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import "./AuditLogPanel.css";
-import type { AuditLogClient, AuditLogView, Verification } from "./auditLog";
+import type { AuditLogClient, AuditLogView, RepairResult, Verification } from "./auditLog";
 import { tauriAuditLogClient } from "./tauriAuditLog";
 
 export interface AuditLogPanelProps {
@@ -49,6 +49,79 @@ function Chain({ verification, stale }: { verification: Verification; stale: boo
   );
 }
 
+/**
+ * The owner's repair of a log that does not verify, behind a confirmation that says what will happen and that nothing is
+ * deleted (ADR 0019). It is shown only for a log that is broken as of the last read that worked.
+ */
+function Repair({ client, full, onRepaired }: { client: AuditLogClient; full: boolean; onRepaired: (result: RepairResult) => void }) {
+  const [step, setStep] = useState<"idle" | "confirm" | "working">("idle");
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const run = () => {
+    setStep("working");
+    setFailure(null);
+    client.repair().then(
+      (result) => {
+        setStep("idle");
+        onRepaired(result);
+      },
+      (error: unknown) => {
+        setFailure(error instanceof Error ? error.message : String(error));
+        setStep("idle");
+      }
+    );
+  };
+
+  return (
+    <div className="al-repair" role="group" aria-label="Repair the audit log">
+      {full ? (
+        <p>
+          The log is nearly full: it has less than 1 MiB of room left of the 64 MiB it may have, and a log that is full refuses what it cannot add, so an approval gate would refuse every request it cannot record. Starting a new log deletes nothing: this one is kept whole in a
+          file beside the new one, and the new log's first record says so.
+        </p>
+      ) : (
+        <p>
+          While the log does not verify, nothing can be added to it, and an approval gate refuses any request it cannot record, so what it decides is refused until the log is repaired. Repairing it deletes nothing. An unfinished last line is set aside whole in a file beside
+          the log and the chain goes on with a record that says so. Any other break keeps the whole log in a file beside the new one and starts a new log whose first record says where the old one failed.
+        </p>
+      )}
+      {step === "idle" ? (
+        <button type="button" onClick={() => setStep("confirm")}>
+          {full ? "Start a new log…" : "Repair the log…"}
+        </button>
+      ) : (
+        <div role="alertdialog" aria-label="Confirm the repair">
+          <p>{full ? "Start a new audit log now? This one is kept whole, in a file you can open, and the new log says so." : "Repair the audit log now? The break stays on record, in a file you can open, and the repair is written into the log."}</p>
+          <button type="button" onClick={run} disabled={step === "working"}>
+            {step === "working" ? "Repairing…" : full ? "Start it now" : "Repair now"}
+          </button>{" "}
+          <button type="button" onClick={() => setStep("idle")} disabled={step === "working"}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {failure !== null ? (
+        <p className="al-error" role="alert">
+          The repair did not happen: {failure}. The log is as it was.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** What the repair did, in words: shown after it, whether or not the log still needs one, so that it is not lost when the log verifies again. */
+function Repaired({ done }: { done: RepairResult }) {
+  return (
+    <p className="al-quiet" role="status" aria-label="Repair result">
+      {done.kind === "fullLog"
+        ? `Started a new log: the whole log (${count(done.keptBytes, "byte", "bytes")}, sha-256 ${done.keptSha256}) was kept as ${done.keptFile}.`
+        : done.kind === "unfinishedLine"
+        ? `Repaired: an unfinished last line of ${count(done.keptBytes, "byte was", "bytes were")} set aside whole in ${done.keptFile} (sha-256 ${done.keptSha256}), and the chain goes on.`
+        : `Repaired: the whole log (${count(done.keptBytes, "byte", "bytes")}, sha-256 ${done.keptSha256}) was kept as ${done.keptFile}, and a new log was started.`}
+    </p>
+  );
+}
+
 /** The summary line over the table: how many records, for which search, and whether the list was cut. */
 function summary(view: AuditLogView, asked: string | null): string {
   const shown = num(view.records.length);
@@ -73,6 +146,7 @@ export function AuditLogPanel({ client = tauriAuditLogClient }: AuditLogPanelPro
   const [failure, setFailure] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [tick, setTick] = useState(0);
+  const [repaired, setRepaired] = useState<RepairResult | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -142,6 +216,8 @@ export function AuditLogPanel({ client = tauriAuditLogClient }: AuditLogPanelPro
       {view !== null ? (
         <>
           <Chain verification={view.verification} stale={failure !== null} />
+          {(!view.verification.ok || view.full) && failure === null ? <Repair client={client} full={view.verification.ok} onRepaired={(result) => { setRepaired(result); setTick((n) => n + 1); }} /> : null}
+          {repaired !== null ? <Repaired done={repaired} /> : null}
           {view.total === 0 && view.verification.unreadableLines > 0 ? (
             <p className="al-quiet">No record in the log could be read.</p>
           ) : view.total === 0 ? (

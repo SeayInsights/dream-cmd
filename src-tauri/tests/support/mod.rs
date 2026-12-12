@@ -108,6 +108,7 @@ pub fn wait_gone(pid: u32) {
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
+use dream_command_lib::supervisor::approval::ApprovalGate;
 use dream_command_lib::supervisor::claude::{ClaudeFactory, ClaudeOptions};
 use dream_command_lib::supervisor::protocol::{Event, EventKind, Outcome, RejectCode, Response, SessionState, SessionSummary};
 use dream_command_lib::supervisor::{system_clock, Loopback, Supervisor};
@@ -129,22 +130,31 @@ pub struct Rig {
 
 impl Rig {
     pub fn with(options: ClaudeOptions) -> Rig {
-        Rig::build(options, false)
+        Rig::build(options, false, None)
+    }
+
+    /// As `with`, with the approval gate deciding every request (ADR 0007 and 0019).
+    pub fn with_gate(options: ClaudeOptions, gate: Arc<dyn ApprovalGate>) -> Rig {
+        Rig::build(options, false, Some(gate))
     }
 
     /// As `with`, with the session folder on the owner's list of trusted folders.
     pub fn with_trusted_work(options: ClaudeOptions) -> Rig {
-        Rig::build(options, true)
+        Rig::build(options, true, None)
     }
 
-    fn build(mut options: ClaudeOptions, trust_work: bool) -> Rig {
+    fn build(mut options: ClaudeOptions, trust_work: bool, gate: Option<Arc<dyn ApprovalGate>>) -> Rig {
         let dir = Dir::new();
         let work = dir.path().join("work");
         std::fs::create_dir(&work).unwrap();
         if trust_work {
             options.trusted_folders.push(work.clone());
         }
-        let sup = Supervisor::open(&dir.log(), Arc::new(ClaudeFactory::new(options)), system_clock()).unwrap();
+        let factory = Arc::new(ClaudeFactory::new(options));
+        let sup = match gate {
+            Some(gate) => Supervisor::open_with_gate(&dir.log(), factory, system_clock(), gate).unwrap(),
+            None => Supervisor::open(&dir.log(), factory, system_clock()).unwrap(),
+        };
         let lb = Loopback::new(&sup);
         Rig { sup, lb, ids: AtomicU64::new(1), work, dir }
     }
