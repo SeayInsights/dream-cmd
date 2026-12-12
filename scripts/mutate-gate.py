@@ -203,6 +203,10 @@ m("gate", "            Some(Decision::Deny),\n            format!(\"the owner's 
 m("engine", "        if live.claimed.as_deref() == Some(request_id) {\n            return Err(rej(", "        if false {\n            return Err(rej(", "a second answer to a request that is being answered is taken")
 m("engine", "            if live.claimed.as_deref() == Some(request_id) {\n                live.claimed = None;", "            if false {\n                live.claimed = None;", "a refused answer keeps its claim")
 
+# ---- found by the review's eleventh round (the lane of test truth), in the code of the owner's decisions of 2026-12-11
+m("gate", "    fn recheck(&self, request: &ApprovalRequest) -> Recheck {\n        let verdict = self.verdict(request);", "    fn recheck(&self, request: &ApprovalRequest) -> Recheck {\n        let verdict = self.verdict(&ApprovalRequest { session_id: String::new(), cwd: String::new(), request_id: request.request_id.clone(), tool: request.tool.clone() });", "the owner's allow is decided again without the request's folder and session")
+m("engine", "EventKind::ApprovalAnswered { request_id: request.request_id.clone(), allow }, allow)", "EventKind::ApprovalAnswered { request_id: request.request_id.clone(), allow: true }, allow)", "an owner's deny is recorded in the session's log as an allow")
+
 
 def main():
     out = sys.argv[1]

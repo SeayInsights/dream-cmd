@@ -899,3 +899,31 @@ fn a_refusal_whose_record_cannot_be_written_is_still_a_refusal() {
     assert_eq!(world.rig.state("s1"), Some(SessionState::WaitingApproval));
     assert_eq!(count(&world.rig.log("s1"), "approval_answered"), 0);
 }
+
+fn project_deny(world: &World) -> Rule {
+    Rule { id: "deny-here".into(), target: Target::Tool("Bash".into()), decision: Decision::Deny, scope: Scope::Project(world.rig.work_text()), set_at: "2026-12-11T10:00:00Z".into(), set_by: "owner".into() }
+}
+
+#[test]
+fn an_owners_allow_is_refused_for_a_deny_rule_of_the_sessions_folder_and_not_for_one_of_another_folder() {
+    // a deny rule for this folder: refused
+    let world = waiting_for("Bash");
+    save(&world.rules_file(), &Rules { profile: ProfileName::Builder, rules: vec![project_deny(&world)], ..Rules::default() }).unwrap();
+    let (_, message) = world.rig.refused(answer(true));
+    assert!(message.contains("rule deny-here") && message.contains(&format!("project:{}", world.rig.work_text())), "{message}");
+    // a deny rule for another folder does not touch this request: the owner's allow is delivered
+    let world = waiting_for("Bash");
+    let elsewhere = Rule { scope: Scope::Project("C:/some/other/folder".into()), ..project_deny(&world) };
+    save(&world.rules_file(), &Rules { profile: ProfileName::Builder, rules: vec![elsewhere], ..Rules::default() }).unwrap();
+    world.rig.ok(answer(true));
+    assert_eq!(words(&world.turn_ended("s1", 1)), "ran Bash input=echo hi");
+}
+
+#[test]
+fn an_owners_deny_is_in_the_sessions_log_as_a_deny() {
+    let world = waiting_for("Bash");
+    world.rig.ok(answer(false));
+    let log = world.turn_ended("s1", 1);
+    let answered: Vec<bool> = log.iter().filter_map(|e| if let EventKind::ApprovalAnswered { allow, .. } = &e.kind { Some(*allow) } else { None }).collect();
+    assert_eq!(answered, [false], "one answer, and it denies");
+}
