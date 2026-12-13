@@ -1094,7 +1094,8 @@ fn a_request_that_waited_behind_a_withdrawn_one_is_put_to_the_owner_without_wait
     assert_eq!(count(&log, "backend_failed"), 0, "{:?}", types(&log));
 }
 
-/// The names of the CLAUDE variables every start of the stand-in had (a new process, the question whether a session can be resumed, a resumed process).
+/// The environment every start of the stand-in had (a new process, the question whether a session can be resumed, a resumed process), as the stand-in logged it:
+/// the CLAUDE and ANTHROPIC variables with their values, PATH, and every variable there was, joined by `|`.
 fn start_environments_in(folder: &std::path::Path) -> Vec<String> {
     std::fs::read_to_string(folder.join(".fake-claude").join("starts-env.log")).unwrap_or_default().lines().map(str::to_string).collect()
 }
@@ -1163,11 +1164,19 @@ fn what_the_owner_configured_arrives_whole_and_not_only_by_name() {
 #[test]
 fn a_resumed_session_and_the_probe_for_it_get_the_same_environment_as_a_new_one() {
     // the markers of a host are in the app's environment when the session is resumed (and when the question whether it can be resumed is asked)
-    let owner = [("CLAUDE_CODE_OAUTH_TOKEN", "owner-login"), ("CLAUDE_CONFIG_DIR", "C:/owner/config"), ("ANTHROPIC_API_KEY", "owner-key"), ("ANTHROPIC_BASE_URL", "https://example.test/v1")];
+    let owner = [("CLAUDE_CODE_OAUTH_TOKEN", "owner-login"), ("CLAUDE_CONFIG_DIR", "C:/owner/config"), ("ANTHROPIC_API_KEY", "owner-key"), ("ANTHROPIC_BASE_URL", "https://example.test/v1"), ("ANTHROPIC_CUSTOM_HEADERS", "  padded  ")];
     let host = [("CLAUDECODE", "1"), ("CLAUDE_CODE_SESSION_ID", "x"), ("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1"), ("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "1")];
     let all: Vec<(&str, &str)> = owner.iter().chain(host.iter()).copied().collect();
     let mut starts = Vec::new();
+    let mut everything = String::new();
     let said = with_environment(&all, |rig| {
+        // what a start should have: the whole environment of the app (as it is now, the test's variables in it) except the markers of the host
+        let mut left: Vec<(String, String)> = std::env::vars_os()
+            .map(|(k, v)| (k.to_string_lossy().to_string(), v.to_string_lossy().to_string()))
+            .filter(|(k, _)| !host.iter().any(|(marker, _)| marker == k))
+            .collect();
+        left.sort();
+        everything = format!("{left:?}");
         rig.start("s1");
         // a turn, so that there is a conversation to resume
         assert_eq!(rig.said("s1", "say before"), "before ");
@@ -1179,9 +1188,9 @@ fn a_resumed_session_and_the_probe_for_it_get_the_same_environment_as_a_new_one(
         format!("{names}|{value}")
     });
     // the new process, the question whether the session can be resumed, and the resumed process: three starts, none with a marker
-    // and each with every value as the owner set it (and with the PATH of the app: the rest of its environment is not dropped)
+    // and each with every value as the owner set it, and with all the rest of the app's environment (HOME, SystemRoot, a proxy setting) as it was
     let path = std::env::var_os("PATH").map(|v| v.to_string_lossy().to_string()).unwrap_or_default();
-    let whole = format!("ANTHROPIC_API_KEY=owner-key|ANTHROPIC_BASE_URL=https://example.test/v1|CLAUDE_CODE_OAUTH_TOKEN=owner-login|CLAUDE_CONFIG_DIR=C:/owner/config|PATH={path}");
+    let whole = format!("ANTHROPIC_API_KEY=owner-key|ANTHROPIC_BASE_URL=https://example.test/v1|ANTHROPIC_CUSTOM_HEADERS=  padded  |CLAUDE_CODE_OAUTH_TOKEN=owner-login|CLAUDE_CONFIG_DIR=C:/owner/config|PATH={path}|ALL={everything}");
     assert_eq!(starts, vec![whole; 3], "every start of the session, the probe among them");
     assert_eq!(said, "env:CLAUDE_CODE_OAUTH_TOKEN,CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN=owner-login", "the resumed process has the owner's configuration, whole, and no marker of a host");
 }

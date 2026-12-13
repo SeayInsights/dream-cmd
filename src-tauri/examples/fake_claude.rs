@@ -110,7 +110,7 @@ fn main() {
     // and the CLAUDE and ANTHROPIC variables each start had, so that the environment of the question whether a session can be
     // resumed is seen as well as that of the process that went on
     if store.is_dir() {
-        // the CLAUDE and ANTHROPIC variables with their values, and PATH (what is left of the app's own environment): a start whose
+        // the CLAUDE and ANTHROPIC variables with their values, PATH, and then every variable there is: a start whose
         // owner configuration was blanked, changed or dropped is seen as well as one that kept a marker
         let mut seen: Vec<String> = std::env::vars_os()
             .map(|(k, v)| (k.to_string_lossy().to_string(), v.to_string_lossy().to_string()))
@@ -119,6 +119,10 @@ fn main() {
             .collect();
         seen.sort();
         seen.push(format!("PATH={}", std::env::var_os("PATH").map(|v| v.to_string_lossy().to_string()).unwrap_or_default()));
+        // and the whole environment, every name with its value, so that a start that lost HOME, SystemRoot or a proxy setting is seen too
+        let mut all: Vec<(String, String)> = std::env::vars_os().map(|(k, v)| (k.to_string_lossy().to_string(), v.to_string_lossy().to_string())).collect();
+        all.sort();
+        seen.push(format!("ALL={all:?}"));
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(store.join("starts-env.log")) {
             let _ = writeln!(f, "{}", seen.join("|"));
         }
