@@ -141,8 +141,10 @@ pub struct Environment {
 /// The variables a host sets to say "this is inside a Claude Code session": the sixteen the spike (ADR 0016) found set in
 /// a child of Claude Code, and the families they belong to. Two more were seen set in the environment this app was started from, by a Claude Code host, on 2026-12-12
 /// (`CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF`, `CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS`; neither name occurs in the installed CLI, 2.1.331, so what a CLI does with them is not known), and they are removed by exact name and not as
-/// the families `CLAUDE_CODE_HOST_*` and `CLAUDE_CODE_STARTER_*`: the CLI also reads names of those families that look like configuration an owner
-/// may set (a credentials file, an owned configuration folder), and removing those would break a sign-in without a word. They are the host's, like the sixteen, and are not passed on to a session of this app.
+/// the families `CLAUDE_CODE_HOST_*` and `CLAUDE_CODE_STARTER_*`: the CLI also reads other names of those families (`CLAUDE_CODE_HOST_CREDS_FILE`,
+/// `CLAUDE_CODE_HOST_OWNED_CONFIG_DIR`, `CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE`), and what they are is not established: its own strings call the first two supplied by the
+/// application that started it, and it sets the third in the environments of its children. They are kept, as before this change, and a session of this app is passed them;
+/// whether any is removed too is work order 9de0f913. The two names added here are the host's, like the sixteen, and are not passed on to a session of this app.
 /// What the owner sets to configure the CLI (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`,
 /// `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_GIT_BASH_PATH`) is not on the list and is kept: removing it would break a sign-in
 /// or the Bash tool without a word. The list is exact names and prefixes, so a marker a later version adds passes until it

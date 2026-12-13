@@ -212,12 +212,12 @@ fn the_process_does_not_inherit_the_claude_variables_of_the_app_but_keeps_the_ow
 #[test]
 fn the_markers_a_newer_cli_sets_in_a_host_are_not_inherited_either() {
     // seen set in the environment the app was started from, by a Claude Code host (the names are all that is known of them): a session of this app
-    // does not pass them on, and a name of the same families that an owner may set to configure the CLI is kept
+    // does not pass them on, and another name of the same family is kept as before (what it is, is work order 9de0f913)
     let said = started_with_only(
         &[("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1"), ("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "1"), ("CLAUDE_CODE_HOST_CREDS_FILE", "the owner's own"), ("CLAUDE_CODE_OAUTH_TOKEN", "the owner's own login")],
         |rig| rig.said("s1", "env"),
     );
-    // the two markers are not passed on; the owner's login is, and so is a name of the same family that is the owner's own configuration
+    // the two markers are not passed on; the owner's login is, and so is another name of the same family (kept as before: work order 9de0f913)
     assert_eq!(said, "env:CLAUDE_CODE_HOST_CREDS_FILE,CLAUDE_CODE_OAUTH_TOKEN", "the markers of a host a newer CLI sets are not passed on, and what the owner configured is");
 }
 
@@ -1164,7 +1164,7 @@ fn what_the_owner_configured_arrives_whole_and_not_only_by_name() {
 #[test]
 fn a_resumed_session_and_the_probe_for_it_get_the_same_environment_as_a_new_one() {
     // the markers of a host are in the app's environment when the session is resumed (and when the question whether it can be resumed is asked)
-    let owner = [("CLAUDE_CODE_OAUTH_TOKEN", "owner-login"), ("CLAUDE_CONFIG_DIR", "C:/owner/config"), ("ANTHROPIC_API_KEY", "owner-key"), ("ANTHROPIC_BASE_URL", "https://example.test/v1"), ("ANTHROPIC_CUSTOM_HEADERS", "  padded  ")];
+    let owner = [("CLAUDE_CODE_OAUTH_TOKEN", "owner-login"), ("CLAUDE_CONFIG_DIR", "C:/owner/config"), ("ANTHROPIC_API_KEY", "owner-key"), ("ANTHROPIC_BASE_URL", "https://example.test/v1"), ("ANTHROPIC_CUSTOM_HEADERS", "  padded  "), ("ANTHROPIC_AUTH_TOKEN", "owner-token"), ("CLAUDE_CODE_USE_BEDROCK", "1"), ("CLAUDE_CODE_GIT_BASH_PATH", "C:/owner/bash.exe")];
     let host = [("CLAUDECODE", "1"), ("CLAUDE_CODE_SESSION_ID", "x"), ("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1"), ("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "1")];
     let all: Vec<(&str, &str)> = owner.iter().chain(host.iter()).copied().collect();
     let mut starts = Vec::new();
@@ -1190,9 +1190,9 @@ fn a_resumed_session_and_the_probe_for_it_get_the_same_environment_as_a_new_one(
     // the new process, the question whether the session can be resumed, and the resumed process: three starts, none with a marker
     // and each with every value as the owner set it, and with all the rest of the app's environment (HOME, SystemRoot, a proxy setting) as it was
     let path = std::env::var_os("PATH").map(|v| v.to_string_lossy().to_string()).unwrap_or_default();
-    let whole = format!("ANTHROPIC_API_KEY=owner-key|ANTHROPIC_BASE_URL=https://example.test/v1|ANTHROPIC_CUSTOM_HEADERS=  padded  |CLAUDE_CODE_OAUTH_TOKEN=owner-login|CLAUDE_CONFIG_DIR=C:/owner/config|PATH={path}|ALL={everything}");
+    let whole = format!("ANTHROPIC_API_KEY=owner-key|ANTHROPIC_AUTH_TOKEN=owner-token|ANTHROPIC_BASE_URL=https://example.test/v1|ANTHROPIC_CUSTOM_HEADERS=  padded  |CLAUDE_CODE_GIT_BASH_PATH=C:/owner/bash.exe|CLAUDE_CODE_OAUTH_TOKEN=owner-login|CLAUDE_CODE_USE_BEDROCK=1|CLAUDE_CONFIG_DIR=C:/owner/config|PATH={path}|ALL={everything}");
     assert_eq!(starts, vec![whole; 3], "every start of the session, the probe among them");
-    assert_eq!(said, "env:CLAUDE_CODE_OAUTH_TOKEN,CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN=owner-login", "the resumed process has the owner's configuration, whole, and no marker of a host");
+    assert_eq!(said, "env:CLAUDE_CODE_GIT_BASH_PATH,CLAUDE_CODE_OAUTH_TOKEN,CLAUDE_CODE_USE_BEDROCK,CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN=owner-login", "the resumed process has the owner's configuration, whole, and no marker of a host");
 }
 
 #[test]
@@ -1200,6 +1200,9 @@ fn a_test_that_fails_inside_the_environment_helper_leaves_the_app_s_environment_
     // the helper takes the app's own CLAUDE variables away and sets the test's: a panic in between must put back the one and remove the other
     let _alone = CLAUDE_ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
     std::env::set_var("CLAUDE_VARIABLE_OF_THE_APP", "the app's own");
+    // while a test runs inside the helper the app's own variable is not there
+    let inside = with_environment_held(&[], |_| std::env::var_os("CLAUDE_VARIABLE_OF_THE_APP").is_some().to_string());
+    assert_eq!(inside, "false", "the helper takes the app's own CLAUDE variables away while the test runs");
     let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         with_environment_held(&[("CLAUDE_VARIABLE_OF_THE_TEST", "x")], |_| panic!("a test that fails"));
     }));
