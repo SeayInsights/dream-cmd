@@ -107,6 +107,27 @@ fn main() {
         }
     }
 
+    // and the environment each start had (the CLAUDE and ANTHROPIC variables with their values, PATH, and every variable), so that the environment of the question whether a session can be
+    // resumed is seen as well as that of the process that went on
+    if store.is_dir() {
+        // the CLAUDE and ANTHROPIC variables with their values, PATH, and then every variable there is: a start whose
+        // owner configuration was blanked, changed or dropped is seen as well as one that kept a marker
+        let mut seen: Vec<String> = std::env::vars_os()
+            .map(|(k, v)| (k.to_string_lossy().to_string(), v.to_string_lossy().to_string()))
+            .filter(|(k, _)| k.to_uppercase().starts_with("CLAUDE") || k.to_uppercase().starts_with("ANTHROPIC"))
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
+        seen.sort();
+        seen.push(format!("PATH={}", std::env::var_os("PATH").map(|v| v.to_string_lossy().to_string()).unwrap_or_default()));
+        // and the whole environment, every name with its value, so that a start that lost HOME, SystemRoot or a proxy setting is seen too
+        let mut all: Vec<(String, String)> = std::env::vars_os().map(|(k, v)| (k.to_string_lossy().to_string(), v.to_string_lossy().to_string())).collect();
+        all.sort();
+        seen.push(format!("ALL={all:?}"));
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(store.join("starts-env.log")) {
+            let _ = writeln!(f, "{}", seen.join("|"));
+        }
+    }
+
     if resume.is_some() && cwd.join(".fake-claude-resume-hang").exists() {
         // never answers the question whether the session can be resumed
         sleep_forever();
@@ -513,6 +534,26 @@ fn main() {
                 names.sort();
                 emit(&delta(&session, &format!("env:{}", names.join(","))));
                 emit(&ok_result(&session, "env"));
+            }
+            "envraw" => {
+                // a value as the process has it, whole, also when it is not text (Debug of an OsString escapes what is not)
+                let name = rest.first().copied().unwrap_or("");
+                let said = match std::env::var_os(name) {
+                    Some(value) => format!("{name}={value:?}"),
+                    None => format!("{name} is not set"),
+                };
+                emit(&delta(&session, &said));
+                emit(&ok_result(&session, "envraw"));
+            }
+            "envvalue" => {
+                // the value of one variable, as the process has it: the owner's configuration must arrive whole
+                let name = rest.first().copied().unwrap_or("");
+                let said = match std::env::var(name) {
+                    Ok(value) => format!("{name}={value}"),
+                    Err(_) => format!("{name} is not set"),
+                };
+                emit(&delta(&session, &said));
+                emit(&ok_result(&session, "envvalue"));
             }
             "args" => {
                 emit(&delta(&session, &format!("args:{}", args.join(" "))));

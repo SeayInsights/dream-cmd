@@ -141,21 +141,84 @@ fn the_process_starts_in_the_session_s_folder() {
     assert!(got.eq_ignore_ascii_case(&rig.work_text()) || got.ends_with("/work"), "{got} is not {}", rig.work_text());
 }
 
-#[test]
-fn the_process_does_not_inherit_the_claude_variables_of_the_app_but_keeps_the_owner_s_configuration_dir() {
-    let rig = Rig::fake();
-    // the environment is built when the session's process is started, so the variables are set before the start
-    // two markers of a host, and what the owner sets to configure the CLI
-    std::env::set_var("CLAUDECODE", "1");
-    std::env::set_var("CLAUDE_CODE_SESSION_ID", "x");
-    std::env::set_var("CLAUDE_CONFIG_DIR", rig.work_text());
-    std::env::set_var("CLAUDE_CODE_OAUTH_TOKEN", "the owner's own login");
-    rig.start("s1");
-    for name in ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"] {
+/// The variables of the process that name Claude, taken away and put back, so that what a test sets is all the CLI could inherit and what
+/// the test's own host (these tests are run from inside Claude Code too) has set does not decide the answer. One test at a time: the
+/// environment is the process's.
+static CLAUDE_ENVIRONMENT: Mutex<()> = Mutex::new(());
+
+/// Puts the variables back when it is dropped, so that a test that fails in between does not leave the process without them.
+struct Restore(Vec<(std::ffi::OsString, std::ffi::OsString)>);
+
+/// Takes the variables a test set away again when it is over, also when it panics.
+struct TakeAway(Vec<String>);
+
+impl Drop for TakeAway {
+    fn drop(&mut self) {
+        for name in &self.0 {
+            std::env::remove_var(name);
+        }
+    }
+}
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        for (name, value) in &self.0 {
+            std::env::set_var(name, value);
+        }
+    }
+}
+
+fn with_environment(set: &[(&str, &str)], run: impl FnOnce(&Rig) -> String) -> String {
+    let _alone = CLAUDE_ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
+    with_environment_held(set, run)
+}
+
+/// `with_environment` for a caller that holds the lock already.
+fn with_environment_held(set: &[(&str, &str)], run: impl FnOnce(&Rig) -> String) -> String {
+    let kept: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().filter(|(k, _)| { let up = k.to_string_lossy().to_uppercase(); up.starts_with("CLAUDE") || up.starts_with("ANTHROPIC") }).collect();
+    let _put_back = Restore(kept.clone());
+    for (name, _) in &kept {
         std::env::remove_var(name);
     }
-    let said = rig.said("s1", "env");
+    let rig = Rig::fake();
+    // the environment is built when a session's process is started (a new one, a resumed one, the probe for a resume), so the variables are
+    // set for as long as the test runs and taken away when it is over
+    for (name, value) in set {
+        std::env::set_var(name, value);
+    }
+    // dropped before `_put_back`, so a test that panics leaves neither its variables nor the removal of the app's own
+    let _taken_away = TakeAway(set.iter().map(|(name, _)| name.to_string()).collect());
+    run(&rig)
+}
+
+fn started_with_only(set: &[(&str, &str)], ask: impl FnOnce(&Rig) -> String) -> String {
+    with_environment(set, |rig| {
+        rig.start("s1");
+        ask(rig)
+    })
+}
+
+#[test]
+fn the_process_does_not_inherit_the_claude_variables_of_the_app_but_keeps_the_owner_s_configuration_dir() {
+    // two markers of a host, and what the owner sets to configure the CLI
+    let work = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+    let said = started_with_only(
+        &[("CLAUDECODE", "1"), ("CLAUDE_CODE_SESSION_ID", "x"), ("CLAUDE_CONFIG_DIR", work.as_str()), ("CLAUDE_CODE_OAUTH_TOKEN", "the owner's own login")],
+        |rig| rig.said("s1", "env"),
+    );
     assert_eq!(said, "env:CLAUDE_CODE_OAUTH_TOKEN,CLAUDE_CONFIG_DIR", "the markers of a host are not passed on and the owner's configuration is");
+}
+
+#[test]
+fn the_markers_a_newer_cli_sets_in_a_host_are_not_inherited_either() {
+    // seen set in the environment the app was started from, by a Claude Code host (the names are all that is known of them): a session of this app
+    // does not pass them on, and another name of the same family is kept as before (what it is, is work order 9de0f913)
+    let said = started_with_only(
+        &[("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1"), ("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "1"), ("CLAUDE_CODE_HOST_CREDS_FILE", "kept as before"), ("CLAUDE_CODE_HOST_OWNED_CONFIG_DIR", "kept as before"), ("CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE", "kept as before"), ("CLAUDE_CODE_OAUTH_TOKEN", "the owner's own login")],
+        |rig| rig.said("s1", "env"),
+    );
+    // the two markers are not passed on; the owner's login is, and so are three other names of the same families (kept as before: work order 9de0f913)
+    assert_eq!(said, "env:CLAUDE_CODE_HOST_CREDS_FILE,CLAUDE_CODE_HOST_OWNED_CONFIG_DIR,CLAUDE_CODE_OAUTH_TOKEN,CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE", "the markers of a host a newer CLI sets are not passed on, and what the owner configured is");
 }
 
 #[test]
@@ -1031,6 +1094,12 @@ fn a_request_that_waited_behind_a_withdrawn_one_is_put_to_the_owner_without_wait
     assert_eq!(count(&log, "backend_failed"), 0, "{:?}", types(&log));
 }
 
+/// The environment every start of the stand-in had (a new process, the question whether a session can be resumed, a resumed process), as the stand-in logged it:
+/// the CLAUDE and ANTHROPIC variables with their values, PATH, and every variable there was, joined by `|`.
+fn start_environments_in(folder: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(folder.join(".fake-claude").join("starts-env.log")).unwrap_or_default().lines().map(str::to_string).collect()
+}
+
 /// Every start of the stand-in in the session's folder, one line of arguments each (the stand-in writes them).
 fn starts_in(folder: &std::path::Path) -> Vec<String> {
     std::fs::read_to_string(folder.join(".fake-claude").join("starts.log")).unwrap_or_default().lines().map(str::to_string).collect()
@@ -1077,4 +1146,90 @@ fn the_reason_keeps_the_last_3500_bytes_of_stderr_and_not_more_or_less() {
     assert!(reason.contains("w0900"), "the end of stderr is not in the reason: {reason}");
     assert!(reason.contains("w0320"), "the reason keeps less than the last 3500 bytes: {} bytes", reason.len());
     assert!(!reason.contains("w0310"), "the reason keeps more than the last 3500 bytes: {} bytes", reason.len());
+}
+
+#[test]
+fn what_the_owner_configured_arrives_whole_and_not_only_by_name() {
+    // every value reaches the process as it was: a login, a folder, a key and a base URL
+    let values = [("CLAUDE_CODE_OAUTH_TOKEN", "owner-login"), ("CLAUDE_CONFIG_DIR", "C:/owner/config"), ("ANTHROPIC_API_KEY", "owner-key"), ("ANTHROPIC_BASE_URL", "https://example.test/v1")];
+    for (name, value) in values {
+        let said = started_with_only(&values, |rig| rig.said("s1", &format!("envvalue {name}")));
+        assert_eq!(said, format!("{name}={value}"), "{name}");
+    }
+    // and a host marker is not set at all
+    let said = started_with_only(&[("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1")], |rig| rig.said("s1", "envvalue CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF"));
+    assert_eq!(said, "CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF is not set");
+}
+
+#[test]
+fn a_resumed_session_and_the_probe_for_it_get_the_same_environment_as_a_new_one() {
+    // the markers of a host are in the app's environment when the session is resumed (and when the question whether it can be resumed is asked)
+    let owner = [("CLAUDE_CODE_OAUTH_TOKEN", "owner-login"), ("CLAUDE_CONFIG_DIR", "C:/owner/config"), ("ANTHROPIC_API_KEY", "owner-key"), ("ANTHROPIC_BASE_URL", "https://example.test/v1"), ("ANTHROPIC_CUSTOM_HEADERS", "  padded  "), ("ANTHROPIC_AUTH_TOKEN", "owner-token"), ("CLAUDE_CODE_USE_BEDROCK", "1"), ("CLAUDE_CODE_GIT_BASH_PATH", "C:/owner/bash.exe")];
+    let host = [("CLAUDECODE", "1"), ("CLAUDE_CODE_SESSION_ID", "x"), ("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1"), ("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "1")];
+    let all: Vec<(&str, &str)> = owner.iter().chain(host.iter()).copied().collect();
+    let mut starts = Vec::new();
+    let mut everything = String::new();
+    let said = with_environment(&all, |rig| {
+        // what a start should have: the whole environment of the app (as it is now, the test's variables in it) except the markers of the host
+        let mut left: Vec<(String, String)> = std::env::vars_os()
+            .map(|(k, v)| (k.to_string_lossy().to_string(), v.to_string_lossy().to_string()))
+            .filter(|(k, _)| !host.iter().any(|(marker, _)| marker == k))
+            .collect();
+        left.sort();
+        everything = format!("{left:?}");
+        rig.start("s1");
+        // a turn, so that there is a conversation to resume
+        assert_eq!(rig.said("s1", "say before"), "before ");
+        rig.ok(json!({"type": "suspend", "session_id": "s1"}));
+        rig.ok(json!({"type": "resume", "session_id": "s1"}));
+        let names = rig.said("s1", "env");
+        let value = rig.said("s1", "envvalue CLAUDE_CODE_OAUTH_TOKEN");
+        starts = start_environments_in(&rig.work);
+        format!("{names}|{value}")
+    });
+    // the new process, the question whether the session can be resumed, and the resumed process: three starts, none with a marker
+    // and each with every value as the owner set it, and with all the rest of the app's environment (HOME, SystemRoot, a proxy setting) as it was
+    let path = std::env::var_os("PATH").map(|v| v.to_string_lossy().to_string()).unwrap_or_default();
+    let whole = format!("ANTHROPIC_API_KEY=owner-key|ANTHROPIC_AUTH_TOKEN=owner-token|ANTHROPIC_BASE_URL=https://example.test/v1|ANTHROPIC_CUSTOM_HEADERS=  padded  |CLAUDE_CODE_GIT_BASH_PATH=C:/owner/bash.exe|CLAUDE_CODE_OAUTH_TOKEN=owner-login|CLAUDE_CODE_USE_BEDROCK=1|CLAUDE_CONFIG_DIR=C:/owner/config|PATH={path}|ALL={everything}");
+    assert_eq!(starts, vec![whole; 3], "every start of the session, the probe among them");
+    assert_eq!(said, "env:CLAUDE_CODE_GIT_BASH_PATH,CLAUDE_CODE_OAUTH_TOKEN,CLAUDE_CODE_USE_BEDROCK,CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN=owner-login", "the resumed process has the owner's configuration, whole, and no marker of a host");
+}
+
+#[test]
+fn a_test_that_fails_inside_the_environment_helper_leaves_the_app_s_environment_as_it_was() {
+    // the helper takes the app's own CLAUDE variables away and sets the test's: a panic in between must put back the one and remove the other
+    let _alone = CLAUDE_ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("CLAUDE_VARIABLE_OF_THE_APP", "the app's own");
+    // while a test runs inside the helper the app's own variable is not there
+    let inside = with_environment_held(&[], |_| std::env::var_os("CLAUDE_VARIABLE_OF_THE_APP").is_some().to_string());
+    assert_eq!(inside, "false", "the helper takes the app's own CLAUDE variables away while the test runs");
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        with_environment_held(&[("CLAUDE_VARIABLE_OF_THE_TEST", "x")], |_| panic!("a test that fails"));
+    }));
+    assert!(failed.is_err());
+    let (app, test) = (std::env::var("CLAUDE_VARIABLE_OF_THE_APP"), std::env::var_os("CLAUDE_VARIABLE_OF_THE_TEST"));
+    std::env::remove_var("CLAUDE_VARIABLE_OF_THE_APP");
+    assert_eq!(app.as_deref(), Ok("the app's own"), "the app's variable is put back");
+    assert!(test.is_none(), "the test's variable is taken away");
+}
+
+#[test]
+fn a_value_that_is_not_text_reaches_the_process_whole() {
+    #[cfg(windows)]
+    let weird = {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0x0041, 0xD800, 0x0042])
+    };
+    #[cfg(not(windows))]
+    let weird = {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec(vec![0x41, 0xFF, 0x42])
+    };
+    let said = with_environment(&[("CLAUDE_CONFIG_DIR", "removed below by the guard")], |rig| {
+        // the helper took the app's variables away and set the test's: make the value one that is not text before the session starts
+        std::env::set_var("CLAUDE_CONFIG_DIR", &weird);
+        rig.start("s1");
+        rig.said("s1", "envraw CLAUDE_CONFIG_DIR")
+    });
+    assert_eq!(said, format!("CLAUDE_CONFIG_DIR={weird:?}"), "the owner's configuration folder arrives as it was, also when it is not text");
 }
