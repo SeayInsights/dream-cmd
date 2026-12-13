@@ -126,13 +126,13 @@ impl AppSupervisor {
         }
     }
 
-    /// Starts a Claude session in `cwd`, under a name made here. Refused when `max_live` sessions are already live.
+    /// Starts a Claude session in `cwd`, under a name made here. Refused when `max_live` sessions are already open: every session not ended counts, a suspended one too.
     pub fn start(&self, cwd: &str) -> Result<StartedSession, SessionError> {
         let cwd = canonical_folder(cwd)?;
         let _one_at_a_time = self.starting.lock().unwrap_or_else(|e| e.into_inner());
         let live = self.list()?.iter().filter(|s| s.state != SessionState::Ended).count();
         if live >= self.max_live {
-            return Err(SessionError::new("too_many_sessions", format!("{live} sessions are live and at most {} may be; end one first", self.max_live)));
+            return Err(SessionError::new("too_many_sessions", format!("{live} sessions are open (not ended) and at most {} may be; end one first", self.max_live)));
         }
         let session_id = self.new_session_id();
         let events = self.events(Command::StartSession { session_id: session_id.clone(), backend: BACKEND_NAME.to_string(), cwd: cwd.clone() })?;

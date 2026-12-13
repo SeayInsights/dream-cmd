@@ -262,6 +262,58 @@ fn no_more_than_the_limit_of_sessions_are_live_and_an_ended_one_makes_room() {
 }
 
 #[test]
+fn the_app_s_own_constructor_holds_it_to_sixteen_live_sessions() {
+    let dir = Dir::new();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let app = AppSupervisor::open_in_app_with(dir.path(), fake_claude()).unwrap();
+    for _ in 0..MAX_LIVE_SESSIONS {
+        app.start(&work.to_string_lossy()).unwrap();
+    }
+    let refused = app.start(&work.to_string_lossy()).unwrap_err();
+    assert_eq!(refused.code, "too_many_sessions", "{refused}");
+    assert_eq!(app.list().unwrap().len(), MAX_LIVE_SESSIONS, "a refused start leaves nothing behind");
+}
+
+#[test]
+fn a_session_that_runs_or_is_suspended_is_live_for_the_limit() {
+    // running: both sessions are in the middle of a turn
+    let a = app_limited(2);
+    let first = a.start();
+    let second = a.start();
+    for id in [&first, &second] {
+        a.app.send(id, "hang").unwrap();
+        a.wait_log(id, "the turn to be running", |l| words(l).contains("working"));
+    }
+    assert!(a.app.list().unwrap().iter().all(|s| s.state == SessionState::Running));
+    assert_eq!(a.app.start(&a.work.to_string_lossy()).unwrap_err().code, "too_many_sessions", "a session at work is live");
+
+    // suspended: after a restart the sessions have no process, and are still sessions the owner holds
+    let mut b = app_limited(1);
+    let id = b.start();
+    b.app.shutdown();
+    drop(std::mem::replace(&mut b.app, open_in(b.dir.path(), false).unwrap().limited_to(1)));
+    assert_eq!(b.app.list().unwrap()[0].state, SessionState::Suspended);
+    assert_eq!(b.app.start(&b.work.to_string_lossy()).unwrap_err().code, "too_many_sessions", "a suspended session is counted");
+    b.app.end(&id).unwrap();
+    b.start();
+}
+
+#[test]
+fn starts_made_at_the_same_time_cannot_both_pass_the_limit() {
+    let a = app_limited(3);
+    let folder = a.work.to_string_lossy().to_string();
+    let results: Vec<Result<_, SessionError>> = std::thread::scope(|s| {
+        let tasks: Vec<_> = (0..12).map(|_| s.spawn(|| a.app.start(&folder))).collect();
+        tasks.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    let started = results.iter().filter(|r| r.is_ok()).count();
+    assert_eq!(started, 3, "{:?}", results.iter().map(|r| r.as_ref().map(|s| s.session_id.clone())).collect::<Vec<_>>());
+    assert!(results.iter().filter_map(|r| r.as_ref().err()).all(|e| e.code == "too_many_sessions"));
+    assert_eq!(a.app.list().unwrap().len(), 3);
+}
+
+#[test]
 fn the_app_s_own_constructor_gives_sessions_the_approvals_the_gate_and_the_settings_the_decision_names() {
     let options = app_options(fake_claude());
     assert_eq!(options.approvals, Approvals::AskHost, "the CLI asks this host for what it would put to a person");
