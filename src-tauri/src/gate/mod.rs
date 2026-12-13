@@ -52,7 +52,7 @@ impl Gate {
     }
 
     /// Why the audit log is unavailable, or None when the last write worked. Nothing reads it yet: no screen shows the gate's
-    /// state, and the shipped app creates no gate. An interface that says the audit log is unavailable would say it from this, or
+    /// state, although the shipped app creates the gate (`app_supervisor`). An interface that says the audit log is unavailable would say it from this, or
     /// from the `audit_unavailable` field of the supervisor's `approval_decided` event.
     pub fn status(&self) -> Option<String> {
         self.audit_problem.lock().unwrap_or_else(|e| e.into_inner()).clone()
