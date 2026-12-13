@@ -415,7 +415,7 @@ describe("ADR 0018", () => {
       expect(adr, prefix).toContain(`\`${prefix}\``);
     }
     expect(launch).toContain("const SESSION_MARKER_PREFIXES: [&str; 4] = [");
-    // two more by exact name, seen in a newer Claude Code, and not as the families they belong to (the CLI reads other names of those families as configuration)
+    // two more by exact name, seen in the environment the app was started from, and not as the families they belong to (the CLI reads other names of those families, which are kept as before: work order 9de0f913)
     for (const name of ["CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS"]) {
       expect(markers, name).toContain(name);
       expect(adr, name).toContain(`\`${name}\``);
