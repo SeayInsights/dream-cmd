@@ -198,8 +198,8 @@ fn the_process_does_not_inherit_the_claude_variables_of_the_app_but_keeps_the_ow
 
 #[test]
 fn the_markers_a_newer_cli_sets_in_a_host_are_not_inherited_either() {
-    // seen set in a child of Claude Code 2.1.x: they say what the host does with the CLI's output and where the CLI reads folder settings,
-    // and a CLI started with them behaves as a child of that host
+    // seen set in the environment the app was started from, by a Claude Code host (the names are all that is known of them): a session of this app
+    // does not pass them on, and a name of the same families that an owner may set to configure the CLI is kept
     let said = started_with_only(
         &[("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1"), ("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "1"), ("CLAUDE_CODE_HOST_CREDS_FILE", "the owner's own"), ("CLAUDE_CODE_OAUTH_TOKEN", "the owner's own login")],
         |rig| rig.said("s1", "env"),
