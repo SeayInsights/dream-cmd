@@ -146,9 +146,21 @@ fn the_process_starts_in_the_session_s_folder() {
 /// environment is the process's.
 static CLAUDE_ENVIRONMENT: Mutex<()> = Mutex::new(());
 
+/// Puts the variables back when it is dropped, so that a test that fails in between does not leave the process without them.
+struct Restore(Vec<(std::ffi::OsString, std::ffi::OsString)>);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        for (name, value) in &self.0 {
+            std::env::set_var(name, value);
+        }
+    }
+}
+
 fn started_with_only(set: &[(&str, &str)], ask: impl FnOnce(&Rig) -> String) -> String {
     let _alone = CLAUDE_ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
-    let kept: Vec<(String, String)> = std::env::vars().filter(|(k, _)| k.to_uppercase().starts_with("CLAUDE")).collect();
+    let kept: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().filter(|(k, _)| k.to_string_lossy().to_uppercase().starts_with("CLAUDE")).collect();
+    let _put_back = Restore(kept.clone());
     for (name, _) in &kept {
         std::env::remove_var(name);
     }
@@ -161,11 +173,7 @@ fn started_with_only(set: &[(&str, &str)], ask: impl FnOnce(&Rig) -> String) -> 
     for (name, _) in set {
         std::env::remove_var(name);
     }
-    let said = ask(&rig);
-    for (name, value) in &kept {
-        std::env::set_var(name, value);
-    }
-    said
+    ask(&rig)
 }
 
 #[test]
@@ -184,10 +192,11 @@ fn the_markers_a_newer_cli_sets_in_a_host_are_not_inherited_either() {
     // seen set in a child of Claude Code 2.1.x: they say what the host does with the CLI's output and where the CLI reads folder settings,
     // and a CLI started with them behaves as a child of that host
     let said = started_with_only(
-        &[("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1"), ("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "1"), ("CLAUDE_CODE_OAUTH_TOKEN", "the owner's own login")],
+        &[("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1"), ("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "1"), ("CLAUDE_CODE_HOST_CREDS_FILE", "the owner's own"), ("CLAUDE_CODE_OAUTH_TOKEN", "the owner's own login")],
         |rig| rig.said("s1", "env"),
     );
-    assert_eq!(said, "env:CLAUDE_CODE_OAUTH_TOKEN", "the markers of a host a newer CLI sets are not passed on, and the owner's login is");
+    // the two markers are not passed on; the owner's login is, and so is a name of the same family that is the owner's own configuration
+    assert_eq!(said, "env:CLAUDE_CODE_HOST_CREDS_FILE,CLAUDE_CODE_OAUTH_TOKEN", "the markers of a host a newer CLI sets are not passed on, and what the owner configured is");
 }
 
 #[test]

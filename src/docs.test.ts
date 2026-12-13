@@ -407,14 +407,23 @@ describe("ADR 0018", () => {
 
   it("names the host variables the code removes and the owner's configuration it keeps", () => {
     const markers = [...launch.matchAll(/^ {4}"(CLAUDE[A-Z_]*)",$/gm)].map((m) => m[1]);
-    expect(markers).toHaveLength(16);
-    expect(launch).toContain("const SESSION_MARKERS: [&str; 16] = [");
+    expect(markers).toHaveLength(18);
+    expect(launch).toContain("const SESSION_MARKERS: [&str; 18] = [");
     expect(adr).toContain("without the sixteen variables the spike found set in a child of Claude Code");
-    for (const prefix of ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_", "CLAUDE_CODE_HOST_", "CLAUDE_CODE_STARTER_"]) {
+    for (const prefix of ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_"]) {
       expect(launch, prefix).toContain(`"${prefix}"`);
       expect(adr, prefix).toContain(`\`${prefix}\``);
     }
-    expect(launch).toContain("const SESSION_MARKER_PREFIXES: [&str; 6] = [");
+    expect(launch).toContain("const SESSION_MARKER_PREFIXES: [&str; 4] = [");
+    // two more by exact name, seen in a newer Claude Code, and not as the families they belong to (the CLI reads other names of those families as configuration)
+    for (const name of ["CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS"]) {
+      expect(markers, name).toContain(name);
+      expect(adr, name).toContain(`\`${name}\``);
+    }
+    for (const family of ["CLAUDE_CODE_HOST_", "CLAUDE_CODE_STARTER_"]) {
+      expect(launch).not.toContain(`"${family}"`);
+    }
+    expect(adr).toContain("the record of the code of work order 5180c9e9");
     // the owner's configuration is not on the list, and the ADR says it is kept
     for (const kept of ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_GIT_BASH_PATH"]) {
       expect(markers, kept).not.toContain(kept);
