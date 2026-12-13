@@ -8,3 +8,4 @@ pub mod fs;
 pub mod git;
 pub mod git_watch;
 pub mod work_orders;
+pub mod sessions;

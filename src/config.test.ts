@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import capabilitiesRaw from "../src-tauri/capabilities/default.json?raw";
 import clientRaw from "./api/TauriDreamCommandClient.ts?raw";
 import auditLogRaw from "../src-tauri/src/commands/audit_log.rs?raw";
+import sessionsRaw from "../src-tauri/src/commands/sessions.rs?raw";
 import tauriAuditLogRaw from "./components/AuditLogPanel/tauriAuditLog.ts?raw";
 import dbRaw from "../src-tauri/src/commands/db.rs?raw";
 import dsWriteRaw from "../src-tauri/src/commands/ds_write.rs?raw";
@@ -49,7 +50,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(git(_watch)?|fs|work_orders|ds_write|audit_log)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(git(_watch)?|fs|work_orders|ds_write|audit_log|sessions)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -183,6 +184,7 @@ describe("Tauri hardening", () => {
     const files = names(fsRaw);
     const workOrders = names(workOrdersRaw);
     const audit = names(auditLogRaw);
+    const sessions = names(sessionsRaw);
     const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
       .map((m) => m[1].split("::").pop() as string)
       .sort();
@@ -198,7 +200,9 @@ describe("Tauri hardening", () => {
     expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);
     expect(workOrders).toEqual(["get_work_order_graph"]);
     expect(audit).toEqual(["audit_log_read", "audit_log_repair"]);
-    expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files, ...workOrders, ...audit].sort());
+    // the agent sessions (work order 2e5a9944): no page calls them until the Sessions panel (work order d6ab2673) is built
+    expect(sessions).toEqual(["session_answer", "session_end", "session_interrupt", "session_list", "session_replay", "session_resume", "session_send", "session_start"]);
+    expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files, ...workOrders, ...audit, ...sessions].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
     expect([...new Set(calledGit)].sort()).toEqual(git);

@@ -37,6 +37,8 @@ import adr15Raw from "../docs/adr/0015-audit-log-owned-by-dream-command.md?raw";
 import gatePolicySrcAsIs from "../src-tauri/src/gate/policy.rs?raw";
 import gateStoreSrcAsIs from "../src-tauri/src/gate/store.rs?raw";
 import gateModSrcAsIs from "../src-tauri/src/gate/mod.rs?raw";
+import sessionsCommandsRaw from "../src-tauri/src/commands/sessions.rs?raw";
+import libRaw from "../src-tauri/src/lib.rs?raw";
 import approvalSrcAsIs from "../src-tauri/src/supervisor/approval.rs?raw";
 import auditLogSrcAsIs from "../src-tauri/src/commands/audit_log.rs?raw";
 
@@ -819,7 +821,7 @@ describe("ADR 0019", () => {
 
   it("declares what is not built and what the gate cannot see, word for word", () => {
     for (const part of [
-      "the app does not create a supervisor yet, so nothing in the shipped app is gated",
+      "the shipped app creates a supervisor with the gate (decision 13) but no screen shows a session yet",
       "no screen edits the rules file or chooses a profile",
       "the proof that each backend is held (spec SC-002) is work order b9e78b4d, and only the Claude backend exists",
       "**The gate sees a name, not an input.**",
@@ -835,7 +837,7 @@ describe("ADR 0019", () => {
       "The temporary files are not made with `create_new`.",
       "nothing shows the gate's state yet (no screen reads `Gate::status` or the `audit_unavailable` field of the event)",
       "**The supervisor does not check who calls `handle_json`.**",
-      "such a command must be owner-gated when it is written",
+      "and a command that wrapped it would let a script in the webview send `allow_always` with the scope of the user, so none is written",
       "**A rule is recorded before it is kept.**",
       "the log shows a rule that is not in force",
       "**The gate's `status` is the last write's.**",
@@ -937,5 +939,36 @@ describe("ADR 0019", () => {
     // and in the allow always, before the rule is kept
     const always = engine.slice(engine.indexOf("fn allow_always_claimed("));
     expect(always.indexOf("gate.recheck(request)")).toBeLessThan(always.indexOf("gate.allow_always(request, scope)"));
+  });
+});
+
+describe("ADR 0019, decision 13: the shipped app creates the supervisor", () => {
+  const adr = lf(adr19Raw).replace(/\s+/g, " ");
+  const commandsSrc = lf(sessionsCommandsRaw);
+  const libSrc = lf(libRaw);
+
+  it("names the eight commands the window has, as the code registers them, and says what none of them does", () => {
+    const names = ["session_list", "session_start", "session_send", "session_interrupt", "session_answer", "session_end", "session_resume", "session_replay"];
+    for (const name of names) {
+      expect(adr, name).toContain(`\`${name}\``);
+      expect(commandsSrc, name).toContain(`pub async fn ${name}(`);
+      expect(libSrc, name).toContain(`${name},`);
+    }
+    // no ninth command is added without the record being changed
+    expect([...commandsSrc.matchAll(/pub async fn (\w+)\(/g)].map((m) => m[1])).toEqual(names);
+    for (const part of [
+      "13. **The shipped app creates the supervisor, and the window reaches it through typed commands only",
+      "None takes a supervisor request as text and none gives an \"allow always\"",
+      "no folder is trusted, so a session reads none of its folder's own settings",
+      "If the sessions log cannot be opened the app still starts, and every session command says why.",
+      "the shipped app creates a supervisor with the gate (decision 13) but no screen shows a session yet"
+    ]) {
+      expect(adr, part).toContain(part);
+    }
+  });
+
+  it("names the event the window listens for as the code emits it", () => {
+    expect(adr).toContain("as the event `supervisor-event`");
+    expect(commandsSrc).toContain('pub const EVENT_NAME: &str = "supervisor-event";');
   });
 });

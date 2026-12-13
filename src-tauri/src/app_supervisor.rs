@@ -1,0 +1,244 @@
+//! The session supervisor as the shipped app holds it (work order 2e5a9944; ADR 0005, 0017, 0018 and 0019).
+//!
+//! `AppSupervisor` builds the supervisor from the app's data directory (its event log, the Claude backend asking the host
+//! for approvals, and the approval gate) and offers what the webview may do as plain functions: list, start, send, interrupt,
+//! answer, end, resume and replay. The Tauri commands (`commands::sessions`) call these one for one, so every one is tested
+//! without a window.
+//!
+//! **What the webview cannot do, on purpose.** There is no function here that takes a supervisor request as text, and none that
+//! grants an "allow always". ADR 0019: a command that wrapped the supervisor's text entry point would let a script in the
+//! webview send an "allow always" with the scope of the user. The owner's one answer for one approval is here (`answer`); a rule
+//! that outlives it is the agent panel's work, with its own screen.
+//!
+//! **Folders.** A session starts in a folder that exists, in the form the file system gives it (its real case, no `.` or `..`,
+//! no `\\?\` prefix), so that one folder is one string: a project rule matches the string a session was started with (ADR 0019).
+//! No folder is trusted, so a session reads none of its folder's own settings (the owner's decision of 2026-11-24).
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use serde::Serialize;
+
+use crate::gate::Gate;
+use crate::supervisor::approval::ApprovalGate;
+use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, BACKEND_NAME};
+use crate::supervisor::protocol::{Command, Event, Outcome, RejectCode, Request, SessionSummary, PROTOCOL_VERSION};
+use crate::supervisor::{system_clock, Supervisor};
+
+/// Who an owner's message says it is from. The supervisor keeps it in the log.
+const OWNER: &str = "owner";
+
+/// Why a call did not do what was asked, as the webview reads it: a `code` to act on and `message` to show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SessionError {
+    pub code: String,
+    pub message: String,
+}
+
+impl SessionError {
+    pub fn new(code: &str, message: impl Into<String>) -> SessionError {
+        SessionError { code: code.to_string(), message: message.into() }
+    }
+}
+
+impl std::fmt::Display for SessionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+/// A session that was just started: its name, the folder as it is kept, and the events the start appended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StartedSession {
+    pub session_id: String,
+    pub cwd: String,
+    pub events: Vec<Event>,
+}
+
+pub struct AppSupervisor {
+    supervisor: Supervisor,
+    next: AtomicU64,
+}
+
+impl AppSupervisor {
+    /// The supervisor of the shipped app: its log under `app_data_dir/sessions`, the Claude backend asking the host for
+    /// every approval, and the approval gate (its rules file and audit log under the same directory) deciding them.
+    pub fn open_in_app(app_data_dir: &Path) -> Result<AppSupervisor, SessionError> {
+        let options = ClaudeOptions { approvals: Approvals::AskHost, ..ClaudeOptions::default() };
+        AppSupervisor::open(app_data_dir, options, Arc::new(Gate::new(app_data_dir)))
+    }
+
+    /// As `open_in_app`, with the options and the gate given (a test gives the stand-in `claude`).
+    pub fn open(app_data_dir: &Path, options: ClaudeOptions, gate: Arc<dyn ApprovalGate>) -> Result<AppSupervisor, SessionError> {
+        let folder = app_data_dir.join("sessions");
+        std::fs::create_dir_all(&folder).map_err(|e| SessionError::new("log_unavailable", format!("the sessions folder {} could not be made: {e}", folder.display())))?;
+        let supervisor = Supervisor::open_with_gate(&folder.join("sessions.db"), Arc::new(ClaudeFactory::new(options)), system_clock(), gate)
+            .map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
+        Ok(AppSupervisor { supervisor, next: AtomicU64::new(1) })
+    }
+
+    fn call(&self, command: Command) -> Outcome {
+        let id = self.next.fetch_add(1, Ordering::SeqCst);
+        self.supervisor.handle(Request { v: PROTOCOL_VERSION, id, command }).outcome
+    }
+
+    fn events(&self, command: Command) -> Result<Vec<Event>, SessionError> {
+        match self.call(command) {
+            Outcome::Ok { events } => Ok(events),
+            Outcome::Rejected { code, message } => Err(refused(code, message)),
+            Outcome::Sessions { .. } => Err(SessionError::new("unexpected", "the supervisor answered with a list where events were asked for")),
+        }
+    }
+
+    pub fn list(&self) -> Result<Vec<SessionSummary>, SessionError> {
+        match self.call(Command::ListSessions {}) {
+            Outcome::Sessions { sessions } => Ok(sessions),
+            Outcome::Rejected { code, message } => Err(refused(code, message)),
+            Outcome::Ok { .. } => Err(SessionError::new("unexpected", "the supervisor answered with events where a list was asked for")),
+        }
+    }
+
+    /// Starts a Claude session in `cwd`, under a name made here.
+    pub fn start(&self, cwd: &str) -> Result<StartedSession, SessionError> {
+        let cwd = canonical_folder(cwd)?;
+        let session_id = self.new_session_id();
+        let events = self.events(Command::StartSession { session_id: session_id.clone(), backend: BACKEND_NAME.to_string(), cwd: cwd.clone() })?;
+        Ok(StartedSession { session_id, cwd, events })
+    }
+
+    pub fn send(&self, session_id: &str, text: &str) -> Result<Vec<Event>, SessionError> {
+        self.events(Command::SendMessage { session_id: session_id.to_string(), from: OWNER.to_string(), text: text.to_string() })
+    }
+
+    pub fn interrupt(&self, session_id: &str) -> Result<Vec<Event>, SessionError> {
+        self.events(Command::Interrupt { session_id: session_id.to_string() })
+    }
+
+    /// The owner's answer to the approval a session waits on: this one request, and nothing that outlives it.
+    pub fn answer(&self, session_id: &str, request_id: &str, allow: bool) -> Result<Vec<Event>, SessionError> {
+        self.events(Command::AnswerApproval { session_id: session_id.to_string(), request_id: request_id.to_string(), allow })
+    }
+
+    pub fn end(&self, session_id: &str) -> Result<Vec<Event>, SessionError> {
+        self.events(Command::End { session_id: session_id.to_string() })
+    }
+
+    pub fn resume(&self, session_id: &str) -> Result<Vec<Event>, SessionError> {
+        self.events(Command::Resume { session_id: session_id.to_string() })
+    }
+
+    pub fn replay(&self, session_id: &str, after_seq: u64) -> Result<Vec<Event>, SessionError> {
+        self.events(Command::Replay { session_id: session_id.to_string(), after_seq })
+    }
+
+    /// Sessions whose log breaks the rules, with why: they are not listed and take no commands.
+    pub fn damaged(&self) -> Vec<(String, String)> {
+        self.supervisor.damaged()
+    }
+
+    /// Hands every event the supervisor appends from now on to `deliver`, in order, from a thread of its own. Dropping the
+    /// returned `Forwarder` (or `stop`) ends the thread.
+    pub fn forward_events(&self, deliver: impl Fn(Event) + Send + 'static) -> Forwarder {
+        let events = self.supervisor.subscribe();
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let thread = std::thread::Builder::new().name("supervisor-events".to_string()).spawn(move || loop {
+            match events.recv_timeout(Duration::from_millis(100)) {
+                Ok(event) => deliver(event),
+                Err(RecvTimeoutError::Timeout) => {
+                    if flag.load(Ordering::SeqCst) {
+                        return;
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        });
+        Forwarder { stop, thread: thread.ok() }
+    }
+
+    /// Ends every session's process at once. The log keeps the sessions; the next start of the app finds them suspended.
+    pub fn shutdown(&self) {
+        self.supervisor.shutdown();
+    }
+
+    /// A name no other session of this app has had: the time of the start in nanoseconds, then a count. Only letters, digits and
+    /// `-` (what the supervisor accepts as a name).
+    fn new_session_id(&self) -> String {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        format!("s{nanos:x}-{}", self.next.fetch_add(1, Ordering::SeqCst))
+    }
+}
+
+/// The thread that hands events to the webview. It ends when this is dropped.
+pub struct Forwarder {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Forwarder {
+    pub fn stop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for Forwarder {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn refused(code: RejectCode, message: String) -> SessionError {
+    let code = serde_json::to_value(code).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "rejected".to_string());
+    SessionError { code, message }
+}
+
+/// The folder as the file system names it: it must exist and be a folder; `.` and `..` are resolved, the case is the real one,
+/// and the `\\?\` prefix Windows adds to a resolved path is taken off.
+pub fn canonical_folder(folder: &str) -> Result<String, SessionError> {
+    if folder.trim().is_empty() {
+        return Err(SessionError::new("bad_folder", "a session needs a folder to run in"));
+    }
+    let resolved = std::fs::canonicalize(folder).map_err(|e| SessionError::new("bad_folder", format!("the folder {folder:?} cannot be used: {e}")))?;
+    if !resolved.is_dir() {
+        return Err(SessionError::new("bad_folder", format!("{folder:?} is not a folder")));
+    }
+    let shown = strip_verbatim(&resolved);
+    shown.to_str().map(str::to_string).ok_or_else(|| SessionError::new("bad_folder", "the folder's name is not text"))
+}
+
+/// `\\?\C:\work` is `C:\work`; `\\?\UNC\host\share` is `\\host\share`. Anything else is left alone.
+fn strip_verbatim(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        let drive = rest.as_bytes();
+        if drive.len() >= 3 && drive[0].is_ascii_alphabetic() && drive[1] == b':' && drive[2] == b'\\' {
+            return PathBuf::from(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_verbatim;
+    use std::path::Path;
+
+    #[test]
+    fn the_prefix_windows_adds_to_a_resolved_path_is_taken_off_and_nothing_else_is() {
+        assert_eq!(strip_verbatim(Path::new(r"\\?\C:\work\app")), Path::new(r"C:\work\app"));
+        assert_eq!(strip_verbatim(Path::new(r"\\?\UNC\host\share\app")), Path::new(r"\\host\share\app"));
+        assert_eq!(strip_verbatim(Path::new(r"\\?\Volume{1234}\app")), Path::new(r"\\?\Volume{1234}\app"));
+        assert_eq!(strip_verbatim(Path::new("/home/me/app")), Path::new("/home/me/app"));
+        assert_eq!(strip_verbatim(Path::new(r"C:\work\app")), Path::new(r"C:\work\app"));
+    }
+}

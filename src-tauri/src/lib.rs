@@ -1,3 +1,4 @@
+pub mod app_supervisor;
 pub mod commands;
 pub mod gate;
 pub mod process_tree;
@@ -10,6 +11,9 @@ use commands::git::{git_diff, git_review_changes, git_review_diff, git_status, g
 use commands::git_watch::{git_unwatch, git_watch, GitWatchState, Watchers};
 use commands::intelligence::{get_capabilities, get_contract_atlas, get_evidence, get_freshness};
 use commands::projects::{get_approvals, get_projects, get_work_orders};
+use commands::sessions::{
+    session_answer, session_end, session_interrupt, session_list, session_replay, session_resume, session_send, session_start, SessionsState,
+};
 use commands::status::{get_adapters, get_status};
 use commands::work_orders::get_work_order_graph;
 use pty::commands::{pty_ack, pty_kill, pty_resize, pty_spawn, pty_write, PtyState};
@@ -21,11 +25,14 @@ pub fn run() {
     tauri::Builder::default()
         .manage(PtyState(PtyManager::new()))
         .manage(GitWatchState(std::sync::Arc::new(Watchers::new())))
+        .manage(SessionsState::new())
         .on_window_event(|window, event| {
             // Closing the window ends every terminal and every repository watcher; nothing is left running behind it.
             if let tauri::WindowEvent::Destroyed = event {
                 window.state::<PtyState>().0.kill_all();
                 window.state::<GitWatchState>().0.stop_all();
+                // ... and every agent session's process: the log keeps the sessions, and the next start finds them suspended.
+                window.state::<SessionsState>().stop();
             }
         })
         .on_page_load(|webview, payload| {
@@ -45,6 +52,7 @@ pub fn run() {
                         .build(),
                 )?;
             }
+            app.state::<SessionsState>().start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -75,6 +83,14 @@ pub fn run() {
             fs_list,
             fs_read,
             fs_write,
+            session_list,
+            session_start,
+            session_send,
+            session_interrupt,
+            session_answer,
+            session_end,
+            session_resume,
+            session_replay,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
