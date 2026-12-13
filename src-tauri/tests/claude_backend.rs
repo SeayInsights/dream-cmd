@@ -149,6 +149,17 @@ static CLAUDE_ENVIRONMENT: Mutex<()> = Mutex::new(());
 /// Puts the variables back when it is dropped, so that a test that fails in between does not leave the process without them.
 struct Restore(Vec<(std::ffi::OsString, std::ffi::OsString)>);
 
+/// Takes the variables a test set away again when it is over, also when it panics.
+struct TakeAway(Vec<String>);
+
+impl Drop for TakeAway {
+    fn drop(&mut self) {
+        for name in &self.0 {
+            std::env::remove_var(name);
+        }
+    }
+}
+
 impl Drop for Restore {
     fn drop(&mut self) {
         for (name, value) in &self.0 {
@@ -159,7 +170,12 @@ impl Drop for Restore {
 
 fn with_environment(set: &[(&str, &str)], run: impl FnOnce(&Rig) -> String) -> String {
     let _alone = CLAUDE_ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
-    let kept: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().filter(|(k, _)| k.to_string_lossy().to_uppercase().starts_with("CLAUDE")).collect();
+    with_environment_held(set, run)
+}
+
+/// `with_environment` for a caller that holds the lock already.
+fn with_environment_held(set: &[(&str, &str)], run: impl FnOnce(&Rig) -> String) -> String {
+    let kept: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().filter(|(k, _)| { let up = k.to_string_lossy().to_uppercase(); up.starts_with("CLAUDE") || up.starts_with("ANTHROPIC") }).collect();
     let _put_back = Restore(kept.clone());
     for (name, _) in &kept {
         std::env::remove_var(name);
@@ -170,12 +186,9 @@ fn with_environment(set: &[(&str, &str)], run: impl FnOnce(&Rig) -> String) -> S
     for (name, value) in set {
         std::env::set_var(name, value);
     }
-    let _taken_away = Restore(Vec::new());
-    let said = run(&rig);
-    for (name, _) in set {
-        std::env::remove_var(name);
-    }
-    said
+    // dropped before `_put_back`, so a test that panics leaves neither its variables nor the removal of the app's own
+    let _taken_away = TakeAway(set.iter().map(|(name, _)| name.to_string()).collect());
+    run(&rig)
 }
 
 fn started_with_only(set: &[(&str, &str)], ask: impl FnOnce(&Rig) -> String) -> String {
@@ -1150,7 +1163,7 @@ fn what_the_owner_configured_arrives_whole_and_not_only_by_name() {
 #[test]
 fn a_resumed_session_and_the_probe_for_it_get_the_same_environment_as_a_new_one() {
     // the markers of a host are in the app's environment when the session is resumed (and when the question whether it can be resumed is asked)
-    let owner = [("CLAUDE_CODE_OAUTH_TOKEN", "owner-login"), ("CLAUDE_CONFIG_DIR", "C:/owner/config")];
+    let owner = [("CLAUDE_CODE_OAUTH_TOKEN", "owner-login"), ("CLAUDE_CONFIG_DIR", "C:/owner/config"), ("ANTHROPIC_API_KEY", "owner-key"), ("ANTHROPIC_BASE_URL", "https://example.test/v1")];
     let host = [("CLAUDECODE", "1"), ("CLAUDE_CODE_SESSION_ID", "x"), ("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1"), ("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "1")];
     let all: Vec<(&str, &str)> = owner.iter().chain(host.iter()).copied().collect();
     let mut starts = Vec::new();
@@ -1166,6 +1179,24 @@ fn a_resumed_session_and_the_probe_for_it_get_the_same_environment_as_a_new_one(
         format!("{names}|{value}")
     });
     // the new process, the question whether the session can be resumed, and the resumed process: three starts, none with a marker
-    assert_eq!(starts, vec!["CLAUDE_CODE_OAUTH_TOKEN,CLAUDE_CONFIG_DIR"; 3], "every start of the session, the probe among them");
+    // and each with every value as the owner set it (and with the PATH of the app: the rest of its environment is not dropped)
+    let path = std::env::var_os("PATH").map(|v| v.to_string_lossy().to_string()).unwrap_or_default();
+    let whole = format!("ANTHROPIC_API_KEY=owner-key|ANTHROPIC_BASE_URL=https://example.test/v1|CLAUDE_CODE_OAUTH_TOKEN=owner-login|CLAUDE_CONFIG_DIR=C:/owner/config|PATH={path}");
+    assert_eq!(starts, vec![whole; 3], "every start of the session, the probe among them");
     assert_eq!(said, "env:CLAUDE_CODE_OAUTH_TOKEN,CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN=owner-login", "the resumed process has the owner's configuration, whole, and no marker of a host");
+}
+
+#[test]
+fn a_test_that_fails_inside_the_environment_helper_leaves_the_app_s_environment_as_it_was() {
+    // the helper takes the app's own CLAUDE variables away and sets the test's: a panic in between must put back the one and remove the other
+    let _alone = CLAUDE_ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("CLAUDE_VARIABLE_OF_THE_APP", "the app's own");
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        with_environment_held(&[("CLAUDE_VARIABLE_OF_THE_TEST", "x")], |_| panic!("a test that fails"));
+    }));
+    assert!(failed.is_err());
+    let (app, test) = (std::env::var("CLAUDE_VARIABLE_OF_THE_APP"), std::env::var_os("CLAUDE_VARIABLE_OF_THE_TEST"));
+    std::env::remove_var("CLAUDE_VARIABLE_OF_THE_APP");
+    assert_eq!(app.as_deref(), Ok("the app's own"), "the app's variable is put back");
+    assert!(test.is_none(), "the test's variable is taken away");
 }

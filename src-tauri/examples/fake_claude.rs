@@ -107,13 +107,20 @@ fn main() {
         }
     }
 
-    // and the names of the CLAUDE variables each start had, so that the environment of the question whether a session can be
+    // and the CLAUDE and ANTHROPIC variables each start had, so that the environment of the question whether a session can be
     // resumed is seen as well as that of the process that went on
     if store.is_dir() {
-        let mut names: Vec<String> = std::env::vars_os().map(|(k, _)| k.to_string_lossy().to_string()).filter(|k| k.to_uppercase().starts_with("CLAUDE")).collect();
-        names.sort();
+        // the CLAUDE and ANTHROPIC variables with their values, and PATH (what is left of the app's own environment): a start whose
+        // owner configuration was blanked, changed or dropped is seen as well as one that kept a marker
+        let mut seen: Vec<String> = std::env::vars_os()
+            .map(|(k, v)| (k.to_string_lossy().to_string(), v.to_string_lossy().to_string()))
+            .filter(|(k, _)| k.to_uppercase().starts_with("CLAUDE") || k.to_uppercase().starts_with("ANTHROPIC"))
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
+        seen.sort();
+        seen.push(format!("PATH={}", std::env::var_os("PATH").map(|v| v.to_string_lossy().to_string()).unwrap_or_default()));
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(store.join("starts-env.log")) {
-            let _ = writeln!(f, "{}", names.join(","));
+            let _ = writeln!(f, "{}", seen.join("|"));
         }
     }
 
