@@ -301,9 +301,9 @@ fn a_session_that_runs_or_is_suspended_is_live_for_the_limit() {
 
 #[test]
 fn starts_made_at_the_same_time_cannot_both_pass_the_limit() {
-    // Every start waits at a barrier and is let go with the others, and the whole is done on three fresh apps: without the lock
+    // Every start waits at a barrier and is let go with the others, and the whole is done on forty fresh apps (three apps missed the race about one time in three, forty make that a chance of about one in millions): without the lock
     // the count of one start is made before the session of another is in the log, so more than the limit pass.
-    for _ in 0..3 {
+    for _ in 0..40 {
         let a = app_limited(3);
         let folder = a.work.to_string_lossy().to_string();
         let barrier = std::sync::Barrier::new(16);
