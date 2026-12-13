@@ -301,16 +301,21 @@ fn a_session_that_runs_or_is_suspended_is_live_for_the_limit() {
 
 #[test]
 fn starts_made_at_the_same_time_cannot_both_pass_the_limit() {
-    let a = app_limited(3);
-    let folder = a.work.to_string_lossy().to_string();
-    let results: Vec<Result<_, SessionError>> = std::thread::scope(|s| {
-        let tasks: Vec<_> = (0..12).map(|_| s.spawn(|| a.app.start(&folder))).collect();
-        tasks.into_iter().map(|t| t.join().unwrap()).collect()
-    });
-    let started = results.iter().filter(|r| r.is_ok()).count();
-    assert_eq!(started, 3, "{:?}", results.iter().map(|r| r.as_ref().map(|s| s.session_id.clone())).collect::<Vec<_>>());
-    assert!(results.iter().filter_map(|r| r.as_ref().err()).all(|e| e.code == "too_many_sessions"));
-    assert_eq!(a.app.list().unwrap().len(), 3);
+    // Every start waits at a barrier and is let go with the others, and the whole is done on three fresh apps: without the lock
+    // the count of one start is made before the session of another is in the log, so more than the limit pass.
+    for _ in 0..3 {
+        let a = app_limited(3);
+        let folder = a.work.to_string_lossy().to_string();
+        let barrier = std::sync::Barrier::new(16);
+        let results: Vec<Result<_, SessionError>> = std::thread::scope(|s| {
+            let tasks: Vec<_> = (0..16).map(|_| s.spawn(|| { barrier.wait(); a.app.start(&folder) })).collect();
+            tasks.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        let started = results.iter().filter(|r| r.is_ok()).count();
+        assert_eq!(started, 3, "{:?}", results.iter().map(|r| r.as_ref().map(|s| s.session_id.clone())).collect::<Vec<_>>());
+        assert!(results.iter().filter_map(|r| r.as_ref().err()).all(|e| e.code == "too_many_sessions"));
+        assert_eq!(a.app.list().unwrap().len(), 3);
+    }
 }
 
 #[test]
