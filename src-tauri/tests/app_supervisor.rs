@@ -8,10 +8,10 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dream_command_lib::app_supervisor::{AppSupervisor, SessionError};
+use dream_command_lib::app_supervisor::{app_options, AppSupervisor, SessionError, MAX_LIVE_SESSIONS};
 use dream_command_lib::commands::audit_log::log_path;
 use dream_command_lib::gate::Gate;
-use dream_command_lib::supervisor::claude::{Approvals, ClaudeOptions};
+use dream_command_lib::supervisor::claude::{Approvals, ClaudeOptions, Settings};
 use dream_command_lib::supervisor::protocol::{Event, EventKind, SessionState};
 use support::{count, fake_claude, pid_in, process_alive, wait_gone, wait_until, words, Dir};
 
@@ -26,6 +26,13 @@ struct App {
 fn open_in(dir: &Path, asking: bool) -> Result<AppSupervisor, SessionError> {
     let options = ClaudeOptions { program: fake_claude(), approvals: if asking { Approvals::AskHost } else { Approvals::Refuse }, ..ClaudeOptions::default() };
     AppSupervisor::open(dir, options, Arc::new(Gate::new(dir)))
+}
+
+fn app_limited(max: usize) -> App {
+    let mut a = app(false);
+    let limited = open_in(a.dir.path(), false).unwrap().limited_to(max);
+    drop(std::mem::replace(&mut a.app, limited));
+    a
 }
 
 fn app(asking: bool) -> App {
@@ -189,6 +196,89 @@ fn with_no_rules_file_the_default_profile_lets_a_read_through_and_puts_a_command
     let log = a.wait_log(&id, "the second turn to end", |l| count(l, "turn_ended") == 2);
     assert!(words(&log).ends_with("ran Bash input=echo hi"), "{}", words(&log));
     assert!(a.audit().lines().count() > before, "the owner's answer is in the audit log: {}", a.audit());
+}
+
+#[test]
+fn what_the_owner_refuses_is_refused_and_does_not_run() {
+    let a = app(true);
+    let id = a.start();
+    a.app.send(&id, "ask Bash").unwrap();
+    let log = a.wait_log(&id, "the request to wait for the owner", |l| count(l, "approval_requested") == 1);
+    let request_id = log.iter().find_map(|e| match &e.kind {
+        EventKind::ApprovalRequested { request_id, .. } => Some(request_id.clone()),
+        _ => None,
+    }).unwrap();
+    a.app.answer(&id, &request_id, false).unwrap();
+    let log = a.wait_log(&id, "the turn to end", |l| count(l, "turn_ended") == 1);
+    assert!(words(&log).starts_with("refused Bash"), "{}", words(&log));
+    assert!(!words(&log).contains("ran Bash"), "{}", words(&log));
+}
+
+#[test]
+fn an_interrupt_ends_the_turn_that_runs_and_not_the_session() {
+    let a = app(false);
+    let id = a.start();
+    a.app.send(&id, "hang").unwrap();
+    a.wait_log(&id, "the turn to be running", |l| words(l).contains("working"));
+    let interrupted = a.app.interrupt(&id).unwrap();
+    assert!(matches!(interrupted[0].kind, EventKind::Interrupted {}), "{interrupted:?}");
+    let log = a.wait_log(&id, "the aborted turn to end", |l| count(l, "turn_ended") == 1);
+    assert!(matches!(log.last().unwrap().kind, EventKind::TurnEnded { ok: false, .. }), "{:?}", log.last());
+    assert_eq!(a.app.list().unwrap()[0].state, SessionState::Idle, "the session goes on");
+    assert_eq!(a.say(&id, "say still here"), "still here ");
+}
+
+#[test]
+fn a_replay_gives_the_events_after_the_number_asked_and_refuses_a_number_no_log_can_reach() {
+    let a = app(false);
+    let id = a.start();
+    a.say(&id, "say one two");
+    let all = a.app.replay(&id, 0).unwrap();
+    assert!(all.len() >= 4, "{all:?}");
+    let later = a.app.replay(&id, 2).unwrap();
+    assert_eq!(later, all[2..], "only what came after the second event");
+    assert!(a.app.replay(&id, all.len() as u64).unwrap().is_empty(), "nothing is after the last event");
+    for past in [u64::MAX, i64::MAX as u64 + 1] {
+        let refused = a.app.replay(&id, past).unwrap_err();
+        assert_eq!(refused.code, "bad_request", "{past}: {refused}");
+    }
+    assert_eq!(a.app.replay(&id, i64::MAX as u64).unwrap(), [], "the largest number a log can hold is a valid, empty question");
+}
+
+#[test]
+fn no_more_than_the_limit_of_sessions_are_live_and_an_ended_one_makes_room() {
+    assert_eq!(MAX_LIVE_SESSIONS, 16, "the window is held to what the terminal is held to");
+    let a = app_limited(2);
+    let first = a.start();
+    let second = a.start();
+    let refused = a.app.start(&a.work.to_string_lossy()).unwrap_err();
+    assert_eq!(refused.code, "too_many_sessions", "{refused}");
+    assert_eq!(a.app.list().unwrap().len(), 2, "a refused start leaves nothing behind");
+    a.app.end(&first).unwrap();
+    let third = a.start();
+    assert_ne!(third, second);
+    let live = a.app.list().unwrap().into_iter().filter(|s| s.state != SessionState::Ended).count();
+    assert_eq!(live, 2);
+}
+
+#[test]
+fn the_app_s_own_constructor_gives_sessions_the_approvals_the_gate_and_the_settings_the_decision_names() {
+    let options = app_options(fake_claude());
+    assert_eq!(options.approvals, Approvals::AskHost, "the CLI asks this host for what it would put to a person");
+    assert_eq!(options.settings, Settings::Owner, "the owner's own settings apply");
+    assert!(options.trusted_folders.is_empty(), "no folder is trusted, so no folder's own settings are read");
+
+    // the constructor the app calls, with the stand-in for the program: its gate decides under the data directory it was given
+    let dir = Dir::new();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let app = AppSupervisor::open_in_app_with(dir.path(), fake_claude()).unwrap();
+    let id = app.start(&work.to_string_lossy()).unwrap().session_id;
+    app.send(&id, "ask Read").unwrap();
+    wait_until("the gate's decision", LIMIT, || count(&app.replay(&id, 0).unwrap(), "approval_decided") == 1);
+    let audit = std::fs::read_to_string(log_path(dir.path())).unwrap_or_default();
+    assert!(audit.contains("approval.request") && audit.contains("allow"), "the gate under the app's data directory recorded it: {audit}");
+    app.shutdown();
 }
 
 #[test]

@@ -38,6 +38,7 @@ import gatePolicySrcAsIs from "../src-tauri/src/gate/policy.rs?raw";
 import gateStoreSrcAsIs from "../src-tauri/src/gate/store.rs?raw";
 import gateModSrcAsIs from "../src-tauri/src/gate/mod.rs?raw";
 import sessionsCommandsRaw from "../src-tauri/src/commands/sessions.rs?raw";
+import appSupervisorRaw from "../src-tauri/src/app_supervisor.rs?raw";
 import libRaw from "../src-tauri/src/lib.rs?raw";
 import approvalSrcAsIs from "../src-tauri/src/supervisor/approval.rs?raw";
 import auditLogSrcAsIs from "../src-tauri/src/commands/audit_log.rs?raw";
@@ -961,6 +962,11 @@ describe("ADR 0019, decision 13: the shipped app creates the supervisor", () => 
       "None takes a supervisor request as text and none gives an \"allow always\"",
       "no folder is trusted, so a session reads none of its folder's own settings",
       "If the sessions log cannot be opened the app still starts, and every session command says why.",
+      "asking the host for each approval the CLI would otherwise put to a person",
+      "At most 16 sessions may be live at once",
+      "refused as `too_many_sessions`",
+      "**A tool the owner's own settings allow is not gated (found in review 2026-12-13).**",
+      "that is a decision for the owner and is not made here",
       "the shipped app creates a supervisor with the gate (decision 13) but no screen shows a session yet"
     ]) {
       expect(adr, part).toContain(part);
@@ -970,5 +976,10 @@ describe("ADR 0019, decision 13: the shipped app creates the supervisor", () => 
   it("names the event the window listens for as the code emits it", () => {
     expect(adr).toContain("as the event `supervisor-event`");
     expect(commandsSrc).toContain('pub const EVENT_NAME: &str = "supervisor-event";');
+  });
+
+  it("states the limit of live sessions as the code holds it", () => {
+    expect(adr).toContain("At most 16 sessions may be live at once");
+    expect(lf(appSupervisorRaw)).toContain("pub const MAX_LIVE_SESSIONS: usize = 16;");
   });
 });

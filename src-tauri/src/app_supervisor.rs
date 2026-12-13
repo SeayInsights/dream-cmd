@@ -17,7 +17,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -26,11 +26,15 @@ use serde::Serialize;
 use crate::gate::Gate;
 use crate::supervisor::approval::ApprovalGate;
 use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, BACKEND_NAME};
-use crate::supervisor::protocol::{Command, Event, Outcome, RejectCode, Request, SessionSummary, PROTOCOL_VERSION};
+use crate::supervisor::protocol::{Command, Event, Outcome, RejectCode, Request, SessionState, SessionSummary, PROTOCOL_VERSION};
 use crate::supervisor::{system_clock, Supervisor};
 
 /// Who an owner's message says it is from. The supervisor keeps it in the log.
 const OWNER: &str = "owner";
+
+/// How many sessions may be live (not ended) at once. Each one is a process of the agent's CLI, started by the window's
+/// command, so the window is held to what the terminal is held to (`pty::session::MAX_SESSIONS`).
+pub const MAX_LIVE_SESSIONS: usize = 16;
 
 /// Why a call did not do what was asked, as the webview reads it: a `code` to act on and `message` to show.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -62,14 +66,34 @@ pub struct StartedSession {
 pub struct AppSupervisor {
     supervisor: Supervisor,
     next: AtomicU64,
+    max_live: usize,
+    /// Held from the count of live sessions to the start of the new one, so that two starts at once cannot both pass the limit.
+    starting: Mutex<()>,
+}
+
+/// What the shipped app starts its sessions with: the program given, asking the host for the approvals the CLI would otherwise
+/// put to a person. The owner's own settings still apply (`Settings::Owner`), and no folder is trusted (`trusted_folders` is empty).
+pub fn app_options(program: PathBuf) -> ClaudeOptions {
+    ClaudeOptions { program, approvals: Approvals::AskHost, ..ClaudeOptions::default() }
 }
 
 impl AppSupervisor {
-    /// The supervisor of the shipped app: its log under `app_data_dir/sessions`, the Claude backend asking the host for
-    /// every approval, and the approval gate (its rules file and audit log under the same directory) deciding them.
+    /// The supervisor of the shipped app: its log under `app_data_dir/sessions`, the Claude backend asking the host for each
+    /// approval the CLI would put to a person, and the approval gate (its rules file and audit log under the same directory)
+    /// deciding them. A tool the owner's own settings already allow never reaches the gate (ADR 0019, decision 13).
     pub fn open_in_app(app_data_dir: &Path) -> Result<AppSupervisor, SessionError> {
-        let options = ClaudeOptions { approvals: Approvals::AskHost, ..ClaudeOptions::default() };
-        AppSupervisor::open(app_data_dir, options, Arc::new(Gate::new(app_data_dir)))
+        AppSupervisor::open_in_app_with(app_data_dir, ClaudeOptions::default().program)
+    }
+
+    /// `open_in_app`, with the program that stands for `claude` given (a test gives the stand-in).
+    pub fn open_in_app_with(app_data_dir: &Path, program: PathBuf) -> Result<AppSupervisor, SessionError> {
+        AppSupervisor::open(app_data_dir, app_options(program), Arc::new(Gate::new(app_data_dir)))
+    }
+
+    /// The same supervisor, held to `max` live sessions instead of `MAX_LIVE_SESSIONS`.
+    pub fn limited_to(mut self, max: usize) -> AppSupervisor {
+        self.max_live = max;
+        self
     }
 
     /// As `open_in_app`, with the options and the gate given (a test gives the stand-in `claude`).
@@ -78,7 +102,7 @@ impl AppSupervisor {
         std::fs::create_dir_all(&folder).map_err(|e| SessionError::new("log_unavailable", format!("the sessions folder {} could not be made: {e}", folder.display())))?;
         let supervisor = Supervisor::open_with_gate(&folder.join("sessions.db"), Arc::new(ClaudeFactory::new(options)), system_clock(), gate)
             .map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
-        Ok(AppSupervisor { supervisor, next: AtomicU64::new(1) })
+        Ok(AppSupervisor { supervisor, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()) })
     }
 
     fn call(&self, command: Command) -> Outcome {
@@ -102,9 +126,14 @@ impl AppSupervisor {
         }
     }
 
-    /// Starts a Claude session in `cwd`, under a name made here.
+    /// Starts a Claude session in `cwd`, under a name made here. Refused when `max_live` sessions are already live.
     pub fn start(&self, cwd: &str) -> Result<StartedSession, SessionError> {
         let cwd = canonical_folder(cwd)?;
+        let _one_at_a_time = self.starting.lock().unwrap_or_else(|e| e.into_inner());
+        let live = self.list()?.iter().filter(|s| s.state != SessionState::Ended).count();
+        if live >= self.max_live {
+            return Err(SessionError::new("too_many_sessions", format!("{live} sessions are live and at most {} may be; end one first", self.max_live)));
+        }
         let session_id = self.new_session_id();
         let events = self.events(Command::StartSession { session_id: session_id.clone(), backend: BACKEND_NAME.to_string(), cwd: cwd.clone() })?;
         Ok(StartedSession { session_id, cwd, events })
@@ -132,6 +161,10 @@ impl AppSupervisor {
     }
 
     pub fn replay(&self, session_id: &str, after_seq: u64) -> Result<Vec<Event>, SessionError> {
+        // the log counts in signed numbers: a number past them is no session's event, and is refused before it reaches the log
+        if after_seq > i64::MAX as u64 {
+            return Err(SessionError::new("bad_request", format!("{after_seq} is past the last event a session can have")));
+        }
         self.events(Command::Replay { session_id: session_id.to_string(), after_seq })
     }
 
