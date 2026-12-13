@@ -260,12 +260,20 @@ fn the_environment_loses_the_markers_of_a_host_and_keeps_what_the_owner_set_to_c
         (os("CLAUDE_CODE_OAUTH_TOKEN"), os("the owner's own login, from `claude setup-token`")),
         (os("CLAUDE_CODE_USE_BEDROCK"), os("1")),
         (os("CLAUDE_CODE_GIT_BASH_PATH"), os("C:\\Git\\bin\\bash.exe")),
+        (os("ANTHROPIC_BASE_URL"), os("kept: the owner's own endpoint")),
+        (os("ANTHROPIC_AUTH_TOKEN"), os("kept: the owner's own token")),
+        (os("CLAUDE_CODE_USE_VERTEX"), os("1")),
         (os("ANTHROPIC_API_KEY"), os("kept: it is the owner's own and the CLI would use it in the owner's terminal")),
         (os("SystemRoot"), os("C:\\Windows")),
     ];
     let out = scrub_environment(vars);
     let kept: Vec<String> = out.kept.iter().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
-    assert_eq!(kept, vec!["PATH", "CLAUDE_CODE_HOST_CREDS_FILE", "CLAUDE_CODE_HOST_OWNED_CONFIG_DIR", "CLAUDE_CODE_STARTER_OTHER_NAME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_GIT_BASH_PATH", "ANTHROPIC_API_KEY", "SystemRoot"]);
+    // and each value as it was, not only the name
+    for (name, value) in [("CLAUDE_CODE_OAUTH_TOKEN", "the owner's own login, from `claude setup-token`"), ("ANTHROPIC_API_KEY", "kept: it is the owner's own and the CLI would use it in the owner's terminal")] {
+        let found = out.kept.iter().find(|(k, _)| k == &os(name)).unwrap_or_else(|| panic!("{name} was not kept"));
+        assert_eq!(found.1, os(value), "{name}");
+    }
+    assert_eq!(kept, vec!["PATH", "CLAUDE_CODE_HOST_CREDS_FILE", "CLAUDE_CODE_HOST_OWNED_CONFIG_DIR", "CLAUDE_CODE_STARTER_OTHER_NAME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_GIT_BASH_PATH", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_API_KEY", "SystemRoot"]);
     assert_eq!(
         out.removed,
         vec![

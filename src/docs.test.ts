@@ -540,7 +540,7 @@ describe("ADR 0018", () => {
   it("gives the counts of tests it states, as the test files have them", () => {
     expect(count(claudeStreamTestsRaw, "#[test]")).toBe(36);
     expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(24);
-    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(67);
+    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(69);
     expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
     expect(count(claudeRealTestsRaw, "#[test]")).toBe(11);
     expect(count(claudeRealTestsRaw, "#[ignore")).toBe(11);
@@ -576,7 +576,7 @@ describe("ADR 0018", () => {
     }
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(12);
     expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(49);
-    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (24,", "`claude_backend.rs` (67,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` had 11 tests when this was written (12 now: work order 8aba9518 added one) and `supervisor_core.rs` has 49", "are what `cargo test` printed for each file at the commit the review last ran, on Windows and on Linux the same but for `claude_app_death.rs`, whose two tests run on Windows only", "the five files whose tests all run where they run", "and that is a tripwire and not a proof"]) {
+    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (24,", "`claude_backend.rs` (69,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` had 11 tests when this was written (12 now: work order 8aba9518 added one) and `supervisor_core.rs` has 49", "are what `cargo test` printed for each file at the commit the review last ran, on Windows and on Linux the same but for `claude_app_death.rs`, whose two tests run on Windows only", "the five files whose tests all run where they run", "and that is a tripwire and not a proof"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });

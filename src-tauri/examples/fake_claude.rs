@@ -107,6 +107,16 @@ fn main() {
         }
     }
 
+    // and the names of the CLAUDE variables each start had, so that the environment of the question whether a session can be
+    // resumed is seen as well as that of the process that went on
+    if store.is_dir() {
+        let mut names: Vec<String> = std::env::vars_os().map(|(k, _)| k.to_string_lossy().to_string()).filter(|k| k.to_uppercase().starts_with("CLAUDE")).collect();
+        names.sort();
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(store.join("starts-env.log")) {
+            let _ = writeln!(f, "{}", names.join(","));
+        }
+    }
+
     if resume.is_some() && cwd.join(".fake-claude-resume-hang").exists() {
         // never answers the question whether the session can be resumed
         sleep_forever();
@@ -513,6 +523,16 @@ fn main() {
                 names.sort();
                 emit(&delta(&session, &format!("env:{}", names.join(","))));
                 emit(&ok_result(&session, "env"));
+            }
+            "envvalue" => {
+                // the value of one variable, as the process has it: the owner's configuration must arrive whole
+                let name = rest.first().copied().unwrap_or("");
+                let said = match std::env::var(name) {
+                    Ok(value) => format!("{name}={value}"),
+                    Err(_) => format!("{name} is not set"),
+                };
+                emit(&delta(&session, &said));
+                emit(&ok_result(&session, "envvalue"));
             }
             "args" => {
                 emit(&delta(&session, &format!("args:{}", args.join(" "))));

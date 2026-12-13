@@ -157,7 +157,7 @@ impl Drop for Restore {
     }
 }
 
-fn started_with_only(set: &[(&str, &str)], ask: impl FnOnce(&Rig) -> String) -> String {
+fn with_environment(set: &[(&str, &str)], run: impl FnOnce(&Rig) -> String) -> String {
     let _alone = CLAUDE_ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
     let kept: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().filter(|(k, _)| k.to_string_lossy().to_uppercase().starts_with("CLAUDE")).collect();
     let _put_back = Restore(kept.clone());
@@ -165,15 +165,24 @@ fn started_with_only(set: &[(&str, &str)], ask: impl FnOnce(&Rig) -> String) -> 
         std::env::remove_var(name);
     }
     let rig = Rig::fake();
-    // the environment is built when the session's process is started, so the variables are set before the start
+    // the environment is built when a session's process is started (a new one, a resumed one, the probe for a resume), so the variables are
+    // set for as long as the test runs and taken away when it is over
     for (name, value) in set {
         std::env::set_var(name, value);
     }
-    rig.start("s1");
+    let _taken_away = Restore(Vec::new());
+    let said = run(&rig);
     for (name, _) in set {
         std::env::remove_var(name);
     }
-    ask(&rig)
+    said
+}
+
+fn started_with_only(set: &[(&str, &str)], ask: impl FnOnce(&Rig) -> String) -> String {
+    with_environment(set, |rig| {
+        rig.start("s1");
+        ask(rig)
+    })
 }
 
 #[test]
@@ -1072,6 +1081,11 @@ fn a_request_that_waited_behind_a_withdrawn_one_is_put_to_the_owner_without_wait
     assert_eq!(count(&log, "backend_failed"), 0, "{:?}", types(&log));
 }
 
+/// The names of the CLAUDE variables every start of the stand-in had (a new process, the question whether a session can be resumed, a resumed process).
+fn start_environments_in(folder: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(folder.join(".fake-claude").join("starts-env.log")).unwrap_or_default().lines().map(str::to_string).collect()
+}
+
 /// Every start of the stand-in in the session's folder, one line of arguments each (the stand-in writes them).
 fn starts_in(folder: &std::path::Path) -> Vec<String> {
     std::fs::read_to_string(folder.join(".fake-claude").join("starts.log")).unwrap_or_default().lines().map(str::to_string).collect()
@@ -1118,4 +1132,40 @@ fn the_reason_keeps_the_last_3500_bytes_of_stderr_and_not_more_or_less() {
     assert!(reason.contains("w0900"), "the end of stderr is not in the reason: {reason}");
     assert!(reason.contains("w0320"), "the reason keeps less than the last 3500 bytes: {} bytes", reason.len());
     assert!(!reason.contains("w0310"), "the reason keeps more than the last 3500 bytes: {} bytes", reason.len());
+}
+
+#[test]
+fn what_the_owner_configured_arrives_whole_and_not_only_by_name() {
+    // every value reaches the process as it was: a login, a folder, a key and a base URL
+    let values = [("CLAUDE_CODE_OAUTH_TOKEN", "owner-login"), ("CLAUDE_CONFIG_DIR", "C:/owner/config"), ("ANTHROPIC_API_KEY", "owner-key"), ("ANTHROPIC_BASE_URL", "https://example.test/v1")];
+    for (name, value) in values {
+        let said = started_with_only(&values, |rig| rig.said("s1", &format!("envvalue {name}")));
+        assert_eq!(said, format!("{name}={value}"), "{name}");
+    }
+    // and a host marker is not set at all
+    let said = started_with_only(&[("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1")], |rig| rig.said("s1", "envvalue CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF"));
+    assert_eq!(said, "CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF is not set");
+}
+
+#[test]
+fn a_resumed_session_and_the_probe_for_it_get_the_same_environment_as_a_new_one() {
+    // the markers of a host are in the app's environment when the session is resumed (and when the question whether it can be resumed is asked)
+    let owner = [("CLAUDE_CODE_OAUTH_TOKEN", "owner-login"), ("CLAUDE_CONFIG_DIR", "C:/owner/config")];
+    let host = [("CLAUDECODE", "1"), ("CLAUDE_CODE_SESSION_ID", "x"), ("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1"), ("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "1")];
+    let all: Vec<(&str, &str)> = owner.iter().chain(host.iter()).copied().collect();
+    let mut starts = Vec::new();
+    let said = with_environment(&all, |rig| {
+        rig.start("s1");
+        // a turn, so that there is a conversation to resume
+        assert_eq!(rig.said("s1", "say before"), "before ");
+        rig.ok(json!({"type": "suspend", "session_id": "s1"}));
+        rig.ok(json!({"type": "resume", "session_id": "s1"}));
+        let names = rig.said("s1", "env");
+        let value = rig.said("s1", "envvalue CLAUDE_CODE_OAUTH_TOKEN");
+        starts = start_environments_in(&rig.work);
+        format!("{names}|{value}")
+    });
+    // the new process, the question whether the session can be resumed, and the resumed process: three starts, none with a marker
+    assert_eq!(starts, vec!["CLAUDE_CODE_OAUTH_TOKEN,CLAUDE_CONFIG_DIR"; 3], "every start of the session, the probe among them");
+    assert_eq!(said, "env:CLAUDE_CODE_OAUTH_TOKEN,CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN=owner-login", "the resumed process has the owner's configuration, whole, and no marker of a host");
 }
