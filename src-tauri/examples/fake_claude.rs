@@ -535,6 +535,16 @@ fn main() {
                 emit(&delta(&session, &format!("env:{}", names.join(","))));
                 emit(&ok_result(&session, "env"));
             }
+            "envraw" => {
+                // a value as the process has it, whole, also when it is not text (Debug of an OsString escapes what is not)
+                let name = rest.first().copied().unwrap_or("");
+                let said = match std::env::var_os(name) {
+                    Some(value) => format!("{name}={value:?}"),
+                    None => format!("{name} is not set"),
+                };
+                emit(&delta(&session, &said));
+                emit(&ok_result(&session, "envraw"));
+            }
             "envvalue" => {
                 // the value of one variable, as the process has it: the owner's configuration must arrive whole
                 let name = rest.first().copied().unwrap_or("");

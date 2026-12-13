@@ -331,6 +331,22 @@ fn a_name_that_is_not_text_is_kept_and_not_lost() {
     assert_eq!(out.removed, vec!["CLAUDE_PID"]);
 }
 
+#[test]
+fn a_value_that_is_not_text_is_kept_whole_and_not_made_into_text() {
+    #[cfg(windows)]
+    let weird = {
+        use std::os::windows::ffi::OsStringExt;
+        OsString::from_wide(&[0x0041, 0xD800, 0x0042])
+    };
+    #[cfg(not(windows))]
+    let weird = {
+        use std::os::unix::ffi::OsStringExt;
+        OsString::from_vec(vec![0x41, 0xFF, 0x42])
+    };
+    let out = scrub_environment(vec![(os("CLAUDE_CONFIG_DIR"), weird.clone()), (os("CLAUDE_PID"), os("v"))]);
+    assert_eq!(out.kept, vec![(os("CLAUDE_CONFIG_DIR"), weird)], "the owner's value is kept as it was, not as lossy text");
+}
+
 // ---- batching streamed text -------------------------------------------------------------------------------------
 
 fn t0() -> Instant {

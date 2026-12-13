@@ -1212,3 +1212,24 @@ fn a_test_that_fails_inside_the_environment_helper_leaves_the_app_s_environment_
     assert_eq!(app.as_deref(), Ok("the app's own"), "the app's variable is put back");
     assert!(test.is_none(), "the test's variable is taken away");
 }
+
+#[test]
+fn a_value_that_is_not_text_reaches_the_process_whole() {
+    #[cfg(windows)]
+    let weird = {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0x0041, 0xD800, 0x0042])
+    };
+    #[cfg(not(windows))]
+    let weird = {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec(vec![0x41, 0xFF, 0x42])
+    };
+    let said = with_environment(&[("CLAUDE_CONFIG_DIR", "removed below by the guard")], |rig| {
+        // the helper took the app's variables away and set the test's: make the value one that is not text before the session starts
+        std::env::set_var("CLAUDE_CONFIG_DIR", &weird);
+        rig.start("s1");
+        rig.said("s1", "envraw CLAUDE_CONFIG_DIR")
+    });
+    assert_eq!(said, format!("CLAUDE_CONFIG_DIR={weird:?}"), "the owner's configuration folder arrives as it was, also when it is not text");
+}
