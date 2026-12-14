@@ -121,6 +121,7 @@ impl BackendFactory for CodexFactory {
         let backend = CodexBackend { shared: shared.clone() };
         if let Err(e) = threads {
             backend.stop();
+            reap(&shared);
             return Err(e);
         }
 
@@ -129,14 +130,17 @@ impl BackendFactory for CodexFactory {
             Ok(id) => id,
             Err(e) => {
                 backend.stop();
+                reap(&shared);
                 return Err(e);
             }
         };
         lock(&shared.state).thread_id = Some(thread_id);
         let Handshake { from_reader, framer, held, .. } = hello;
+        let for_reap = shared.clone();
         let started = spawn_thread("codex-events", move || pump(from_reader, framer, held, shared, sink, tail, tail_done));
         if let Err(e) = started {
             backend.stop();
+            reap(&for_reap);
             return Err(e);
         }
         Ok(Arc::new(backend))
