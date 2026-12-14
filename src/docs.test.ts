@@ -37,6 +37,8 @@ import codexLaunchSrcAsIs from "../src-tauri/src/supervisor/codex/launch.rs?raw"
 import codexProtocolSrcAsIs from "../src-tauri/src/supervisor/codex/protocol.rs?raw";
 import codexMutantsRawAsIs from "../docs/measurements/2026-12-13-codex-backend-mutants.txt?raw";
 import codexMutantScriptRawAsIs from "../scripts/mutate-codex-backend.py?raw";
+import enforcementProofSrcAsIs from "../src-tauri/tests/enforcement_proof.rs?raw";
+import backendTraitSrcAsIs from "../src-tauri/src/supervisor/backend.rs?raw";
 import gateMutantsRawAsIs from "../docs/measurements/2026-12-04-approval-gate-mutants.txt?raw";
 import gateMutantScriptRawAsIs from "../scripts/mutate-gate.py?raw";
 import adr15Raw from "../docs/adr/0015-audit-log-owned-by-dream-command.md?raw";
@@ -830,7 +832,8 @@ describe("ADR 0019", () => {
     for (const part of [
       "the shipped app creates a supervisor with the gate (decision 13) but no screen shows a session yet",
       "no screen edits the rules file or chooses a profile",
-      "the proof that each backend is held (spec SC-002) is work order b9e78b4d, and only the Claude backend exists",
+      "the proof that each backend is held (spec SC-002 and SC-003) is `src-tauri/tests/enforcement_proof.rs` (work order b9e78b4d)",
+      "what the gate cannot hold on a backend is said by that backend's factory (`BackendFactory::gate_limits`)",
       "**The gate sees a name, not an input.**",
       "Git commit and git push are told apart from other commands by nothing",
       "**A project rule matches the folder string the session was started with.**",
@@ -1030,6 +1033,26 @@ describe("ADR 0020", () => {
     expect(adr).toContain(`**Hand-made breakages:** ${listed} were tried`);
     expect(adr).toContain(`${killed} are caught by the tests`);
     expect(record).toContain(`${listed} breakages: ${killed} killed, ${survived} survived`);
+  });
+
+  it("says in the interface what the gate cannot hold, and the proof per backend names tests that exist", () => {
+    const proof = lf(enforcementProofSrcAsIs);
+    const trait = lf(backendTraitSrcAsIs);
+    expect(adr).toContain("`CodexFactory::gate_limits` names the command the server judges safe as something the gate cannot hold");
+    expect(adr).toContain("it was not observed from one");
+    expect(trait).toContain("fn gate_limits(&self) -> Vec<GateLimit>");
+    expect(trait).toContain('what: "anything"');
+    expect(backend).toContain("fn gate_limits(&self) -> Vec<GateLimit>");
+    expect(lf(claudeBackendSrcAsIs)).toContain("fn gate_limits(&self) -> Vec<GateLimit>");
+    const adr19 = lf(adr19Raw).replace(/\s+/g, " ");
+    for (const name of [
+      "a_tool_that_is_denied_is_refused_and_logged",
+      "the_audit_chain_of_each_backend_fails_when_a_middle_record_is_deleted_and_no_backend_allows_anything_after",
+      "what_the_gate_cannot_hold_is_said_by_each_backend_and_is_so_for_what_the_server_does_not_ask"
+    ]) {
+      expect(proof, name).toContain(`fn ${name}()`);
+    }
+    expect(adr19).toContain("`src-tauri/tests/enforcement_proof.rs` (work order b9e78b4d)");
   });
 
   it("keeps its limits in the words that say them", () => {
