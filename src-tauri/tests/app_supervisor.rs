@@ -104,6 +104,15 @@ fn the_folder_of_a_session_is_kept_in_one_form_and_a_folder_that_cannot_be_used_
     let around = a.app.start(&a.work.join("sub").join("..").to_string_lossy()).unwrap().cwd;
     assert_eq!(plain, dotted, "a folder with a trailing `.` is the same folder");
     assert_eq!(plain, around, "a folder reached through `..` is the same folder");
+    // a plain trailing separator, and (the file system of Windows and macOS ignores case) the same path in capitals
+    let trailing = a.app.start(&format!("{}{}", a.work.display(), std::path::MAIN_SEPARATOR)).unwrap().cwd;
+    assert_eq!(plain, trailing, "a folder with a trailing separator is the same folder");
+    let mut started = 4;
+    if cfg!(windows) {
+        let capitals = a.app.start(&a.work.to_string_lossy().to_uppercase()).unwrap().cwd;
+        assert_eq!(plain, capitals, "a folder given in capitals is the same folder, kept in the form the disk has");
+        started += 1;
+    }
     assert!(!plain.contains(".."), "{plain}");
     assert!(!plain.starts_with(r"\\?\"), "{plain}");
     let log = a.app.list().unwrap();
@@ -115,7 +124,7 @@ fn the_folder_of_a_session_is_kept_in_one_form_and_a_folder_that_cannot_be_used_
         let refused = a.app.start(&folder).expect_err(what);
         assert_eq!(refused.code, "bad_folder", "{what}: {refused}");
     }
-    assert_eq!(a.app.list().unwrap().len(), 3, "a refused start leaves no session behind");
+    assert_eq!(a.app.list().unwrap().len(), started, "a refused start leaves no session behind");
 }
 
 #[test]
