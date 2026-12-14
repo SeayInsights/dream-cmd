@@ -1,0 +1,20 @@
+Hand-made breakages of what the approval gate holds in front of each backend (work order b9e78b4d), run with scripts/mutate-enforcement-proof.py
+over src-tauri/tests/enforcement_proof.rs: each breakage is applied, those tests are run, and the source is put back. Run on 2026-12-14 after the tests were written.
+12 breakages: 12 killed, 0 survived. They break, one at a time: the answer each backend sends for a refusal (Codex sends accept, Claude sends allow); the gate (a deny not
+recorded, a deny recorded as an allow, a record with no tool, a record with the wrong scope, an allow whose record could not be kept still delivered); the policy (a deny rule
+ignored); the audit chain check (a gap in the sequence not a break); and the declaration of what the gate cannot hold (Codex saying something else, Claude's owner limit said
+of a trusted folder, the default saying nothing is wrong). What these do not break: the stand-in verb `safe` (a command the server runs without asking), which is the
+stand-in's own behaviour and is held by the test's reading of the log, not by a breakage of the code.
+
+killed   codex: a refusal is sent as accept  (3 failing, 10s)
+killed   claude: a refusal is sent as allow  (2 failing, 7s)
+killed   codex: says another thing of the gate's limits  (1 failing, 7s)
+killed   claude: the owner's limit said of the folder  (1 failing, 7s)
+killed   backend: the default says nothing is wrong  (1 failing, 9s)
+killed   gate: a deny is not recorded  (3 failing, 10s)
+killed   gate: the record says allow for a deny  (3 failing, 9s)
+killed   gate: the record names no tool  (2 failing, 8s)
+killed   gate: the record has the wrong scope  (2 failing, 8s)
+killed   gate: an allow whose record failed is delivered  (1 failing, 7s)
+killed   policy: a deny rule is ignored  (3 failing, 27s)
+killed   audit: a gap in the sequence is not a break  (1 failing, 9s)

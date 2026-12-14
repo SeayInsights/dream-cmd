@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use super::launch::{arguments, codex_home, environment, mcp_server_names, CodexOptions, McpServers, ThreadRecord};
 use super::protocol::{self, classify, Asked, Message};
 use crate::process_tree::ProcessTree;
-use crate::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
+use crate::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec};
 use crate::supervisor::claude::batch::TextBatcher;
 use crate::supervisor::claude::stream::{clip, clip_end, drop_partial_start, plain, Frame, LineFramer, MAX_LINE_BYTES};
 
@@ -51,6 +51,15 @@ impl CodexFactory {
 }
 
 impl BackendFactory for CodexFactory {
+    /// ADR 0020 ("What the backend can and cannot make the gate enforce"): the server asks the host about a file change and about a
+    /// command it does not itself judge safe; what it does not ask about, the gate never sees.
+    fn gate_limits(&self) -> Vec<GateLimit> {
+        vec![GateLimit {
+            what: "a command the server judges safe, such as reading a file or a folder",
+            why: "the server runs it without asking this host, so the gate never sees it and a profile that denies commands does not stop it (ADR 0020)",
+        }]
+    }
+
     fn start(&self, spec: &StartSpec, sink: BackendSink) -> Result<Arc<dyn SessionBackend>, String> {
         if spec.backend != BACKEND_NAME {
             return Err(format!("this factory starts the {BACKEND_NAME:?} backend, not {:?}", spec.backend));

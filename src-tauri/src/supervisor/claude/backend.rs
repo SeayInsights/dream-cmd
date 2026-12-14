@@ -23,10 +23,10 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::batch::TextBatcher;
-use super::launch::{arguments, is_trusted, scrub_environment, session_uuid, ClaudeOptions, Mode};
+use super::launch::{arguments, is_trusted, scrub_environment, session_uuid, ClaudeOptions, Mode, Settings};
 use super::stream::{classify, clip, clip_end, drop_partial_start, plain, Frame, Incoming, LineFramer, MAX_LINE_BYTES};
 use crate::process_tree::ProcessTree;
-use crate::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
+use crate::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec};
 
 /// The name a session gives to ask for this backend.
 pub const BACKEND_NAME: &str = "claude";
@@ -59,6 +59,22 @@ impl ClaudeFactory {
 }
 
 impl BackendFactory for ClaudeFactory {
+    /// ADR 0019 ("a tool the owner's own settings allow is not gated"): the CLI decides by the settings it reads before it asks the
+    /// host, so what those settings already allow runs with no request. Which settings are read depends on how the sessions start.
+    fn gate_limits(&self) -> Vec<GateLimit> {
+        let limit = match self.options.settings {
+            Settings::Owner => GateLimit {
+                what: "a tool the owner's own settings already allow",
+                why: "the CLI decides by the owner's settings before it asks this host, so such a tool runs with no request and no rule or profile can deny it (ADR 0019)",
+            },
+            Settings::Isolated => GateLimit {
+                what: "a tool the settings of a trusted folder already allow",
+                why: "the CLI decides by the folder's own settings before it asks this host, so such a tool runs with no request and no rule or profile can deny it (ADR 0019)",
+            },
+        };
+        vec![limit]
+    }
+
     fn start(&self, spec: &StartSpec, sink: BackendSink) -> Result<Arc<dyn SessionBackend>, String> {
         if spec.backend != BACKEND_NAME {
             return Err(format!("this factory starts the {BACKEND_NAME:?} backend, not {:?}", spec.backend));

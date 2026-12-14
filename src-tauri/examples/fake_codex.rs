@@ -247,6 +247,15 @@ impl Server {
                 self.words(thread, &turn, rest);
                 self.finish(thread, &turn, "completed", None);
             }
+            "safe" => {
+                // a command the server judges safe itself (what the ADR says of reading a file or a folder, not something observed from the
+                // real server): it runs and the client is told, and nothing is asked
+                let item = |status: &str| json!({"type": "commandExecution", "id": "item-2", "command": rest, "cwd": "C:\\fake", "status": status, "commandActions": []});
+                notify("item/started", json!({"threadId": thread, "turnId": turn, "item": item("inProgress")}));
+                notify("item/completed", json!({"threadId": thread, "turnId": turn, "item": item("completed")}));
+                self.words(thread, &turn, &format!("safe ran {rest}"));
+                self.finish(thread, &turn, "completed", None);
+            }
             "fail" => self.finish(thread, &turn, "failed", Some(rest)),
             "reject" => {
                 // the server refuses nothing here: it answers a turn with an error the client must not wait on

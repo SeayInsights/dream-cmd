@@ -51,7 +51,23 @@ pub trait SessionBackend: Send + Sync {
     fn stop(&self);
 }
 
+/// Something the approval gate cannot hold on a backend: a kind of action the backend does not put to the gate, so that no rule or
+/// profile can refuse it (ADR 0011: where a backend cannot enforce a rule, the panel says so and does not show Deny for what it
+/// cannot block). It says what, and why, in words an owner can read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GateLimit {
+    pub what: &'static str,
+    pub why: &'static str,
+}
+
 pub trait BackendFactory: Send + Sync {
     /// Start a process for a session. An error is why it could not.
     fn start(&self, spec: &StartSpec, sink: BackendSink) -> Result<Arc<dyn SessionBackend>, String>;
+
+    /// What the approval gate cannot hold on the sessions this factory starts (ADR 0019 and 0020), for the screen that offers a
+    /// Deny to say where it would not be kept. The default is not "nothing": a backend that has not said is not taken for one
+    /// that holds everything.
+    fn gate_limits(&self) -> Vec<GateLimit> {
+        vec![GateLimit { what: "anything", why: "this backend has not said what the approval gate cannot hold on it" }]
+    }
 }
