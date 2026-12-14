@@ -82,9 +82,12 @@ export function SessionsPanel({ client = tauriSessionsClient, folder }: Sessions
 
   useEffect(() => {
     alive.current = true;
+    // This run's own: under React's StrictMode an effect runs, is cleaned up and runs again, and `alive` is one ref for all runs,
+    // so it cannot say that THIS run's subscription is no longer wanted.
+    let stopped = false;
     let unsubscribe: (() => void) | null = null;
     const onEvent = (event: SessionEvent) => {
-      if (!alive.current) return;
+      if (stopped) return;
       const id = event.session_id;
       if (loaded.current.has(id)) {
         const held = eventsRef.current[id] ?? [];
@@ -102,17 +105,21 @@ export function SessionsPanel({ client = tauriSessionsClient, folder }: Sessions
     // listen first, then ask: an event that comes between the two is not lost
     client.subscribe(onEvent).then(
       (stop) => {
-        if (!alive.current) stop();
-        else unsubscribe = stop;
+        if (stopped) {
+          stop();
+          return;
+        }
+        unsubscribe = stop;
         refresh();
       },
       (error) => {
-        if (!alive.current) return;
+        if (stopped) return;
         setFeedError(`The live feed could not be started, so replies do not appear as they arrive: ${words(error)}`);
         refresh();
       }
     );
     return () => {
+      stopped = true;
       alive.current = false;
       unsubscribe?.();
     };
@@ -149,9 +156,10 @@ export function SessionsPanel({ client = tauriSessionsClient, folder }: Sessions
       "start",
       () => client.start(folder),
       (result) => {
-        loaded.current.add(result.session_id);
         take(result.session_id, result.events);
         setSelected(result.session_id);
+        // what the feed brought while the start was being answered was not kept (the session was not known yet): the log has it
+        load(result.session_id);
       }
     );
 

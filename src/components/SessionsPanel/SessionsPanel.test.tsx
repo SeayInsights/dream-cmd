@@ -80,6 +80,15 @@ describe("SessionsPanel start", () => {
     expect(screen.getByRole("button", { name: /C:\\work/ }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("keeps what the live feed brought for the new session while the start was being answered", async () => {
+    const { client } = await open();
+    client.duringNextStart({ type: "backend_failed", reason: "the process died at once" }, "suspended");
+    press(/start a claude session/i);
+    await settle();
+    expect(chat().getByText("The agent's process failed: the process died at once")).toBeTruthy();
+    expect(screen.getByText(/Suspended · claude/)).toBeTruthy();
+  });
+
   it("says where it starts, and cannot start with no folder open, and says what to do", async () => {
     await open(() => {}, "");
     expect((screen.getByRole("button", { name: /start a claude session/i }) as HTMLButtonElement).disabled).toBe(true);

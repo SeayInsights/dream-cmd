@@ -18,6 +18,12 @@ export class FakeSessionsClient implements SessionsClient {
   get listening(): number {
     return this.listeners.size;
   }
+  private duringStart: Array<[EventKind, SessionState | undefined]> = [];
+  /** An event the next started session gets on the live feed after its first one and before the start call is answered: the answer does not hold it. */
+  duringNextStart(kind: EventKind, state?: SessionState): void {
+    this.duringStart.push([kind, state]);
+  }
+
   /** Whether the events a call appends are also handed to the listeners, as the app's event feed does. */
   echoCallEvents = true;
 
@@ -117,6 +123,7 @@ export class FakeSessionsClient implements SessionsClient {
     this.cwds.set(id, cwd);
     this.logs.set(id, []);
     const events = this.appended(id, [[{ type: "session_started", backend: "claude", cwd }, undefined]]);
+    for (const [kind, state] of this.duringStart.splice(0)) this.push(id, kind, state);
     return { session_id: id, cwd, events };
   }
 
