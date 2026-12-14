@@ -20,13 +20,14 @@ describe("pendingApproval", () => {
       { type: "approval_withdrawn", request_id: "r1" },
       { type: "agent_text", text: "go on" },
       { type: "turn_ended", ok: true, reason: null },
-      { type: "interrupted" },
       { type: "suspended", reason: "the app closed" },
       { type: "resumed" },
       { type: "backend_failed", reason: "exited" },
       { type: "session_ended", reason: "ended by the owner" }
     ];
     for (const kind of ends) expect(pendingApproval([asked(1, "r1", "Bash"), ev(2, kind)]), kind.type).toBeNull();
+    // an interruption leaves the session waiting (protocol.rs: Interrupted keeps the state), so the request stays open to answer
+    expect(pendingApproval([asked(1, "r1", "Bash"), ev(2, { type: "interrupted" })])).toEqual({ requestId: "r1", tool: "Bash" });
   });
 });
 
@@ -69,7 +70,7 @@ describe("transcript", () => {
       "The agent asks to use Edit.",
       "The gate denied Edit: the profile Reviewer denies Edit.",
       "The agent asks to use Write.",
-      "Write was refused because the decision could not be recorded in the audit log.",
+      "Write was refused, and the decision could not be recorded in the audit log.",
       "The agent asks to use Read.",
       "The request to use Read was withdrawn by the agent."
     ]);

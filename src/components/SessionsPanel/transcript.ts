@@ -45,8 +45,10 @@ export function pendingApproval(events: SessionEvent[]): { requestId: string; to
     switch (kind.type) {
       case "approval_requested":
         return { requestId: kind.request_id, tool: kind.tool };
-      // whatever ends the wait: an answer, the gate's decision, a withdrawal, words of the agent (the supervisor ends a wait on them), the end
-      // of a turn, an interruption, a suspension, a failure or the end
+      // whatever ends the wait. The supervisor ends it by a rule on the state (engine.rs: any event that leaves waiting_approval, protocol.rs
+      // `next_state`), and these are the events that leave it: an answer, the gate's decision, a withdrawal, words of the agent, the end of a
+      // turn, a suspension, a failure or the end. An interruption does NOT: the state stays waiting_approval, the request stays answerable,
+      // and it ends with the turn_ended that follows. (A message cannot be sent, nor a session resumed, while one waits: they are harmless here.)
       case "approval_answered":
       case "agent_text":
       case "message_sent":
@@ -54,7 +56,6 @@ export function pendingApproval(events: SessionEvent[]): { requestId: string; to
       case "approval_decided":
       case "approval_withdrawn":
       case "turn_ended":
-      case "interrupted":
       case "suspended":
       case "backend_failed":
       case "session_ended":
@@ -100,7 +101,7 @@ export function transcript(events: SessionEvent[]): TranscriptItem[] {
       case "approval_decided":
         items.push(
           kind.audit_unavailable
-            ? { kind: "notice", seq, tone: "warn", text: `${toolOf(kind.request_id)} was refused because the decision could not be recorded in the audit log.` }
+            ? { kind: "notice", seq, tone: "warn", text: `${toolOf(kind.request_id)} was refused, and the decision could not be recorded in the audit log.` }
             : { kind: "notice", seq, tone: "plain", text: `The gate ${allowed(kind.allow)} ${toolOf(kind.request_id)}: ${kind.by}.` }
         );
         break;

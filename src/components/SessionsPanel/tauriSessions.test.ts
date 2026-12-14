@@ -32,6 +32,7 @@ describe("tauriSessionsClient", () => {
     await tauriSessionsClient.resume("s1");
     await tauriSessionsClient.replay("s1", 7);
     await tauriSessionsClient.answer("s1", "r1", false);
+    await tauriSessionsClient.answer("s1", "r2", true);
     expect(invoke.mock.calls).toEqual([
       ["session_list"],
       ["session_start", { cwd: "C:\\work" }],
@@ -40,7 +41,8 @@ describe("tauriSessionsClient", () => {
       ["session_end", { sessionId: "s1" }],
       ["session_resume", { sessionId: "s1" }],
       ["session_replay", { sessionId: "s1", afterSeq: 7 }],
-      ["session_answer", { sessionId: "s1", requestId: "r1", allow: false }]
+      ["session_answer", { sessionId: "s1", requestId: "r1", allow: false }],
+      ["session_answer", { sessionId: "s1", requestId: "r2", allow: true }]
     ]);
   });
 

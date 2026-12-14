@@ -414,6 +414,34 @@ describe("SessionsPanel approvals", () => {
     expect(chat().getByText("You allowed Edit.")).toBeTruthy();
   });
 
+  it("keeps Allow and Deny after an interrupt, because the session still waits and the supervisor still takes an answer", async () => {
+    const { client } = await open((c) => waiting(c));
+    await choose();
+    press("Interrupt");
+    await settle();
+    expect(client.log("a").at(-1)?.kind.type).toBe("interrupted");
+    expect(screen.getByText(/Waiting for an approval · claude/)).toBeTruthy();
+    expect(buttons().allow).not.toBeNull();
+    press("Deny");
+    await settle();
+    expect(answers(client, "a")).toEqual([{ type: "approval_answered", request_id: "r1", allow: false }]);
+  });
+
+  it("shows no approval card and no waiting note for a session that does not wait, even one whose log still holds an open request", async () => {
+    await open((c) => {
+      c.seed("i", "idle", [{ type: "agent_text", text: "done" }]);
+      c.seed("r", "running", [{ type: "approval_requested", request_id: "r9", tool: "Bash" }]);
+      c.seed("s", "suspended");
+      c.seed("e", "ended");
+    });
+    for (const index of [0, 1, 2, 3]) {
+      await choose(index);
+      expect(screen.queryByRole("group", { name: "Approval" }), `session ${index}`).toBeNull();
+      expect(screen.queryByText(/waits for an approval/i), `session ${index}`).toBeNull();
+      expect(buttons().allow).toBeNull();
+    }
+  });
+
   it("shows the owner's own answer in the chat without the live feed bringing it", async () => {
     const { client } = await open((c) => {
       waiting(c);
@@ -465,7 +493,7 @@ describe("SessionsPanel approvals", () => {
     const log = chat();
     expect(log.getByText("The gate denied Edit: the profile Reviewer denies edit_files.")).toBeTruthy();
     expect(log.getByText("The gate allowed Read: the profile Reviewer allows read_files.")).toBeTruthy();
-    const refused = log.getByText(/Write was refused because the decision could not be recorded in the audit log/);
+    const refused = log.getByText(/Write was refused, and the decision could not be recorded in the audit log/);
     expect(refused.className).toContain("sp-notice-warn");
     expect(refused.textContent).not.toMatch(/gate denied|rule/i);
 
