@@ -246,6 +246,10 @@ fn a_real_interrupt_while_a_request_waits_ends_the_turn_and_the_session_takes_an
     rig.ok(json!({"type": "interrupt", "session_id": "real-iw"}));
     let log = end_of_turn(&rig, "real-iw", 1);
     assert_eq!(count(&log, "backend_failed"), 0, "{:?}", types(&log));
+    match turn_end(&log) {
+        EventKind::TurnEnded { ok: false, reason: Some(why) } => assert!(why.contains("interrupted"), "{why}"),
+        other => panic!("{other:?}"),
+    }
     println!("MEASURE_INTERRUPT_WAITING_END {:?} log {:?}", turn_end(&log), types(&log));
     assert!(!marker.exists(), "the command ran");
     assert_eq!(rig.state("real-iw"), Some(SessionState::Idle));
@@ -303,11 +307,12 @@ fn a_real_command_is_refused_by_the_gate_when_the_profile_denies_bash_and_the_au
     let decided = log.iter().find_map(|e| if let EventKind::ApprovalDecided { allow, by, audit_unavailable, .. } = &e.kind { Some((*allow, by.clone(), *audit_unavailable)) } else { None }).unwrap();
     assert!(!decided.0, "the gate allowed Bash under a rule that denies it: {decided:?}");
     assert!(!decided.2, "the audit record could not be kept");
+    assert!(decided.1.contains("deny-bash"), "the rule that decided: {decided:?}");
     end_of_turn(&rig, "real-gate", 1);
     assert!(!marker.exists(), "a command the gate denied ran");
     let view = read_log(&log_path(app.path()), None).unwrap();
     assert!(view.verification.ok, "{:?}", view.verification);
-    assert!(!view.records.is_empty(), "the gate's decision is not in the audit log");
+    assert_eq!(view.records.len(), 1, "the gate's one decision is the audit log's one record");
     println!("MEASURE_GATE {decided:?} audit records {}", view.records.len());
     std::mem::forget(state);
 }

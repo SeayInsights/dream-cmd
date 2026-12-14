@@ -1095,7 +1095,8 @@ describe("ADR 0020", () => {
     }
     expect(lf(codexTeeRawAsIs)).toContain('"codex-traffic.jsonl"');
     expect(real).toContain('example("codex_tee")');
-    expect(lf(codexBackendTestsRawAsIs)).toContain("fn an_interrupt_while_a_request_waits_ends_the_turn_before_the_server_resolves_the_request_");
+    // the test of the order is one that runs: `#[test]` and no `#[ignore` between it and its name
+    expect(lf(codexBackendTestsRawAsIs)).toMatch(/#\[test\]\nfn an_interrupt_while_a_request_waits_ends_the_turn_before_the_server_resolves_the_request_/);
     expect(adr).toContain("codex-cli 0.154.0, Windows 11");
     expect(adr).toContain("only then `serverRequest/resolved` for the request that waited");
   });
