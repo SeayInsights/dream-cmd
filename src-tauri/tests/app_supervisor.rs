@@ -264,6 +264,32 @@ fn the_watch_command_sends_the_window_every_event_down_its_channel_as_the_log_ho
 }
 
 #[test]
+fn a_channel_that_refuses_what_is_sent_down_it_does_not_stop_the_sessions_or_the_other_events() {
+    use tauri::ipc::{Channel, InvokeResponseBody};
+    let dir = Dir::new();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let supervisor = Arc::new(open_in(dir.path(), false).unwrap());
+    let state = SessionsState::new();
+    state.install(Ok(supervisor.clone()));
+    let tried = Arc::new(Mutex::new(0usize));
+    let counter = tried.clone();
+    // a page that is gone: every send is refused
+    let channel: Channel<Event> = Channel::new(move |_: InvokeResponseBody| {
+        *counter.lock().unwrap() += 1;
+        Err(tauri::Error::WebviewNotFound)
+    });
+    watch_into(&state, channel).unwrap();
+    let id = supervisor.start(&work.to_string_lossy()).unwrap().session_id;
+    supervisor.send(&id, "say one two").unwrap();
+    wait_until("the turn to end", LIMIT, || supervisor.replay(&id, 0).unwrap().iter().any(|e| matches!(e.kind, EventKind::TurnEnded { .. })));
+    let log = supervisor.replay(&id, 0).unwrap();
+    wait_until("every event to be tried on the channel", LIMIT, || *tried.lock().unwrap() >= log.len());
+    assert_eq!(*tried.lock().unwrap(), log.len(), "each event is still tried once, a refusal does not end the feed");
+    state.stop();
+}
+
+#[test]
 fn the_watch_command_says_why_when_there_is_no_supervisor() {
     use tauri::ipc::{Channel, InvokeResponseBody};
     let state = SessionsState::new();
