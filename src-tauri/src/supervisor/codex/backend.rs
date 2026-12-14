@@ -795,3 +795,40 @@ fn reap(shared: &Shared) -> Option<ExitStatus> {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn handshake_over_a_gone_process(said: &str) -> Handshake {
+        let (to_pump, from_reader) = mpsc::channel();
+        let shared = Arc::new(Shared {
+            stopping: AtomicBool::new(false),
+            proc: Mutex::new(None),
+            // no writer: the write to the process fails at once, as a write to a process that has gone does
+            writer: Mutex::new(None),
+            state: Mutex::new(State::default()),
+            next_id: AtomicU64::new(1),
+            to_pump: Mutex::new(to_pump),
+        });
+        Handshake { shared, from_reader, framer: LineFramer::new(), held: Vec::new(), limit: Duration::from_secs(1), tail: Arc::new(Mutex::new(said.as_bytes().to_vec())) }
+    }
+
+    /// The write of a start-up request can fail before its process's words are read (it does on Linux, where the write to a process that
+    /// has gone fails at once). The start must then still say what the process printed. No end-to-end test reaches this path on any machine
+    /// (the stand-in's write always lands in the pipe before it exits), so it is held here.
+    #[test]
+    fn a_write_that_fails_at_start_still_says_what_the_process_printed() {
+        let mut hello = handshake_over_a_gone_process("fake codex: cannot start\n");
+        let err = hello.call("initialize", |id| format!("{{\"id\":{id}}}")).unwrap_err();
+        assert!(err.contains("the session's process has ended"), "why the write failed: {err}");
+        assert!(err.contains("fake codex: cannot start"), "what the process printed: {err}");
+    }
+
+    #[test]
+    fn a_write_that_fails_at_start_with_nothing_printed_says_only_why_it_failed() {
+        let mut hello = handshake_over_a_gone_process("");
+        let err = hello.call("initialize", |id| format!("{{\"id\":{id}}}")).unwrap_err();
+        assert_eq!(err, "the session's process has ended");
+    }
+}

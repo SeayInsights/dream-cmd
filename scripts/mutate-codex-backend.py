@@ -80,10 +80,17 @@ M = [
 ]
 
 def run():
-    r = subprocess.run(["cargo", "test", "--test", "codex_backend", "--test", "codex_protocol", "--test", "codex_config", "--no-fail-fast"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
-    out = (r.stdout or "") + (r.stderr or "")
-    failed = [l for l in out.splitlines() if l.startswith("test ") and l.endswith("FAILED")]
-    return r.returncode, failed, out
+    # the three test files, then the unit tests inside the backend (the path of a write that fails before the process's words are read is held there)
+    out, failed, code = "", [], 0
+    for args in (["--test", "codex_backend", "--test", "codex_protocol", "--test", "codex_config"], ["--lib", "codex::"]):
+        r = subprocess.run(["cargo", "test", *args, "--no-fail-fast"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+        part = (r.stdout or "") + (r.stderr or "")
+        out += part
+        failed += [l for l in part.splitlines() if l.startswith("test ") and l.endswith("FAILED")]
+        code = code or r.returncode
+        if "error[" in part or "could not compile" in part:
+            break
+    return code, failed, out
 
 only = sys.argv[1:]
 survivors = []

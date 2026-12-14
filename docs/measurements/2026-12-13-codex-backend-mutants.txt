@@ -1,18 +1,15 @@
 Hand-made breakages of the Codex backend (work order dab32c88), run with scripts/mutate-codex-backend.py over tests/codex_backend.rs,
-tests/codex_protocol.rs and tests/codex_config.rs: each breakage is applied, the test files are run, and the source is put back.
+tests/codex_protocol.rs and tests/codex_config.rs and the unit tests inside src/supervisor/codex/backend.rs: each breakage is applied, those tests are run, and the source is put back.
 Run on 2026-12-13 after the tests were written and again after the review of round 1 (which found 38 survivors of the first tests, a defect
 in the reading of the owner's configuration and a count that was wrong; the 36 breakages added after it are the second half of the list).
-66 breakages: 61 killed, 5 survived (below). Four rows were re-run after their tests were tightened and are shown as they then were.
+66 breakages: 62 killed, 4 survived (below). Five rows were re-run after their tests were tightened or added (the last, `a write that fails at start loses the process's words`, was a survivor until the round-3 review showed its explanation false, and is now killed by a unit test inside the backend) and are shown as they then were.
 
-The five that survive, and why they are not a gap:
+The four that survive, and why they are not a gap:
 - `send keeps a turn that was never written` and `interrupt after stop not refused early` guard the same thing from two sides: either alone is
   covered by the other. Broken together by hand, `a_stopped_backend_ends_its_process_and_what_the_process_started_and_refuses_everything_after` fails.
 - `a request is put to the owner while another is out` (the guard in `promote`) and `words held at the end of the process are dropped` (the flush
   in the end-of-process arm) are each covered by the code after them (a request is announced only if none is out; the failure flushes first). They
   are defences in depth, not behaviour a test can tell apart.
-- `a write that fails at start loses the process's words` is a race that Windows does not show: the write to a process that has gone fails before its
-  words are read only on Linux (found by the review in its container). `a_process_that_ends_at_start_is_a_start_that_fails_with_what_it_printed_whichever_side_notices_first`
-  runs twenty tries and is held by that container, not by this machine.
 
 SURVIVED send keeps a turn that was never written
 SURVIVED interrupt after stop not refused early
@@ -79,4 +76,4 @@ killed   the default is to refuse  (2 failing, 12s)
 killed   a configuration that cannot be read is taken for an empty one  (1 failing, 12s)
 killed   the configuration is read when the servers are inherited  (1 failing, 13s)
 killed   a server whose name cannot be switched off by name is passed over  (2 failing, 14s)
-SURVIVED a write that fails at start loses the process's words
+killed   a write that fails at start loses the process's words  (1 failing, 18s)
