@@ -49,6 +49,12 @@ impl Drop for Dir {
     }
 }
 
+/// The stand-in `codex app-server` (`examples/fake_codex.rs`).
+pub fn fake_codex() -> PathBuf {
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    PATH.get_or_init(|| example("fake_codex")).clone()
+}
+
 /// The stand-in `claude` (`examples/fake_claude.rs`).
 pub fn fake_claude() -> PathBuf {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -109,6 +115,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
 use dream_command_lib::supervisor::approval::ApprovalGate;
+use dream_command_lib::supervisor::backend::BackendFactory;
 use dream_command_lib::supervisor::claude::{ClaudeFactory, ClaudeOptions};
 use dream_command_lib::supervisor::protocol::{Event, EventKind, Outcome, RejectCode, Response, SessionState, SessionSummary};
 use dream_command_lib::supervisor::{system_clock, Loopback, Supervisor};
@@ -150,7 +157,18 @@ impl Rig {
         if trust_work {
             options.trusted_folders.push(work.clone());
         }
-        let factory = Arc::new(ClaudeFactory::new(options));
+        Rig::over(dir, work, Arc::new(ClaudeFactory::new(options)), gate)
+    }
+
+    /// A supervisor over any backend's factory, in a new folder with a `work` folder in it.
+    pub fn with_factory(factory: Arc<dyn BackendFactory>, gate: Option<Arc<dyn ApprovalGate>>) -> Rig {
+        let dir = Dir::new();
+        let work = dir.path().join("work");
+        std::fs::create_dir(&work).unwrap();
+        Rig::over(dir, work, factory, gate)
+    }
+
+    fn over(dir: Dir, work: PathBuf, factory: Arc<dyn BackendFactory>, gate: Option<Arc<dyn ApprovalGate>>) -> Rig {
         let sup = match gate {
             Some(gate) => Supervisor::open_with_gate(&dir.log(), factory, system_clock(), gate).unwrap(),
             None => Supervisor::open(&dir.log(), factory, system_clock()).unwrap(),
@@ -190,7 +208,11 @@ impl Rig {
     }
 
     pub fn start(&self, id: &str) {
-        self.ok(json!({"type": "start_session", "session_id": id, "backend": "claude", "cwd": self.work_text()}));
+        self.start_as(id, "claude");
+    }
+
+    pub fn start_as(&self, id: &str, backend: &str) {
+        self.ok(json!({"type": "start_session", "session_id": id, "backend": backend, "cwd": self.work_text()}));
     }
 
     pub fn send_raw(&self, id: &str, text: &str) -> Outcome {

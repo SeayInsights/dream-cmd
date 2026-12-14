@@ -31,6 +31,12 @@ import claudeMutantScriptRawAsIs from "../scripts/mutate-claude-backend.py?raw";
 import claudeHostExampleRaw from "../src-tauri/examples/claude_host.rs?raw";
 import claudeRecordScriptRaw from "../scripts/record-claude-stream.mjs?raw";
 import adr19Raw from "../docs/adr/0019-approval-gate-v1.md?raw";
+import adr20Raw from "../docs/adr/0020-codex-backend-over-app-server.md?raw";
+import codexBackendSrcAsIs from "../src-tauri/src/supervisor/codex/backend.rs?raw";
+import codexLaunchSrcAsIs from "../src-tauri/src/supervisor/codex/launch.rs?raw";
+import codexProtocolSrcAsIs from "../src-tauri/src/supervisor/codex/protocol.rs?raw";
+import codexMutantsRawAsIs from "../docs/measurements/2026-12-13-codex-backend-mutants.txt?raw";
+import codexMutantScriptRawAsIs from "../scripts/mutate-codex-backend.py?raw";
 import gateMutantsRawAsIs from "../docs/measurements/2026-12-04-approval-gate-mutants.txt?raw";
 import gateMutantScriptRawAsIs from "../scripts/mutate-gate.py?raw";
 import adr15Raw from "../docs/adr/0015-audit-log-owned-by-dream-command.md?raw";
@@ -981,5 +987,62 @@ describe("ADR 0019, decision 13: the shipped app creates the supervisor", () => 
   it("states the limit of live sessions as the code holds it", () => {
     expect(adr).toContain("At most 16 sessions may be live at once");
     expect(lf(appSupervisorRaw)).toContain("pub const MAX_LIVE_SESSIONS: usize = 16;");
+  });
+});
+
+// ADR 0020 states the names, the words of the protocol and the limits of the Codex backend. Each is held to the source it comes
+// from, and the limits are held word for word so that none is dropped quietly. A tripwire on the text, not a proof that the code
+// does what the sentences say: `codex_backend.rs` and `codex_protocol.rs` are that.
+describe("ADR 0020", () => {
+  const adr = lf(adr20Raw).replace(/\s+/g, " ");
+  const backend = lf(codexBackendSrcAsIs);
+  const launch = lf(codexLaunchSrcAsIs);
+  const protocol = lf(codexProtocolSrcAsIs);
+
+  it("is listed in the index of decisions and is proposed", () => {
+    expect(adrIndexRaw).toContain("[0020](0020-codex-backend-over-app-server.md)");
+    expect(adr).toContain("Status: proposed (2026-12-13)");
+  });
+
+  it("names what the source names", () => {
+    expect(backend).toContain('pub const BACKEND_NAME: &str = "codex";');
+    expect(backend).toContain('format!("codex-{s}")');
+    expect(launch).toContain('Approvals::AskHost => "untrusted"');
+    expect(launch).toContain('Approvals::Refuse => "never"');
+    expect(launch).toContain('"read-only"');
+    expect(launch).toContain("threads.json");
+    expect(launch).toContain("mcp_servers.{name}.enabled=false");
+    expect(protocol).toContain("pub const METHOD_NOT_FOUND: i64 = -32601;");
+    expect(protocol).toContain('Asked::Command => Some("Bash")');
+    expect(protocol).toContain('Asked::FileChange => Some("Edit")');
+    for (const part of ["`untrusted`", "`never`", "`read-only`", "`threads.json`", "`codex-<the server's id>`", "`-32601`", "`-c mcp_servers.<name>.enabled=false`", "`decline`", "`acceptForSession` is never sent"]) {
+      expect(adr, part).toContain(part);
+    }
+  });
+
+  it("states the number of hand-made breakages the record and the script hold", () => {
+    const script = lf(codexMutantScriptRawAsIs);
+    const record = lf(codexMutantsRawAsIs);
+    const listed = script.split("\n").filter((l) => /^ \("/.test(l)).length;
+    const killed = record.split("\n").filter((l) => l.startsWith("killed")).length;
+    const survived = record.split("\n").filter((l) => l.startsWith("SURVIVED")).length;
+    expect(killed + survived).toBe(listed);
+    expect(adr).toContain(`**Hand-made breakages:** ${listed} were tried`);
+    expect(adr).toContain(`${killed} are caught by the tests`);
+    expect(record).toContain(`${listed} breakages: ${killed} killed, ${survived} survived`);
+  });
+
+  it("keeps its limits in the words that say them", () => {
+    for (const part of [
+      "**the gate never sees it**",
+      "The gate is not a way to stop a session reading.",
+      "Not observed from the real server by this work order:",
+      "**Not established:** whether a command the owner accepts runs inside the read-only sandbox or outside it.",
+      "The app does not start Codex sessions yet.",
+      "`codex_real.rs` does not exist.",
+      "The thread record is never pruned"
+    ]) {
+      expect(adr, part).toContain(part);
+    }
   });
 });

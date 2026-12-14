@@ -1,0 +1,78 @@
+Hand-made breakages of the Codex backend (work order dab32c88), run with scripts/mutate-codex-backend.py over tests/codex_backend.rs,
+tests/codex_protocol.rs and tests/codex_config.rs and the unit tests inside src/supervisor/codex/backend.rs: each breakage is applied, those tests are run, and the source is put back.
+Run on 2026-12-13 after the tests were written and again after the review of round 1 (which found 38 survivors of the first tests, a defect
+in the reading of the owner's configuration and a count that was wrong; the 36 breakages added after it are the second half of the list).
+66 breakages: 63 killed, 3 survived (below). Six rows were re-run after their tests were tightened or added (the last two, `a write that fails at start loses the process's words` and `a request is put to the owner while another is out`, were survivors whose explanations the reviews of rounds 3 and 4 showed false; each is now killed by a unit test inside the backend) and are shown as they then were.
+
+The three that survive, and why they are not a gap:
+- `send keeps a turn that was never written` and `interrupt after stop not refused early` guard the same thing from two sides: either alone is
+  covered by the other. Broken together by hand, `a_stopped_backend_ends_its_process_and_what_the_process_started_and_refuses_everything_after` fails.
+- `words held at the end of the process are dropped` (the flush in the end-of-process arm) is covered by the code after it: the failure flushes first.
+  It is an equivalent breakage, not behaviour a test can tell apart.
+
+SURVIVED send keeps a turn that was never written
+SURVIVED interrupt after stop not refused early
+killed   an answer to a request not announced is accepted  (1 failing, 14s)
+killed   next request never promoted after an answer  (3 failing, 34s)
+killed   unhandled request not counted  (3 failing, 13s)
+killed   turn end does not clear the turn  (2 failing, 12s)
+killed   withdrawn request not said  (3 failing, 13s)
+killed   withdrawn request not promoted  (1 failing, 32s)
+killed   refused turn start reported as ok  (1 failing, 11s)
+killed   hidden model chosen  (1 failing, 12s)
+killed   resume with messages and no record starts empty  (1 failing, 12s)
+killed   resume failure with messages falls back to new thread  (2 failing, 12s)
+killed   environment not cleared  (1 failing, 12s)
+killed   thread not recorded  (5 failing, 11s)
+killed   interrupt before turn id forgotten  (1 failing, 37s)
+killed   words not flushed before a request  (1 failing, 13s)
+killed   words not flushed before a turn end  (17 failing, 14s)
+killed   process death not a failure  (4 failing, 32s)
+killed   stop does not kill  (1 failing, 23s)
+killed   model from the options ignored  (2 failing, 15s)
+killed   policy ignores approvals option  (3 failing, 12s)
+killed   sandbox wider  (2 failing, 12s)
+killed   mcp servers not switched off  (2 failing, 13s)
+killed   env keeps everything  (3 failing, 13s)
+killed   record write not atomic (no rename)  (1 failing, 13s)
+killed   decline is cancel  (6 failing, 14s)
+killed   command is not Bash  (5 failing, 11s)
+killed   file change is not Edit  (7 failing, 29s)
+killed   interrupted counted as ok  (3 failing, 11s)
+killed   elicitation answered accept  (2 failing, 13s)
+killed   a resume does not carry the policy, the sandbox, the model or the folder  (1 failing, 11s)
+killed   the end of a dying process's stderr is shown unmasked  (1 failing, 14s)
+killed   a turn's failure words are shown unmasked  (1 failing, 12s)
+killed   a refused start's words are shown unmasked  (1 failing, 13s)
+killed   a refused turn's words are shown unmasked  (1 failing, 13s)
+killed   a turn's end leaves its announced request in place  (1 failing, 34s)
+killed   a start that did not ask to resume reads the record  (1 failing, 12s)
+killed   `initialized` is not sent  (47 failing, 11s)
+killed   `initialize` is not sent first  (48 failing, 11s)
+killed   a text request id is quoted  (1 failing, 13s)
+killed   a request taken back is looked for by number only  (1 failing, 12s)
+killed   waiting requests are put forward last first  (1 failing, 13s)
+killed   a request taken back while it waits is still put to the owner  (1 failing, 14s)
+killed   a request is put to the owner while another is out  (1 failing, 19s)
+killed   the environment keeps a name that only begins like a kept one  (1 failing, 12s)
+killed   SYSTEMROOT is not kept  (1 failing, 12s)
+killed   HOME is not kept  (1 failing, 12s)
+killed   SSL_CERT_FILE is not kept  (1 failing, 12s)
+killed   a record that cannot be read is taken for an empty one  (1 failing, 11s)
+killed   a thread that cannot be recorded is not a failure  (1 failing, 12s)
+killed   the server may take for ever to answer a start  (timed out: a hang is a failure)
+killed   a line that is too long at start is ignored  (1 failing, 71s)
+killed   an answer under another id is taken for the awaited one  (1 failing, 12s)
+killed   what the server said at start is dropped  (1 failing, 32s)
+killed   a thread with no id is accepted  (1 failing, 14s)
+killed   a failed turn's reason is lost when a request was declined  (1 failing, 14s)
+killed   the whole of stderr is kept  (1 failing, 15s)
+killed   a last line with no end is dropped  (1 failing, 13s)
+SURVIVED words held at the end of the process are dropped
+killed   words held at a failure are dropped  (1 failing, 14s)
+killed   a stopped backend still says things  (timed out: a hang is a failure)
+killed   the default is to refuse  (2 failing, 12s)
+killed   a configuration that cannot be read is taken for an empty one  (1 failing, 12s)
+killed   the configuration is read when the servers are inherited  (1 failing, 13s)
+killed   a server whose name cannot be switched off by name is passed over  (2 failing, 14s)
+killed   a write that fails at start loses the process's words  (1 failing, 18s)

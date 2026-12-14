@@ -30,5 +30,6 @@ Each ADR records one decision: the context, what we chose, what we rejected and 
 | [0017](0017-session-supervisor-message-contract-and-log.md) | The session supervisor's message contract and its event log | proposed |
 | [0018](0018-claude-backend-over-stream-json.md) | The Claude backend: one long-lived process per session over stream-json | proposed |
 | [0019](0019-approval-gate-v1.md) | The approval gate, version 1: profiles and rules in Dream Command's own file, a decision for every request, an audit log the owner can repair | proposed |
+| [0020](0020-codex-backend-over-app-server.md) | The Codex backend: one long-lived app-server process per session over JSON-RPC, approvals through the same gate | proposed |
 
 Decided 2026-10-19. Source plan: Dream Studio docstore `workstreams/ide-direction/plan.md`.
