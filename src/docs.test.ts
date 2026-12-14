@@ -37,6 +37,8 @@ import codexLaunchSrcAsIs from "../src-tauri/src/supervisor/codex/launch.rs?raw"
 import codexProtocolSrcAsIs from "../src-tauri/src/supervisor/codex/protocol.rs?raw";
 import codexMutantsRawAsIs from "../docs/measurements/2026-12-13-codex-backend-mutants.txt?raw";
 import codexMutantScriptRawAsIs from "../scripts/mutate-codex-backend.py?raw";
+import enforcementMutantsRawAsIs from "../docs/measurements/2026-12-14-enforcement-proof-mutants.txt?raw";
+import enforcementMutantScriptRawAsIs from "../scripts/mutate-enforcement-proof.py?raw";
 import enforcementProofSrcAsIs from "../src-tauri/tests/enforcement_proof.rs?raw";
 import backendTraitSrcAsIs from "../src-tauri/src/supervisor/backend.rs?raw";
 import gateMutantsRawAsIs from "../docs/measurements/2026-12-04-approval-gate-mutants.txt?raw";
@@ -1033,6 +1035,20 @@ describe("ADR 0020", () => {
     expect(adr).toContain(`**Hand-made breakages:** ${listed} were tried`);
     expect(adr).toContain(`${killed} are caught by the tests`);
     expect(record).toContain(`${listed} breakages: ${killed} killed, ${survived} survived`);
+  });
+
+  it("states the number of hand-made breakages the enforcement record and script hold, and they are all caught", () => {
+    const script = lf(enforcementMutantScriptRawAsIs);
+    const record = lf(enforcementMutantsRawAsIs);
+    const adr19 = lf(adr19Raw).replace(/\s+/g, " ");
+    const listed = script.split("\n").filter((l) => /^ \("/.test(l)).length;
+    const killed = record.split("\n").filter((l) => l.startsWith("killed")).length;
+    const survived = record.split("\n").filter((l) => /^(SURVIVED|COMPILE|MISSING)/.test(l)).length;
+    expect(killed + survived).toBe(listed);
+    expect(record).toContain(`${listed} breakages: ${killed} killed, ${survived} survived`);
+    expect(survived).toBe(0);
+    expect(adr19).toContain("Twelve hand-made breakages");
+    expect(listed).toBe(12);
   });
 
   it("says in the interface what the gate cannot hold, and the proof per backend names tests that exist", () => {
