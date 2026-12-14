@@ -214,6 +214,9 @@ describe("Tauri hardening", () => {
     expect(tauriSessionsRaw).not.toMatch(/api\/event/);
     const calledSessions = [...tauriSessionsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect([...new Set(calledSessions)].sort()).toEqual(sessions.filter((name) => name !== "session_answer"));
+    // the parameter of the feed command: a rename on one side (Rust `on_event`, the page's `onEvent`) leaves the feed with no channel
+    expect(sessionsRaw).toMatch(/pub async fn session_watch\(state: State<'_, SessionsState>, on_event: Channel<Event>\)[^{]*\{\s*watch_into\(&state, on_event\)\s*\}/);
+    expect(tauriSessionsRaw).toMatch(/invoke<void>\("session_watch", \{ onEvent: channel \}\)/);
   });
 
   it("keeps the work-order graph command to reading Dream Studio through the read-only bridge, with one argument", () => {

@@ -133,6 +133,12 @@ pub async fn session_replay(state: State<'_, SessionsState>, session_id: String,
 /// listening, so the window can read the sessions next and miss nothing.
 #[tauri::command]
 pub async fn session_watch(state: State<'_, SessionsState>, on_event: Channel<Event>) -> Result<(), SessionError> {
+    watch_into(&state, on_event)
+}
+
+/// What `session_watch` does, apart from the window's state: every event goes down the channel. (A test runs this with a channel
+/// of its own: a mock app cannot run in the tests on Windows.)
+pub fn watch_into(state: &SessionsState, on_event: Channel<Event>) -> Result<(), SessionError> {
     // a send to a page that is gone is dropped
     state.watch(move |event| {
         let _ = on_event.send(event);
