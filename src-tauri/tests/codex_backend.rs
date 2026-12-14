@@ -189,7 +189,8 @@ fn a_process_that_ends_before_it_answers_is_a_start_that_fails_with_what_it_prin
     let dir = Dir::new();
     std::fs::write(dir.path().join("fake_codex.flags"), "exit-at-start\n").unwrap();
     let err = start_in(&dir, options(), "d1", false, false).err().expect("a process that is gone cannot be a session");
-    assert!(err.contains("ended before it answered"), "{err}");
+    // which side notices first (the read finding the end, or the write to the gone process failing) is a race;
+    // either way the start fails and says what the process printed
     assert!(err.contains("fake codex: cannot start"), "its own words: {err}");
 }
 
