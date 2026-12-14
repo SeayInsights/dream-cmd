@@ -151,6 +151,17 @@ export class FakeSessionsClient implements SessionsClient {
     return this.appended(sessionId, [[{ type: "resumed" }, "idle"]]);
   }
 
+  /** What the supervisor does with an answer: it takes one for the request the session waits on, and refuses any other. */
+  async answer(sessionId: string, requestId: string, allow: boolean): Promise<SessionEvent[]> {
+    await this.enter("answer");
+    this.require(sessionId, ["waiting_approval"], "answered");
+    const waiting = [...this.logs.get(sessionId)!].reverse().find((event) => event.kind.type === "approval_requested")?.kind;
+    if (waiting?.type !== "approval_requested" || waiting.request_id !== requestId) {
+      throw new SessionCallError("wrong_state", `no approval is waiting with the id ${requestId}`);
+    }
+    return this.appended(sessionId, [[{ type: "approval_answered", request_id: requestId, allow }, "running"]]);
+  }
+
   async replay(sessionId: string, afterSeq: number): Promise<SessionEvent[]> {
     await this.enter("replay");
     if (!this.logs.has(sessionId)) throw new SessionCallError("unknown_session", `there is no session ${sessionId}`);

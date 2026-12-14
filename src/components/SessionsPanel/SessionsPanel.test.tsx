@@ -350,13 +350,149 @@ describe("SessionsPanel actions", () => {
     expect(screen.getByRole("alert").textContent).toBe("a session that is idle cannot be interrupted (wrong_state)");
     expect(screen.getByText(/Idle · claude/)).toBeTruthy();
   });
+});
 
-  it("says that a session waits for an approval, which tool, and that answering is not here yet", async () => {
-    await open((c) => c.seed("a", "waiting_approval", [{ type: "approval_requested", request_id: "r1", tool: "Bash" }]));
-    fireEvent.click(within(screen.getByRole("list", { name: "Sessions" })).getAllByRole("button")[0]);
+describe("SessionsPanel approvals", () => {
+  const waiting = (c: FakeSessionsClient, id = "a", requestId = "r1", tool = "Bash") =>
+    c.seed(id, "waiting_approval", [{ type: "approval_requested", request_id: requestId, tool }]);
+  const choose = async (index = 0) => {
+    fireEvent.click(within(screen.getByRole("list", { name: "Sessions" })).getAllByRole("button")[index]);
     await settle();
-    const note = screen.getByText(/the agent asks to use bash and waits/i);
-    expect(note.textContent).toContain("Answering is not in this panel yet");
-    expect(screen.queryByRole("button", { name: /allow|deny/i })).toBeNull();
+  };
+  const group = () => within(screen.getByRole("group", { name: "Approval" }));
+  const buttons = () => ({
+    allow: screen.queryByRole("button", { name: "Allow" }) as HTMLButtonElement | null,
+    deny: screen.queryByRole("button", { name: "Deny" }) as HTMLButtonElement | null
+  });
+  const answers = (client: FakeSessionsClient, id: string) => client.log(id).filter((event) => event.kind.type === "approval_answered").map((event) => event.kind);
+
+  it("shows the tool a session waits on with Allow and Deny, says the answer is for this request only, and offers no rule that lasts", async () => {
+    await open((c) => waiting(c));
+    await choose();
+    expect(group().getByText("Bash")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Approval" }).textContent).toContain("for this request only");
+    expect(buttons().allow?.disabled).toBe(false);
+    expect(buttons().deny?.disabled).toBe(false);
+    expect(screen.queryByRole("button", { name: /always|remember|every/i })).toBeNull();
+  });
+
+  it("answers the request that waits with an allow or a deny, for that session and that request, and a refusal is shown in the supervisor's words while the request stays to be answered", async () => {
+    const { client } = await open((c) => {
+      waiting(c, "a", "ra", "Read");
+      waiting(c, "b", "rb", "Bash");
+    });
+    await choose(1);
+    // the request of the session that is chosen is the one answered, with the answer that was pressed
+    press("Deny");
+    await settle();
+    expect(answers(client, "b")).toEqual([{ type: "approval_answered", request_id: "rb", allow: false }]);
+    expect(answers(client, "a")).toEqual([]);
+    expect(screen.queryByRole("group", { name: "Approval" })).toBeNull();
+    expect(chat().getByText("You denied Bash.")).toBeTruthy();
+
+    await choose(0);
+    // a refused allow: the supervisor's words and code are shown, nothing was answered, and the request is still there to answer
+    client.failNext("answer", "wrong_state", "the gate now denies this request (a deny rule applies), so the allow was not given and the approval keeps waiting; answer it with a deny to end it");
+    press("Allow");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe("the gate now denies this request (a deny rule applies), so the allow was not given and the approval keeps waiting; answer it with a deny to end it (wrong_state)");
+    expect(answers(client, "a")).toEqual([]);
+    expect(buttons().allow?.disabled).toBe(false);
+    expect(buttons().deny?.disabled).toBe(false);
+    // the owner answers it with a deny, which is delivered, and the error is gone with the next call
+    press("Deny");
+    await settle();
+    expect(answers(client, "a")).toEqual([{ type: "approval_answered", request_id: "ra", allow: false }]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    // and an allow that the supervisor takes goes for the request that waits
+    act(() => void client.push("a", { type: "approval_requested", request_id: "ra2", tool: "Edit" }, "waiting_approval"));
+    await settle();
+    expect(group().getByText("Edit")).toBeTruthy();
+    press("Allow");
+    await settle();
+    expect(answers(client, "a").at(-1)).toEqual({ type: "approval_answered", request_id: "ra2", allow: true });
+    expect(chat().getByText("You allowed Edit.")).toBeTruthy();
+  });
+
+  it("shows the owner's own answer in the chat without the live feed bringing it", async () => {
+    const { client } = await open((c) => {
+      waiting(c);
+      c.echoCallEvents = false;
+    });
+    await choose();
+    press("Deny");
+    await settle();
+    expect(chat().getByText("You denied Bash.")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Approval" })).toBeNull();
+    expect(answers(client, "a")).toHaveLength(1);
+  });
+
+  it("says that no open request has been read when the session waits and the log has not shown one, and gives no button to answer nothing", async () => {
+    const { client } = await open((c) => c.seed("a", "waiting_approval"));
+    client.failNext("replay", "log_unavailable", "busy");
+    await choose();
+    expect(buttons().allow).toBeNull();
+    expect(screen.getByText(/no open request has been read from its log yet/i)).toBeTruthy();
+  });
+
+  it("offers no answer once the request is answered, withdrawn or decided, even if the list still says the session waits", async () => {
+    const { client } = await open((c) => waiting(c));
+    await choose();
+    expect(buttons().allow).not.toBeNull();
+    for (const kind of [
+      { type: "approval_withdrawn", request_id: "r1" } as const,
+      { type: "approval_requested", request_id: "r2", tool: "Edit" } as const,
+      { type: "approval_decided", request_id: "r2", allow: false, by: "the profile Reviewer denies Edit", audit_unavailable: false } as const
+    ]) {
+      act(() => void client.push("a", kind, "waiting_approval"));
+      await settle();
+      expect(buttons().allow !== null, kind.type).toBe(kind.type === "approval_requested");
+    }
+  });
+
+  it("shows what the gate decided with who decided, and a refusal for want of an audit log in its own words, not as a rule's deny", async () => {
+    const { client } = await open((c) =>
+      c.seed("a", "running", [
+        { type: "approval_requested", request_id: "r1", tool: "Edit" },
+        { type: "approval_decided", request_id: "r1", allow: false, by: "the profile Reviewer denies edit_files", audit_unavailable: false },
+        { type: "approval_requested", request_id: "r2", tool: "Write" },
+        { type: "approval_decided", request_id: "r2", allow: false, by: "refused, because the decision (allow) could not be recorded", audit_unavailable: true },
+        { type: "approval_requested", request_id: "r3", tool: "Read" },
+        { type: "approval_decided", request_id: "r3", allow: true, by: "the profile Reviewer allows read_files", audit_unavailable: false }
+      ])
+    );
+    await choose();
+    const log = chat();
+    expect(log.getByText("The gate denied Edit: the profile Reviewer denies edit_files.")).toBeTruthy();
+    expect(log.getByText("The gate allowed Read: the profile Reviewer allows read_files.")).toBeTruthy();
+    const refused = log.getByText(/Write was refused because the decision could not be recorded in the audit log/);
+    expect(refused.className).toContain("sp-notice-warn");
+    expect(refused.textContent).not.toMatch(/gate denied|rule/i);
+
+    // the owner's own answer refused for the same reason: said in the supervisor's words, nothing answered, the request still there
+    act(() => void client.push("a", { type: "approval_requested", request_id: "r4", tool: "Bash" }, "waiting_approval"));
+    await settle();
+    client.failNext("answer", "log_unavailable", "the audit log is unavailable (the disk is full), so the approval was not given and keeps waiting");
+    press("Allow");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe("the audit log is unavailable (the disk is full), so the approval was not given and keeps waiting (log_unavailable)");
+    expect(answers(client, "a")).toEqual([]);
+    expect(buttons().deny?.disabled).toBe(false);
+  });
+
+  it("sends one answer for one press and no second answer while the first is in flight", async () => {
+    const { client } = await open((c) => waiting(c));
+    await choose();
+    const release = client.holdNext("answer");
+    press("Allow");
+    await settle();
+    expect(buttons().allow?.disabled).toBe(true);
+    expect(buttons().deny?.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Deny" }));
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    release();
+    await settle();
+    expect(client.calls.filter((call) => call === "answer")).toHaveLength(1);
+    expect(answers(client, "a")).toEqual([{ type: "approval_answered", request_id: "r1", allow: true }]);
   });
 });

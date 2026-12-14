@@ -48,6 +48,7 @@ export function createTauriSessionsClient(): SessionsClient {
     interrupt: (sessionId) => rethrow(invoke("session_interrupt", { sessionId })),
     end: (sessionId) => rethrow(invoke("session_end", { sessionId })),
     resume: (sessionId) => rethrow(invoke("session_resume", { sessionId })),
+    answer: (sessionId, requestId, allow) => rethrow(invoke("session_answer", { sessionId, requestId, allow })),
     replay: (sessionId, afterSeq) => rethrow(invoke("session_replay", { sessionId, afterSeq })),
     subscribe: async (onEvent) => {
       // listening before the watch is answered keeps what comes down the channel in the meantime

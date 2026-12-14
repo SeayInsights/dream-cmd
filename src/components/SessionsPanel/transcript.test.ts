@@ -1,9 +1,34 @@
 import { describe, expect, it } from "vitest";
 import type { EventKind, SessionEvent } from "./sessions";
-import { contiguousThrough, mergeEvents, STATE_WORDS, transcript } from "./transcript";
+import { contiguousThrough, mergeEvents, pendingApproval, STATE_WORDS, transcript } from "./transcript";
 
 const ev = (seq: number, kind: EventKind, session = "s1"): SessionEvent => ({ v: 1, session_id: session, seq, at_ms: 1000 * seq, kind });
 const text = (seq: number, t: string) => ev(seq, { type: "agent_text", text: t });
+
+describe("pendingApproval", () => {
+  const asked = (seq: number, id: string, tool: string) => ev(seq, { type: "approval_requested", request_id: id, tool });
+
+  it("finds the request a session waits on and none after it was answered, decided, withdrawn or the turn or session ended", () => {
+    expect(pendingApproval([])).toBeNull();
+    expect(pendingApproval([text(1, "hi")])).toBeNull();
+    expect(pendingApproval([asked(1, "r1", "Bash")])).toEqual({ requestId: "r1", tool: "Bash" });
+    // the latest one, with whatever is not an ending after it
+    expect(pendingApproval([asked(1, "r1", "Read"), ev(2, { type: "approval_answered", request_id: "r1", allow: true }), asked(3, "r2", "Edit")])).toEqual({ requestId: "r2", tool: "Edit" });
+    const ends: EventKind[] = [
+      { type: "approval_answered", request_id: "r1", allow: true },
+      { type: "approval_decided", request_id: "r1", allow: false, by: "the profile", audit_unavailable: false },
+      { type: "approval_withdrawn", request_id: "r1" },
+      { type: "agent_text", text: "go on" },
+      { type: "turn_ended", ok: true, reason: null },
+      { type: "interrupted" },
+      { type: "suspended", reason: "the app closed" },
+      { type: "resumed" },
+      { type: "backend_failed", reason: "exited" },
+      { type: "session_ended", reason: "ended by the owner" }
+    ];
+    for (const kind of ends) expect(pendingApproval([asked(1, "r1", "Bash"), ev(2, kind)]), kind.type).toBeNull();
+  });
+});
 
 describe("transcript", () => {
   it("puts the agent's words that follow one another into one entry, in order, and starts another after anything else", () => {

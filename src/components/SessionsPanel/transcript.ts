@@ -38,6 +38,34 @@ export function contiguousThrough(events: SessionEvent[]): number {
   return through;
 }
 
+/** The request for an approval a session waits on, found in its events: the latest one with nothing after it that ended the wait. */
+export function pendingApproval(events: SessionEvent[]): { requestId: string; tool: string } | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const { kind } = events[i];
+    switch (kind.type) {
+      case "approval_requested":
+        return { requestId: kind.request_id, tool: kind.tool };
+      // whatever ends the wait: an answer, the gate's decision, a withdrawal, words of the agent (the supervisor ends a wait on them), the end
+      // of a turn, an interruption, a suspension, a failure or the end
+      case "approval_answered":
+      case "agent_text":
+      case "message_sent":
+      case "resumed":
+      case "approval_decided":
+      case "approval_withdrawn":
+      case "turn_ended":
+      case "interrupted":
+      case "suspended":
+      case "backend_failed":
+      case "session_ended":
+        return null;
+      default:
+        break;
+    }
+  }
+  return null;
+}
+
 const allowed = (allow: boolean) => (allow ? "allowed" : "denied");
 
 /** The chat a session's events make, oldest first. Words of the agent that follow one another are one entry. */

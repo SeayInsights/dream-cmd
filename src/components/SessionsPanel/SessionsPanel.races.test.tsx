@@ -86,7 +86,9 @@ describe("SessionsPanel: the right session, the live feed and the races", () => 
     );
     fireEvent.click(rows()[0]);
     await settle();
-    expect(screen.getByText(/asks to use bash and waits/i)).toBeTruthy();
+    const group = within(screen.getByRole("group", { name: "Approval" }));
+    expect(group.getByText("Bash")).toBeTruthy();
+    expect(group.queryByText("Read")).toBeNull();
   });
 
   it("a log that could not be read is read again when the session is chosen again", async () => {
