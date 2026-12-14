@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import "./SessionsPanel.css";
 import { SessionCallError, type SessionEvent, type SessionsClient, type SessionSummary } from "./sessions";
 import { tauriSessionsClient } from "./tauriSessions";
-import { contiguousThrough, mergeEvents, STATE_WORDS, transcript } from "./transcript";
+import { contiguousThrough, mergeEvents, pendingApproval, STATE_WORDS, transcript } from "./transcript";
 
 export interface SessionsPanelProps {
   /** Defaults to the Rust commands. Tests pass a stand-in. */
@@ -16,8 +16,9 @@ const words = (error: unknown) => (error instanceof SessionCallError ? `${error.
 /**
  * The agent sessions of the supervisor: the list, a button that starts a Claude session in the open folder, and the chat of the
  * one that is selected, with the reply as it arrives. Everything on screen is what the supervisor's log holds: the state is the
- * one the list call returns, the chat is the events, and a refusal is shown in the supervisor's own words. Answering a request
- * for an approval is not here yet (work order 8aeb4465): a session that waits for one says so, and can be interrupted.
+ * one the list call returns, the chat is the events, and a refusal is shown in the supervisor's own words. A session that waits
+ * for an approval shows the tool and two buttons, Allow and Deny, for that one request (work order 8aeb4465); a refused allow leaves
+ * the request waiting, and the refusal says why. There is no "allow always" here: a rule that outlives the request is the agent panel's.
  */
 export function SessionsPanel({ client = tauriSessionsClient, folder }: SessionsPanelProps) {
   const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
@@ -165,7 +166,7 @@ export function SessionsPanel({ client = tauriSessionsClient, folder }: Sessions
 
   const current = sessions?.find((session) => session.session_id === selected) ?? null;
   const items = selected === null ? [] : transcript(events[selected] ?? []);
-  const pending = selected === null ? null : [...(events[selected] ?? [])].reverse().find((event) => event.kind.type === "approval_requested")?.kind;
+  const request = selected === null || current?.state !== "waiting_approval" ? null : pendingApproval(events[selected] ?? []);
 
   const send = (event: FormEvent) => {
     event.preventDefault();
@@ -188,6 +189,18 @@ export function SessionsPanel({ client = tauriSessionsClient, folder }: Sessions
     run(
       what,
       () => client[what](id),
+      (result) => take(id, result)
+    );
+  };
+
+  // one answer for one press: the buttons are off while any call is in flight, and a second answer is refused by the supervisor as well
+  const answer = (allow: boolean) => {
+    if (selected === null || request === null) return;
+    const id = selected;
+    const requestId = request.requestId;
+    run(
+      allow ? "allow" : "deny",
+      () => client.answer(id, requestId, allow),
       (result) => take(id, result)
     );
   };
@@ -276,9 +289,25 @@ export function SessionsPanel({ client = tauriSessionsClient, folder }: Sessions
             </span>
           </div>
           {current.state === "waiting_approval" ? (
-            <p className="sp-waiting" role="status">
-              The agent asks to use {pending?.type === "approval_requested" ? pending.tool : "a tool"} and waits. Answering is not in this panel yet; interrupting ends the turn.
-            </p>
+            request !== null ? (
+              <div className="sp-approval" role="group" aria-label="Approval">
+                <p className="sp-approval-text">
+                  The agent asks to use <code>{request.tool}</code> and waits for your answer. It counts for this request only.
+                </p>
+                <span className="sp-actions">
+                  <button type="button" className="sp-allow" onClick={() => answer(true)} disabled={busy !== null}>
+                    Allow
+                  </button>
+                  <button type="button" onClick={() => answer(false)} disabled={busy !== null}>
+                    Deny
+                  </button>
+                </span>
+              </div>
+            ) : (
+              <p className="sp-waiting" role="status">
+                The agent waits for an approval, but no open request has been read from its log yet. Interrupting ends the turn.
+              </p>
+            )
           ) : null}
           <div className="sp-log" role="log" aria-label="Chat" aria-live="polite" tabIndex={0}>
             {items.length === 0 ? <p className="sp-note">Nothing yet.</p> : null}

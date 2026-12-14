@@ -62,6 +62,8 @@ export interface SessionsClient {
   interrupt(sessionId: string): Promise<SessionEvent[]>;
   end(sessionId: string): Promise<SessionEvent[]>;
   resume(sessionId: string): Promise<SessionEvent[]>;
+  /** The owner's answer to the request for an approval the session waits on: this one request, an allow or a deny, and nothing that outlives it. */
+  answer(sessionId: string, requestId: string, allow: boolean): Promise<SessionEvent[]>;
   /** The session's events after number `afterSeq` (0: all of them). */
   replay(sessionId: string, afterSeq: number): Promise<SessionEvent[]>;
   /** Hands every session's new events to `onEvent` until the returned function is called. Resolves once the listening has begun. */

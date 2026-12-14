@@ -832,7 +832,7 @@ describe("ADR 0019", () => {
 
   it("declares what is not built and what the gate cannot see, word for word", () => {
     for (const part of [
-      "the shipped app creates a supervisor with the gate (decision 13) but no screen shows a session yet",
+      "the shipped app creates a supervisor with the gate (decision 13) and the Sessions panel (work orders d6ab2673 and 8aeb4465) shows a session's chat",
       "no screen edits the rules file or chooses a profile",
       "the proof that each backend is held (spec SC-002 and SC-003) is `src-tauri/tests/enforcement_proof.rs` (work order b9e78b4d)",
       "what the gate cannot hold on a backend is said by that backend's factory (`BackendFactory::gate_limits`)",
@@ -847,7 +847,7 @@ describe("ADR 0019", () => {
       "a CLI that reused one after a withdrawal could make a rule for a different tool than the one on the screen",
       "**The repair's temporary files follow a link.**",
       "The temporary files are not made with `create_new`.",
-      "nothing shows the gate's state yet (no screen reads `Gate::status` or the `audit_unavailable` field of the event)",
+      "no screen shows the gate's state (the chat reads the `audit_unavailable` field of the event, and no screen reads `Gate::status`)",
       "**The supervisor does not check who calls `handle_json`.**",
       "and a command that wrapped it would let a script in the webview send `allow_always` with the scope of the user, so none is written",
       "**A rule is recorded before it is kept.**",
@@ -929,7 +929,7 @@ describe("ADR 0019", () => {
       "12. **One answer is recorded for one request",
       "a second answer or allow always to the same request is refused (WrongState) and is not recorded",
       "The claim (decision 12) closes the gap between two answers; it does not close this one.",
-      "A refused allow leaves the approval waiting with nothing on screen to say so."
+      "A refused allow leaves the approval waiting, and the Sessions panel says so in the supervisor's words (work order 8aeb4465)."
     ]) {
       expect(adr, part).toContain(part);
     }
@@ -978,7 +978,7 @@ describe("ADR 0019, decision 13: the shipped app creates the supervisor", () => 
       "refused as `too_many_sessions`",
       "**A tool the owner's own settings allow is not gated (found in review 2026-12-13).**",
       "that is a decision for the owner and is not made here",
-      "the shipped app creates a supervisor with the gate (decision 13) but no screen shows a session yet"
+      "takes the owner's allow or deny for the request that waits, but it was tested over a stand-in of the commands and never seen in the running app"
     ]) {
       expect(adr, part).toContain(part);
     }

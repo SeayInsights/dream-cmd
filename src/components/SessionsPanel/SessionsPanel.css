@@ -165,6 +165,34 @@
   border-radius: 4px;
 }
 
+.sp-approval {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  background: #5b4b1e;
+  color: #ffe2a2;
+  border-radius: 4px;
+}
+
+.sp-approval-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sp-approval code {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.sp-approval button {
+  background: #141618;
+}
+
+.sp-approval .sp-allow:not(:disabled) {
+  border-color: #95f5d0;
+}
+
 .sp-log {
   flex: 1;
   min-height: 120px;
