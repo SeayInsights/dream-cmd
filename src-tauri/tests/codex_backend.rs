@@ -15,7 +15,7 @@ use dream_command_lib::supervisor::backend::{BackendEvent, BackendFactory, Backe
 use dream_command_lib::supervisor::codex::{Approvals, CodexFactory, CodexOptions, McpServers};
 use dream_command_lib::supervisor::protocol::{EventKind, SessionState};
 use serde_json::{json, Value};
-use support::{count, fake_codex, in_thread, pid_in, process_alive, wait_gone, wait_until, within, words, Dir, Rig, WAIT};
+use support::{count, types, fake_codex, in_thread, pid_in, process_alive, wait_gone, wait_until, within, words, Dir, Rig, WAIT};
 
 type Events = Arc<Mutex<Vec<BackendEvent>>>;
 
@@ -605,6 +605,34 @@ impl World {
     fn ask(&self, tool: &str) {
         self.rig.ok(json!({"type": "send_message", "session_id": "c1", "from": "owner", "text": format!("ask {tool}")}));
     }
+}
+
+#[test]
+fn an_interrupt_while_a_request_waits_ends_the_turn_before_the_server_resolves_the_request_and_the_next_request_is_still_put_to_the_owner() {
+    // the order the real server (codex-cli 0.154.0) was recorded to use, work order 8d77de87: the interrupt's result, then
+    // `turn/completed` (interrupted), and only then `serverRequest/resolved` for the request that waited
+    let rig = Rig::with_factory(Arc::new(CodexFactory::new(asking())), None);
+    rig.start_as("c1", "codex");
+    rig.ok(json!({"type": "send_message", "session_id": "c1", "from": "owner", "text": "ask Bash"}));
+    rig.wait_log("c1", "the request", WAIT, |l| count(l, "approval_requested") == 1);
+    assert_eq!(rig.state("c1"), Some(SessionState::WaitingApproval));
+    rig.ok(json!({"type": "interrupt", "session_id": "c1"}));
+    let log = rig.wait_log("c1", "the turn to end", WAIT, |l| count(l, "turn_ended") == 1);
+    assert_eq!(types(&log), vec!["session_started", "message_sent", "approval_requested", "interrupted", "turn_ended"], "no withdrawal: the turn ended first");
+    assert_eq!(rig.state("c1"), Some(SessionState::Idle));
+    // the late `serverRequest/resolved` of the old request must not have left it standing in the way of a new one
+    rig.ok(json!({"type": "send_message", "session_id": "c1", "from": "owner", "text": "ask Edit"}));
+    let log = rig.wait_log("c1", "the second request", WAIT, |l| count(l, "approval_requested") == 2);
+    let request_id = match &log.iter().rev().find(|e| matches!(e.kind, EventKind::ApprovalRequested { .. })).unwrap().kind {
+        EventKind::ApprovalRequested { request_id, tool } => {
+            assert_eq!(tool, "Edit");
+            request_id.clone()
+        }
+        other => panic!("{other:?}"),
+    };
+    rig.ok(json!({"type": "answer_approval", "session_id": "c1", "request_id": request_id, "allow": true}));
+    let log = rig.wait_log("c1", "the second turn to end", WAIT, |l| count(l, "turn_ended") == 2);
+    assert!(words(&log).ends_with("Edit accept "), "{:?}", words(&log));
 }
 
 #[test]

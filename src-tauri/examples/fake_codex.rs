@@ -217,8 +217,11 @@ impl Server {
         notify("turn/completed", json!({"threadId": thread, "turn": object}));
     }
 
-    /// Waits for the answer to the request this server made, and says what the client answered.
-    fn answer_to(&mut self, request_id: u64) -> Option<Value> {
+    /// Waits for the answer to the request this server made, and says what the client answered. `None`: the client went away,
+    /// or interrupted the turn while the request waited, which the real server (codex-cli 0.154.0, observed by work order
+    /// 8d77de87) answers in this order: the interrupt's result, then `turn/completed` with the status `interrupted`, and only
+    /// then `serverRequest/resolved` for the request that was waiting.
+    fn answer_to(&mut self, request_id: u64, thread: &str, turn: &str) -> Option<Value> {
         loop {
             let message = self.next()?;
             if message.get("id") == Some(&rid(request_id)) && message.get("method").is_none() {
@@ -226,6 +229,9 @@ impl Server {
             }
             if message.get("method").and_then(Value::as_str) == Some("turn/interrupt") {
                 respond(&message["id"], json!({}));
+                self.finish(thread, turn, "interrupted", None);
+                notify("serverRequest/resolved", json!({"threadId": thread, "requestId": rid(request_id)}));
+                return None;
             }
         }
     }
@@ -248,8 +254,8 @@ impl Server {
                 self.finish(thread, &turn, "completed", None);
             }
             "safe" => {
-                // a command the server judges safe itself (what the ADR says of reading a file or a folder, not something observed from the
-                // real server): it runs and the client is told, and nothing is asked
+                // a command the server judges safe itself (what the ADR says of reading a file or a folder; the real server, on Windows, judged none of
+                // seven commands safe and asked about each, so this is a possibility the stand-in keeps, not an observation): it runs and the client is told, and nothing is asked
                 let item = |status: &str| json!({"type": "commandExecution", "id": "item-2", "command": rest, "cwd": "C:\\fake", "status": status, "commandActions": []});
                 notify("item/started", json!({"threadId": thread, "turnId": turn, "item": item("inProgress")}));
                 notify("item/completed", json!({"threadId": thread, "turnId": turn, "item": item("completed")}));
@@ -273,10 +279,14 @@ impl Server {
                     "Elicit" => ("mcpServer/elicitation/request", json!({"threadId": thread, "serverName": "x", "message": "m"})),
                     "Legacy" => ("execCommandApproval", json!({"conversationId": thread, "callId": "c", "command": ["ls"], "cwd": "C:\\fake", "parsedCmd": []})),
                     "Unknown" => ("something/new", json!({})),
-                    _ => ("item/commandExecution/requestApproval", json!({"itemId": "item-2", "threadId": thread, "turnId": turn, "startedAtMs": 1, "command": "ls", "cwd": "C:\\fake"})),
+                    // the shape the real server sent (a decline is not among its `availableDecisions`, and it takes one all the same)
+                    _ => (
+                        "item/commandExecution/requestApproval",
+                        json!({"kind": "command", "itemId": "item-2", "threadId": thread, "turnId": turn, "startedAtMs": 1, "environmentId": "local", "command": "ls", "cwd": "C:\\fake", "commandActions": [{"type": "unknown", "command": "ls"}], "proposedExecpolicyAmendment": ["ls"], "availableDecisions": ["accept", {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": ["ls"]}}, "cancel"]}),
+                    ),
                 };
                 request(request_id, method, params);
-                let Some(answer) = self.answer_to(request_id) else { return };
+                let Some(answer) = self.answer_to(request_id, thread, &turn) else { return };
                 note(json!({"answer": answer.get("result").cloned().unwrap_or(Value::Null), "error": answer.get("error").cloned().unwrap_or(Value::Null), "to": method}));
                 let decision = answer.pointer("/result/decision").and_then(Value::as_str).unwrap_or("none").to_string();
                 self.words(thread, &turn, &format!("{what} {decision}"));
@@ -285,7 +295,7 @@ impl Server {
                     self.next_request += 1;
                     let second = 100 + self.next_request;
                     request(second, "item/commandExecution/requestApproval", json!({"itemId": "item-3", "threadId": thread, "turnId": turn, "startedAtMs": 2, "command": "pwd", "cwd": "C:\\fake"}));
-                    let Some(answer) = self.answer_to(second) else { return };
+                    let Some(answer) = self.answer_to(second, thread, &turn) else { return };
                     let decision = answer.pointer("/result/decision").and_then(Value::as_str).unwrap_or("none").to_string();
                     self.words(thread, &turn, &format!("second {decision}"));
                 }
@@ -299,7 +309,7 @@ impl Server {
                 request(b, "item/fileChange/requestApproval", json!({"itemId": "i2", "threadId": thread, "turnId": turn, "startedAtMs": 1}));
                 let mut said = Vec::new();
                 for want in [a, b] {
-                    let Some(answer) = self.answer_to(want) else { return };
+                    let Some(answer) = self.answer_to(want, thread, &turn) else { return };
                     said.push(answer.pointer("/result/decision").and_then(Value::as_str).unwrap_or("none").to_string());
                 }
                 self.words(thread, &turn, &format!("first {} second {}", said[0], said[1]));
@@ -340,7 +350,7 @@ impl Server {
                     if verb == "threewithdraw" && k == 1 {
                         continue;
                     }
-                    let Some(answer) = self.answer_to(*want) else { return };
+                    let Some(answer) = self.answer_to(*want, thread, &turn) else { return };
                     said.push(answer.pointer("/result/decision").and_then(Value::as_str).unwrap_or("none").to_string());
                 }
                 self.words(thread, &turn, &said.join(" and "));
@@ -351,7 +361,7 @@ impl Server {
                 self.next_request += 1;
                 let request_id = 100 + self.next_request;
                 request(request_id, "item/permissions/requestApproval", json!({"itemId": "i", "threadId": thread, "turnId": turn, "startedAtMs": 1, "cwd": "C:\\fake", "permissions": {}}));
-                let Some(_) = self.answer_to(request_id) else { return };
+                let Some(_) = self.answer_to(request_id, thread, &turn) else { return };
                 self.finish(thread, &turn, "failed", Some(rest));
             }
             "noisy" => {
@@ -405,7 +415,7 @@ impl Server {
                 request(b, "item/fileChange/requestApproval", json!({"itemId": "i2", "threadId": thread, "turnId": turn, "startedAtMs": 1}));
                 std::thread::sleep(Duration::from_millis(300));
                 notify("serverRequest/resolved", json!({"threadId": thread, "requestId": rid(a)}));
-                let Some(answer) = self.answer_to(b) else { return };
+                let Some(answer) = self.answer_to(b, thread, &turn) else { return };
                 let decision = answer.pointer("/result/decision").and_then(Value::as_str).unwrap_or("none").to_string();
                 self.words(thread, &turn, &format!("second {decision}"));
                 self.finish(thread, &turn, "completed", None);

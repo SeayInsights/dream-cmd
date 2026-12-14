@@ -32,6 +32,9 @@ import claudeHostExampleRaw from "../src-tauri/examples/claude_host.rs?raw";
 import claudeRecordScriptRaw from "../scripts/record-claude-stream.mjs?raw";
 import adr19Raw from "../docs/adr/0019-approval-gate-v1.md?raw";
 import adr20Raw from "../docs/adr/0020-codex-backend-over-app-server.md?raw";
+import codexRealTestsRawAsIs from "../src-tauri/tests/codex_real.rs?raw";
+import codexTeeRawAsIs from "../src-tauri/examples/codex_tee.rs?raw";
+import codexBackendTestsRawAsIs from "../src-tauri/tests/codex_backend.rs?raw";
 import codexBackendSrcAsIs from "../src-tauri/src/supervisor/codex/backend.rs?raw";
 import codexLaunchSrcAsIs from "../src-tauri/src/supervisor/codex/launch.rs?raw";
 import codexProtocolSrcAsIs from "../src-tauri/src/supervisor/codex/protocol.rs?raw";
@@ -1072,14 +1075,42 @@ describe("ADR 0020", () => {
     expect(adr19).toContain("`src-tauri/tests/enforcement_proof.rs` (work order b9e78b4d)");
   });
 
+  it("holds the real-server tests it cites, each ignored, over the tape recorder, and the order of an interrupt in a test that runs", () => {
+    const real = lf(codexRealTestsRawAsIs);
+    const tests = real.split("\n").filter((l) => l.trim() === "#[test]").length;
+    const ignored = real.split("\n").filter((l) => l.startsWith('#[ignore = "starts the real codex app-server')).length;
+    expect(tests).toBe(8);
+    expect(ignored).toBe(tests);
+    for (const name of [
+      "a_real_turn_streams_its_text_and_ends_and_the_same_server_takes_the_next",
+      "a_real_command_asks_as_bash_and_a_decline_ends_it_without_running_it",
+      "a_real_command_that_is_accepted_is_taken_by_the_server_and_what_it_then_did_is_recorded",
+      "a_real_file_change_asks_as_edit_and_a_decline_and_an_accept_are_each_taken",
+      "a_real_interrupt_ends_a_running_turn_and_the_session_takes_another",
+      "a_real_interrupt_while_a_request_waits_ends_the_turn_and_the_session_takes_another",
+      "a_real_command_the_server_judges_safe_is_recorded_as_asked_or_not_asked",
+      "a_real_command_is_refused_by_the_gate_when_the_profile_denies_bash_and_the_audit_log_says_so"
+    ]) {
+      expect(real, name).toContain(`fn ${name}()`);
+    }
+    expect(lf(codexTeeRawAsIs)).toContain('"codex-traffic.jsonl"');
+    expect(real).toContain('example("codex_tee")');
+    expect(lf(codexBackendTestsRawAsIs)).toContain("fn an_interrupt_while_a_request_waits_ends_the_turn_before_the_server_resolves_the_request_");
+    expect(adr).toContain("codex-cli 0.154.0, Windows 11");
+    expect(adr).toContain("only then `serverRequest/resolved` for the request that waited");
+  });
+
   it("keeps its limits in the words that say them", () => {
     for (const part of [
       "**the gate never sees it**",
       "The gate is not a way to stop a session reading.",
-      "Not observed from the real server by this work order:",
+      "**Seen from the real server by work order 8d77de87**",
+      "**An accepted command did not run on this machine.**",
+      "**`decline` is not listed, and the server took it all the same**",
+      "**No command was judged safe.**",
       "**Not established:** whether a command the owner accepts runs inside the read-only sandbox or outside it.",
       "The app does not start Codex sessions yet.",
-      "`codex_real.rs` does not exist.",
+      "`codex_real.rs` holds the ignored tests",
       "The thread record is never pruned"
     ]) {
       expect(adr, part).toContain(part);
