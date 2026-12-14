@@ -1,9 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { SessionCallError, type SessionEvent, type SessionsClient } from "./sessions";
-
-/** The name of the event Rust sends every session event on (src-tauri/src/commands/sessions.rs `EVENT_NAME`). */
-export const EVENT_NAME = "supervisor-event";
 
 // A refusal arrives as `{ code, message }`; anything else (a string, an Error) is kept as the words it carries.
 async function rethrow<T>(call: Promise<T>): Promise<T> {
@@ -27,5 +23,18 @@ export const tauriSessionsClient: SessionsClient = {
   end: (sessionId) => rethrow(invoke("session_end", { sessionId })),
   resume: (sessionId) => rethrow(invoke("session_resume", { sessionId })),
   replay: (sessionId, afterSeq) => rethrow(invoke("session_replay", { sessionId, afterSeq })),
-  subscribe: (onEvent) => listen<SessionEvent>(EVENT_NAME, (message) => onEvent(message.payload))
+  // The events come down a channel the window opens and hands to `session_watch`, as the terminal's output does: a Tauri event
+  // would need a permission for the window to listen, and the window has none. The feed lives in Rust until the next watch
+  // replaces it, so what stopping does here is to stop handing on what arrives.
+  subscribe: async (onEvent) => {
+    const channel = new Channel<SessionEvent>();
+    let open = true;
+    channel.onmessage = (event) => {
+      if (open) onEvent(event);
+    };
+    await rethrow(invoke("session_watch", { onEvent: channel }));
+    return () => {
+      open = false;
+    };
+  }
 };

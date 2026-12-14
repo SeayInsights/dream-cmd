@@ -1,16 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { invoke, listen } = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke }));
-vi.mock("@tauri-apps/api/event", () => ({ listen }));
+const { invoke, channels } = vi.hoisted(() => ({ invoke: vi.fn(), channels: [] as Array<{ onmessage: (message: unknown) => void }> }));
+// the channel the window opens: a stand-in the test can send a message down
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke,
+  Channel: class {
+    onmessage: (message: unknown) => void = () => {};
+    constructor() {
+      channels.push(this);
+    }
+  }
+}));
 
 import { SessionCallError } from "./sessions";
-import { EVENT_NAME, tauriSessionsClient } from "./tauriSessions";
+import { tauriSessionsClient } from "./tauriSessions";
 
 describe("tauriSessionsClient", () => {
   beforeEach(() => {
     invoke.mockReset();
-    listen.mockReset();
+    channels.length = 0;
   });
 
   it("asks each command for what it is named for, with the arguments Rust takes and nothing else, and passes the answer on unchanged", async () => {
@@ -48,20 +56,21 @@ describe("tauriSessionsClient", () => {
     await expect(tauriSessionsClient.list()).rejects.toMatchObject({ code: "unexpected", message: "the bridge broke" });
   });
 
-  it("listens for the event Rust sends, hands on the payload of each, and stops when told to", async () => {
-    const stop = vi.fn();
-    let deliver: (message: { payload: unknown }) => void = () => {};
-    listen.mockImplementationOnce(async (_name: string, handler: typeof deliver) => {
-      deliver = handler;
-      return stop;
-    });
+  it("opens one channel, hands it to session_watch as the only argument, hands on what comes down it, and stops handing on when told to", async () => {
+    invoke.mockResolvedValueOnce(undefined);
     const seen: unknown[] = [];
     const unsubscribe = await tauriSessionsClient.subscribe((event) => seen.push(event));
-    expect(listen.mock.calls[0][0]).toBe(EVENT_NAME);
-    expect(EVENT_NAME).toBe("supervisor-event");
-    deliver({ payload: { seq: 4 } });
+    expect(channels).toHaveLength(1);
+    expect(invoke.mock.calls).toEqual([["session_watch", { onEvent: channels[0] }]]);
+    channels[0].onmessage({ seq: 4 });
     expect(seen).toEqual([{ seq: 4 }]);
     unsubscribe();
-    expect(stop).toHaveBeenCalledTimes(1);
+    channels[0].onmessage({ seq: 5 });
+    expect(seen).toEqual([{ seq: 4 }]);
+  });
+
+  it("rejects with the supervisor's reason when the watch is refused, and hands on nothing", async () => {
+    invoke.mockRejectedValueOnce({ code: "log_unavailable", message: "the sessions log cannot be opened" });
+    await expect(tauriSessionsClient.subscribe(() => {})).rejects.toMatchObject({ code: "log_unavailable", message: "the sessions log cannot be opened" });
   });
 });

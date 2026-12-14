@@ -7,13 +7,11 @@
 
 use std::sync::{Arc, OnceLock};
 
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager, State};
 
 use crate::app_supervisor::{AppSupervisor, Forwarder, SessionError, StartedSession};
 use crate::supervisor::protocol::{Event, SessionSummary};
-
-/// The name of the event that carries every session event to the webview.
-pub const EVENT_NAME: &str = "supervisor-event";
 
 pub struct SessionsState {
     supervisor: OnceLock<Result<Arc<AppSupervisor>, SessionError>>,
@@ -25,7 +23,8 @@ impl SessionsState {
         SessionsState { supervisor: OnceLock::new(), forwarder: std::sync::Mutex::new(None) }
     }
 
-    /// Builds the supervisor from the app's data directory, and starts handing its events to the webview. Called once, at start.
+    /// Builds the supervisor from the app's data directory. Called once, at start. No event is sent anywhere until the window asks
+    /// for them with `session_watch`: a Tauri event would need a permission for the window to listen, and the window has none.
     pub fn start(&self, app: &AppHandle) {
         let opened = match app.path().app_data_dir() {
             Ok(dir) => AppSupervisor::open_in_app(&dir).map(Arc::new),
@@ -35,17 +34,27 @@ impl SessionsState {
             for (session, why) in supervisor.damaged() {
                 log::warn!("session {session} is set aside: {why}");
             }
-            let handle = app.clone();
-            let forwarder = supervisor.forward_events(move |event| {
-                if let Err(e) = handle.emit(EVENT_NAME, &event) {
-                    log::warn!("a session event could not be sent to the window: {e}");
-                }
-            });
-            *self.forwarder.lock().unwrap_or_else(|e| e.into_inner()) = Some(forwarder);
         } else if let Err(why) = &opened {
             log::error!("sessions are unavailable: {why}");
         }
+        self.install(opened);
+    }
+
+    /// Keeps the supervisor, or the reason there is none. The first call wins.
+    pub fn install(&self, opened: Result<Arc<AppSupervisor>, SessionError>) {
         let _ = self.supervisor.set(opened);
+    }
+
+    /// Hands every event the supervisor appends from now on to `deliver`, in order. The supervisor is listened to before this
+    /// returns, so an event that follows is not missed. One watcher at a time: the one that was watching is ended, so a page that
+    /// reloads and asks again does not leave a second feed behind.
+    pub fn watch(&self, deliver: impl Fn(Event) + Send + 'static) -> Result<(), SessionError> {
+        let supervisor = self.get()?;
+        let forwarder = supervisor.forward_events(deliver);
+        let earlier = self.forwarder.lock().unwrap_or_else(|e| e.into_inner()).replace(forwarder);
+        // dropped here, outside the lock: ending it waits for its thread
+        drop(earlier);
+        Ok(())
     }
 
     /// Ends every session's process and the thread that hands events to the window. Called when the window is destroyed.
@@ -117,4 +126,15 @@ pub async fn session_resume(state: State<'_, SessionsState>, session_id: String)
 #[tauri::command]
 pub async fn session_replay(state: State<'_, SessionsState>, session_id: String, after_seq: u64) -> Result<Vec<Event>, SessionError> {
     with_supervisor(&state, move |s| s.replay(&session_id, after_seq)).await
+}
+
+/// The window asks for every session event from now on, sent down a channel it opens (as the terminal and the git watch do, so
+/// that the window needs no permission to listen). One feed at a time: a second call ends the first. Answers once the feed is
+/// listening, so the window can read the sessions next and miss nothing.
+#[tauri::command]
+pub async fn session_watch(state: State<'_, SessionsState>, on_event: Channel<Event>) -> Result<(), SessionError> {
+    // a send to a page that is gone is dropped
+    state.watch(move |event| {
+        let _ = on_event.send(event);
+    })
 }

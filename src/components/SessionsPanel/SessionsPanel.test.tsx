@@ -296,6 +296,16 @@ describe("SessionsPanel actions", () => {
     expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("");
   });
 
+  it("shows a message it sent, and the state, when the live feed does not echo what a call did", async () => {
+    const { client } = await pick("idle");
+    client.echoCallEvents = false;
+    type("no echo");
+    press("Send");
+    await settle();
+    expect(chat().getByText("no echo")).toBeTruthy();
+    expect(screen.getByText(/Working · claude/)).toBeTruthy();
+  });
+
   it("keeps the text when the supervisor refuses the message, and says why", async () => {
     const { client } = await pick("idle");
     client.failNext("send", "backend_unavailable", "the agent's process is not there");

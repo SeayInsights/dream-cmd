@@ -320,6 +320,27 @@ describe("App shell", () => {
     expect(screen.getByText("Session started with claude in C:/last.")).toBeTruthy();
   });
 
+  it("hides the sessions panel when another panel is opened, keeps it, and shows it again with its chat", async () => {
+    storage.setItem("dream-command.workspace-root", "C:/last");
+    const sessions = new FakeSessionsClient();
+    const view = render(<App workspace={stands()} sessions={sessions} />);
+    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    press(/^sessions$/i);
+    await settle();
+    press(/start a claude session/i);
+    await settle();
+    press(/^audit$/i);
+    await settle();
+    expect(screen.queryByRole("region", { name: /agent sessions/i })).toBeNull();
+    expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
+    press(/^sessions$/i);
+    await settle();
+    expect(screen.getByRole("region", { name: /agent sessions/i })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: /^audit log$/i })).toBeNull();
+    expect(screen.getByText("Session started with claude in C:/last.")).toBeTruthy();
+    expect(sessions.calls.filter((c) => c === "subscribe")).toHaveLength(1);
+  });
+
   it("starts a session in the folder the owner opens in Files next, not the one remembered", async () => {
     storage.setItem("dream-command.workspace-root", "C:/last");
     const sessions = new FakeSessionsClient();
