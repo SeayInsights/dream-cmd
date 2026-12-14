@@ -4,6 +4,7 @@ import clientRaw from "./api/TauriDreamCommandClient.ts?raw";
 import auditLogRaw from "../src-tauri/src/commands/audit_log.rs?raw";
 import sessionsRaw from "../src-tauri/src/commands/sessions.rs?raw";
 import tauriAuditLogRaw from "./components/AuditLogPanel/tauriAuditLog.ts?raw";
+import tauriSessionsRaw from "./components/SessionsPanel/tauriSessions.ts?raw";
 import dbRaw from "../src-tauri/src/commands/db.rs?raw";
 import dsWriteRaw from "../src-tauri/src/commands/ds_write.rs?raw";
 import libRaw from "../src-tauri/src/lib.rs?raw";
@@ -200,8 +201,8 @@ describe("Tauri hardening", () => {
     expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);
     expect(workOrders).toEqual(["get_work_order_graph"]);
     expect(audit).toEqual(["audit_log_read", "audit_log_repair"]);
-    // the agent sessions (work order 2e5a9944): no page calls them until the Sessions panel (work order d6ab2673) is built
-    expect(sessions).toEqual(["session_answer", "session_end", "session_interrupt", "session_list", "session_replay", "session_resume", "session_send", "session_start"]);
+    // the agent sessions (work order 2e5a9944): the Sessions panel (work order d6ab2673) calls all but session_answer, which waits for the approval prompt (work order 8aeb4465)
+    expect(sessions).toEqual(["session_answer", "session_end", "session_interrupt", "session_list", "session_replay", "session_resume", "session_send", "session_start", "session_watch"]);
     expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files, ...workOrders, ...audit, ...sessions].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
@@ -209,6 +210,13 @@ describe("Tauri hardening", () => {
     expect([...new Set(calledFiles)].sort()).toEqual(files);
     expect([...new Set(calledWorkOrders)].sort()).toEqual(workOrders);
     expect([...new Set(calledAudit)].sort()).toEqual(audit);
+    // the window has no permission to listen to a Tauri event, so no page may: the feed is a channel (a listen is refused in the real app, as a review found)
+    expect(tauriSessionsRaw).not.toMatch(/api\/event/);
+    const calledSessions = [...tauriSessionsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect([...new Set(calledSessions)].sort()).toEqual(sessions.filter((name) => name !== "session_answer"));
+    // the parameter of the feed command: a rename on one side (Rust `on_event`, the page's `onEvent`) leaves the feed with no channel
+    expect(sessionsRaw).toMatch(/pub async fn session_watch\(state: State<'_, SessionsState>, on_event: Channel<Event>\)[^{]*\{\s*watch_into\(&state, on_event\)\s*\}/);
+    expect(tauriSessionsRaw).toMatch(/invoke<void>\("session_watch", \{ onEvent: channel \}\)/);
   });
 
   it("keeps the work-order graph command to reading Dream Studio through the read-only bridge, with one argument", () => {

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use dream_command_lib::app_supervisor::{app_options, AppSupervisor, SessionError, MAX_LIVE_SESSIONS};
 use dream_command_lib::commands::audit_log::log_path;
+use dream_command_lib::commands::sessions::{watch_into, SessionsState};
 use dream_command_lib::gate::Gate;
 use dream_command_lib::supervisor::claude::{Approvals, ClaudeOptions, Settings};
 use dream_command_lib::supervisor::protocol::{Event, EventKind, SessionState};
@@ -157,6 +158,152 @@ fn the_events_handed_to_the_window_are_the_log_s_in_order_and_stop_when_the_forw
     let before = seen.lock().unwrap().len();
     a.say(&id, "say four");
     assert_eq!(seen.lock().unwrap().len(), before, "a stopped forwarder hands over nothing more");
+}
+
+#[test]
+fn a_watch_hands_the_window_every_event_after_it_began_in_order_and_once() {
+    let dir = Dir::new();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let supervisor = Arc::new(open_in(dir.path(), false).unwrap());
+    let state = SessionsState::new();
+    state.install(Ok(supervisor.clone()));
+    let seen = Arc::new(Mutex::new(Vec::<Event>::new()));
+    let sink = seen.clone();
+    state.watch(move |event| sink.lock().unwrap().push(event)).unwrap();
+
+    let id = supervisor.start(&work.to_string_lossy()).unwrap().session_id;
+    supervisor.send(&id, "say one two").unwrap();
+    wait_until("the reply", LIMIT, || supervisor.replay(&id, 0).unwrap().iter().any(|e| matches!(e.kind, EventKind::TurnEnded { .. })));
+    let log = supervisor.replay(&id, 0).unwrap();
+    wait_until("the events to arrive", LIMIT, || seen.lock().unwrap().len() >= log.len());
+    assert_eq!(*seen.lock().unwrap(), log, "the session's whole log, from its first event, once each, in the log's order");
+    state.stop();
+}
+
+#[test]
+fn a_second_watch_ends_the_first_so_a_reloaded_page_leaves_no_second_feed() {
+    let dir = Dir::new();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let supervisor = Arc::new(open_in(dir.path(), false).unwrap());
+    let state = SessionsState::new();
+    state.install(Ok(supervisor.clone()));
+    let first = Arc::new(Mutex::new(Vec::<Event>::new()));
+    let second = Arc::new(Mutex::new(Vec::<Event>::new()));
+    let (f, s) = (first.clone(), second.clone());
+    state.watch(move |event| f.lock().unwrap().push(event)).unwrap();
+    state.watch(move |event| s.lock().unwrap().push(event)).unwrap();
+
+    let id = supervisor.start(&work.to_string_lossy()).unwrap().session_id;
+    wait_until("the second feed to get the start", LIMIT, || !second.lock().unwrap().is_empty());
+    assert!(second.lock().unwrap().iter().any(|e| e.session_id == id));
+    assert!(first.lock().unwrap().is_empty(), "the first feed was ended and hears nothing");
+    state.stop();
+}
+
+#[test]
+fn a_watch_with_no_supervisor_says_why_and_a_stopped_state_hands_over_nothing_more() {
+    let none = SessionsState::new();
+    let why = none.watch(|_| {}).unwrap_err();
+    assert_eq!(why.code, "log_unavailable", "{why}");
+    let broken = SessionsState::new();
+    broken.install(Err(SessionError::new("log_unavailable", "the sessions log cannot be opened")));
+    let why = broken.watch(|_| {}).unwrap_err();
+    assert_eq!(why.message, "the sessions log cannot be opened");
+
+    let dir = Dir::new();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let supervisor = Arc::new(open_in(dir.path(), false).unwrap());
+    let state = SessionsState::new();
+    state.install(Ok(supervisor.clone()));
+    let seen = Arc::new(Mutex::new(Vec::<Event>::new()));
+    let sink = seen.clone();
+    state.watch(move |event| sink.lock().unwrap().push(event)).unwrap();
+    state.stop();
+    let before = seen.lock().unwrap().len();
+    let _ = supervisor.start(&work.to_string_lossy());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(seen.lock().unwrap().len(), before, "a stopped state hands over nothing more");
+}
+
+// What the watch command does, run with a channel that collects what is sent down it. The other watch tests call
+// `SessionsState::watch` with a closure of their own, so they cannot tell if the events are handed to the window's channel.
+#[test]
+fn the_watch_command_sends_the_window_every_event_down_its_channel_as_the_log_holds_it() {
+    use tauri::ipc::{Channel, InvokeResponseBody};
+    let dir = Dir::new();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let supervisor = Arc::new(open_in(dir.path(), false).unwrap());
+    let state = SessionsState::new();
+    state.install(Ok(supervisor.clone()));
+
+    let received = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = received.clone();
+    let channel: Channel<Event> = Channel::new(move |body| {
+        if let InvokeResponseBody::Json(json) = body {
+            sink.lock().unwrap().push(json);
+        }
+        Ok(())
+    });
+    watch_into(&state, channel).unwrap();
+
+    let id = supervisor.start(&work.to_string_lossy()).unwrap().session_id;
+    supervisor.send(&id, "say one two").unwrap();
+    wait_until("the turn to end", LIMIT, || supervisor.replay(&id, 0).unwrap().iter().any(|e| matches!(e.kind, EventKind::TurnEnded { .. })));
+    let log = supervisor.replay(&id, 0).unwrap();
+    wait_until("every event to reach the channel", LIMIT, || received.lock().unwrap().len() >= log.len());
+
+    let sent: Vec<serde_json::Value> = received.lock().unwrap().iter().map(|json| serde_json::from_str(json).unwrap()).collect();
+    let held: Vec<serde_json::Value> = log.iter().map(|event| serde_json::to_value(event).unwrap()).collect();
+    assert_eq!(sent, held, "the window gets what the log holds, in order and once");
+    assert_eq!(sent[0]["kind"]["type"], "session_started", "the shape the page reads: {}", sent[0]);
+    state.stop();
+}
+
+#[test]
+fn a_channel_that_refuses_what_is_sent_down_it_does_not_stop_the_sessions_or_the_other_events() {
+    use tauri::ipc::{Channel, InvokeResponseBody};
+    let dir = Dir::new();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let supervisor = Arc::new(open_in(dir.path(), false).unwrap());
+    let state = SessionsState::new();
+    state.install(Ok(supervisor.clone()));
+    let tried = Arc::new(Mutex::new(0usize));
+    let counter = tried.clone();
+    // a page that is gone: every send is refused
+    let channel: Channel<Event> = Channel::new(move |_: InvokeResponseBody| {
+        *counter.lock().unwrap() += 1;
+        Err(tauri::Error::WebviewNotFound)
+    });
+    watch_into(&state, channel).unwrap();
+    let id = supervisor.start(&work.to_string_lossy()).unwrap().session_id;
+    supervisor.send(&id, "say one two").unwrap();
+    wait_until("the turn to end", LIMIT, || supervisor.replay(&id, 0).unwrap().iter().any(|e| matches!(e.kind, EventKind::TurnEnded { .. })));
+    let log = supervisor.replay(&id, 0).unwrap();
+    wait_until("every event to be tried on the channel", LIMIT, || *tried.lock().unwrap() >= log.len());
+    assert_eq!(*tried.lock().unwrap(), log.len(), "each event is still tried once, a refusal does not end the feed");
+    state.stop();
+}
+
+#[test]
+fn the_watch_command_says_why_when_there_is_no_supervisor() {
+    use tauri::ipc::{Channel, InvokeResponseBody};
+    let state = SessionsState::new();
+    state.install(Err(SessionError::new("log_unavailable", "the sessions log cannot be opened")));
+    let sent = Arc::new(Mutex::new(0usize));
+    let count_sent = sent.clone();
+    let channel: Channel<Event> = Channel::new(move |body: InvokeResponseBody| {
+        let _ = body;
+        *count_sent.lock().unwrap() += 1;
+        Ok(())
+    });
+    let why = watch_into(&state, channel).unwrap_err();
+    assert_eq!((why.code.as_str(), why.message.as_str()), ("log_unavailable", "the sessions log cannot be opened"));
+    assert_eq!(*sent.lock().unwrap(), 0);
 }
 
 #[test]
@@ -379,7 +526,7 @@ fn the_webview_has_no_way_to_send_supervisor_text_or_to_allow_always() {
     }
     let commands = code_of("src/commands/sessions.rs");
     let handlers: Vec<&str> = commands.lines().filter_map(|l| l.trim().strip_prefix("pub async fn ")).filter_map(|l| l.split('(').next()).collect();
-    assert_eq!(handlers, ["session_list", "session_start", "session_send", "session_interrupt", "session_answer", "session_end", "session_resume", "session_replay"]);
+    assert_eq!(handlers, ["session_list", "session_start", "session_send", "session_interrupt", "session_answer", "session_end", "session_resume", "session_replay", "session_watch"]);
     let lib = code_of("src/lib.rs");
     for name in handlers {
         assert!(lib.contains(&format!("{name},")), "{name} is not registered in lib.rs");
