@@ -35,6 +35,8 @@ import adr20Raw from "../docs/adr/0020-codex-backend-over-app-server.md?raw";
 import codexBackendSrcAsIs from "../src-tauri/src/supervisor/codex/backend.rs?raw";
 import codexLaunchSrcAsIs from "../src-tauri/src/supervisor/codex/launch.rs?raw";
 import codexProtocolSrcAsIs from "../src-tauri/src/supervisor/codex/protocol.rs?raw";
+import codexMutantsRawAsIs from "../docs/measurements/2026-12-13-codex-backend-mutants.txt?raw";
+import codexMutantScriptRawAsIs from "../scripts/mutate-codex-backend.py?raw";
 import gateMutantsRawAsIs from "../docs/measurements/2026-12-04-approval-gate-mutants.txt?raw";
 import gateMutantScriptRawAsIs from "../scripts/mutate-gate.py?raw";
 import adr15Raw from "../docs/adr/0015-audit-log-owned-by-dream-command.md?raw";
@@ -1016,6 +1018,18 @@ describe("ADR 0020", () => {
     for (const part of ["`untrusted`", "`never`", "`read-only`", "`threads.json`", "`codex-<the server's id>`", "`-32601`", "`-c mcp_servers.<name>.enabled=false`", "`decline`", "`acceptForSession` is never sent"]) {
       expect(adr, part).toContain(part);
     }
+  });
+
+  it("states the number of hand-made breakages the record and the script hold", () => {
+    const script = lf(codexMutantScriptRawAsIs);
+    const record = lf(codexMutantsRawAsIs);
+    const listed = script.split("\n").filter((l) => /^ \("/.test(l)).length;
+    const killed = record.split("\n").filter((l) => l.startsWith("killed")).length;
+    const survived = record.split("\n").filter((l) => l.startsWith("SURVIVED")).length;
+    expect(killed + survived).toBe(listed);
+    expect(adr).toContain(`**Hand-made breakages:** ${listed} were tried`);
+    expect(adr).toContain(`${killed} are caught by the tests`);
+    expect(record).toContain(`${listed} breakages: ${killed} killed, ${survived} survived`);
   });
 
   it("keeps its limits in the words that say them", () => {

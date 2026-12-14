@@ -48,8 +48,17 @@ fn notify(method: &str, params: Value) {
     emit(&json!({"jsonrpc": "2.0", "method": method, "params": params}));
 }
 
+/// The id of a request this server makes: a number, or text when a test asks for it (the real server's ids are either).
+fn rid(n: u64) -> Value {
+    if flag("string-ids") {
+        json!(format!("srv-{n}"))
+    } else {
+        json!(n)
+    }
+}
+
 fn request(id: u64, method: &str, params: Value) {
-    emit(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+    emit(&json!({"jsonrpc": "2.0", "id": rid(id), "method": method, "params": params}));
 }
 
 fn sleep_forever() -> ! {
@@ -82,6 +91,10 @@ fn thread_ids() -> Vec<String> {
 }
 
 struct Server {
+    /// `initialize` was answered, and `initialized` was received: until both, the server refuses every other request, as the
+    /// protocol says a server does (a stand-in rule from the protocol's description, not something observed from the real one).
+    initialize_seen: bool,
+    initialized: bool,
     lines: mpsc::Receiver<Option<Value>>,
     model: String,
     next_thread: u64,
@@ -103,9 +116,27 @@ impl Server {
             let method = message.get("method").and_then(Value::as_str).unwrap_or("").to_string();
             let id = message.get("id").cloned().unwrap_or(Value::Null);
             let params = message.get("params").cloned().unwrap_or(Value::Null);
+            if method != "initialize" && method != "initialized" && !id.is_null() && !(self.initialize_seen && self.initialized) {
+                refuse(&id, "Not initialized");
+                continue;
+            }
             match method.as_str() {
-                "initialize" => respond(&id, json!({"userAgent": "fake-codex/0.154.0", "codexHome": "C:\\fake", "platformFamily": "windows", "platformOs": "windows"})),
-                "initialized" => {}
+                "initialize" => {
+                    if flag("hang-at-start") {
+                        sleep_forever();
+                    }
+                    if flag("huge-initialize") {
+                        let out = std::io::stdout();
+                        let mut out = out.lock();
+                        let _ = out.write_all(&vec![b'x'; 17_000_000]);
+                        let _ = out.write_all(b"\n");
+                        let _ = out.flush();
+                        continue;
+                    }
+                    self.initialize_seen = true;
+                    respond(&id, json!({"userAgent": "fake-codex/0.154.0", "codexHome": "C:\\fake", "platformFamily": "windows", "platformOs": "windows"}));
+                }
+                "initialized" => self.initialized = self.initialize_seen,
                 "model/list" => {
                     let models = flag("no-models");
                     respond(&id, json!({"data": if models { json!([]) } else { json!([
@@ -121,6 +152,17 @@ impl Server {
                     let thread = format!("fake-thread-{}-{}", std::process::id(), self.next_thread);
                     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(".fake_codex_threads") {
                         let _ = writeln!(f, "{thread}");
+                    }
+                    if flag("stray-response") {
+                        // an answer to a request nobody made, with a thread of its own: it is not the answer being waited for
+                        respond(&json!(9999), json!({"thread": {"id": "stray-thread", "status": {"type": "idle"}}}));
+                    }
+                    if flag("early-text") {
+                        notify("item/agentMessage/delta", json!({"threadId": thread, "turnId": "t0", "itemId": "i0", "delta": "early words "}));
+                    }
+                    if flag("no-thread-id") {
+                        respond(&id, json!({"thread": {"status": {"type": "idle"}}}));
+                        continue;
                     }
                     respond(&id, json!({"thread": {"id": thread, "status": {"type": "idle"}}, "model": self.model, "approvalPolicy": params["approvalPolicy"], "cwd": params["cwd"]}));
                 }
@@ -138,6 +180,10 @@ impl Server {
                     note(json!({"turn/start": params}));
                     if flag("refuse-turns") {
                         refuse(&id, "the thread is busy with another turn");
+                        continue;
+                    }
+                    if flag("refuse-turns-key") {
+                        refuse(&id, "the key sk-ant-api03-abcdefghijklmnopqrstuvwx was refused");
                         continue;
                     }
                     if flag("slow-turn-start") {
@@ -175,7 +221,7 @@ impl Server {
     fn answer_to(&mut self, request_id: u64) -> Option<Value> {
         loop {
             let message = self.next()?;
-            if message.get("id") == Some(&json!(request_id)) && message.get("method").is_none() {
+            if message.get("id") == Some(&rid(request_id)) && message.get("method").is_none() {
                 return Some(message);
             }
             if message.get("method").and_then(Value::as_str) == Some("turn/interrupt") {
@@ -255,9 +301,92 @@ impl Server {
                 let request_id = 100 + self.next_request;
                 request(request_id, "item/commandExecution/requestApproval", json!({"itemId": "i1", "threadId": thread, "turnId": turn, "startedAtMs": 1, "command": "ls", "cwd": "C:\\fake"}));
                 std::thread::sleep(Duration::from_millis(300));
-                notify("serverRequest/resolved", json!({"threadId": thread, "requestId": request_id}));
+                notify("serverRequest/resolved", json!({"threadId": thread, "requestId": rid(request_id)}));
                 self.words(thread, &turn, "went on");
                 self.finish(thread, &turn, "completed", None);
+            }
+            "abandon" => {
+                // a request nobody answers, and a turn that ends anyway
+                self.next_request += 1;
+                let request_id = 100 + self.next_request;
+                request(request_id, "item/commandExecution/requestApproval", json!({"itemId": "i1", "threadId": thread, "turnId": turn, "startedAtMs": 1, "command": "ls", "cwd": "C:\\fake"}));
+                std::thread::sleep(Duration::from_millis(200));
+                self.words(thread, &turn, "gave up waiting");
+                self.finish(thread, &turn, "completed", None);
+            }
+            "threeask" | "threewithdraw" => {
+                // three requests at once; the second is taken back while it waits, when asked
+                self.next_request += 3;
+                let ids = [100 + self.next_request - 2, 100 + self.next_request - 1, 100 + self.next_request];
+                let methods = ["item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/commandExecution/requestApproval"];
+                for (n, m) in ids.iter().zip(methods) {
+                    request(*n, m, json!({"itemId": format!("i{n}"), "threadId": thread, "turnId": turn, "startedAtMs": 1, "command": "ls", "cwd": "C:\\fake"}));
+                }
+                if verb == "threewithdraw" {
+                    std::thread::sleep(Duration::from_millis(300));
+                    notify("serverRequest/resolved", json!({"threadId": thread, "requestId": rid(ids[1])}));
+                }
+                let mut said = Vec::new();
+                for (k, want) in ids.iter().enumerate() {
+                    if verb == "threewithdraw" && k == 1 {
+                        continue;
+                    }
+                    let Some(answer) = self.answer_to(*want) else { return };
+                    said.push(answer.pointer("/result/decision").and_then(Value::as_str).unwrap_or("none").to_string());
+                }
+                self.words(thread, &turn, &said.join(" and "));
+                self.finish(thread, &turn, "completed", None);
+            }
+            "askfail" => {
+                // a request this host does not handle, and then a turn that fails with its own reason
+                self.next_request += 1;
+                let request_id = 100 + self.next_request;
+                request(request_id, "item/permissions/requestApproval", json!({"itemId": "i", "threadId": thread, "turnId": turn, "startedAtMs": 1, "cwd": "C:\\fake", "permissions": {}}));
+                let Some(_) = self.answer_to(request_id) else { return };
+                self.finish(thread, &turn, "failed", Some(rest));
+            }
+            "noisy" => {
+                // a great deal on stderr, the last line the one that says why, and then the end
+                for n in 0..4000 {
+                    eprintln!("noise line {n} {}", "x".repeat(40));
+                }
+                eprintln!("the reason is at the end");
+                std::process::exit(4);
+            }
+            "nonl" => {
+                // the last words, with no line end, and then the end of the process
+                let out = std::io::stdout();
+                let mut out = out.lock();
+                let line = json!({"jsonrpc": "2.0", "method": "item/agentMessage/delta", "params": {"threadId": thread, "turnId": turn, "itemId": "i", "delta": "unfinished line"}});
+                let _ = write!(out, "{line}");
+                let _ = out.flush();
+                std::process::exit(0);
+            }
+            "sayhuge" => {
+                // some words, and then a line no message is the size of
+                self.words(thread, &turn, "before the huge line");
+                let out = std::io::stdout();
+                let mut out = out.lock();
+                let _ = out.write_all(&vec![b'x'; 17_000_000]);
+                let _ = out.write_all(b"\n");
+                let _ = out.flush();
+            }
+            "hangwords" => {
+                // three words, the last two of which a batching reader holds for a moment, and then the turn waits
+                self.words(thread, &turn, "one two three");
+                loop {
+                    let Some(message) = self.next() else { return };
+                    if message.get("method").and_then(Value::as_str) == Some("turn/interrupt") {
+                        respond(&message["id"], json!({}));
+                        self.finish(thread, &turn, "interrupted", None);
+                        return;
+                    }
+                }
+            }
+            "saydie" => {
+                self.words(thread, &turn, "last words before dying");
+                eprintln!("fake codex: dying after speaking");
+                std::process::exit(5);
             }
             "withdraw2" => {
                 // two requests at once, and the server takes the first back: the second is then the one the owner is asked
@@ -266,7 +395,7 @@ impl Server {
                 request(a, "item/commandExecution/requestApproval", json!({"itemId": "i1", "threadId": thread, "turnId": turn, "startedAtMs": 1, "command": "ls", "cwd": "C:\\fake"}));
                 request(b, "item/fileChange/requestApproval", json!({"itemId": "i2", "threadId": thread, "turnId": turn, "startedAtMs": 1}));
                 std::thread::sleep(Duration::from_millis(300));
-                notify("serverRequest/resolved", json!({"threadId": thread, "requestId": a}));
+                notify("serverRequest/resolved", json!({"threadId": thread, "requestId": rid(a)}));
                 let Some(answer) = self.answer_to(b) else { return };
                 let decision = answer.pointer("/result/decision").and_then(Value::as_str).unwrap_or("none").to_string();
                 self.words(thread, &turn, &format!("second {decision}"));
@@ -343,6 +472,6 @@ fn main() {
         eprintln!("fake codex: cannot start");
         std::process::exit(2);
     }
-    let mut server = Server { lines: input(), model: String::new(), next_thread: 0, next_turn: 0, next_request: 0 };
+    let mut server = Server { initialize_seen: false, initialized: false, lines: input(), model: String::new(), next_thread: 0, next_turn: 0, next_request: 0 };
     server.run();
 }

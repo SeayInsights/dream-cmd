@@ -249,6 +249,13 @@ fn a_session_that_is_resumed_continues_the_thread_the_record_names() {
     let resumed = received_key(dir.path(), "thread/resume");
     assert_eq!(resumed.len(), 1, "the record was used");
     assert_eq!(resumed[0]["threadId"], thread.as_str());
+    // a resumed thread is held to the same policy, sandbox, model and folder as a new one: not to whatever the owner's configuration says
+    let started = &received_key(dir.path(), "thread/start")[0];
+    for key in ["approvalPolicy", "sandbox", "model", "cwd"] {
+        assert_eq!(resumed[0][key], started[key], "{key} of the resume");
+    }
+    assert_eq!(resumed[0]["approvalPolicy"], "untrusted");
+    assert_eq!(resumed[0]["model"], "fake-default");
     send_within(&second, "say two").unwrap();
     wait_end(&second_events, 1);
     assert_eq!(received_key(dir.path(), "turn/start")[1]["threadId"], thread.as_str(), "the second turn is on the same thread");
@@ -637,4 +644,293 @@ fn the_gate_that_allows_edits_lets_a_codex_file_change_through_and_asks_the_owne
     world.rig.ok(json!({"type": "answer_approval", "session_id": "c1", "request_id": "codex-102", "allow": false}));
     let log = world.rig.wait_log("c1", "the second turn to end", WAIT, |l| count(l, "turn_ended") >= 2);
     assert!(words(&log).ends_with("Bash decline "), "{}", words(&log));
+}
+
+// ---- what a review of this work found the first tests did not hold -----------------------------------------------------
+
+const KEY: &str = "sk-ant-api03-abcdefghijklmnopqrstuvwx";
+
+fn flags(dir: &Dir, text: &str) {
+    std::fs::write(dir.path().join("fake_codex.flags"), text).unwrap();
+}
+
+fn with_state(dir: &Dir, options: CodexOptions) -> CodexOptions {
+    CodexOptions { state_dir: Some(dir.path().join("state")), ..options }
+}
+
+#[test]
+fn a_start_that_did_not_ask_to_resume_is_a_new_thread_even_when_the_record_has_an_old_one() {
+    let dir = Dir::new();
+    let (first, _e) = start_in(&dir, with_state(&dir, options()), "s1", false, false).unwrap();
+    first.stop();
+    let (second, events) = start_in(&dir, with_state(&dir, options()), "s1", false, false).unwrap();
+    assert_eq!(received_key(dir.path(), "thread/start").len(), 2, "a second thread was made");
+    assert!(received_key(dir.path(), "thread/resume").is_empty(), "the old one was not taken up");
+    send_within(&second, "say new").unwrap();
+    wait_end(&events, 1);
+    let record = std::fs::read_to_string(dir.path().join("state").join("threads.json")).unwrap();
+    let used = received_key(dir.path(), "turn/start")[0]["threadId"].as_str().unwrap().to_string();
+    assert!(record.contains(&used), "the record names the thread now in use: {record}");
+    second.stop();
+}
+
+#[test]
+fn a_resumed_session_with_nothing_said_and_no_record_starts_a_new_thread_and_is_not_refused() {
+    let dir = Dir::new();
+    let (backend, events) = start_in(&dir, with_state(&dir, options()), "s1", true, false).unwrap();
+    send_within(&backend, "say fine").unwrap();
+    wait_end(&events, 1);
+    assert_eq!(received_key(dir.path(), "thread/start").len(), 1);
+    backend.stop();
+}
+
+#[test]
+fn a_thread_record_that_cannot_be_written_is_a_start_that_fails() {
+    let dir = Dir::new();
+    std::fs::write(dir.path().join("state"), "a file where the folder of the record should be").unwrap();
+    let err = start_in(&dir, with_state(&dir, options()), "s1", false, false).err().expect("a session that could not be recorded cannot be resumed later");
+    assert!(err.contains("thread record"), "{err}");
+}
+
+#[test]
+fn what_the_process_and_the_server_say_in_a_failure_is_shown_with_a_key_in_it_masked() {
+    // the process's own last words
+    let (backend, events, _dir) = direct();
+    send_within(&backend, &format!("die {KEY}")).unwrap();
+    wait_until("the failure", WAIT, || !failures(&events).is_empty());
+    let said = failures(&events).remove(0);
+    assert!(said.contains("dying on purpose") && said.contains("[redacted]") && !said.contains(KEY), "{said}");
+    backend.stop();
+    // a turn that fails, in the server's words
+    let (backend, events, _dir) = direct();
+    send_within(&backend, &format!("fail the key {KEY} is wrong")).unwrap();
+    wait_end(&events, 1);
+    let reason = ends(&events)[0].1.clone().unwrap();
+    assert!(reason.contains("[redacted]") && !reason.contains(KEY), "{reason}");
+    backend.stop();
+    // a turn the server will not start
+    let dir = Dir::new();
+    flags(&dir, "refuse-turns-key\n");
+    let (backend, events) = start_in(&dir, options(), "d1", false, false).unwrap();
+    send_within(&backend, "say hi").unwrap();
+    wait_end(&events, 1);
+    let reason = ends(&events)[0].1.clone().unwrap();
+    assert!(reason.contains("[redacted]") && !reason.contains(KEY), "{reason}");
+    backend.stop();
+    // a start the server refuses
+    let dir = Dir::new();
+    std::fs::create_dir_all(dir.path().join("state")).unwrap();
+    std::fs::write(dir.path().join("state").join("threads.json"), format!("{{\"s1\": \"{KEY}\"}}")).unwrap();
+    let err = start_in(&dir, with_state(&dir, options()), "s1", true, true).err().unwrap();
+    assert!(err.contains("no rollout found") && err.contains("[redacted]") && !err.contains(KEY), "{err}");
+}
+
+#[test]
+fn the_words_a_dying_process_leaves_are_the_end_of_its_stderr_and_are_bounded() {
+    let (backend, events, _dir) = direct();
+    send_within(&backend, "noisy").unwrap();
+    wait_until("the failure", WAIT, || !failures(&events).is_empty());
+    let said = failures(&events).remove(0);
+    assert!(said.contains("exit code 4") && said.contains("the reason is at the end"), "{said}");
+    assert!(said.len() < 3700, "{} bytes: the end of stderr that is kept is 3,500 bytes and the words before it", said.len());
+    assert!(!said.contains("noise line 0 "), "the start of a long stderr is not what is kept");
+    backend.stop();
+}
+
+#[test]
+fn what_a_process_said_before_it_died_is_delivered_before_the_failure_and_a_last_line_with_no_end_is_not_lost() {
+    let (backend, events, _dir) = direct();
+    send_within(&backend, "saydie").unwrap();
+    wait_until("the failure", WAIT, || !failures(&events).is_empty());
+    let log = events.lock().unwrap().clone();
+    let failed_at = log.iter().position(|e| matches!(e, BackendEvent::Failed(_))).unwrap();
+    let before: String = log[..failed_at].iter().filter_map(|e| if let BackendEvent::Text(t) = e { Some(t.as_str()) } else { None }).collect();
+    assert_eq!(before, "last words before dying ", "{log:?}");
+    backend.stop();
+
+    let (backend, events, _dir) = direct();
+    send_within(&backend, "nonl").unwrap();
+    wait_until("the failure", WAIT, || !failures(&events).is_empty());
+    assert_eq!(text_so_far(&events), "unfinished line", "a last line with no line end is a line");
+    backend.stop();
+}
+
+#[test]
+fn words_that_came_before_a_line_too_long_are_delivered_before_the_failure_it_causes() {
+    let (backend, events, _dir) = direct();
+    send_within(&backend, "sayhuge").unwrap();
+    wait_until("the failure", WAIT, || !failures(&events).is_empty());
+    let log = events.lock().unwrap().clone();
+    let failed_at = log.iter().position(|e| matches!(e, BackendEvent::Failed(_))).unwrap();
+    let before: String = log[..failed_at].iter().filter_map(|e| if let BackendEvent::Text(t) = e { Some(t.as_str()) } else { None }).collect();
+    assert_eq!(before, "before the huge line ", "{log:?}");
+    assert_eq!(log.len(), failed_at + 1, "nothing is said after the failure: {log:?}");
+    backend.stop();
+}
+
+#[test]
+fn a_stop_that_comes_while_words_are_held_back_lets_none_of_them_out_afterwards() {
+    // the batching window is 50 ms and a stop lands in it only some of the time: tried again and again
+    for _ in 0..12 {
+        let (backend, events, _dir) = direct();
+        send_within(&backend, "hangwords").unwrap();
+        wait_until("the first word", WAIT, || !text_so_far(&events).is_empty());
+        backend.stop();
+        let seen = events.lock().unwrap().len();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(events.lock().unwrap().len(), seen, "{:?}", events.lock().unwrap());
+    }
+}
+
+#[test]
+fn a_backend_that_was_stopped_says_nothing_more_whatever_the_process_was_doing() {
+    let (backend, events, _dir) = direct();
+    send_within(&backend, "hang").unwrap();
+    wait_until("the turn to be under way", WAIT, || text_so_far(&events).contains("working"));
+    backend.stop();
+    let seen = events.lock().unwrap().len();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(events.lock().unwrap().len(), seen, "{:?}", events.lock().unwrap());
+}
+
+#[test]
+fn a_request_left_unanswered_when_its_turn_ends_does_not_block_the_next_turn_s_requests() {
+    let (backend, events, _dir) = direct_with(asking());
+    send_within(&backend, "abandon").unwrap();
+    wait_until("the first request", WAIT, || requests(&events).len() == 1);
+    wait_end(&events, 1);
+    // (the next turn is asked about before the old request is touched: answering it would clear what is being tested)
+    send_within(&backend, "ask Bash").unwrap();
+    wait_until("the next turn's request", WAIT, || requests(&events).len() == 2);
+    assert_eq!(requests(&events)[1].0, "codex-102", "put to the owner at once, not queued behind a request of a turn that is over");
+    assert!(backend.answer_approval("codex-101", true).is_err(), "the request of the turn that ended is not waiting");
+    backend.answer_approval("codex-102", true).unwrap();
+    wait_end(&events, 2);
+    assert!(text_so_far(&events).ends_with("Bash accept "));
+    backend.stop();
+}
+
+#[test]
+fn three_requests_are_put_to_the_owner_in_the_order_the_server_made_them() {
+    let (backend, events, _dir) = direct_with(asking());
+    send_within(&backend, "threeask").unwrap();
+    wait_until("the first request", WAIT, || requests(&events).len() == 1);
+    for (n, (id, tool)) in [("codex-101", "Bash"), ("codex-102", "Edit"), ("codex-103", "Bash")].into_iter().enumerate() {
+        wait_until("the next request", WAIT, || requests(&events).len() == n + 1);
+        assert_eq!(requests(&events)[n], (id.to_string(), tool.to_string()));
+        backend.answer_approval(id, n != 1).unwrap();
+    }
+    wait_end(&events, 1);
+    assert_eq!(text_so_far(&events), "accept and decline and accept ");
+    backend.stop();
+}
+
+#[test]
+fn a_request_taken_back_while_it_waits_is_never_put_to_the_owner() {
+    let (backend, events, _dir) = direct_with(asking());
+    send_within(&backend, "threewithdraw").unwrap();
+    wait_until("the first request", WAIT, || requests(&events).len() == 1);
+    std::thread::sleep(Duration::from_millis(600));
+    backend.answer_approval("codex-101", true).unwrap();
+    wait_until("the third request", WAIT, || requests(&events).len() == 2);
+    assert_eq!(requests(&events)[1].0, "codex-103", "the second was taken back and is not asked about");
+    assert!(withdrawn(&events).is_empty(), "nothing was said to the owner of a request they were never shown");
+    backend.answer_approval("codex-103", true).unwrap();
+    wait_end(&events, 1);
+    assert_eq!(text_so_far(&events), "accept and accept ");
+    backend.stop();
+}
+
+#[test]
+fn a_server_whose_request_ids_are_text_is_answered_by_its_own_id() {
+    let dir = Dir::new();
+    flags(&dir, "string-ids\n");
+    let (backend, events) = start_in(&dir, asking(), "d1", false, false).unwrap();
+    send_within(&backend, "ask Bash").unwrap();
+    wait_until("the request", WAIT, || requests(&events).len() == 1);
+    assert_eq!(requests(&events)[0].0, "codex-srv-101");
+    backend.answer_approval("codex-srv-101", true).unwrap();
+    wait_end(&events, 1);
+    assert_eq!(text_so_far(&events), "Bash accept ", "the server was answered under its own id");
+    send_within(&backend, "withdraw").unwrap();
+    wait_until("the second request", WAIT, || requests(&events).len() == 2);
+    wait_end(&events, 2);
+    assert_eq!(withdrawn(&events), ["codex-srv-102"], "a text id is taken back by that text");
+    backend.stop();
+}
+
+#[test]
+fn a_request_that_is_declined_and_a_turn_that_fails_both_say_why_when_the_turn_ends() {
+    let (backend, events, _dir) = direct_with(asking());
+    send_within(&backend, "askfail the model could not go on").unwrap();
+    wait_end(&events, 1);
+    let (ok, reason) = ends(&events).remove(0);
+    let reason = reason.unwrap();
+    assert!(!ok);
+    assert!(reason.contains("the model could not go on") && reason.contains("declined 1 request(s) it does not handle"), "{reason}");
+    backend.stop();
+}
+
+#[test]
+fn a_start_is_given_up_when_the_server_does_not_answer_in_time() {
+    let dir = Dir::new();
+    flags(&dir, "hang-at-start\n");
+    let started = std::time::Instant::now();
+    let err = start_in(&dir, CodexOptions { handshake_timeout: Duration::from_millis(600), ..options() }, "d1", false, false).err().unwrap();
+    assert!(err.contains("did not answer `initialize`"), "{err}");
+    assert!(started.elapsed() < Duration::from_secs(15), "the limit is the one in the options");
+    // and the process that did not answer is not left running
+    let pid = received_key(dir.path(), "pid").first().map(|v| v.as_u64().unwrap()).or_else(|| received(dir.path()).first().and_then(|v| v["pid"].as_u64())).unwrap() as u32;
+    wait_gone(pid);
+}
+
+#[test]
+fn a_line_too_long_at_start_fails_the_start_and_a_stray_answer_is_not_taken_for_the_awaited_one() {
+    let dir = Dir::new();
+    flags(&dir, "huge-initialize\n");
+    let err = start_in(&dir, options(), "d1", false, false).err().unwrap();
+    assert!(err.contains("16777216"), "{err}");
+
+    let dir = Dir::new();
+    flags(&dir, "stray-response\n");
+    let (backend, events) = start_in(&dir, options(), "d1", false, false).unwrap();
+    send_within(&backend, "say hi").unwrap();
+    wait_end(&events, 1);
+    assert_ne!(received_key(dir.path(), "turn/start")[0]["threadId"], "stray-thread", "an answer with an id nobody asked under is not the thread");
+    backend.stop();
+}
+
+#[test]
+fn what_the_server_says_while_the_session_starts_is_not_lost_and_a_thread_with_no_id_is_a_start_that_fails() {
+    let dir = Dir::new();
+    flags(&dir, "early-text\n");
+    let (backend, events) = start_in(&dir, options(), "d1", false, false).unwrap();
+    wait_until("the early words", WAIT, || text_so_far(&events).contains("early words"));
+    backend.stop();
+
+    let dir = Dir::new();
+    flags(&dir, "no-thread-id\n");
+    let err = start_in(&dir, options(), "d1", false, false).err().unwrap();
+    assert!(err.contains("without a thread id"), "{err}");
+}
+
+#[test]
+fn a_server_that_is_not_greeted_first_refuses_everything_and_the_start_says_so() {
+    // the stand-in refuses every request before `initialize` and `initialized`, as the protocol says a server does: a start
+    // that went on without them would be refused at the first call; this holds that the backend sends both, and in order
+    let (backend, _events, dir) = direct();
+    let log = received(dir.path());
+    assert!(log.iter().any(|v| v.get("thread/start").is_some()), "the thread was started: {log:?}");
+    backend.stop();
+}
+
+#[test]
+fn a_process_that_ends_at_start_is_a_start_that_fails_with_what_it_printed_whichever_side_notices_first() {
+    // twenty tries: the write of `initialize` to a process that has gone can fail before its words are read
+    for _ in 0..20 {
+        let dir = Dir::new();
+        flags(&dir, "exit-at-start\n");
+        let err = start_in(&dir, options(), "d1", false, false).err().unwrap();
+        assert!(err.contains("fake codex: cannot start"), "{err}");
+    }
 }

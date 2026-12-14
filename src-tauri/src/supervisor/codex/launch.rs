@@ -134,20 +134,22 @@ pub fn arguments(options: &CodexOptions, configured_servers: &[String]) -> Vec<S
 
 /// The names of the MCP servers a `config.toml` configures: the tables `[mcp_servers.NAME]` and `[mcp_servers.NAME.env]`
 /// and so on. Only a name made of letters, digits, `-` and `_` is returned (one with anything else is not switched off by
-/// name here, and is reported by the caller as not handled), so that a name is never made into part of an argument by a
-/// config file's own words.
-pub fn mcp_server_names(config_toml: &str) -> Vec<String> {
-    let mut names: BTreeMap<String, ()> = BTreeMap::new();
-    for line in config_toml.lines() {
-        let line = line.trim();
-        let Some(inner) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) else { continue };
-        let Some(rest) = inner.trim().strip_prefix("mcp_servers.") else { continue };
-        let name = rest.split('.').next().unwrap_or("").trim().trim_matches('"');
-        if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-            names.insert(name.to_string(), ());
+/// name here, and the start is refused saying so), so that a name is never made into part of an argument by a config file's
+/// own words. The file is read as TOML, so a comment, a quoted name, spaces in a header and a dotted key all name a server;
+/// a file that is not TOML is refused, not read as naming none: a server that stays on without a word is what this is for.
+pub fn mcp_server_names(config_toml: &str) -> Result<Vec<String>, String> {
+    let table: toml::Table = config_toml.parse().map_err(|e| format!("the Codex configuration is not valid TOML ({e}), so the MCP servers it names cannot be switched off for a session"))?;
+    let Some(servers) = table.get("mcp_servers") else { return Ok(Vec::new()) };
+    let servers = servers.as_table().ok_or("`mcp_servers` in the Codex configuration is not a table, so the MCP servers it names cannot be switched off for a session")?;
+    let mut names: Vec<String> = Vec::new();
+    for name in servers.keys() {
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err(format!("the MCP server {name:?} in the Codex configuration has a name that cannot be switched off by name: rename it, or start the session with its MCP servers inherited"));
         }
+        names.push(name.clone());
     }
-    names.into_keys().collect()
+    names.sort();
+    Ok(names)
 }
 
 /// The folder of the owner's Codex configuration: `CODEX_HOME`, or `.codex` in the home folder.

@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::launch::{arguments, codex_home, environment, mcp_server_names, CodexOptions, ThreadRecord};
+use super::launch::{arguments, codex_home, environment, mcp_server_names, CodexOptions, McpServers, ThreadRecord};
 use super::protocol::{self, classify, Asked, Message};
 use crate::process_tree::ProcessTree;
 use crate::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
@@ -72,10 +72,18 @@ impl BackendFactory for CodexFactory {
         if !environment.removed.is_empty() {
             log::debug!("the Codex backend leaves out {} variables of the app's environment: {}", environment.removed.len(), environment.removed.join(", "));
         }
-        let configured = codex_home(&|name| environment.kept.iter().find(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case(name)).map(|(_, v)| v.clone()))
-            .and_then(|home| std::fs::read_to_string(home.join("config.toml")).ok())
-            .map(|text| mcp_server_names(&text))
-            .unwrap_or_default();
+        let configured = if self.options.mcp_servers == McpServers::None {
+            match codex_home(&|name| environment.kept.iter().find(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case(name)).map(|(_, v)| v.clone())) {
+                Some(home) => match std::fs::read_to_string(home.join("config.toml")) {
+                    Ok(text) => mcp_server_names(&text)?,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                    Err(e) => return Err(format!("the Codex configuration {} could not be read ({e}), so its MCP servers cannot be switched off for a session", home.join("config.toml").display())),
+                },
+                None => Vec::new(),
+            }
+        } else {
+            Vec::new()
+        };
         let mut command = Command::new(&self.options.program);
         command.args(arguments(&self.options, &configured)).current_dir(&spec.cwd).env_clear();
         command.envs(environment.kept.iter().map(|(k, v)| (k, v)));
@@ -148,7 +156,7 @@ impl CodexFactory {
     /// `initialize`, `initialized`, the model, and the thread: the new one or the one the record names.
     fn handshake(&self, hello: &mut Handshake, spec: &StartSpec, known_thread: Option<String>, record: Option<&ThreadRecord>) -> Result<String, String> {
         hello.call("initialize", |id| protocol::initialize(id))?;
-        hello.shared.write(protocol::notification("initialized"), Some(CONTROL_WAIT))?;
+        hello.shared.write(protocol::notification("initialized"), Some(CONTROL_WAIT)).map_err(|e| hello.explain(e))?;
         let model = match &self.options.model {
             Some(model) => model.clone(),
             None => {
@@ -196,10 +204,27 @@ struct Handshake {
 }
 
 impl Handshake {
+    /// A write that failed because the process is gone says what the process said as it went: a process that ends at start has
+    /// usually printed why, and the write can fail before its words are read.
+    fn explain(&self, why: String) -> String {
+        let deadline = Instant::now() + Duration::from_millis(500);
+        while lock(&self.tail).is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        let said = String::from_utf8_lossy(&lock(&self.tail)).to_string();
+        let said = clip_end(&plain(said.trim()), 500);
+        if said.is_empty() {
+            why
+        } else {
+            format!("{why}; the process said: {said}")
+        }
+    }
+
     /// Makes a request and waits for its answer. An error is what the server said, or why there was no answer.
     fn call(&mut self, method: &str, make: impl FnOnce(u64) -> String) -> Result<Value, String> {
         let id = self.shared.next_id.fetch_add(1, Ordering::SeqCst);
-        self.shared.write(make(id), Some(CONTROL_WAIT))?;
+        self.shared.write(make(id), Some(CONTROL_WAIT)).map_err(|e| self.explain(e))?;
         let deadline = Instant::now() + self.limit;
         loop {
             let msg = match self.from_reader.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
@@ -555,6 +580,8 @@ impl Pump {
             "turn/completed" => {
                 self.flush_text();
                 let (ok, reason) = protocol::turn_end(params);
+                // the server's words are the log's to keep, with a key in them masked and bounded, as the words of a failed start are
+                let reason = reason.map(|r| clip(&plain(&r), 1000));
                 let declined = {
                     let mut state = lock(&self.shared.state);
                     let declined = std::mem::take(&mut state.declined);

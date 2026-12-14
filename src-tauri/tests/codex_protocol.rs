@@ -134,20 +134,73 @@ url = "http://x"
 [mcp_servers.dream_studio]
 command = "y"
 
-[mcp_servers."bad name; rm"]
-command = "z"
-
 [projects."C:\\x"]
 trust_level = "trusted"
 "#;
-    let names = mcp_server_names(config);
-    assert_eq!(names, ["cloudflare-mcp", "dream_studio", "github"], "each once, and one whose name is not plain is not made into an argument");
+    let names = mcp_server_names(config).unwrap();
+    assert_eq!(names, ["cloudflare-mcp", "dream_studio", "github"], "each once");
     let options = CodexOptions { approvals: Approvals::AskHost, ..CodexOptions::default() };
     let args = arguments(&options, &names);
     assert_eq!(args[0], "app-server");
     assert_eq!(args[1..], ["-c", "mcp_servers.cloudflare-mcp.enabled=false", "-c", "mcp_servers.dream_studio.enabled=false", "-c", "mcp_servers.github.enabled=false"]);
     let inherit = CodexOptions { mcp_servers: McpServers::Inherit, ..CodexOptions::default() };
     assert_eq!(arguments(&inherit, &names), ["app-server"]);
+}
+
+#[test]
+fn every_way_toml_can_name_a_server_names_it() {
+    for (spelling, config) in [
+        ("a comment after the header", "[mcp_servers.github] # my server\ncommand = \"x\"\n"),
+        ("a single-quoted name", "[mcp_servers.'github']\ncommand = \"x\"\n"),
+        ("a double-quoted name", "[mcp_servers.\"github\"]\ncommand = \"x\"\n"),
+        ("spaces in the header", "[ mcp_servers . github ]\ncommand = \"x\"\n"),
+        ("a dotted key", "mcp_servers.github.command = \"x\"\n"),
+        ("an inline table", "mcp_servers = { github = { command = \"x\" } }\n"),
+        ("a header after another table", "[other]\na = 1\n\n[mcp_servers.github]\ncommand = \"x\"\n"),
+    ] {
+        assert_eq!(mcp_server_names(config).unwrap(), ["github"], "{spelling}");
+    }
+    assert!(mcp_server_names("model = \"x\"\n").unwrap().is_empty(), "a configuration with no server names none");
+    assert!(mcp_server_names("").unwrap().is_empty());
+}
+
+#[test]
+fn a_configuration_that_cannot_be_read_or_names_a_server_that_cannot_be_switched_off_is_refused() {
+    let err = mcp_server_names("[mcp_servers.github\ncommand = ").unwrap_err();
+    assert!(err.contains("not valid TOML") && err.contains("cannot be switched off"), "{err}");
+    let err = mcp_server_names("[mcp_servers.\"bad name; rm\"]\ncommand = \"x\"\n").unwrap_err();
+    assert!(err.contains("bad name; rm") && err.contains("inherited"), "{err}");
+    let err = mcp_server_names("mcp_servers = 3\n").unwrap_err();
+    assert!(err.contains("not a table"), "{err}");
+}
+
+#[test]
+fn the_environment_keeps_whole_names_and_the_names_a_process_needs_and_nothing_that_only_begins_or_ends_like_one() {
+    let got = environment(vars(&[
+        ("SYSTEMROOT", "C:\\Windows"),
+        ("HOME", "/home/u"),
+        ("SSL_CERT_FILE", "/etc/ca.pem"),
+        ("TEMP", "/tmp"),
+        ("HOME_API_TOKEN", "t1"),
+        ("TEMPORARY_SECRET", "t2"),
+        ("OSS_ACCESS_KEY", "t3"),
+        ("PATHEXT_TOKEN", "t4"),
+        ("MYHOME", "t5"),
+    ]));
+    let kept: Vec<String> = got.kept.iter().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+    assert_eq!(kept, ["SYSTEMROOT", "HOME", "SSL_CERT_FILE", "TEMP"]);
+    assert_eq!(got.removed.len(), 5);
+    let found: Vec<&str> = got.kept.iter().map(|(_, v)| v.to_str().unwrap()).collect();
+    assert_eq!(found, ["C:\\Windows", "/home/u", "/etc/ca.pem", "/tmp"], "a value is kept as it is");
+}
+
+#[test]
+fn the_defaults_ask_the_host_wait_a_minute_and_switch_the_owner_s_mcp_servers_off() {
+    let d = CodexOptions::default();
+    assert_eq!(d.approvals, Approvals::AskHost);
+    assert_eq!(d.mcp_servers, McpServers::None);
+    assert_eq!(d.handshake_timeout, std::time::Duration::from_secs(60));
+    assert!(d.model.is_none() && d.state_dir.is_none());
 }
 
 #[test]
@@ -199,4 +252,25 @@ fn approvals_say_which_policy_and_which_sandbox_codex_is_started_with() {
     assert_eq!(Approvals::AskHost.policy(), "untrusted");
     assert_eq!(Approvals::Refuse.policy(), "never");
     assert_eq!((Approvals::AskHost.sandbox(), Approvals::Refuse.sandbox()), ("read-only", "read-only"));
+}
+
+#[test]
+fn a_record_that_is_there_and_cannot_be_read_is_an_error_even_when_it_is_not_corrupt() {
+    let dir = Dir::new();
+    let state = dir.path().join("state");
+    // a folder where the file should be: it can be neither read nor replaced
+    std::fs::create_dir_all(state.join("threads.json")).unwrap();
+    let record = ThreadRecord::new(&state);
+    assert!(record.get("s1").unwrap_err().contains("could not be read"));
+    assert!(record.put("s1", "t").is_err(), "a record that could not be read is not written over");
+    assert!(state.join("threads.json").is_dir());
+}
+
+#[test]
+fn a_record_that_cannot_be_written_is_an_error() {
+    let dir = Dir::new();
+    // the folder of the record is a file
+    std::fs::write(dir.path().join("state"), "x").unwrap();
+    let record = ThreadRecord::new(&dir.path().join("state"));
+    assert!(record.put("s1", "t").is_err());
 }
