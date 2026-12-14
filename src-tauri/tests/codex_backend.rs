@@ -1,0 +1,640 @@
+//! The Codex backend run as a supervisor backend (work order dab32c88, ADR 0020): real processes (the stand-in `codex app-server`
+//! of `examples/fake_codex.rs`, which speaks the messages the installed CLI printed), the backend on its own, and the real
+//! supervisor with its real log and its real approval gate in front of it. `tests/codex_protocol.rs` holds what needs no process.
+
+mod support;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use dream_command_lib::gate::policy::ProfileName;
+use dream_command_lib::gate::store::{rules_path, save, Rules};
+use dream_command_lib::gate::Gate;
+use dream_command_lib::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
+use dream_command_lib::supervisor::codex::{Approvals, CodexFactory, CodexOptions, McpServers};
+use dream_command_lib::supervisor::protocol::{EventKind, SessionState};
+use serde_json::{json, Value};
+use support::{count, fake_codex, in_thread, pid_in, process_alive, wait_gone, wait_until, within, words, Dir, Rig, WAIT};
+
+type Events = Arc<Mutex<Vec<BackendEvent>>>;
+
+/// The owner's Codex folder as these tests see it: one made here, with two MCP servers in its configuration, so that what the
+/// backend does with a configured server is the same on every machine. Set once, for the whole run (the same folder every run, so that none is left behind each time), together with the keys a
+/// process must never be given.
+fn hermetic_home() {
+    static HOME: OnceLock<PathBuf> = OnceLock::new();
+    HOME.get_or_init(|| {
+        let home = std::env::temp_dir().join("dc-codex-home-for-tests".to_string());
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("config.toml"), "model = \"configured-default\"\n\n[mcp_servers.alpha]\ncommand = \"x\"\n\n[mcp_servers.\"beta-two\"]\nurl = \"http://y\"\n").unwrap();
+        std::env::set_var("CODEX_HOME", &home);
+        std::env::set_var("OPENAI_API_KEY", "sk-test-must-not-reach-the-process");
+        std::env::set_var("GITHUB_TOKEN", "ghp_test_must_not_reach_the_process");
+        home
+    });
+}
+
+fn options() -> CodexOptions {
+    hermetic_home();
+    CodexOptions { program: fake_codex(), ..CodexOptions::default() }
+}
+
+fn spec(session: &str, dir: &Dir, resume: bool, had_messages: bool) -> StartSpec {
+    StartSpec { session_id: session.to_string(), backend: "codex".to_string(), cwd: dir.text(), resume, had_messages }
+}
+
+fn sink_of(events: &Events) -> BackendSink {
+    let events = events.clone();
+    Arc::new(move |e| events.lock().unwrap().push(e))
+}
+
+fn start_in(dir: &Dir, options: CodexOptions, session: &str, resume: bool, had_messages: bool) -> Result<(Arc<dyn SessionBackend>, Events), String> {
+    let events: Events = Arc::new(Mutex::new(Vec::new()));
+    let backend = CodexFactory::new(options).start(&spec(session, dir, resume, had_messages), sink_of(&events))?;
+    Ok((backend, events))
+}
+
+/// A backend over the stand-in, in a new folder (where the stand-in writes down what it was given).
+fn direct() -> (Arc<dyn SessionBackend>, Events, Dir) {
+    direct_with(options())
+}
+
+fn direct_with(options: CodexOptions) -> (Arc<dyn SessionBackend>, Events, Dir) {
+    let dir = Dir::new();
+    let (backend, events) = start_in(&dir, options, "d1", false, false).unwrap_or_else(|e| panic!("did not start: {e}"));
+    (backend, events, dir)
+}
+
+fn asking() -> CodexOptions {
+    CodexOptions { approvals: Approvals::AskHost, ..options() }
+}
+
+fn send_within(backend: &Arc<dyn SessionBackend>, text: &str) -> Result<(), String> {
+    let (backend, said) = (backend.clone(), text.to_string());
+    within(&in_thread(move || backend.send(&said)), Duration::from_secs(45), &format!("handing {text:?} to the backend"))
+}
+
+fn text_so_far(events: &Events) -> String {
+    events.lock().unwrap().iter().filter_map(|e| if let BackendEvent::Text(t) = e { Some(t.clone()) } else { None }).collect()
+}
+
+fn requests(events: &Events) -> Vec<(String, String)> {
+    events.lock().unwrap().iter().filter_map(|e| if let BackendEvent::ApprovalRequested { request_id, tool } = e { Some((request_id.clone(), tool.clone())) } else { None }).collect()
+}
+
+fn ends(events: &Events) -> Vec<(bool, Option<String>)> {
+    events.lock().unwrap().iter().filter_map(|e| if let BackendEvent::TurnEnded { ok, reason } = e { Some((*ok, reason.clone())) } else { None }).collect()
+}
+
+fn failures(events: &Events) -> Vec<String> {
+    events.lock().unwrap().iter().filter_map(|e| if let BackendEvent::Failed(r) = e { Some(r.clone()) } else { None }).collect()
+}
+
+fn withdrawn(events: &Events) -> Vec<String> {
+    events.lock().unwrap().iter().filter_map(|e| if let BackendEvent::ApprovalWithdrawn { request_id } = e { Some(request_id.clone()) } else { None }).collect()
+}
+
+fn wait_end(events: &Events, n: usize) {
+    wait_until(&format!("turn {n} to end"), WAIT, || ends(events).len() >= n);
+}
+
+/// What the stand-in wrote down in its working folder, a line at a time.
+fn received(folder: &Path) -> Vec<Value> {
+    std::fs::read_to_string(folder.join("received.jsonl")).unwrap_or_default().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+}
+
+fn received_key(folder: &Path, key: &str) -> Vec<Value> {
+    received(folder).into_iter().filter_map(|v| v.get(key).cloned()).collect()
+}
+
+// ---- a session starts ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_turn_runs_in_a_real_process_and_its_words_and_its_end_come_in_order() {
+    let (backend, events, dir) = direct();
+    send_within(&backend, "say hello brave world").unwrap();
+    wait_end(&events, 1);
+    assert_eq!(text_so_far(&events), "hello brave world ");
+    let log = events.lock().unwrap().clone();
+    assert!(matches!(log.last().unwrap(), BackendEvent::TurnEnded { ok: true, reason: None }), "{log:?}");
+    assert!(backend.interrupt().is_err(), "the turn is over: there is nothing to interrupt");
+    assert!(log[..log.len() - 1].iter().all(|e| matches!(e, BackendEvent::Text(_))), "{log:?}");
+    // a second turn goes to the same process and the same thread
+    send_within(&backend, "say again").unwrap();
+    wait_end(&events, 2);
+    assert!(text_so_far(&events).ends_with("again "));
+    let turns = received_key(dir.path(), "turn/start");
+    assert_eq!(turns.len(), 2);
+    assert_eq!(turns[0]["threadId"], turns[1]["threadId"]);
+    assert_eq!(received_key(dir.path(), "thread/start").len(), 1, "one thread for the session");
+    backend.stop();
+}
+
+#[test]
+fn what_is_not_ascii_arrives_whole() {
+    let (backend, events, _dir) = direct();
+    send_within(&backend, "say héllo 🦜 wörld 名前").unwrap();
+    wait_end(&events, 1);
+    assert_eq!(text_so_far(&events), "héllo 🦜 wörld 名前 ");
+    backend.stop();
+}
+
+#[test]
+fn the_process_is_started_in_the_session_folder_with_the_policy_and_the_sandbox_the_options_name() {
+    let (backend, _events, dir) = direct_with(asking());
+    let start = &received_key(dir.path(), "thread/start")[0];
+    assert_eq!(start["approvalPolicy"], "untrusted");
+    assert_eq!(start["sandbox"], "read-only");
+    assert_eq!(start["cwd"], dir.text().as_str(), "the session's folder");
+    backend.stop();
+    let (backend, _events, dir) = direct_with(CodexOptions { approvals: Approvals::Refuse, ..options() });
+    let start = &received_key(dir.path(), "thread/start")[0];
+    assert_eq!((start["approvalPolicy"].as_str(), start["sandbox"].as_str()), (Some("never"), Some("read-only")));
+    backend.stop();
+}
+
+#[test]
+fn the_model_named_is_used_else_the_accounts_default_and_never_the_owner_s_configured_one() {
+    let (backend, _e, dir) = direct();
+    assert_eq!(received_key(dir.path(), "thread/start")[0]["model"], "fake-default", "model/list's default; the configuration says `configured-default`");
+    backend.stop();
+    let (backend, _e, dir) = direct_with(CodexOptions { model: Some("plain-one".to_string()), ..options() });
+    assert_eq!(received_key(dir.path(), "thread/start")[0]["model"], "plain-one");
+    backend.stop();
+}
+
+#[test]
+fn an_account_with_no_model_to_use_is_a_start_that_fails_and_says_why() {
+    let dir = Dir::new();
+    std::fs::write(dir.path().join("fake_codex.flags"), "no-models\n").unwrap();
+    let err = start_in(&dir, options(), "d1", false, false).err().expect("no model, no session");
+    assert!(err.contains("lists no model"), "{err}");
+}
+
+#[test]
+fn a_model_the_account_refuses_ends_the_turn_with_the_server_s_own_words() {
+    let (backend, events, _dir) = direct_with(CodexOptions { model: Some("refused-model".to_string()), ..options() });
+    send_within(&backend, "say hi").unwrap();
+    wait_end(&events, 1);
+    let (ok, reason) = ends(&events).remove(0);
+    assert!(!ok);
+    assert!(reason.unwrap().contains("model_not_found"), "the owner is told what the server said");
+    assert_eq!(text_so_far(&events), "");
+    backend.stop();
+}
+
+#[test]
+fn a_process_that_ends_before_it_answers_is_a_start_that_fails_with_what_it_printed() {
+    let dir = Dir::new();
+    std::fs::write(dir.path().join("fake_codex.flags"), "exit-at-start\n").unwrap();
+    let err = start_in(&dir, options(), "d1", false, false).err().expect("a process that is gone cannot be a session");
+    assert!(err.contains("ended before it answered"), "{err}");
+    assert!(err.contains("fake codex: cannot start"), "its own words: {err}");
+}
+
+#[test]
+fn a_program_that_is_not_there_and_a_folder_that_is_not_there_are_refused_with_the_name_of_what_is_missing() {
+    let dir = Dir::new();
+    let err = start_in(&dir, CodexOptions { program: dir.path().join("no-such-codex"), ..options() }, "d1", false, false).err().unwrap();
+    assert!(err.contains("no-such-codex") && err.contains("not found"), "{err}");
+    let gone = Dir::new();
+    let path = gone.text();
+    drop(gone);
+    let events: Events = Arc::new(Mutex::new(Vec::new()));
+    let err = CodexFactory::new(options()).start(&StartSpec { session_id: "x".into(), backend: "codex".into(), cwd: path.clone(), resume: false, had_messages: false }, sink_of(&events)).err().unwrap();
+    assert!(err.contains("does not exist"), "{err}");
+    let err = CodexFactory::new(options()).start(&StartSpec { session_id: "x".into(), backend: "claude".into(), cwd: dir.text(), resume: false, had_messages: false }, sink_of(&events)).err().unwrap();
+    assert!(err.contains("\"claude\""), "a factory starts its own backend only: {err}");
+}
+
+// ---- what the process is given -------------------------------------------------------------------------------------
+
+#[test]
+fn the_process_is_given_the_codex_folder_and_the_path_and_no_key_or_token_of_the_app() {
+    let (backend, _e, dir) = direct();
+    let env: Vec<String> = received_key(dir.path(), "env").remove(0).as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_ascii_uppercase()).collect();
+    assert!(env.iter().any(|n| n == "CODEX_HOME"), "{env:?}");
+    assert!(env.iter().any(|n| n == "PATH"), "{env:?}");
+    for name in ["OPENAI_API_KEY", "GITHUB_TOKEN"] {
+        assert!(!env.iter().any(|n| n == name), "{name} reached the process: {env:?}");
+    }
+    backend.stop();
+}
+
+#[test]
+fn the_owner_s_mcp_servers_are_switched_off_for_the_session_unless_it_is_to_inherit_them() {
+    let (backend, _e, dir) = direct();
+    let argv = received_key(dir.path(), "argv").remove(0);
+    assert_eq!(argv, json!(["app-server", "-c", "mcp_servers.alpha.enabled=false", "-c", "mcp_servers.beta-two.enabled=false"]));
+    backend.stop();
+    let (backend, _e, dir) = direct_with(CodexOptions { mcp_servers: McpServers::Inherit, ..options() });
+    assert_eq!(received_key(dir.path(), "argv").remove(0), json!(["app-server"]));
+    backend.stop();
+}
+
+// ---- the thread of a session ---------------------------------------------------------------------------------------
+
+#[test]
+fn a_session_that_is_resumed_continues_the_thread_the_record_names() {
+    let dir = Dir::new();
+    let state = dir.path().join("state");
+    let with_state = |o: CodexOptions| CodexOptions { state_dir: Some(state.clone()), ..o };
+    let (first, first_events) = start_in(&dir, with_state(options()), "s1", false, false).unwrap();
+    send_within(&first, "say one").unwrap();
+    wait_end(&first_events, 1);
+    let thread = received_key(dir.path(), "turn/start")[0]["threadId"].as_str().unwrap().to_string();
+    first.stop();
+    let (second, second_events) = start_in(&dir, with_state(options()), "s1", true, true).unwrap();
+    let resumed = received_key(dir.path(), "thread/resume");
+    assert_eq!(resumed.len(), 1, "the record was used");
+    assert_eq!(resumed[0]["threadId"], thread.as_str());
+    send_within(&second, "say two").unwrap();
+    wait_end(&second_events, 1);
+    assert_eq!(received_key(dir.path(), "turn/start")[1]["threadId"], thread.as_str(), "the second turn is on the same thread");
+    second.stop();
+}
+
+#[test]
+fn a_conversation_the_host_cannot_find_is_not_replaced_by_an_empty_one() {
+    let dir = Dir::new();
+    let state = dir.path().join("state");
+    let with_state = |o: CodexOptions| CodexOptions { state_dir: Some(state.clone()), ..o };
+    // no record at all, and messages were said: the thread is lost
+    let err = start_in(&dir, with_state(options()), "s1", true, true).err().expect("a resumed conversation with no thread");
+    assert!(err.contains("no record of the Codex thread"), "{err}");
+    // a record the server no longer has (its folder of threads is gone), and messages were said
+    let (first, _e) = start_in(&dir, with_state(options()), "s1", false, false).unwrap();
+    first.stop();
+    std::fs::remove_file(dir.path().join(".fake_codex_threads")).unwrap();
+    let err = start_in(&dir, with_state(options()), "s1", true, true).err().expect("the server cannot continue it");
+    assert!(err.contains("could not continue the conversation"), "{err}");
+    assert!(err.contains("no rollout found"), "the server's words: {err}");
+}
+
+#[test]
+fn a_session_with_nothing_said_gets_a_new_thread_when_its_old_one_is_gone() {
+    let dir = Dir::new();
+    let state = dir.path().join("state");
+    let with_state = |o: CodexOptions| CodexOptions { state_dir: Some(state.clone()), ..o };
+    let (first, _e) = start_in(&dir, with_state(options()), "s1", false, false).unwrap();
+    first.stop();
+    std::fs::remove_file(dir.path().join(".fake_codex_threads")).unwrap();
+    let (second, events) = start_in(&dir, with_state(options()), "s1", true, false).unwrap();
+    assert_eq!(received_key(dir.path(), "thread/start").len(), 2, "a fresh thread was made");
+    send_within(&second, "say fine").unwrap();
+    wait_end(&events, 1);
+    second.stop();
+    // and the record now names the new one
+    let record = std::fs::read_to_string(state.join("threads.json")).unwrap();
+    let new_thread = received_key(dir.path(), "turn/start")[0]["threadId"].as_str().unwrap().to_string();
+    assert!(record.contains(&new_thread), "{record}");
+}
+
+#[test]
+fn a_record_that_cannot_be_read_stops_a_resume_before_any_process_is_started() {
+    let dir = Dir::new();
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join("threads.json"), "{ not json").unwrap();
+    let err = start_in(&dir, CodexOptions { state_dir: Some(state), ..options() }, "s1", true, true).err().unwrap();
+    assert!(err.contains("not readable"), "{err}");
+    assert!(received(dir.path()).is_empty(), "no process was started");
+}
+
+// ---- a turn ---------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_turn_that_fails_ends_with_the_words_the_server_gave() {
+    let (backend, events, _dir) = direct();
+    send_within(&backend, "fail the disk is full").unwrap();
+    wait_end(&events, 1);
+    assert_eq!(ends(&events)[0], (false, Some("the disk is full".to_string())));
+    send_within(&backend, "reject too many requests").unwrap();
+    wait_end(&events, 2);
+    assert_eq!(ends(&events)[1], (false, Some("too many requests".to_string())), "an error notice before the end does not end the turn twice");
+    assert_eq!(ends(&events).len(), 2);
+    backend.stop();
+}
+
+#[test]
+fn lines_that_are_not_messages_are_ignored_and_the_turn_goes_on() {
+    let (backend, events, _dir) = direct();
+    send_within(&backend, "junk").unwrap();
+    wait_end(&events, 1);
+    assert_eq!(text_so_far(&events), "after junk ");
+    assert_eq!(ends(&events)[0], (true, None));
+    assert!(failures(&events).is_empty());
+    backend.stop();
+}
+
+#[test]
+fn an_interrupt_ends_the_turn_and_not_the_session() {
+    let (backend, events, dir) = direct();
+    assert!(backend.interrupt().is_err(), "nothing runs: there is nothing to interrupt");
+    send_within(&backend, "hang").unwrap();
+    wait_until("the turn to be under way", WAIT, || text_so_far(&events).contains("working"));
+    backend.interrupt().unwrap();
+    wait_end(&events, 1);
+    let (ok, reason) = ends(&events).remove(0);
+    assert!(!ok);
+    assert!(reason.unwrap().contains("interrupted"));
+    assert_eq!(received_key(dir.path(), "turn/interrupt")[0]["turnId"], "turn-1", "the turn the server named");
+    // the session is still there
+    send_within(&backend, "say still here").unwrap();
+    wait_end(&events, 2);
+    assert!(text_so_far(&events).ends_with("still here "));
+    assert!(failures(&events).is_empty());
+    backend.stop();
+}
+
+#[test]
+fn an_interrupt_asked_before_the_server_has_named_the_turn_is_sent_when_it_has() {
+    let dir = Dir::new();
+    std::fs::write(dir.path().join("fake_codex.flags"), "slow-turn-start\n").unwrap();
+    let (backend, events) = start_in(&dir, options(), "d1", false, false).unwrap();
+    send_within(&backend, "hang").unwrap();
+    backend.interrupt().expect("a turn is asked for: the interrupt waits for its id and is not refused");
+    wait_end(&events, 1);
+    assert!(!ends(&events)[0].0);
+    assert_eq!(received_key(dir.path(), "turn/interrupt")[0]["turnId"], "turn-1");
+    backend.stop();
+}
+
+#[test]
+fn a_turn_the_server_will_not_start_ends_with_its_words_and_leaves_the_session_usable() {
+    let dir = Dir::new();
+    std::fs::write(dir.path().join("fake_codex.flags"), "refuse-turns\n").unwrap();
+    let (backend, events) = start_in(&dir, options(), "d1", false, false).unwrap();
+    send_within(&backend, "say hi").unwrap();
+    wait_end(&events, 1);
+    let (ok, reason) = ends(&events).remove(0);
+    assert!(!ok);
+    let reason = reason.unwrap();
+    assert!(reason.contains("would not start the turn") && reason.contains("the thread is busy with another turn"), "{reason}");
+    assert!(backend.interrupt().is_err(), "the turn that never started is not one to interrupt");
+    std::fs::write(dir.path().join("fake_codex.flags"), "").unwrap();
+    send_within(&backend, "say now it works").unwrap();
+    wait_end(&events, 2);
+    assert_eq!(text_so_far(&events), "now it works ");
+    backend.stop();
+}
+
+#[test]
+fn a_stopped_backend_ends_its_process_and_what_the_process_started_and_refuses_everything_after() {
+    let (backend, events, _dir) = direct();
+    send_within(&backend, "pid").unwrap();
+    wait_until("the process to answer", WAIT, || text_so_far(&events).contains("pid="));
+    let pid = pid_in(&text_so_far(&events), "pid=");
+    assert!(process_alive(pid));
+    send_within(&backend, "child").unwrap();
+    wait_until("the child to be said", WAIT, || text_so_far(&events).contains("child="));
+    let child = pid_in(&text_so_far(&events), "child=");
+    assert!(process_alive(child));
+    backend.stop();
+    backend.stop();
+    wait_gone(pid);
+    wait_gone(child);
+    assert!(send_within(&backend, "say no").is_err());
+    let interrupted = backend.interrupt();
+    assert!(interrupted.is_err(), "an interrupt after the stop was accepted: {interrupted:?}");
+    assert!(backend.answer_approval("codex-101", true).is_err());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(failures(&events).is_empty(), "an end this host asked for is not a failure: {:?}", failures(&events));
+}
+
+#[test]
+fn a_backend_that_is_dropped_ends_its_process() {
+    let (backend, events, _dir) = direct();
+    send_within(&backend, "pid").unwrap();
+    wait_until("the process to answer", WAIT, || text_so_far(&events).contains("pid="));
+    let pid = pid_in(&text_so_far(&events), "pid=");
+    drop(backend);
+    wait_gone(pid);
+}
+
+#[test]
+fn a_process_that_ends_without_being_asked_is_a_failure_with_its_exit_and_its_last_words() {
+    let (backend, events, _dir) = direct();
+    send_within(&backend, "die because of a test").unwrap();
+    wait_until("the failure", WAIT, || !failures(&events).is_empty());
+    let said = failures(&events).remove(0);
+    assert!(said.contains("codex ended without being asked"), "{said}");
+    assert!(said.contains("exit code 3"), "{said}");
+    assert!(said.contains("dying on purpose: because of a test"), "{said}");
+    assert!(send_within(&backend, "say more").is_err(), "a session whose process is gone takes nothing");
+    assert_eq!(failures(&events).len(), 1, "said once");
+    backend.stop();
+}
+
+// ---- approvals -------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_command_is_put_to_the_owner_as_bash_and_a_file_change_as_edit_and_the_answer_reaches_the_server() {
+    for (what, tool) in [("Bash", "Bash"), ("Edit", "Edit")] {
+        for (allow, decision) in [(true, "accept"), (false, "decline")] {
+            let (backend, events, dir) = direct_with(asking());
+            send_within(&backend, &format!("ask {what}")).unwrap();
+            wait_until("the request", WAIT, || !requests(&events).is_empty());
+            assert_eq!(requests(&events), [("codex-101".to_string(), tool.to_string())]);
+            assert!(ends(&events).is_empty(), "the turn waits for the owner");
+            backend.answer_approval("codex-101", allow).unwrap();
+            wait_end(&events, 1);
+            assert_eq!(text_so_far(&events), format!("{what} {decision} "), "what the server was told it was answered with");
+            assert_eq!(ends(&events)[0], (true, None), "a decline does not end the turn: the model goes on and may say why");
+            assert_eq!(received_key(dir.path(), "answer")[0], json!({"decision": decision}));
+            backend.stop();
+        }
+    }
+}
+
+#[test]
+fn a_request_is_answered_once_and_a_request_that_was_never_made_cannot_be_answered() {
+    let (backend, events, _dir) = direct_with(asking());
+    send_within(&backend, "ask Bash").unwrap();
+    wait_until("the request", WAIT, || requests(&events).len() == 1);
+    let err = backend.answer_approval("codex-999", true).unwrap_err();
+    assert!(err.contains("codex-999"), "{err}");
+    backend.answer_approval("codex-101", true).unwrap();
+    let again = backend.answer_approval("codex-101", true).unwrap_err();
+    assert!(again.contains("codex-101"), "{again}");
+    wait_end(&events, 1);
+    backend.stop();
+}
+
+#[test]
+fn a_second_request_waits_behind_the_first_and_is_put_to_the_owner_when_the_first_is_answered() {
+    let (backend, events, _dir) = direct_with(asking());
+    send_within(&backend, "twoask").unwrap();
+    wait_until("the first request", WAIT, || !requests(&events).is_empty());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(requests(&events), [("codex-101".to_string(), "Bash".to_string())], "only one at a time is put to the owner (the supervisor's log holds one)");
+    let early = backend.answer_approval("codex-102", true).unwrap_err();
+    assert!(early.contains("not been put to the owner yet"), "{early}");
+    backend.answer_approval("codex-101", true).unwrap();
+    wait_until("the second request", WAIT, || requests(&events).len() == 2);
+    assert_eq!(requests(&events)[1], ("codex-102".to_string(), "Edit".to_string()));
+    backend.answer_approval("codex-102", false).unwrap();
+    wait_end(&events, 1);
+    assert_eq!(text_so_far(&events), "first accept second decline ");
+    backend.stop();
+}
+
+#[test]
+fn a_request_the_server_takes_back_is_withdrawn_and_cannot_be_answered() {
+    let (backend, events, _dir) = direct_with(asking());
+    send_within(&backend, "withdraw").unwrap();
+    wait_until("the request", WAIT, || !requests(&events).is_empty());
+    wait_end(&events, 1);
+    assert_eq!(withdrawn(&events), ["codex-101"]);
+    assert_eq!(text_so_far(&events), "went on ");
+    assert!(backend.answer_approval("codex-101", true).is_err());
+    backend.stop();
+}
+
+#[test]
+fn when_the_server_takes_back_the_request_the_owner_was_asked_the_one_behind_it_is_put_forward() {
+    let (backend, events, _dir) = direct_with(asking());
+    send_within(&backend, "withdraw2").unwrap();
+    wait_until("the first request", WAIT, || requests(&events).len() == 1);
+    wait_until("the second request, once the first is taken back", WAIT, || requests(&events).len() == 2);
+    assert_eq!(withdrawn(&events), ["codex-101"]);
+    assert_eq!(requests(&events)[1], ("codex-102".to_string(), "Edit".to_string()));
+    backend.answer_approval("codex-102", true).unwrap();
+    wait_end(&events, 1);
+    assert_eq!(text_so_far(&events), "second accept ");
+    backend.stop();
+}
+
+#[test]
+fn a_line_over_the_limit_fails_the_session_and_ends_the_process() {
+    let (backend, events, _dir) = direct();
+    send_within(&backend, "pid").unwrap();
+    wait_until("the process to answer", WAIT, || text_so_far(&events).contains("pid="));
+    let pid = pid_in(&text_so_far(&events), "pid=");
+    send_within(&backend, "huge 17000000").unwrap();
+    wait_until("the failure", WAIT, || !failures(&events).is_empty());
+    let said = failures(&events).remove(0);
+    assert!(said.contains("bytes") && said.contains("16777216"), "{said}");
+    wait_gone(pid);
+    backend.stop();
+}
+
+#[test]
+fn a_request_made_after_the_first_was_answered_is_put_to_the_owner_in_its_turn() {
+    let (backend, events, _dir) = direct_with(asking());
+    send_within(&backend, "askthen Bash").unwrap();
+    wait_until("the first request", WAIT, || requests(&events).len() == 1);
+    backend.answer_approval("codex-101", true).unwrap();
+    wait_until("the second request", WAIT, || requests(&events).len() == 2);
+    assert_eq!(requests(&events)[1].0, "codex-102");
+    // what was said before the request is delivered before it (the supervisor's log refuses words that come after a request)
+    let log = events.lock().unwrap().clone();
+    let second = log.iter().rposition(|e| matches!(e, BackendEvent::ApprovalRequested { .. })).unwrap();
+    let before: String = log[..second].iter().filter_map(|e| if let BackendEvent::Text(t) = e { Some(t.as_str()) } else { None }).collect();
+    assert_eq!(before, "Bash accept ", "{log:?}");
+    backend.answer_approval("codex-102", true).unwrap();
+    wait_end(&events, 1);
+    assert_eq!(text_so_far(&events), "Bash accept second accept ");
+    backend.stop();
+}
+
+#[test]
+fn what_this_backend_does_not_handle_is_declined_in_the_servers_own_shape_and_said_when_the_turn_ends() {
+    let cases = [
+        ("Perm", json!({"permissions": {}}), "more permissions"),
+        ("Input", json!({"answers": {}}), "a question for the person"),
+        ("Elicit", json!({"action": "decline"}), "MCP server"),
+        ("Legacy", json!({"decision": "denied"}), "execCommandApproval"),
+    ];
+    for (verb, answer, named) in cases {
+        let (backend, events, dir) = direct_with(asking());
+        send_within(&backend, &format!("ask {verb}")).unwrap();
+        wait_end(&events, 1);
+        assert!(requests(&events).is_empty(), "{verb} was put to the owner, who has no way to answer it in the shape it needs");
+        assert_eq!(received_key(dir.path(), "answer")[0], answer, "{verb}");
+        let (ok, reason) = ends(&events).remove(0);
+        assert!(ok, "{verb}: the turn itself went well");
+        let reason = reason.unwrap_or_default();
+        assert!(reason.contains("declined 1 request(s) it does not handle"), "{verb}: {reason}");
+        assert!(reason.contains(named), "{verb}: {reason}");
+        backend.stop();
+    }
+}
+
+#[test]
+fn a_method_this_host_does_not_have_is_refused_as_unknown_and_the_server_is_not_left_waiting() {
+    let (backend, events, dir) = direct_with(asking());
+    send_within(&backend, "ask Unknown").unwrap();
+    wait_end(&events, 1);
+    let errors = received_key(dir.path(), "error");
+    assert_eq!(errors[0]["code"], -32601, "{errors:?}");
+    assert!(ends(&events)[0].1.clone().unwrap().contains("something/new"));
+    backend.stop();
+}
+
+// ---- through the supervisor and the real gate --------------------------------------------------------------------------
+
+struct World {
+    // dropped first: the supervisor and its processes before the folders they use
+    rig: Rig,
+    gate: Arc<Gate>,
+    _app: Dir,
+}
+
+impl World {
+    fn new(profile: Option<ProfileName>) -> World {
+        let app = Dir::new();
+        if let Some(profile) = profile {
+            save(&rules_path(app.path()), &Rules { profile, ..Rules::default() }).unwrap();
+        }
+        let gate = Arc::new(Gate::new(app.path()));
+        let factory: Arc<dyn BackendFactory> = Arc::new(CodexFactory::new(asking()));
+        let rig = Rig::with_factory(factory, Some(gate.clone()));
+        World { rig, gate, _app: app }
+    }
+
+    fn ask(&self, tool: &str) {
+        self.rig.ok(json!({"type": "send_message", "session_id": "c1", "from": "owner", "text": format!("ask {tool}")}));
+    }
+}
+
+#[test]
+fn a_session_of_the_supervisor_can_be_a_codex_session_and_its_words_reach_the_log() {
+    let rig = Rig::with_factory(Arc::new(CodexFactory::new(options())), None);
+    rig.start_as("c1", "codex");
+    assert_eq!(rig.said("c1", "say hello from codex"), "hello from codex ");
+    assert_eq!(rig.state("c1"), Some(SessionState::Idle));
+    let log = rig.log("c1");
+    assert!(log.iter().any(|e| matches!(e.kind, EventKind::TurnEnded { ok: true, .. })));
+}
+
+#[test]
+fn the_gate_that_denies_edits_refuses_a_codex_file_change_without_asking_anyone() {
+    let world = World::new(None); // the Reviewer
+    world.rig.start_as("c1", "codex");
+    world.ask("Edit");
+    let log = world.rig.wait_log("c1", "the turn to end", WAIT, |l| count(l, "turn_ended") >= 1);
+    assert_eq!(count(&log, "approval_answered"), 0, "no one was asked");
+    assert_eq!(words(&log), "Edit decline ", "the server was told no, in its own words");
+    assert!(log.iter().any(|e| matches!(&e.kind, EventKind::ApprovalDecided { allow: false, by, .. } if by == "profile reviewer sets edit_files")));
+    assert!(world.gate.status().is_none());
+}
+
+#[test]
+fn the_gate_that_allows_edits_lets_a_codex_file_change_through_and_asks_the_owner_about_a_command() {
+    let world = World::new(Some(ProfileName::Builder));
+    world.rig.start_as("c1", "codex");
+    world.ask("Edit");
+    let log = world.rig.wait_log("c1", "the turn to end", WAIT, |l| count(l, "turn_ended") >= 1);
+    assert_eq!(words(&log), "Edit accept ");
+    assert!(log.iter().any(|e| matches!(&e.kind, EventKind::ApprovalDecided { allow: true, by, .. } if by == "profile builder sets edit_files")));
+
+    world.ask("Bash");
+    world.rig.wait_log("c1", "the request", WAIT, |l| count(l, "approval_requested") == 2);
+    assert_eq!(world.rig.state("c1"), Some(SessionState::WaitingApproval));
+    // the request id the owner answers is the one this backend made from the server's
+    world.rig.ok(json!({"type": "answer_approval", "session_id": "c1", "request_id": "codex-102", "allow": false}));
+    let log = world.rig.wait_log("c1", "the second turn to end", WAIT, |l| count(l, "turn_ended") >= 2);
+    assert!(words(&log).ends_with("Bash decline "), "{}", words(&log));
+}

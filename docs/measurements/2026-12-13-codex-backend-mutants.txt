@@ -1,0 +1,41 @@
+Hand-made breakages of the Codex backend (work order dab32c88), run with scripts/mutate-codex-backend.py over tests/codex_backend.rs and
+tests/codex_protocol.rs: each breakage is applied, both test files are run, and the source is put back.
+Run on 2026-12-13 after the tests were written. 29 breakages: 27 killed, 2 survived (below). The first run, before tests for the end of a turn,
+a withdrawal that puts the next request forward and an overlong line were added, (which a harness error stopped at the 17th breakage) had 4 survivors, among them these two; a test found a real defect on the way (a turn
+written to a process that was gone left an interrupt waiting for ever), which is why the two survivors that are left are not a gap.
+
+The two that survive guard the same thing from two sides (`send` forgets a turn it could not write; `interrupt` is refused after a stop): either
+alone is covered by the other. Broken together by hand, `a_stopped_backend_ends_its_process_and_what_the_process_started_and_refuses_everything_after` fails.
+
+SURVIVED send keeps a turn that was never written
+SURVIVED interrupt after stop not refused early
+killed   an answer to a request not announced is accepted  (1 failing, 12s)
+killed   next request never promoted after an answer  (1 failing, 32s)
+killed   unhandled request not counted  (2 failing, 12s)
+killed   turn end does not clear the turn  (1 failing, 11s)
+killed   withdrawn request not said  (2 failing, 11s)
+killed   withdrawn request not promoted  (1 failing, 31s)
+killed   refused turn start reported as ok  (1 failing, 8s)
+killed   hidden model chosen  (1 failing, 8s)
+killed   resume with messages and no record starts empty  (1 failing, 9s)
+killed   resume failure with messages falls back to new thread  (1 failing, 8s)
+killed   environment not cleared  (1 failing, 13s)
+killed   thread not recorded  (3 failing, 9s)
+killed   interrupt before turn id forgotten  (1 failing, 29s)
+killed   words not flushed before a request  (1 failing, 11s)
+killed   words not flushed before a turn end  (13 failing, 11s)
+killed   process death not a failure  (1 failing, 28s)
+killed   stop does not kill  (1 failing, 22s)
+killed   model from the options ignored  (2 failing, 11s)
+killed   policy ignores approvals option  (2 failing, 10s)
+killed   sandbox wider  (2 failing, 10s)
+killed   mcp servers not switched off  (2 failing, 10s)
+killed   env keeps everything  (2 failing, 11s)
+killed   record write not atomic (no rename)  (1 failing, 9s)
+killed   decline is cancel  (5 failing, 12s)
+killed   command is not Bash  (4 failing, 10s)
+killed   file change is not Edit  (6 failing, 27s)
+killed   interrupted counted as ok  (3 failing, 10s)
+killed   elicitation answered accept  (2 failing, 10s)
+
+survivors: ['send keeps a turn that was never written', 'interrupt after stop not refused early']
