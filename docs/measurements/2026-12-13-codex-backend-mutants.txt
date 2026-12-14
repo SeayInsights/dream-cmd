@@ -2,14 +2,13 @@ Hand-made breakages of the Codex backend (work order dab32c88), run with scripts
 tests/codex_protocol.rs and tests/codex_config.rs and the unit tests inside src/supervisor/codex/backend.rs: each breakage is applied, those tests are run, and the source is put back.
 Run on 2026-12-13 after the tests were written and again after the review of round 1 (which found 38 survivors of the first tests, a defect
 in the reading of the owner's configuration and a count that was wrong; the 36 breakages added after it are the second half of the list).
-66 breakages: 62 killed, 4 survived (below). Five rows were re-run after their tests were tightened or added (the last, `a write that fails at start loses the process's words`, was a survivor until the round-3 review showed its explanation false, and is now killed by a unit test inside the backend) and are shown as they then were.
+66 breakages: 63 killed, 3 survived (below). Six rows were re-run after their tests were tightened or added (the last two, `a write that fails at start loses the process's words` and `a request is put to the owner while another is out`, were survivors whose explanations the reviews of rounds 3 and 4 showed false; each is now killed by a unit test inside the backend) and are shown as they then were.
 
-The four that survive, and why they are not a gap:
+The three that survive, and why they are not a gap:
 - `send keeps a turn that was never written` and `interrupt after stop not refused early` guard the same thing from two sides: either alone is
   covered by the other. Broken together by hand, `a_stopped_backend_ends_its_process_and_what_the_process_started_and_refuses_everything_after` fails.
-- `a request is put to the owner while another is out` (the guard in `promote`) and `words held at the end of the process are dropped` (the flush
-  in the end-of-process arm) are each covered by the code after them (a request is announced only if none is out; the failure flushes first). They
-  are defences in depth, not behaviour a test can tell apart.
+- `words held at the end of the process are dropped` (the flush in the end-of-process arm) is covered by the code after it: the failure flushes first.
+  It is an equivalent breakage, not behaviour a test can tell apart.
 
 SURVIVED send keeps a turn that was never written
 SURVIVED interrupt after stop not refused early
@@ -54,7 +53,7 @@ killed   a text request id is quoted  (1 failing, 13s)
 killed   a request taken back is looked for by number only  (1 failing, 12s)
 killed   waiting requests are put forward last first  (1 failing, 13s)
 killed   a request taken back while it waits is still put to the owner  (1 failing, 14s)
-SURVIVED a request is put to the owner while another is out
+killed   a request is put to the owner while another is out  (1 failing, 19s)
 killed   the environment keeps a name that only begins like a kept one  (1 failing, 12s)
 killed   SYSTEMROOT is not kept  (1 failing, 12s)
 killed   HOME is not kept  (1 failing, 12s)

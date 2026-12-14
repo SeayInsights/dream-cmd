@@ -831,4 +831,44 @@ mod tests {
         let err = hello.call("initialize", |id| format!("{{\"id\":{id}}}")).unwrap_err();
         assert_eq!(err, "the session's process has ended");
     }
+
+    /// `answer_approval` clears the announced request, waits for the answer to be written, and only then asks for the next to be put
+    /// forward. A request the server makes inside that gap is announced at once (nothing is out), so when the promotion is then handled
+    /// the one still waiting must not be announced as well: two would be out, and the first could never be answered.
+    #[test]
+    fn a_request_that_arrives_between_an_answer_and_the_promotion_it_sends_is_not_followed_by_a_second_announcement() {
+        let seen: Arc<Mutex<Vec<BackendEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        let kept = seen.clone();
+        let sink: BackendSink = Arc::new(move |event| kept.lock().unwrap().push(event));
+        let (to_pump, _held) = mpsc::channel();
+        let shared = Arc::new(Shared {
+            stopping: AtomicBool::new(false),
+            proc: Mutex::new(None),
+            writer: Mutex::new(None),
+            state: Mutex::new(State::default()),
+            next_id: AtomicU64::new(1),
+            to_pump: Mutex::new(to_pump),
+        });
+        {
+            // B waits behind A, and A has just been answered: nothing is announced, and the promotion has not been handled yet
+            let mut state = lock(&shared.state);
+            state.queued.push_back(("codex-20".to_string(), "Bash".to_string()));
+            state.pending.insert("codex-20".to_string(), Pending { rpc_id: json!(20), method: "item/commandExecution/requestApproval".to_string() });
+        }
+        let mut pump = Pump { shared: shared.clone(), sink, batcher: TextBatcher::new(), reported: false };
+        pump.request(json!(30), "item/commandExecution/requestApproval", &json!({}));
+        pump.promote();
+        let asked: Vec<String> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|event| match event {
+                BackendEvent::ApprovalRequested { request_id, .. } => Some(request_id.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(asked, vec!["codex-30".to_string()], "only the one that arrived is out; the one waiting stays behind it");
+        assert_eq!(lock(&shared.state).announced.as_deref(), Some("codex-30"));
+    }
 }
+
