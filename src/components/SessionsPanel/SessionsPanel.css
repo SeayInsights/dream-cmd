@@ -1,0 +1,255 @@
+/* Tokens from the approved workspace UI spec (docstore specs/workspace-ui/spec.md, section 10); the brief locked for the project. */
+.sessions-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  gap: 10px;
+  background: #141618;
+  color: #eef3ee;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 13px;
+  scrollbar-color: #2b3034 transparent;
+  scrollbar-width: thin;
+}
+
+.sp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sp-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #a8b4ad;
+}
+
+.sessions-panel button {
+  flex: none;
+  padding: 4px 12px;
+  background: #101113;
+  color: #eef3ee;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sessions-panel button:disabled {
+  color: #8d9a93;
+  cursor: default;
+}
+
+.sessions-panel button:focus-visible,
+.sessions-panel textarea:focus-visible,
+.sp-log:focus-visible {
+  outline: 2px solid #95f5d0;
+  outline-offset: 1px;
+}
+
+.sp-note {
+  margin: 0;
+  color: #8d9a93;
+  font-size: 12px;
+}
+
+.sp-note code {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  color: #a8b4ad;
+  overflow-wrap: anywhere;
+}
+
+.sp-error {
+  margin: 0;
+  padding: 8px 10px;
+  background: #612d35;
+  color: #ffc0ca;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+
+.sp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 30%;
+  overflow: auto;
+}
+
+.sp-session {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: #191c1e;
+}
+
+.sessions-panel .sp-session[aria-pressed="true"] {
+  border-color: #95f5d0;
+}
+
+.sp-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+  color: #a8b4ad;
+}
+
+.sp-backend {
+  color: #8d9a93;
+  font-size: 12px;
+}
+
+/* The state is always said in words; the colour only backs it. */
+.sp-state {
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 12px;
+  background: #1f5f49;
+  color: #bfffe7;
+}
+
+.sp-state-running,
+.sp-state-waiting_approval {
+  background: #5b4b1e;
+  color: #ffe2a2;
+}
+
+.sp-state-suspended {
+  background: #6b3f1d;
+  color: #ffc297;
+}
+
+.sp-state-ended {
+  background: #2b3034;
+  color: #a8b4ad;
+}
+
+.sp-chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 8px;
+}
+
+.sp-chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sp-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.sp-waiting {
+  margin: 0;
+  padding: 8px 10px;
+  background: #5b4b1e;
+  color: #ffe2a2;
+  border-radius: 4px;
+}
+
+.sp-log {
+  flex: 1;
+  min-height: 120px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  background: #101113;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+}
+
+.sp-bubble p,
+.sp-notice {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sp-bubble {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #191c1e;
+}
+
+.sp-agent {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.sp-who {
+  display: block;
+  margin-bottom: 2px;
+  color: #8d9a93;
+  font-size: 11px;
+}
+
+.sp-notice {
+  color: #8d9a93;
+  font-size: 12px;
+}
+
+.sp-notice-warn {
+  color: #ffe2a2;
+}
+
+.sp-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sp-compose label {
+  color: #a8b4ad;
+  font-size: 12px;
+}
+
+.sp-compose textarea {
+  resize: vertical;
+  padding: 6px 8px;
+  background: #101113;
+  color: #eef3ee;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+  font: inherit;
+}
+
+.sp-compose textarea:disabled {
+  color: #8d9a93;
+}
+
+.sp-compose-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* The slot the app keeps the panel in once it is built, shown or not. A rule that sets `display` would beat the browser's own `hidden`. */
+.sessions-slot {
+  height: 100%;
+  min-height: 0;
+}
+
+.sessions-slot[hidden] {
+  display: none;
+}

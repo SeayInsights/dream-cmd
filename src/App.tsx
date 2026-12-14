@@ -33,6 +33,8 @@ import { AdapterList } from "./components/AdapterList";
 import { ConnectorsPanel } from "./components/ConnectorsPanel";
 import { AuditLogPanel } from "./components/AuditLogPanel";
 import type { AuditLogClient } from "./components/AuditLogPanel/auditLog";
+import { SessionsPanel } from "./components/SessionsPanel";
+import type { SessionsClient } from "./components/SessionsPanel/sessions";
 import { TasksPanel } from "./components/TasksPanel";
 import type { WorkOrderGraphClient } from "./components/TasksPanel/workOrderGraph";
 import { Sidebar } from "./components/Sidebar";
@@ -376,9 +378,11 @@ export interface AppProps {
   tasks?: WorkOrderGraphClient;
   /** Where the audit page's records come from. Defaults to the Rust command; tests pass a stand-in. */
   audit?: AuditLogClient;
+  /** Where the sessions panel's sessions come from. Defaults to the Rust commands; tests pass a stand-in. */
+  sessions?: SessionsClient;
 }
 
-export function App({ workspace, tasks, audit }: AppProps = {}) {
+export function App({ workspace, tasks, audit, sessions }: AppProps = {}) {
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -387,6 +391,11 @@ export function App({ workspace, tasks, audit }: AppProps = {}) {
   // the shell session or drop a file's unsaved text. Until then it costs nothing: no folder is read, nothing runs.
   const [workspaceBuilt, setWorkspaceBuilt] = useState(false);
   const [initialRoot] = useState(readRoot);
+  // The folder the workspace has open, for the sessions panel to start a session in. It is what the workspace last reported,
+  // else the one remembered from the last launch.
+  const [root, setRoot] = useState(initialRoot);
+  // Built the first time it is opened and kept after, shown or not: the chat, its unsent text and the live feed stay.
+  const [sessionsBuilt, setSessionsBuilt] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -426,7 +435,12 @@ export function App({ workspace, tasks, audit }: AppProps = {}) {
 
   const toggle = (next: PanelId) => {
     if (next === "files") setWorkspaceBuilt(true);
+    if (next === "sessions") setSessionsBuilt(true);
     setPanel((current) => (current === next ? null : next));
+  };
+  const changeRoot = (next: string) => {
+    writeRoot(next);
+    setRoot(next);
   };
   const adaptersError = data.errors.find((routeError) => routeError.route === "adapters")?.message ?? null;
   // the project the screen is showing, as AppView picks it: the selected one, else the first
@@ -439,10 +453,13 @@ export function App({ workspace, tasks, audit }: AppProps = {}) {
       onSelect={setSelectedId}
       topBar={<TopBar panel={panel} onToggle={toggle} />}
       panel={
-        workspaceBuilt || panel === "connectors" || panel === "tasks" || panel === "audit" ? (
+        workspaceBuilt || sessionsBuilt || panel === "connectors" || panel === "tasks" || panel === "audit" ? (
           <>
             <div className="workspace-slot" hidden={panel !== "files"}>
-              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files"} onRootChange={writeRoot} /> : null}
+              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files"} onRootChange={changeRoot} /> : null}
+            </div>
+            <div className="sessions-slot" hidden={panel !== "sessions"}>
+              {sessionsBuilt ? <SessionsPanel client={sessions} folder={root} /> : null}
             </div>
             {panel === "tasks" ? <TasksPanel projectId={shownProject?.id ?? null} projectName={shownProject?.name} client={tasks} /> : null}
             {panel === "audit" ? <AuditLogPanel client={audit} /> : null}

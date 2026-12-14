@@ -1,0 +1,343 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { FakeSessionsClient } from "./fakeSessions";
+import { SessionsPanel } from "./SessionsPanel";
+
+afterEach(() => cleanup());
+
+const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
+const press = (name: RegExp | string) => fireEvent.click(screen.getByRole("button", { name }));
+const chat = () => within(screen.getByRole("log", { name: "Chat" }));
+const type = (text: string) => fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: text } });
+
+async function open(setup: (client: FakeSessionsClient) => void = () => {}, folder = "C:\\work") {
+  const client = new FakeSessionsClient();
+  setup(client);
+  const view = render(<SessionsPanel client={client} folder={folder} />);
+  await settle();
+  return { client, view };
+}
+
+describe("SessionsPanel list", () => {
+  it("listens first and then reads the sessions, and says when there are none", async () => {
+    const { client } = await open();
+    expect(client.calls).toEqual(["subscribe", "list"]);
+    expect(screen.getByText("No session yet.")).toBeTruthy();
+  });
+
+  it("lists each session with its state in words, its folder and its backend", async () => {
+    await open((c) => {
+      c.seed("a", "idle", [], { cwd: "C:\\one" });
+      c.seed("b", "waiting_approval", [], { cwd: "C:\\two" });
+      c.seed("c", "suspended", [], { cwd: "C:\\three", backend: "codex" });
+      c.seed("d", "ended");
+      c.seed("e", "running");
+    });
+    const rows = within(screen.getByRole("list", { name: "Sessions" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "IdleC:\\oneclaude",
+      "Waiting for an approvalC:\\twoclaude",
+      "SuspendedC:\\threecodex",
+      "EndedC:\\workclaude",
+      "WorkingC:\\workclaude"
+    ]);
+  });
+
+  it("says why the list is missing when the supervisor cannot be reached, in its words", async () => {
+    await open((c) => c.failNext("list", "log_unavailable", "the sessions log cannot be opened"));
+    expect(screen.getByRole("alert").textContent).toBe("the sessions log cannot be opened (log_unavailable)");
+    expect(screen.queryByText("No session yet.")).toBeNull();
+  });
+
+  it("says the live feed could not be started, and still reads the list", async () => {
+    const { client } = await open((c) => c.failNext("subscribe", "unexpected", "no events"));
+    expect(screen.getByRole("alert").textContent).toContain("The live feed could not be started");
+    expect(screen.getByRole("alert").textContent).toContain("no events (unexpected)");
+    expect(screen.getByText("No session yet.")).toBeTruthy();
+    expect(client.calls).toEqual(["subscribe", "list"]);
+  });
+
+  it("stops listening when it goes away, and does nothing with an event that comes after", async () => {
+    const { client, view } = await open((c) => c.seed("a", "idle"));
+    expect(client.listening).toBe(1);
+    view.unmount();
+    expect(client.listening).toBe(0);
+    const before = client.calls.length;
+    client.push("a", { type: "agent_text", text: "late" });
+    expect(client.calls.length).toBe(before);
+  });
+});
+
+describe("SessionsPanel start", () => {
+  it("starts a Claude session in the open folder, selects it and shows it in the list", async () => {
+    const { client } = await open();
+    press(/start a claude session/i);
+    await settle();
+    expect(client.calls.filter((c) => c === "start")).toHaveLength(1);
+    expect(screen.getByText(/C:\\work$/, { selector: ".sp-folder" })).toBeTruthy();
+    expect(chat().getByText("Session started with claude in C:\\work.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /C:\\work/ }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("says where it starts, and cannot start with no folder open, and says what to do", async () => {
+    await open(() => {}, "");
+    expect((screen.getByRole("button", { name: /start a claude session/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/open a folder in files first/i)).toBeTruthy();
+  });
+
+  it("shows the supervisor's refusal of a folder in its words and leaves the list as it was", async () => {
+    const { client } = await open();
+    client.failNext("start", "bad_folder", "the folder \"C:\\\\work\" cannot be used");
+    press(/start a claude session/i);
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe('the folder "C:\\\\work" cannot be used (bad_folder)');
+    expect(screen.getByText("No session yet.")).toBeTruthy();
+  });
+
+  it("starts one session for one press, however many presses come while it is starting", async () => {
+    const { client } = await open();
+    const release = client.holdNext("start");
+    press(/start a claude session/i);
+    await settle();
+    expect((screen.getByRole("button", { name: /starting/i }) as HTMLButtonElement).disabled).toBe(true);
+    release();
+    await settle();
+    expect(client.calls.filter((c) => c === "start")).toHaveLength(1);
+  });
+});
+
+describe("SessionsPanel chat", () => {
+  const withSession = (c: FakeSessionsClient) =>
+    c.seed("a", "idle", [
+      { type: "message_sent", from: "owner", text: "hello" },
+      { type: "agent_text", text: "Hi, " },
+      { type: "agent_text", text: "there." },
+      { type: "turn_ended", ok: true, reason: null }
+    ]);
+
+  it("reads the whole log of a session when it is chosen and shows it as a chat", async () => {
+    const { client } = await open(withSession);
+    expect(client.calls).not.toContain("replay");
+    press(/idle/i);
+    await settle();
+    expect(client.calls).toContain("replay");
+    expect(chat().getByText("hello")).toBeTruthy();
+    expect(chat().getByText("Hi, there.")).toBeTruthy();
+    expect(chat().getByText("The reply is finished.")).toBeTruthy();
+    expect(chat().getByText("You")).toBeTruthy();
+    expect(chat().getByText("Agent")).toBeTruthy();
+  });
+
+  it("reads the log once however often the session is chosen again", async () => {
+    const { client } = await open(withSession);
+    press(/idle/i);
+    await settle();
+    press(/idle/i);
+    await settle();
+    expect(client.calls.filter((c) => c === "replay")).toHaveLength(1);
+  });
+
+  it("shows the agent's reply as it arrives, in one entry, and the state it leaves the session in", async () => {
+    const { client } = await open(withSession);
+    press(/idle/i);
+    await settle();
+    type("again");
+    press("Send");
+    await settle();
+    expect(chat().getByText("again")).toBeTruthy();
+    expect(screen.getByText(/Working · claude/)).toBeTruthy();
+    act(() => void client.push("a", { type: "agent_text", text: "Second " }));
+    await settle();
+    act(() => void client.push("a", { type: "agent_text", text: "answer" }));
+    await settle();
+    expect(chat().getByText("Second answer")).toBeTruthy();
+    act(() => void client.push("a", { type: "turn_ended", ok: true, reason: null }, "idle"));
+    await settle();
+    expect(screen.getByText(/Idle · claude/)).toBeTruthy();
+  });
+
+  it("shows an event once when it comes both as the answer to a call and on the live feed", async () => {
+    const { client } = await open(withSession);
+    press(/idle/i);
+    await settle();
+    type("only once");
+    press("Send");
+    await settle();
+    expect(chat().getAllByText("only once")).toHaveLength(1);
+    expect(client.log("a").filter((e) => e.kind.type === "message_sent")).toHaveLength(2);
+  });
+
+  it("keeps what the live feed brought while the log was being read, and puts the two together in order", async () => {
+    const { client } = await open(withSession);
+    const release = client.holdNext("replay");
+    press(/idle/i);
+    await settle();
+    act(() => void client.push("a", { type: "agent_text", text: "during" }, "running"));
+    await settle();
+    release();
+    await settle();
+    expect(screen.getByRole("log", { name: "Chat" }).textContent).toBe("Session started with claude in C:\\work." + "Youhello" + "AgentHi, there." + "The reply is finished." + "Agentduring");
+    expect(chat().getByText("during")).toBeTruthy();
+    expect(chat().getByText("Hi, there.")).toBeTruthy();
+  });
+
+  it("asks for what it missed when a number is lost on the way", async () => {
+    const { client } = await open(withSession);
+    press(/idle/i);
+    await settle();
+    client.skip("a", { type: "agent_text", text: "missed " });
+    act(() => void client.push("a", { type: "agent_text", text: "and seen" }, "running"));
+    await settle();
+    expect(chat().getByText("missed and seen")).toBeTruthy();
+    expect(client.calls.filter((c) => c === "replay")).toHaveLength(2);
+  });
+
+  it("does not show an event of a session that is not chosen, but shows its new state in the list", async () => {
+    const { client } = await open((c) => {
+      withSession(c);
+      c.seed("b", "idle");
+    });
+    fireEvent.click(within(screen.getByRole("list", { name: "Sessions" })).getAllByRole("button")[0]);
+    await settle();
+    act(() => void client.push("b", { type: "agent_text", text: "elsewhere" }, "running"));
+    await settle();
+    expect(screen.queryByText("elsewhere")).toBeNull();
+    expect(within(screen.getByRole("list", { name: "Sessions" })).getByText("Working")).toBeTruthy();
+  });
+
+  it("says why the log of a session could not be read", async () => {
+    const { client } = await open(withSession);
+    client.failNext("replay", "unknown_session", "there is no session a");
+    press(/idle/i);
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe("The session's log could not be read: there is no session a (unknown_session)");
+  });
+});
+
+describe("SessionsPanel actions", () => {
+  const pick = async (state: Parameters<FakeSessionsClient["seed"]>[1]) => {
+    const made = await open((c) => c.seed("a", state));
+    fireEvent.click(within(screen.getByRole("list", { name: "Sessions" })).getAllByRole("button")[0]);
+    await settle();
+    return made;
+  };
+  const enabled = () => ({
+    interrupt: !(screen.getByRole("button", { name: "Interrupt" }) as HTMLButtonElement).disabled,
+    resume: !(screen.getByRole("button", { name: "Resume" }) as HTMLButtonElement).disabled,
+    end: !(screen.getByRole("button", { name: "End" }) as HTMLButtonElement).disabled,
+    send: !(screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled
+  });
+
+  it("offers each action only in the states the supervisor takes it in", async () => {
+    await pick("idle");
+    expect(enabled()).toEqual({ interrupt: false, resume: false, end: true, send: false });
+    cleanup();
+    await pick("running");
+    expect(enabled()).toEqual({ interrupt: true, resume: false, end: true, send: false });
+    cleanup();
+    await pick("waiting_approval");
+    expect(enabled()).toEqual({ interrupt: true, resume: false, end: true, send: false });
+    cleanup();
+    await pick("suspended");
+    expect(enabled()).toEqual({ interrupt: false, resume: true, end: true, send: false });
+    cleanup();
+    await pick("ended");
+    expect(enabled()).toEqual({ interrupt: false, resume: false, end: false, send: false });
+  });
+
+  it("allows a message only to an idle session, says why when it does not, and sends nothing empty", async () => {
+    await pick("running");
+    expect(screen.getByText(/the agent is working/i)).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).disabled).toBe(true);
+    cleanup();
+    const { client } = await pick("idle");
+    type("   ");
+    expect(enabled().send).toBe(false);
+    fireEvent.submit(screen.getByRole("textbox", { name: "Message" }).closest("form")!);
+    await settle();
+    expect(client.calls).not.toContain("send");
+  });
+
+  it("does not offer Send to a session that is not idle even when there is text in the box", async () => {
+    await pick("running");
+    type("text that was there before");
+    expect(enabled().send).toBe(false);
+  });
+
+  it("sends one message for one submit, however many submits come while it is being sent", async () => {
+    const { client } = await pick("idle");
+    const release = client.holdNext("send");
+    type("once");
+    const form = screen.getByRole("textbox", { name: "Message" }).closest("form")!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await settle();
+    release();
+    await settle();
+    expect(client.calls.filter((c) => c === "send")).toHaveLength(1);
+  });
+
+  it("sends the text as typed, trimmed, and empties the box when it was taken", async () => {
+    const { client } = await pick("idle");
+    type("  do the thing \n");
+    press("Send");
+    await settle();
+    expect(client.log("a").at(-1)?.kind).toEqual({ type: "message_sent", from: "owner", text: "do the thing" });
+    expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("keeps the text when the supervisor refuses the message, and says why", async () => {
+    const { client } = await pick("idle");
+    client.failNext("send", "backend_unavailable", "the agent's process is not there");
+    type("keep me");
+    press("Send");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe("the agent's process is not there (backend_unavailable)");
+    expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("keep me");
+  });
+
+  it("interrupts a running session and shows that it was", async () => {
+    const { client } = await pick("running");
+    press("Interrupt");
+    await settle();
+    expect(client.calls).toContain("interrupt");
+    expect(chat().getByText("Interrupted.")).toBeTruthy();
+  });
+
+  it("resumes a suspended session, which is then idle", async () => {
+    await pick("suspended");
+    press("Resume");
+    await settle();
+    expect(chat().getByText("Resumed.")).toBeTruthy();
+    expect(screen.getByText(/Idle · claude/)).toBeTruthy();
+  });
+
+  it("ends a session, which is then ended and takes no more", async () => {
+    await pick("idle");
+    press("End");
+    await settle();
+    expect(chat().getByText("Session ended: ended by the owner")).toBeTruthy();
+    expect(screen.getByText(/Ended · claude/)).toBeTruthy();
+    expect(enabled()).toEqual({ interrupt: false, resume: false, end: false, send: false });
+    expect(screen.getByText("The session has ended.")).toBeTruthy();
+  });
+
+  it("shows the supervisor's refusal of an action, in its words, and the state as it really is afterwards", async () => {
+    const { client } = await pick("running");
+    client.push("a", { type: "turn_ended", ok: true, reason: null }, "idle", false);
+    press("Interrupt");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe("a session that is idle cannot be interrupted (wrong_state)");
+    expect(screen.getByText(/Idle · claude/)).toBeTruthy();
+  });
+
+  it("says that a session waits for an approval, which tool, and that answering is not here yet", async () => {
+    await open((c) => c.seed("a", "waiting_approval", [{ type: "approval_requested", request_id: "r1", tool: "Bash" }]));
+    fireEvent.click(within(screen.getByRole("list", { name: "Sessions" })).getAllByRole("button")[0]);
+    await settle();
+    const note = screen.getByText(/the agent asks to use bash and waits/i);
+    expect(note.textContent).toContain("Answering is not in this panel yet");
+    expect(screen.queryByRole("button", { name: /allow|deny/i })).toBeNull();
+  });
+});

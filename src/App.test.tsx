@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { EditorView } from "@codemirror/view";
 import { FakeFsClient } from "./fs/fakeFs";
 import { FakeGitClient } from "./components/GitPanel/fakeGit";
+import { FakeSessionsClient } from "./components/SessionsPanel/fakeSessions";
 import { FakeAuditLogClient } from "./components/AuditLogPanel/fakeAuditLog";
 import type { AuditLogView } from "./components/AuditLogPanel/auditLog";
 import { FakeWorkOrderGraphClient } from "./components/TasksPanel/fakeWorkOrders";
@@ -292,6 +293,58 @@ describe("App shell", () => {
     press(/^audit$/i);
     await settle();
     expect(audit.calls).toEqual([null, null]);
+  });
+
+  it("reads no sessions until the owner presses Sessions, starts a session in the folder the workspace remembered, and keeps the panel built when it is closed", async () => {
+    storage.setItem("dream-command.workspace-root", "C:/last");
+    const sessions = new FakeSessionsClient();
+    const view = render(<App workspace={stands()} sessions={sessions} />);
+    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await settle();
+    expect(sessions.calls).toEqual([]);
+    press(/^sessions$/i);
+    await settle();
+    expect(sessions.calls).toEqual(["subscribe", "list"]);
+    expect(screen.getByRole("region", { name: /agent sessions/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^sessions$/i }).getAttribute("aria-pressed")).toBe("true");
+    press(/start a claude session/i);
+    await settle();
+    expect(sessions.log("s1")[0].kind).toEqual({ type: "session_started", backend: "claude", cwd: "C:/last" });
+    // closed, the panel is hidden but kept: its chat and its feed stay, and it reads nothing again when it is opened again
+    press(/^sessions$/i);
+    expect(screen.queryByRole("region", { name: /agent sessions/i })).toBeNull();
+    expect(sessions.listening).toBe(1);
+    press(/^sessions$/i);
+    await settle();
+    expect(sessions.calls.filter((c) => c === "subscribe")).toHaveLength(1);
+    expect(screen.getByText("Session started with claude in C:/last.")).toBeTruthy();
+  });
+
+  it("starts a session in the folder the owner opens in Files next, not the one remembered", async () => {
+    storage.setItem("dream-command.workspace-root", "C:/last");
+    const sessions = new FakeSessionsClient();
+    const view = render(<App workspace={stands()} sessions={sessions} />);
+    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    press(/^files$/i);
+    await settle();
+    fireEvent.change(screen.getByRole("textbox", { name: /folder/i }), { target: { value: "C:/next" } });
+    fireEvent.click(screen.getByRole("button", { name: /^open$/i }));
+    await settle();
+    press(/^sessions$/i);
+    await settle();
+    press(/start a claude session/i);
+    await settle();
+    expect(sessions.log("s1")[0].kind).toMatchObject({ cwd: "C:/next" });
+  });
+
+  it("cannot start a session while no folder is open, and says so", async () => {
+    const sessions = new FakeSessionsClient();
+    const view = render(<App workspace={stands()} sessions={sessions} />);
+    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    press(/^sessions$/i);
+    await settle();
+    expect((screen.getByRole("button", { name: /start a claude session/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/open a folder in files first/i)).toBeTruthy();
   });
 
   it("shows one panel at a time: Audit closes Tasks and Connectors, and the other way", async () => {
