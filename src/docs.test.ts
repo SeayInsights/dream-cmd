@@ -618,7 +618,7 @@ describe("ADR 0018", () => {
       "a machine with only the shim gets",
       "Only the native `claude.exe` was run",
       "A grandchild that keeps the running CLI's output open",
-      "The deny-by-hook proof is work order b9e78b4d",
+      "The deny-by-hook proof is work order 60ef684a",
       "What the CLI prints then was not recorded (work order d505509d)",
       "A tool result larger than 16 MiB",
       "The process group of a CLI that was reaped",

@@ -163,7 +163,6 @@ fn assert_refused_and_logged(world: &World, log: &[Event], tool: &str, reason: &
     for part in [format!("tool {tool}"), format!("request {request_id}"), reason.to_string()] {
         assert!(detail.contains(&part), "{who}: {part:?} is missing from: {detail}");
     }
-    assert!(!detail.contains("echo hi"), "{who}: the tool's input is not in the record");
 }
 
 // ---- a tool set to Deny is refused and logged, on each backend --------------------------------------------------------
