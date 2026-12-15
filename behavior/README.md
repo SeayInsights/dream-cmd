@@ -121,6 +121,9 @@ is gone.
   the page for those 15 seconds, and for as long as a hung run keeps the window open.
 - An interrupted run is not cleaned up. There is no Ctrl-C handler: the window stays open, and the next run says the port is
   busy until you close it.
+- The app is ended with `taskkill /T /F` on its pid, and the start time read earlier is not checked again just before. If
+  Windows gave that pid to an unrelated process in between, that process's tree would be ended. The audit could not make
+  it happen (400 spawns in 4.2 s never returned the first pid), so it is a stated limit, not an observed failure.
 - What a run and a pair delete, they delete by name, with no mark saying the harness made it: `%TEMP%\behavior-work`, the
   harness identifier's two data folders, and `<target-dir>\release\dream-command.exe` before each build. Do not point
   `--target-dir` at `src-tauri\target`, or the pair deletes the release exe you built there.
