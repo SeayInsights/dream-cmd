@@ -984,7 +984,7 @@ fn a_session_started_with_full_access_has_no_sandbox_on_its_thread_new_or_resume
     let started = &received_key(dir.path(), "thread/start")[0];
     let resumed = &received_key(dir.path(), "thread/resume")[0];
     for thread in [started, resumed] {
-        assert_eq!((thread["sandbox"].as_str(), thread["approvalPolicy"].as_str()), (Some("danger-full-access"), Some("untrusted")), "still asked about every command, with nothing around it");
+        assert_eq!((thread["sandbox"].as_str(), thread["approvalPolicy"].as_str()), (Some("danger-full-access"), Some("untrusted")), "still the policy that asks the host, with nothing around a command");
     }
     // the default and the plain `asking` options are the read-only sandbox, as before
     assert_eq!(CodexOptions::default().sandbox, Sandbox::ReadOnly);
