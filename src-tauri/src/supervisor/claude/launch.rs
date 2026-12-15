@@ -30,7 +30,8 @@ pub enum Settings {
 
 /// The setting sources the CLI is told to read (`--setting-sources`): the owner decided (2026-11-24) that a session must not
 /// automatically read the settings of a folder they have not chosen to trust, because `claude -p` skips the CLI's own trust
-/// question and a folder's hooks, allow rules, `apiKeyHelper`, environment and MCP servers then run with the owner's authority.
+/// question and a folder's hooks, allow rules (the CLI ignored a folder's allow rule with `project` on 2.1.331, ADR 0018),
+/// `apiKeyHelper`, environment and MCP servers then run with the owner's authority.
 /// So in a folder that is not trusted the project and local sources are never read, and in a trusted one they are. Observed
 /// on the real CLI (2.1.330): with no flag a folder's hook and its `.mcp.json` server both ran; with `user` or with an empty
 /// value neither did; with `project` both did.
