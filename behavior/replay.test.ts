@@ -1,0 +1,103 @@
+// Replaying known defects: each is a small change to the source that puts back a defect this project once had (or a
+// property a past work order was built to guarantee). A comparison of the clean build against the broken one must say
+// the scenario the defect touches changed. These tests hold the definitions to the source tree, so a defect whose code
+// moved fails here instead of quietly replaying nothing, and hold the recorded result of really replaying them.
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { Comparison } from "./lib/compare.ts";
+import { DEFECTS, applyDefect, judgeReplay, type Defect } from "./lib/defects.ts";
+import { scenarioIds } from "./scenarios/index.ts";
+
+const ROOT = resolve(import.meta.dirname, "..");
+const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
+const count = (text: string, part: string) => text.split(part).length - 1;
+
+describe("the defects", () => {
+  it("are at least three, each with its own id, a history, and a scenario that exists", () => {
+    expect(DEFECTS.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(DEFECTS.map((d) => d.id)).size).toBe(DEFECTS.length);
+    for (const d of DEFECTS) {
+      expect(d.history.length).toBeGreaterThan(20);
+      expect((scenarioIds as readonly string[]).includes(d.expect.scenario)).toBe(true);
+      expect(d.find).not.toBe(d.replace);
+    }
+  });
+
+  it.each(DEFECTS.map((d) => [d.id, d] as const))("%s: the code it replaces is in the source exactly once", (_id, d) => {
+    expect(existsSync(join(ROOT, d.file))).toBe(true);
+    const text = read(d.file).replace(/\r\n/g, "\n");
+    expect(count(text, d.find.replace(/\r\n/g, "\n"))).toBe(1);
+  });
+
+  it.each(DEFECTS.map((d) => [d.id, d] as const))("%s: applying it changes the file and nothing else", (_id, d) => {
+    const before = read(d.file);
+    const after = applyDefect(before, d);
+    expect(after).not.toBe(before);
+    // only the replaced code moved: the file is longer or shorter by exactly the difference between the two texts
+    const eol = before.includes("\r\n") ? "\r\n" : "\n";
+    const as = (text: string) => text.split("\n").join(eol);
+    expect(after.length - before.length).toBe(as(d.replace).length - as(d.find).length);
+    expect(after.startsWith(before.slice(0, before.indexOf(as(d.find))))).toBe(true);
+    expect(after.endsWith(before.slice(before.indexOf(as(d.find)) + as(d.find).length))).toBe(true);
+  });
+});
+
+describe("applyDefect", () => {
+  const defect: Defect = { id: "x", history: "a defect from the history of the project", file: "f", find: "a\nb", replace: "a\nc", expect: { scenario: "files" } };
+
+  it("matches the code whatever line endings the file has, and keeps them", () => {
+    expect(applyDefect("x\r\na\r\nb\r\ny\r\n", defect)).toBe("x\r\na\r\nc\r\ny\r\n");
+    expect(applyDefect("x\na\nb\ny\n", defect)).toBe("x\na\nc\ny\n");
+  });
+
+  it("refuses when the code is not there, and when it is there twice", () => {
+    expect(() => applyDefect("nothing\n", defect)).toThrow(/not found/);
+    expect(() => applyDefect("a\nb\na\nb\n", defect)).toThrow(/more than once/);
+  });
+});
+
+describe("judgeReplay", () => {
+  const comparison = (verdicts: Record<string, "same" | "changed" | "new" | "missing">): Comparison => ({
+    base: "a",
+    candidate: "b",
+    features: [],
+    scenarios: Object.entries(verdicts).map(([scenario, verdict]) => ({ scenario, verdict, items: verdict === "changed" ? [{ name: "n", kind: "text" as const, verdict: "changed" as const, detail: "d", files: {} }] : [] })),
+    counts: { same: 0, changed: 0, new: 0, missing: 0, uncovered: 0 }
+  });
+  const defect: Defect = { id: "x", history: "a defect from the history of the project", file: "f", find: "a", replace: "b", expect: { scenario: "files" } };
+
+  it("says caught when the scenario the defect touches changed", () => {
+    expect(judgeReplay(comparison({ files: "changed", audit: "same" }), defect)).toMatchObject({ caught: true });
+  });
+
+  it("says not caught when that scenario is the same, even if another scenario changed", () => {
+    const r = judgeReplay(comparison({ files: "same", audit: "changed" }), defect);
+    expect(r.caught).toBe(false);
+    expect(r.other).toEqual(["audit"]);
+  });
+
+  it("says not caught when the scenario is not in the comparison at all", () => {
+    expect(judgeReplay(comparison({ audit: "same" }), defect).caught).toBe(false);
+  });
+
+  it("says caught for a new or missing scenario too: it is a difference", () => {
+    expect(judgeReplay(comparison({ files: "missing" }), defect).caught).toBe(true);
+  });
+});
+
+describe("the recorded replay", () => {
+  const path = join(ROOT, "docs", "measurements", "2026-12-15-behavior-replay.json");
+  it("has a result for every defect, with the commit it was run on and what the comparison said", () => {
+    expect(existsSync(path)).toBe(true);
+    const record = JSON.parse(readFileSync(path, "utf8")) as { sha: string; results: Array<{ id: string; caught: boolean; verdicts: Record<string, string> }> };
+    expect(record.sha).toMatch(/^[0-9a-f]{7,40}$/);
+    expect(record.results.map((r) => r.id).sort()).toEqual(DEFECTS.map((d) => d.id).sort());
+    for (const r of record.results) expect(typeof r.caught).toBe("boolean");
+  });
+
+  it("says the clean build compared with itself was the same everywhere", () => {
+    const record = JSON.parse(readFileSync(path, "utf8")) as { control: { changed: number; new: number; missing: number } };
+    expect(record.control).toMatchObject({ changed: 0, new: 0, missing: 0 });
+  });
+});

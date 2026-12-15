@@ -1,0 +1,340 @@
+// The comparison of two runs, on runs written to a real temporary folder by the real recorder. A verdict is one of same,
+// changed, new, missing or uncovered; the report is one sentence per verdict, each naming the evidence it came from.
+import { mkdirSync, mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PNG } from "pngjs";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Feature, Inventory } from "./inventory.ts";
+import { compareBuilds, renderReport, type Comparison } from "./lib/compare.ts";
+import { createRecorder, type Run } from "./lib/evidence.ts";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+const temp = () => {
+  const d = mkdtempSync(join(tmpdir(), "compare-test-"));
+  dirs.push(d);
+  return d;
+};
+
+function png(width: number, height: number, paint: (x: number, y: number) => [number, number, number] = () => [255, 255, 255]): Uint8Array {
+  const image = new PNG({ width, height });
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = paint(x, y);
+      const i = (y * width + x) * 4;
+      image.data[i] = r;
+      image.data[i + 1] = g;
+      image.data[i + 2] = b;
+      image.data[i + 3] = 255;
+    }
+  }
+  return PNG.sync.write(image);
+}
+
+interface Spec {
+  evidence?: Array<{ scenario: string; name: string; kind: "screenshot" | "text" | "a11y" | "calls" | "memory"; data: unknown }>;
+  checks?: Array<{ scenario: string; name: string; ok: boolean }>;
+  sha?: string;
+}
+
+function makeRun(spec: Spec): { run: Run; dir: string } {
+  const dir = temp();
+  const recorder = createRecorder(dir);
+  for (const e of spec.evidence ?? []) recorder.record(e.scenario, e.name, e.kind, e.data);
+  for (const c of spec.checks ?? []) recorder.check(c.scenario, c.name, c.ok);
+  const scenarios = [...new Set([...(spec.evidence ?? []).map((e) => e.scenario), ...(spec.checks ?? []).map((c) => c.scenario)])].sort();
+  const run = recorder.finish({
+    build: { sha: spec.sha ?? "abc1234", identifier: "com.test.behavior" },
+    scenarios,
+    volatile: { startedAt: "t0", finishedAt: "t1", outDir: dir, exe: "x.exe" }
+  });
+  return { run, dir };
+}
+
+const feature = (id: string, scenario: string | null, risk: Feature["risk"] = "medium"): Feature => ({
+  id,
+  area: "Area",
+  covers: [`command:${id.replace(/-/g, "_")}`],
+  reached: "somehow",
+  fixture: null,
+  evidence: ["text"],
+  risk,
+  scenario
+});
+const inventory = (features: Feature[]): Inventory => ({ version: 1, features, excluded: [] });
+
+const baseSpec: Spec = {
+  sha: "aaaaaaa",
+  evidence: [
+    { scenario: "files", name: "tree", kind: "text", data: "src\nsrc/a.ts\nREADME.md\n" },
+    { scenario: "files", name: "calls", kind: "calls", data: [{ command: "fs_list", ok: true }] },
+    { scenario: "files", name: "shot", kind: "screenshot", data: png(8, 8) }
+  ],
+  checks: [{ scenario: "files", name: "the tree lists the folder", ok: true }]
+};
+const inv = inventory([feature("files-open-folder", "files"), feature("audit-repair", null, "high")]);
+
+function compare(base: Spec, candidate: Spec, extra: Partial<Parameters<typeof compareBuilds>[0]> = {}): { result: Comparison; out: string } {
+  const out = temp();
+  const b = makeRun(base);
+  const c = makeRun(candidate);
+  return { result: compareBuilds({ base: b, candidate: c, inventory: inv, diffDir: out, ...extra }), out };
+}
+
+const scenarioOf = (c: Comparison, id: string) => c.scenarios.find((s) => s.scenario === id)!;
+const itemOf = (c: Comparison, scenario: string, name: string) => scenarioOf(c, scenario).items.find((i) => i.name === name)!;
+
+describe("compareBuilds: the verdicts", () => {
+  it("says same for every scenario and feature when the two runs hold the same evidence", () => {
+    const { result } = compare(baseSpec, { ...baseSpec, sha: "bbbbbbb" });
+    expect(scenarioOf(result, "files").verdict).toBe("same");
+    expect(result.features.find((f) => f.id === "files-open-folder")!.verdict).toBe("same");
+    expect(result.base).toBe("aaaaaaa");
+    expect(result.candidate).toBe("bbbbbbb");
+  });
+
+  it("says uncovered for a feature no scenario drives, and does not call it same", () => {
+    const { result } = compare(baseSpec, baseSpec);
+    const f = result.features.find((x) => x.id === "audit-repair")!;
+    expect(f.verdict).toBe("uncovered");
+    expect(result.counts.uncovered).toBe(1);
+    expect(result.counts.same).toBe(1);
+  });
+
+  it("says changed when a piece of text differs, naming the lines that went and the lines that came", () => {
+    const { result } = compare(baseSpec, {
+      ...baseSpec,
+      evidence: baseSpec.evidence!.map((e) => (e.name === "tree" ? { ...e, data: "src\nsrc/b.ts\nREADME.md\n" } : e))
+    });
+    expect(scenarioOf(result, "files").verdict).toBe("changed");
+    const item = itemOf(result, "files", "tree");
+    expect(item.verdict).toBe("changed");
+    expect(item.detail).toContain("src/a.ts");
+    expect(item.detail).toContain("src/b.ts");
+    expect(item.files.base).toBe("files/tree.txt");
+    expect(item.files.candidate).toBe("files/tree.txt");
+  });
+
+  it("says changed, and says the lines are the same but in another order, when only the order differs", () => {
+    const { result } = compare(baseSpec, {
+      ...baseSpec,
+      evidence: baseSpec.evidence!.map((e) => (e.name === "tree" ? { ...e, data: "README.md\nsrc\nsrc/a.ts\n" } : e))
+    });
+    const item = itemOf(result, "files", "tree");
+    expect(item.verdict).toBe("changed");
+    expect(item.detail).toMatch(/different order/);
+  });
+
+  it("says changed when a call the page made is gone", () => {
+    const { result } = compare(baseSpec, {
+      ...baseSpec,
+      evidence: baseSpec.evidence!.map((e) => (e.name === "calls" ? { ...e, data: [] } : e))
+    });
+    expect(itemOf(result, "files", "calls").verdict).toBe("changed");
+  });
+
+  it("says a piece of evidence the candidate no longer records is missing, and the scenario changed", () => {
+    const { result } = compare(baseSpec, { ...baseSpec, evidence: baseSpec.evidence!.filter((e) => e.name !== "tree") });
+    expect(itemOf(result, "files", "tree").verdict).toBe("missing");
+    expect(scenarioOf(result, "files").verdict).toBe("changed");
+  });
+
+  it("says a piece of evidence only the candidate records is new, and the scenario changed", () => {
+    const { result } = compare(baseSpec, {
+      ...baseSpec,
+      evidence: [...baseSpec.evidence!, { scenario: "files", name: "extra", kind: "text", data: "more" }]
+    });
+    expect(itemOf(result, "files", "extra").verdict).toBe("new");
+    expect(scenarioOf(result, "files").verdict).toBe("changed");
+  });
+
+  it("says a scenario only the candidate has is new, and one only the base has is missing", () => {
+    const both = compare(baseSpec, { ...baseSpec, evidence: [...baseSpec.evidence!, { scenario: "audit", name: "a", kind: "text", data: "x" }] });
+    expect(scenarioOf(both.result, "audit").verdict).toBe("new");
+    const gone = compare({ ...baseSpec, evidence: [...baseSpec.evidence!, { scenario: "audit", name: "a", kind: "text", data: "x" }] }, baseSpec);
+    expect(scenarioOf(gone.result, "audit").verdict).toBe("missing");
+  });
+
+  it("says changed when a check that passed now fails, and says so in words", () => {
+    const { result } = compare(baseSpec, { ...baseSpec, checks: [{ scenario: "files", name: "the tree lists the folder", ok: false }] });
+    const item = itemOf(result, "files", "the tree lists the folder");
+    expect(item.verdict).toBe("changed");
+    expect(item.detail).toMatch(/passed.*now fails/i);
+  });
+
+  it("does not call a check that failed in both builds changed, but says it failed in both", () => {
+    const failing: Spec = { ...baseSpec, checks: [{ scenario: "files", name: "the tree lists the folder", ok: false }] };
+    const { result } = compare(failing, failing);
+    const item = itemOf(result, "files", "the tree lists the folder");
+    expect(item.verdict).toBe("same");
+    expect(item.detail).toMatch(/fails in both/i);
+  });
+
+  it("gives a feature the verdict of its scenario", () => {
+    const { result } = compare(baseSpec, { ...baseSpec, checks: [{ scenario: "files", name: "the tree lists the folder", ok: false }] });
+    expect(result.features.find((f) => f.id === "files-open-folder")!.verdict).toBe("changed");
+    expect(result.counts.changed).toBe(1);
+  });
+});
+
+describe("compareBuilds: screenshots", () => {
+  const shot = (data: Uint8Array): Spec => ({ ...baseSpec, evidence: baseSpec.evidence!.map((e) => (e.name === "shot" ? { ...e, data } : e)) });
+  const onePixel = (x0: number, y0: number) => png(8, 8, (x, y) => (x === x0 && y === y0 ? [0, 0, 0] : [255, 255, 255]));
+
+  it("counts the pixels that differ, and writes an image of where", () => {
+    const { result, out } = compare(shot(png(8, 8)), shot(onePixel(3, 4)));
+    const item = itemOf(result, "files", "shot");
+    expect(item.verdict).toBe("changed");
+    expect(item.detail).toMatch(/1 pixel/);
+    expect(item.files.diff).toBeDefined();
+    expect(existsSync(join(out, item.files.diff!))).toBe(true);
+    const diff = PNG.sync.read(readFileSync(join(out, item.files.diff!)));
+    expect([diff.width, diff.height]).toEqual([8, 8]);
+  });
+
+  it("sees a one-step difference in one colour channel: a pixel that is nearly the same colour still differs", () => {
+    const faint = png(8, 8, (x, y) => (x === 2 && y === 2 ? [254, 255, 255] : [255, 255, 255]));
+    const item = itemOf(compare(shot(png(8, 8)), shot(faint)).result, "files", "shot");
+    expect(item.verdict).toBe("changed");
+    expect(item.detail).toMatch(/1 pixel/);
+  });
+
+  it("says same, with no diff image, when the bytes are identical", () => {
+    const { result } = compare(shot(png(8, 8)), shot(png(8, 8)));
+    const item = itemOf(result, "files", "shot");
+    expect(item.verdict).toBe("same");
+    expect(item.files.diff).toBeUndefined();
+  });
+
+  it("ignores a difference inside a masked region, and reports one outside it", () => {
+    const masks = { "files/shot": [{ x: 0, y: 0, width: 4, height: 8 }] };
+    const inside = compare(shot(png(8, 8)), shot(onePixel(1, 1)), { masks });
+    expect(itemOf(inside.result, "files", "shot").verdict).toBe("same");
+    const outside = compare(shot(png(8, 8)), shot(onePixel(6, 1)), { masks });
+    expect(itemOf(outside.result, "files", "shot").verdict).toBe("changed");
+  });
+
+  it("says changed, with both sizes, when the screenshots are not the same size", () => {
+    const { result } = compare(shot(png(8, 8)), shot(png(8, 12)));
+    const item = itemOf(result, "files", "shot");
+    expect(item.verdict).toBe("changed");
+    expect(item.detail).toContain("8x8");
+    expect(item.detail).toContain("8x12");
+  });
+
+  it("allows a stated number of differing pixels and not one more", () => {
+    const base = shot(png(8, 8));
+    const two = png(8, 8, (x, y) => ((x === 1 && y === 1) || (x === 2 && y === 2) ? [0, 0, 0] : [255, 255, 255]));
+    expect(itemOf(compare(base, shot(two), { maxDiffPixels: 2 }).result, "files", "shot").verdict).toBe("same");
+    expect(itemOf(compare(base, shot(two), { maxDiffPixels: 1 }).result, "files", "shot").verdict).toBe("changed");
+  });
+});
+
+describe("compareBuilds: memory", () => {
+  const mem = (mib: number): Spec => ({
+    ...baseSpec,
+    evidence: [...baseSpec.evidence!, { scenario: "files", name: "end", kind: "memory", data: { privateWorkingSet: mib * 1024 * 1024 } }]
+  });
+
+  it("says same when the candidate is under the recorded budget, even if it is larger than the base", () => {
+    const { result } = compare(mem(130), mem(150), { memoryBudgetMiB: { "files/end": 180 } });
+    const item = itemOf(result, "files", "end");
+    expect(item.verdict).toBe("same");
+    expect(item.detail).toContain("130");
+    expect(item.detail).toContain("150");
+    expect(scenarioOf(result, "files").verdict).toBe("same");
+  });
+
+  it("says changed when the candidate is over the budget, naming the budget", () => {
+    const { result } = compare(mem(130), mem(200), { memoryBudgetMiB: { "files/end": 180 } });
+    const item = itemOf(result, "files", "end");
+    expect(item.verdict).toBe("changed");
+    expect(item.detail).toContain("180");
+    expect(scenarioOf(result, "files").verdict).toBe("changed");
+  });
+
+  it("does not judge memory it has no budget for, and says so", () => {
+    const { result } = compare(mem(130), mem(500));
+    const item = itemOf(result, "files", "end");
+    expect(item.verdict).toBe("same");
+    expect(item.detail).toMatch(/no budget/i);
+  });
+});
+
+describe("renderReport", () => {
+  const changed = () =>
+    compare(baseSpec, {
+      ...baseSpec,
+      sha: "bbbbbbb",
+      evidence: baseSpec.evidence!.map((e) => (e.name === "tree" ? { ...e, data: "src\nsrc/b.ts\n" } : e)),
+      checks: [{ scenario: "files", name: "the tree lists the folder", ok: false }]
+    }).result;
+
+  it("is the same words every time for the same comparison", () => {
+    const c = changed();
+    expect(renderReport(c)).toBe(renderReport(c));
+  });
+
+  it("names both commits, and says plainly what changed, what stayed the same and what no scenario covers", () => {
+    const text = renderReport(changed());
+    expect(text).toContain("aaaaaaa");
+    expect(text).toContain("bbbbbbb");
+    expect(text).toMatch(/files-open-folder.*changed/i);
+    expect(text).toMatch(/audit-repair.*(no scenario|not covered|uncovered)/i);
+  });
+
+  it("ends every sentence about a piece of evidence with the file it came from", () => {
+    const lines = renderReport(changed())
+      .split("\n")
+      .filter((l) => l.startsWith("- "));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).toMatch(/\[evidence: [^\]]+\]\s*$/);
+    expect(lines.some((l) => l.includes("files/tree.txt"))).toBe(true);
+  });
+
+  it("says how many pieces of evidence and checks a scenario that is the same held", () => {
+    const text = renderReport(compare(baseSpec, baseSpec).result);
+    expect(text).toContain("scenario files: same - all 4 pieces of evidence and checks are as before");
+  });
+
+  it("says a feature nothing drives is not covered, and never reports it as passing", () => {
+    const text = renderReport(compare(baseSpec, baseSpec).result);
+    const line = text.split("\n").find((l) => l.includes("audit-repair"))!;
+    expect(line).not.toMatch(/\bsame\b|passed|unchanged/i);
+  });
+
+  it("writes no sentence that no verdict produced: every list line names a feature, a scenario or a piece of evidence of the comparison", () => {
+    const c = changed();
+    const names = new Set<string>([...c.features.map((f) => f.id), ...c.scenarios.flatMap((s) => [s.scenario, ...s.items.map((i) => i.name)])]);
+    for (const line of renderReport(c).split("\n").filter((l) => l.startsWith("- "))) {
+      expect([...names].some((n) => line.includes(n))).toBe(true);
+    }
+  });
+});
+
+describe("a comparison round trip", () => {
+  it("is plain data: it survives JSON, so compare.json is the whole comparison", () => {
+    const { result } = compare(baseSpec, baseSpec);
+    const path = join(temp(), "compare.json");
+    writeFileSync(path, JSON.stringify(result));
+    mkdirSync(join(path, ".."), { recursive: true });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(result);
+  });
+});
+
+describe("the recorded memory budget", () => {
+  const read = (path: string) => JSON.parse(readFileSync(join(import.meta.dirname, path), "utf8"));
+  const budget = read("memory-budget.json") as { headroom: number; mib: Record<string, number> };
+  const record = read("../docs/measurements/2026-12-15-behavior-stability.json") as Record<"beforeFix" | "afterFix", { memory: Array<{ at: string; maxMiB: number }> }>;
+
+  it("is the largest reading in the measurement at each point, times the stated headroom, rounded up", () => {
+    const largest = new Map<string, number>();
+    for (const run of [record.beforeFix, record.afterFix]) for (const m of run.memory) largest.set(m.at, Math.max(largest.get(m.at) ?? 0, m.maxMiB));
+    expect(Object.keys(budget.mib).sort()).toEqual([...largest.keys()].sort());
+    for (const [at, max] of largest) expect(budget.mib[at]).toBe(Math.ceil(max * budget.headroom));
+  });
+});
+

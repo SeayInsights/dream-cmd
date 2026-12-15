@@ -1,0 +1,9 @@
+{
+  "source": "docs/measurements/2026-12-15-behavior-stability.json: the largest private working set seen at each point in 40 runs of one build (two measurements of 20), times the headroom",
+  "headroom": 1.25,
+  "mib": {
+    "audit/end-memory": 268,
+    "changes/end-memory": 241,
+    "files/end-memory": 217
+  }
+}

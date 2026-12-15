@@ -1,0 +1,79 @@
+{
+  "measured": "2026-12-15",
+  "sha": "d9f309c327e07644c3d59cfeec0cc0cd262a3f52",
+  "repoRoot": "C:/Users/danni/builds/dream-cmd-wt/wo-0af7f088",
+  "control": {
+    "same": 6,
+    "changed": 0,
+    "new": 0,
+    "missing": 0,
+    "uncovered": 7
+  },
+  "results": [
+    {
+      "id": "shell-grows-past-the-window",
+      "history": "Happened: work order 1edabe29 (commit d6102ae). With only a minimum height the page grew to 5203 px under a body that cannot scroll, so the sidebar sat below the window.",
+      "expectedScenario": "files",
+      "caught": true,
+      "verdicts": {
+        "audit": "changed",
+        "changes": "changed",
+        "files": "changed"
+      },
+      "otherScenariosThatDiffer": [
+        "audit",
+        "changes"
+      ],
+      "differences": [
+        "audit/broken-shot: the screenshot is a different size: 639x698 before, 639x5570 now",
+        "audit/no-log-shot: the screenshot is a different size: 639x698 before, 639x5570 now",
+        "audit/whole-shot: the screenshot is a different size: 639x698 before, 639x5570 now",
+        "changes/clean-shot: the screenshot is a different size: 639x698 before, 639x5570 now",
+        "changes/diff-shot: the screenshot is a different size: 639x698 before, 639x5570 now",
+        "changes/dirty-shot: the screenshot is a different size: 639x698 before, 639x5570 now",
+        "files/edited-shot: the screenshot is a different size: 639x698 before, 639x5570 now",
+        "files/opened-shot: the screenshot is a different size: 639x698 before, 639x5570 now",
+        "files/saved-shot: the screenshot is a different size: 639x698 before, 639x5570 now",
+        "files/tree-shot: the screenshot is a different size: 639x698 before, 639x5570 now"
+      ]
+    },
+    {
+      "id": "changes-panel-gives-no-hint",
+      "history": "Happened: work order 48833317 (commit 3120531). The design critique found the Changes panel did not tell the reader to select a file while none was selected.",
+      "expectedScenario": "changes",
+      "caught": true,
+      "verdicts": {
+        "audit": "same",
+        "changes": "changed",
+        "files": "same"
+      },
+      "otherScenariosThatDiffer": [],
+      "differences": [
+        "changes/dirty-a11y: 2 lines gone (\"\"        button \\\"Untracked notes.txt\\\"\",\", \"\"  paragraph\"\"); 1 line added (\"\"        button \\\"Untracked notes.txt\\\"\"\")",
+        "changes/dirty-shot: 902 pixels differ (639x698)",
+        "changes/dirty-text: 2 lines gone (\"\", \"Select a file to see what changed.\")"
+      ]
+    },
+    {
+      "id": "audit-check-cannot-see-a-deleted-record",
+      "history": "Modelled, not shipped: commit 82569a9 built the audit log's chain check to find a deleted, changed, reordered or unfinished record. This puts back a check that skips the sequence and previous-hash tests, so a record deleted from the middle passes.",
+      "expectedScenario": "audit",
+      "caught": true,
+      "verdicts": {
+        "audit": "changed",
+        "changes": "same",
+        "files": "same"
+      },
+      "otherScenariosThatDiffer": [],
+      "differences": [
+        "audit/broken-a11y: 11 lines gone (\"\"  alert \\\"Chain check\\\"\",\", \"\"  group \\\"Repair the audit log\\\"\",\", \"\"    paragraph\",\", ...); 8 lines added (\"\"  status \\\"Chain check\\\"\",\", \"\"      cell \\\"verified\\\"\",\", \"\"      cell \\\"verified\\\"\",\", ...)",
+        "audit/broken-calls: 13 lines gone (\"\"verified\": false,\", \"\"verified\": false,\", \"\"verified\": false,\", ...); 10 lines added (\"\"verified\": true,\", \"\"verified\": true,\", \"\"verified\": true,\", ...)",
+        "audit/broken-shot: 105475 pixels differ (639x698)",
+        "audit/broken-text: 12 lines gone (\"\", \"\", \"Chain broken at line 5: records are missing or reordered here: record 4 was e...\", ...); 8 lines added (\"Chain verified: all 11 records are in order, none changed and none missing fr...\", \"11\tverified\t2026-11-19T12:11:04Z\tagent:main\tapproval.decision\tproject:demo-11...\", \"10\tverified\t2026-11-19T12:10:03Z\towner\tapproval.decision\tproject:demo-10\t—\tde...\", ...)",
+        "audit/a record deleted from the middle breaks the chain at the line after it: passed before and now fails",
+        "audit/the break is an alert: passed before and now fails",
+        "audit/the page does not say 'Chain verified' anywhere once it is broken: passed before and now fails"
+      ]
+    }
+  ]
+}

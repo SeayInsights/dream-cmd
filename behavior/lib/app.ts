@@ -73,15 +73,23 @@ export function readCreationTimes(): Map<number, number> {
  * The app's processes: its tree and its stray WebView2 processes, without any that started before the app did. The
  * process table names a parent by pid only, and Windows gives a pid out again, so a long-running process can show as the
  * app's child (measured 2026-12-15: OneDrive.Sync.Service.exe, started a day earlier, was reported as left behind by a
- * run that had cleaned up). A process whose start time is unknown is kept: leaving a real child out would hide a leak.
+ * run that had cleaned up; and ten orphans of an earlier holder of the app's pid were counted in its memory).
  */
-export function processesStartedWith(all: ProcessInfo[], created: Map<number, number>, rootPid: number): ProcessInfo[] {
-  const tree = selectTree(all, rootPid);
+export function ownTree(all: ProcessInfo[], created: Map<number, number>, rootPid: number): { members: ProcessInfo[]; strays: ProcessInfo[] } {
   const rootStart = created.get(rootPid);
-  return [...tree.members, ...tree.strays].filter((p) => {
+  // A process that started before the app cannot be its child, and nothing that process started can be the app's either,
+  // so those are taken out of the table before the tree is walked. A start time that is unknown keeps the process: leaving
+  // a real child out would hide a leak or an undercount.
+  const candidates = all.filter((p) => {
     const started = created.get(p.pid);
-    return rootStart === undefined || started === undefined || started >= rootStart;
+    return p.pid === rootPid || rootStart === undefined || started === undefined || started >= rootStart;
   });
+  return selectTree(candidates, rootPid);
+}
+
+export function processesStartedWith(all: ProcessInfo[], created: Map<number, number>, rootPid: number): ProcessInfo[] {
+  const tree = ownTree(all, created, rootPid);
+  return [...tree.members, ...tree.strays];
 }
 
 /** The pids of `known` that are still the same process: there, and with the start time they had when they were read. */
