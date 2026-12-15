@@ -88,6 +88,15 @@ describe("runPair", () => {
     ]);
   });
 
+  it("runs each side from its own exe into its own folder: the base's run is never written over the candidate's", async () => {
+    const { deps, calls } = harness();
+    await runPair(options, deps);
+    expect(calls.filter((c) => c.startsWith("run "))).toEqual([
+      "run W:/pair/base.exe O:/out/base aaaaaaa1",
+      "run W:/pair/candidate.exe O:/out/candidate bbbbbbb2"
+    ]);
+  });
+
   it("checks each worktree out at the sha it recorded, not at the ref, so a branch that moves cannot make the report name a commit that was not built", async () => {
     const { deps, calls } = harness();
     await runPair(options, deps);
@@ -306,11 +315,17 @@ describe("parsePairArgs", () => {
     expect(() => parsePairArgs(["--base", "a", "--candidate", "b", "--out"])).toThrow(/needs a value/);
   });
 
+  it("refuses an option followed by another option, naming the first, and a free-disk figure that is not a number", () => {
+    expect(() => parsePairArgs(["--base", "--candidate", "b", "--out", "o"])).toThrow(/--base needs a value/);
+    expect(() => parsePairArgs(["--base", "a", "--candidate", "b", "--out", "o", "--min-free-gb", "lots"])).toThrow(/--min-free-gb must be a number/);
+  });
+
   it("starts with 20 GB required, all scenarios, no tolerance, and the shared target folder inside the work root", () => {
     const a = parsePairArgs(["--base", "a", "--candidate", "b", "--out", "o", "--work-root", "W:/w"], "R:/repo");
     expect(a.minFreeGb).toBe(20);
     expect(a.scenarios).toEqual(["files", "changes", "audit"]);
     expect(a.maxDiffPixels).toBe(0);
+    expect(a.port).toBe(9222);
     expect(a.targetDir.replace(/\\/g, "/")).toMatch(/w\/target$/);
   });
 

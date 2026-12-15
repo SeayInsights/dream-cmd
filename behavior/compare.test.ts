@@ -112,8 +112,8 @@ describe("compareBuilds: the verdicts", () => {
     expect(scenarioOf(result, "files").verdict).toBe("changed");
     const item = itemOf(result, "files", "tree");
     expect(item.verdict).toBe("changed");
-    expect(item.detail).toContain("src/a.ts");
-    expect(item.detail).toContain("src/b.ts");
+    expect(item.detail).toMatch(/1 line gone \(.*src\/a\.ts.*\)/);
+    expect(item.detail).toMatch(/1 line added \(.*src\/b\.ts.*\)/);
     expect(item.files.base).toBe("files/tree.txt");
     expect(item.files.candidate).toBe("files/tree.txt");
   });
@@ -163,6 +163,24 @@ describe("compareBuilds: the verdicts", () => {
     const item = itemOf(result, "files", "the tree lists the folder");
     expect(item.verdict).toBe("changed");
     expect(item.detail).toMatch(/passed.*now fails/i);
+  });
+
+  it("says a check only the base makes is missing, and one only the candidate makes is new", () => {
+    const base: Spec = { ...baseSpec, checks: [...baseSpec.checks!, { scenario: "files", name: "only the base checks this", ok: true }] };
+    const candidate: Spec = { ...baseSpec, checks: [...baseSpec.checks!, { scenario: "files", name: "only the candidate checks this", ok: true }] };
+    const { result } = compare(base, candidate);
+    expect(itemOf(result, "files", "only the base checks this").verdict).toBe("missing");
+    expect(itemOf(result, "files", "only the candidate checks this").verdict).toBe("new");
+    expect(scenarioOf(result, "files").verdict).toBe("changed");
+  });
+
+  it("lists scenarios and the items in a scenario in name order, whatever order the runs recorded them in", () => {
+    const { result } = compare(
+      { ...baseSpec, evidence: [{ scenario: "files", name: "z", kind: "text", data: "1" }, { scenario: "audit", name: "b", kind: "text", data: "1" }, { scenario: "audit", name: "a", kind: "text", data: "1" }] },
+      { ...baseSpec, evidence: [{ scenario: "files", name: "z", kind: "text", data: "1" }, { scenario: "audit", name: "b", kind: "text", data: "1" }, { scenario: "audit", name: "a", kind: "text", data: "1" }] }
+    );
+    expect(result.scenarios.map((s) => s.scenario)).toEqual(["audit", "files"]);
+    expect(scenarioOf(result, "audit").items.map((i) => i.name)).toEqual(["a", "b"]);
   });
 
   it("says changed when a check that failed now passes, and says so in words", () => {

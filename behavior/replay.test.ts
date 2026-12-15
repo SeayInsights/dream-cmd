@@ -78,6 +78,12 @@ describe("judgeReplay", () => {
     expect(r.other).toEqual(["audit"]);
   });
 
+  it("lists the other scenarios that differ, never the one the defect touches, even when that one changed too", () => {
+    const r = judgeReplay(comparison({ files: "changed", audit: "changed", changes: "same" }), defect);
+    expect(r.caught).toBe(true);
+    expect(r.other).toEqual(["audit"]);
+  });
+
   it("says not caught when the scenario is not in the comparison at all", () => {
     expect(judgeReplay(comparison({ audit: "same" }), defect).caught).toBe(false);
   });
