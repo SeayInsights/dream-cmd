@@ -38,7 +38,7 @@ each with the harness identifier, runs both through the scenarios, and writes `<
 `<out>/pair.json` (disk used). It refuses to start under `--min-free-gb` free, never reuses a folder it did not make, and
 removes both worktrees, and any folder git leaves behind, whether the pair worked or not. Each build starts by deleting the
 exe an earlier build left in the shared folder, and a build that makes none is an error. Exit 0 when something was compared and
-nothing changed, 1 when a feature or a scenario changed, is new or is gone, 2 when the pair could not be made or nothing was
+nothing changed, 1 when a feature or a scenario changed, is new or is gone, or a check fails in both builds (two broken runs that fail alike are not a clean pair), 2 when the pair could not be made or nothing was
 compared (two runs that recorded nothing agree about nothing).
 
 Both builds compile into one Cargo target folder (`<work-root>\target`, kept between pairs: that is what makes the second

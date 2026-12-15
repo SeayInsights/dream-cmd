@@ -254,13 +254,14 @@ export function compareBuilds(input: CompareInput): Comparison {
 
 /**
  * 0 when something was compared and nothing changed (uncovered features do not count either way), 1 when a feature or a
- * scenario changed, is new or is gone (a scenario no feature names still counts), 2 when nothing was compared at all: two
- * runs that recorded nothing agree about nothing, and must not read as "nothing changed".
+ * scenario changed, is new or is gone (a scenario no feature names still counts) or a check fails in both builds (two
+ * broken runs that fail alike are not a clean pair), 2 when nothing was compared at all: two runs that recorded nothing
+ * agree about nothing, and must not read as "nothing changed".
  */
 export function exitCodeFor(comparison: Comparison): 0 | 1 | 2 {
   if (comparison.scenarios.every((s) => s.items.length === 0)) return 2;
   const { changed, new: added, missing } = comparison.counts;
-  return changed + added + missing === 0 && comparison.scenarios.every((s) => s.verdict === "same") ? 0 : 1;
+  return changed + added + missing === 0 && comparison.failingInBoth.length === 0 && comparison.scenarios.every((s) => s.verdict === "same") ? 0 : 1;
 }
 
 const FEATURE_WORDS: Record<Verdict, string> = {

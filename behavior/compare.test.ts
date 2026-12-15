@@ -469,6 +469,10 @@ describe("exitCodeFor", () => {
     for (const v of ["changed", "new", "missing"] as const) expect(exitCodeFor(comparison({ scenarios: [scenario("same"), scenario(v)] }))).toBe(1);
   });
 
+  it("is 1, not 0, when a check fails in both builds: two broken runs that fail alike are not a clean pair", () => {
+    expect(exitCodeFor(comparison({ failingInBoth: ["files: the scenario ran to its end"] }))).toBe(1);
+  });
+
   it("is 2, not 0, when nothing was compared: no scenario at all, or scenarios with no evidence and no checks", () => {
     expect(exitCodeFor(comparison({ scenarios: [] }))).toBe(2);
     expect(exitCodeFor(comparison({ scenarios: [scenario("same", 0)] }))).toBe(2);
