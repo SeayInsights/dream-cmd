@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ProcessInfo } from "../src/tools/memoryMeasure.ts";
-import { BEHAVIOR_IDENTIFIER, cleanData, dataDirsFor, guardIdentifier, ownTree, processesStartedWith, stillAlive, webViewArguments } from "./lib/app.ts";
+import { BEHAVIOR_IDENTIFIER, cleanData, dataDirsFor, guardIdentifier, leftoverCheck, ownTree, processesStartedWith, stillAlive, watchedProcesses, webViewArguments } from "./lib/app.ts";
 import { createRecorder, stableDigest, type EvidenceEntry, type Run } from "./lib/evidence.ts";
 import { INSTRUMENT_SCRIPT, VOLATILE_MASKS, compactAxTree, listDir, normalizeCalls, pathMasks } from "./lib/page.ts";
 import { loadInventory, summarize } from "./inventory.ts";
@@ -120,6 +120,47 @@ describe("which processes are the app's", () => {
 
   it("says nothing is alive when none of the pids is there", () => {
     expect(stillAlive([{ pid: 8, created: 1100 }], new Map(), new Set())).toEqual([]);
+  });
+});
+
+describe("watchedProcesses", () => {
+  const proc = (pid: number, ppid: number): ProcessInfo => ({ pid, ppid, name: "x.exe", commandLine: "", privateWorkingSet: 1, workingSet: 1, privateBytes: 1 });
+
+  it("watches the app's tree with each process's start time, and says the table was read", () => {
+    const r = watchedProcesses(100, { processes: () => [proc(100, 1), proc(8, 100)], creationTimes: () => new Map([[100, 1000], [8, 1100]]) });
+    expect(r.treeRead).toBe(true);
+    expect(r.known).toEqual([{ pid: 100, created: 1000 }, { pid: 8, created: 1100 }]);
+  });
+
+  it("falls back to the app's own pid, and says the table was not read, when either read fails", () => {
+    const fail = () => {
+      throw new Error("powershell failed");
+    };
+    for (const read of [
+      { processes: fail, creationTimes: () => new Map<number, number>() },
+      { processes: () => [proc(100, 1)], creationTimes: fail }
+    ]) {
+      expect(watchedProcesses(100, read)).toEqual({ known: [{ pid: 100, created: null }], treeRead: false });
+    }
+  });
+});
+
+describe("leftoverCheck", () => {
+  it("passes when the process table was read and nothing is left", () => {
+    expect(leftoverCheck({ leftover: [], treeRead: true })).toEqual({ ok: true, detail: "" });
+  });
+
+  it("fails and names the pids that are left", () => {
+    const r = leftoverCheck({ leftover: [12, 34], treeRead: true });
+    expect(r.ok).toBe(false);
+    expect(r.detail).toBe("12,34");
+  });
+
+  // a read that failed leaves only the app's own pid to watch: "nothing left" then means "nothing of what could be seen"
+  it("fails, and says why, when the process table could not be read, even though nothing is left of what was watched", () => {
+    const r = leftoverCheck({ leftover: [], treeRead: false });
+    expect(r.ok).toBe(false);
+    expect(r.detail).toMatch(/could not read the process table.*only the app itself/);
   });
 });
 

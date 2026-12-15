@@ -36,8 +36,10 @@ npm run behavior:replay -- --ref <commit> --out <folder> [--only <defect id>] [-
 each with the harness identifier, runs both through the scenarios, and writes `<out>/compare.json`, `<out>/report.md`
 (the same words every time for the same comparison; each list line ends with the evidence file it came from) and
 `<out>/pair.json` (disk used). It refuses to start under `--min-free-gb` free, never reuses a folder it did not make, and
-removes both worktrees, and any folder git leaves behind, whether the pair worked or not. Exit 0 when nothing changed, 1
-when something did, 2 when the pair could not be made.
+removes both worktrees, and any folder git leaves behind, whether the pair worked or not. Each build starts by deleting the
+exe an earlier build left in the shared folder, and a build that makes none is an error. Exit 0 when something was compared and
+nothing changed, 1 when a feature or a scenario changed, is new or is gone, 2 when the pair could not be made or nothing was
+compared (two runs that recorded nothing agree about nothing).
 
 Both builds compile into one Cargo target folder (`<work-root>\target`, kept between pairs: that is what makes the second
 build cheap, and it is the one thing the pair leaves on disk besides the two exes, `<work-root>\base.exe` and
@@ -48,8 +50,10 @@ Verdicts: per scenario `same`, `changed`, `new` (only the candidate runs it) or 
 feature the verdict of its scenario, or `uncovered` when no scenario drives it. An uncovered feature is never reported as
 passing. Screenshots are compared by pixel (any difference counts, one colour step included; `--max-diff-pixels`
 allows some; `--masks <json>` ignores regions by `<scenario>/<name>`), text, outlines, calls and console exactly, checks by
-whether they pass, and memory against `memory-budget.json` (the largest reading in 40 recorded runs times 1.25) and not
-against the other build. The first 20 of those 40 runs were taken before the memory reading used start times (`ownTree`), so
+whether they pass (a check that fails in both builds is listed in the report, not a change and not a pass), and memory
+against `memory-budget.json` (the largest reading in 40 recorded runs times 1.25) and not
+against the other build; a memory reading with no budget, or with no number in it, is reported as not judged or as changed,
+never as within budget. The first 20 of those 40 runs were taken before the memory reading used start times (`ownTree`), so
 the audit budget (268 MiB) is about 22% looser than the later 20 alone would give (219); tighten it when more runs are recorded.
 
 `replay` puts back three defects (`lib/defects.ts`), each a small change held to the source by a test, builds the clean commit

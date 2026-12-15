@@ -64,7 +64,8 @@ describe("judgeReplay", () => {
     candidate: "b",
     features: [],
     scenarios: Object.entries(verdicts).map(([scenario, verdict]) => ({ scenario, verdict, items: verdict === "changed" ? [{ name: "n", kind: "text" as const, verdict: "changed" as const, detail: "d", files: {} }] : [] })),
-    counts: { same: 0, changed: 0, new: 0, missing: 0, uncovered: 0 }
+    counts: { same: 0, changed: 0, new: 0, missing: 0, uncovered: 0 },
+    failingInBoth: []
   });
   const defect: Defect = { id: "x", history: "a defect from the history of the project", file: "f", find: "a", replace: "b", expect: { scenario: "files" } };
 
@@ -127,6 +128,11 @@ describe("the recorded replay", () => {
     expect(existsSync(path)).toBe(true);
     expect(record().sha).toMatch(/^[0-9a-f]{7,40}$/);
     expect(record().results.map((r) => r.id).sort()).toEqual(DEFECTS.map((d) => d.id).sort());
+  });
+
+  it("carries no path of the machine it was made on", () => {
+    expect(readFileSync(path, "utf8")).not.toMatch(/[A-Za-z]:[\\/]+Users[\\/]/);
+    expect(readFileSync(path, "utf8")).not.toMatch(/repoRoot/);
   });
 
   it("names, for each defect, the scenario the defect says it touches", () => {

@@ -43,8 +43,40 @@ export async function portIsBusy(port: number): Promise<boolean> {
 
 export interface RunningApp {
   pid: number;
-  /** Ends the app and everything it started, then checks they are gone. `leftover` is the pids still alive. */
-  stop(): Promise<{ leftover: number[] }>;
+  /**
+   * Ends the app and everything it started, then checks they are gone. `leftover` is the pids still alive; `treeRead` is
+   * false when the process table could not be read, in which case only the app's own pid was watched.
+   */
+  stop(): Promise<StopResult>;
+}
+
+export interface StopResult {
+  leftover: number[];
+  treeRead: boolean;
+}
+
+/**
+ * What to watch when the app is stopped: its processes with their start times, read from the process table. When the table
+ * cannot be read the app's own pid is all there is, and `treeRead` says so.
+ */
+export function watchedProcesses(
+  rootPid: number,
+  read: { processes(): ProcessInfo[]; creationTimes(): Map<number, number> } = { processes: collectProcesses, creationTimes: readCreationTimes }
+): { known: { pid: number; created: number | null }[]; treeRead: boolean } {
+  try {
+    const created = read.creationTimes();
+    return { known: processesStartedWith(read.processes(), created, rootPid).map((p) => ({ pid: p.pid, created: created.get(p.pid) ?? null })), treeRead: true };
+  } catch {
+    return { known: [{ pid: rootPid, created: null }], treeRead: false };
+  }
+}
+
+/** The run's check that nothing is left: a read that failed is not a pass, since "nothing left" then covers only the app itself. */
+export function leftoverCheck(result: StopResult): { ok: boolean; detail: string } {
+  if (!result.treeRead) {
+    return { ok: false, detail: `could not read the process table, so only the app itself was checked${result.leftover.length > 0 ? `; left: ${result.leftover.join(",")}` : ""}` };
+  }
+  return { ok: result.leftover.length === 0, detail: result.leftover.join(",") };
 }
 
 /**
@@ -104,7 +136,7 @@ export function startApp(options: { exe: string; port: number }): RunningApp {
   const child = spawn(options.exe, [], { env, stdio: "ignore", detached: false, windowsHide: false });
   if (child.pid === undefined) throw new Error(`could not start ${options.exe}`);
   const pid = child.pid;
-  let stopped: Promise<{ leftover: number[] }> | null = null;
+  let stopped: Promise<StopResult> | null = null;
 
   return {
     pid,
@@ -113,13 +145,7 @@ export function startApp(options: { exe: string; port: number }): RunningApp {
         // The tree is read first: after the kill there is nothing left to read it from. Strays are the app's own
         // WebView2 processes that Windows did not parent to it.
         // Each is kept with its start time, so a pid Windows hands to an unrelated process later is not taken for it.
-        let known: { pid: number; created: number | null }[] = [{ pid, created: null }];
-        try {
-          const created = readCreationTimes();
-          known = processesStartedWith(collectProcesses(), created, pid).map((p) => ({ pid: p.pid, created: created.get(p.pid) ?? null }));
-        } catch {
-          // keep the root alone
-        }
+        const { known, treeRead } = watchedProcesses(pid);
         spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", windowsHide: true });
         let leftover = known.map((k) => k.pid);
         for (let attempt = 0; attempt < 30 && leftover.length > 0; attempt++) {
@@ -133,7 +159,7 @@ export function startApp(options: { exe: string; port: number }): RunningApp {
           const alive = new Set(collectProcesses().map((p) => p.pid));
           leftover = stillAlive(known, createdNow, alive);
         }
-        return { leftover };
+        return { leftover, treeRead };
       })();
       return stopped;
     }

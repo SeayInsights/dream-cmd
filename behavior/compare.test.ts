@@ -1,12 +1,12 @@
 // The comparison of two runs, on runs written to a real temporary folder by the real recorder. A verdict is one of same,
 // changed, new, missing or uncovered; the report is one sentence per verdict, each naming the evidence it came from.
-import { mkdirSync, mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Feature, Inventory } from "./inventory.ts";
-import { compareBuilds, renderReport, type Comparison } from "./lib/compare.ts";
+import { compareBuilds, exitCodeFor, renderReport, type Comparison } from "./lib/compare.ts";
 import { createRecorder, type Run } from "./lib/evidence.ts";
 
 const dirs: string[] = [];
@@ -210,6 +210,14 @@ describe("compareBuilds: the verdicts", () => {
     expect(added.counts.new).toBe(1);
   });
 
+  it("lists the checks that fail in both builds, so a regression already in the base is not hidden", () => {
+    const failing: Spec = { ...baseSpec, checks: [{ scenario: "files", name: "the tree lists the folder", ok: false }] };
+    expect(compare(failing, failing).result.failingInBoth).toEqual(["files: the tree lists the folder"]);
+    expect(compare(baseSpec, baseSpec).result.failingInBoth).toEqual([]);
+    expect(renderReport(compare(failing, failing).result)).toContain("1 check fails in both builds");
+    expect(renderReport(compare(baseSpec, baseSpec).result)).not.toContain("fails in both builds");
+  });
+
   it("gives a feature the verdict of its scenario", () => {
     const { result } = compare(baseSpec, { ...baseSpec, checks: [{ scenario: "files", name: "the tree lists the folder", ok: false }] });
     expect(result.features.find((f) => f.id === "files-open-folder")!.verdict).toBe("changed");
@@ -278,6 +286,15 @@ describe("compareBuilds: screenshots", () => {
     expect(item.detail).toMatch(/1 pixel/);
   });
 
+  it("says changed, not an error, when a screenshot cannot be read, and still compares everything else", () => {
+    const garbage = shot(new Uint8Array([1, 2, 3, 4]));
+    const { result } = compare(shot(png(8, 8)), garbage);
+    const item = itemOf(result, "files", "shot");
+    expect(item.verdict).toBe("changed");
+    expect(item.detail).toMatch(/could not be read/);
+    expect(itemOf(result, "files", "tree").verdict).toBe("same");
+  });
+
   it("says changed, with both sizes, when the screenshots are not the same size", () => {
     const { result } = compare(shot(png(8, 8)), shot(png(8, 12)));
     const item = itemOf(result, "files", "shot");
@@ -322,11 +339,26 @@ describe("compareBuilds: memory", () => {
     expect(scenarioOf(result, "files").verdict).toBe("changed");
   });
 
-  it("does not judge memory it has no budget for, and says so", () => {
+  it("does not judge memory it has no budget for, says so, and does not let the report call it as before", () => {
     const { result } = compare(mem(130), mem(500));
     const item = itemOf(result, "files", "end");
     expect(item.verdict).toBe("same");
     expect(item.detail).toMatch(/no budget/i);
+    expect(item.judged).toBe(false);
+    const text = renderReport(result);
+    expect(text).toContain("1 memory reading was not judged");
+    expect(text).not.toMatch(/all \d+ pieces of evidence and checks are as before/);
+    expect(result.features.find((f) => f.id === "files-open-folder")!.unjudged).toBe(1);
+    expect(text.split("\n").find((l) => l.includes("files-open-folder"))).toMatch(/not judged/);
+  });
+
+  it("says changed, not within budget, when the candidate's memory reading is not a number", () => {
+    const broken: Spec = { ...baseSpec, evidence: [...baseSpec.evidence!, { scenario: "files", name: "end", kind: "memory", data: { error: "counters unavailable" } }] };
+    const item = itemOf(compare(mem(130), broken, { memoryBudgetMiB: { "files/end": 180 } }).result, "files", "end");
+    expect(item.verdict).toBe("changed");
+    expect(item.detail).toMatch(/unreadable/i);
+    const brokenBase = itemOf(compare(broken, mem(130), { memoryBudgetMiB: { "files/end": 180 } }).result, "files", "end");
+    expect(brokenBase.verdict).toBe("changed");
   });
 });
 
@@ -395,7 +427,6 @@ describe("a comparison round trip", () => {
     const { result } = compare(baseSpec, baseSpec);
     const path = join(temp(), "compare.json");
     writeFileSync(path, JSON.stringify(result));
-    mkdirSync(join(path, ".."), { recursive: true });
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(result);
   });
 });
@@ -410,6 +441,37 @@ describe("the recorded memory budget", () => {
     for (const run of [record.beforeFix, record.afterFix]) for (const m of run.memory) largest.set(m.at, Math.max(largest.get(m.at) ?? 0, m.maxMiB));
     expect(Object.keys(budget.mib).sort()).toEqual([...largest.keys()].sort());
     for (const [at, max] of largest) expect(budget.mib[at]).toBe(Math.ceil(max * budget.headroom));
+  });
+});
+
+describe("exitCodeFor", () => {
+  const scenario = (verdict: "same" | "changed" | "new" | "missing", items = 2) => ({ scenario: "files", verdict, items: Array.from({ length: items }, (_, i) => ({ name: `n${i}`, kind: "text" as const, verdict: "same" as const, detail: "", files: {} })) });
+  const comparison = (over: Partial<Comparison> = {}): Comparison => ({
+    base: "a",
+    candidate: "b",
+    features: [],
+    scenarios: [scenario("same")],
+    counts: { same: 6, changed: 0, new: 0, missing: 0, uncovered: 7 },
+    failingInBoth: [],
+    ...over
+  });
+
+  it("is 0 when something was compared and nothing changed, whatever is uncovered", () => {
+    expect(exitCodeFor(comparison())).toBe(0);
+    expect(exitCodeFor(comparison({ counts: { same: 0, changed: 0, new: 0, missing: 0, uncovered: 13 } }))).toBe(0);
+  });
+
+  it("is 1 when a feature changed, is new or is gone", () => {
+    for (const k of ["changed", "new", "missing"] as const) expect(exitCodeFor(comparison({ counts: { same: 6, changed: 0, new: 0, missing: 0, uncovered: 7, [k]: 1 } }))).toBe(1);
+  });
+
+  it("is 1 when a scenario changed that no feature names, so a new scenario cannot change without a trace in the exit code", () => {
+    for (const v of ["changed", "new", "missing"] as const) expect(exitCodeFor(comparison({ scenarios: [scenario("same"), scenario(v)] }))).toBe(1);
+  });
+
+  it("is 2, not 0, when nothing was compared: no scenario at all, or scenarios with no evidence and no checks", () => {
+    expect(exitCodeFor(comparison({ scenarios: [] }))).toBe(2);
+    expect(exitCodeFor(comparison({ scenarios: [scenario("same", 0)] }))).toBe(2);
   });
 });
 

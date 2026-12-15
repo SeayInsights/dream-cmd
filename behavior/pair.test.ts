@@ -3,7 +3,7 @@
 // behind whether the pair worked or not.
 import { describe, expect, it } from "vitest";
 import { runPair, type PairDeps, type PairOptions } from "./lib/pair.ts";
-import { exitCodeFor, parsePairArgs } from "./pair.ts";
+import { parsePairArgs } from "./pair.ts";
 
 const GB = 1024 ** 3;
 
@@ -33,6 +33,7 @@ function harness(overrides: Partial<PairDeps> = {}, free: number[] = [50 * GB, 4
       calls.push(`rmdir ${path}`);
       existing.delete(path);
     },
+    clearBuild: (targetDir) => void calls.push(`clear ${targetDir}`),
     copyBuild: (targetDir, to) => void calls.push(`copy ${targetDir} -> ${to}`),
     run: async (exe, out, sha) => void calls.push(`run ${exe} ${out} ${sha}`),
     prepare: (side, dir) => void calls.push(`prepare ${side} ${dir}`),
@@ -86,6 +87,40 @@ describe("runPair", () => {
       "build W:/pair/candidate",
       "copy T:/target -> W:/pair/candidate.exe"
     ]);
+  });
+
+  // a build that exits 0 without relinking would leave the earlier exe in the shared folder, and it would be copied out
+  // under the new commit's name
+  it("clears the shared folder's exe before each build, so an exe left by an earlier build is never copied as this one's", async () => {
+    const { deps, calls } = harness();
+    await runPair(options, deps);
+    expect(calls.filter((c) => c.startsWith("clear ") || c.startsWith("build "))).toEqual([
+      "clear T:/target",
+      "build W:/pair/base",
+      "clear T:/target",
+      "build W:/pair/candidate"
+    ]);
+  });
+
+  it("cleans up the folder when git worktree add itself fails after making it", async () => {
+    const existing = new Set<string>();
+    const removed: string[] = [];
+    const { deps } = harness({
+      exists: (path) => existing.has(path),
+      git(args) {
+        if (args[0] === "worktree" && args[1] === "add") {
+          existing.add(args[args.length - 2]!);
+          throw new Error("checkout failed: filename too long");
+        }
+        if (args[0] === "worktree" && args[1] === "remove") {
+          removed.push(args[args.length - 1]!);
+          existing.delete(args[args.length - 1]!);
+        }
+      }
+    });
+    await expect(runPair(options, deps)).rejects.toThrow(/filename too long/);
+    expect(removed).toEqual(["W:/pair/base"]);
+    expect(existing.size).toBe(0);
   });
 
   it("runs each side from its own exe into its own folder: the base's run is never written over the candidate's", async () => {
@@ -331,21 +366,6 @@ describe("parsePairArgs", () => {
 
   it("refuses a scenario that does not exist", () => {
     expect(() => parsePairArgs(["--base", "a", "--candidate", "b", "--out", "o", "--scenarios", "files,nope"])).toThrow(/no scenario "nope"/);
-  });
-});
-
-describe("exitCodeFor", () => {
-  const counts = (over: Partial<Record<"same" | "changed" | "new" | "missing" | "uncovered", number>> = {}) => ({ same: 6, changed: 0, new: 0, missing: 0, uncovered: 7, ...over });
-
-  it("is 0 when nothing changed, whatever is uncovered", () => {
-    expect(exitCodeFor(counts())).toBe(0);
-    expect(exitCodeFor(counts({ uncovered: 13, same: 0 }))).toBe(0);
-  });
-
-  it("is 1 when a feature changed, is new or is gone", () => {
-    expect(exitCodeFor(counts({ changed: 1 }))).toBe(1);
-    expect(exitCodeFor(counts({ new: 1 }))).toBe(1);
-    expect(exitCodeFor(counts({ missing: 1 }))).toBe(1);
   });
 });
 

@@ -1,7 +1,6 @@
 {
   "measured": "2026-12-15",
   "sha": "d9f309c327e07644c3d59cfeec0cc0cd262a3f52",
-  "repoRoot": "C:/Users/danni/builds/dream-cmd-wt/wo-0af7f088",
   "control": {
     "same": 6,
     "changed": 0,
@@ -69,7 +68,7 @@
         "audit/broken-a11y: 11 lines gone (\"\"  alert \\\"Chain check\\\"\",\", \"\"  group \\\"Repair the audit log\\\"\",\", \"\"    paragraph\",\", ...); 8 lines added (\"\"  status \\\"Chain check\\\"\",\", \"\"      cell \\\"verified\\\"\",\", \"\"      cell \\\"verified\\\"\",\", ...)",
         "audit/broken-calls: 13 lines gone (\"\"verified\": false,\", \"\"verified\": false,\", \"\"verified\": false,\", ...); 10 lines added (\"\"verified\": true,\", \"\"verified\": true,\", \"\"verified\": true,\", ...)",
         "audit/broken-shot: 105475 pixels differ (639x698)",
-        "audit/broken-text: 12 lines gone (\"\", \"\", \"Chain broken at line 5: records are missing or reordered here: record 4 was e...\", ...); 8 lines added (\"Chain verified: all 11 records are in order, none changed and none missing fr...\", \"11\tverified\t2026-11-19T12:11:04Z\tagent:main\tapproval.decision\tproject:demo-11...\", \"10\tverified\t2026-11-19T12:10:03Z\towner\tapproval.decision\tproject:demo-10\t—\tde...\", ...)",
+        "audit/broken-text: 12 lines gone (\"\", \"\", \"Chain broken at line 5: records are missing or reordered here: record 4 was e...\", ...); 8 lines added (\"Chain verified: all 11 records are in order, none changed and none missing fr...\", \"11\tverified\t2026-11-19T12:11:04Z\tagent:main\tapproval.decision\tproject:demo-11...\", \"10\tverified\t2026-11-19T12:10:03Z\towner\tapproval.decision\tproject:demo-10\t\u2014\tde...\", ...)",
         "audit/a record deleted from the middle breaks the chain at the line after it: passed before and now fails",
         "audit/the break is an alert: passed before and now fails",
         "audit/the page does not say 'Chain verified' anywhere once it is broken: passed before and now fails"

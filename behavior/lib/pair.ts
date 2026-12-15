@@ -22,7 +22,9 @@ export interface PairDeps {
   install(dir: string): void;
   /** Builds the behavior build in `dir`, compiling into `targetDir`. */
   build(dir: string, targetDir: string): void;
-  /** Copies the exe the last build left in `targetDir` to `to`. */
+  /** Deletes the exe an earlier build left in `targetDir`, so a build that makes none cannot be mistaken for one that did. */
+  clearBuild(targetDir: string): void;
+  /** Copies the exe the last build left in `targetDir` to `to`. Throws if there is none. */
   copyBuild(targetDir: string, to: string): void;
   /** Runs the scenarios against `exe` and writes the run into `out`. */
   run(exe: string, out: string, sha: string): Promise<void>;
@@ -85,10 +87,17 @@ export async function runPair(options: PairOptions, deps: PairDeps): Promise<Pai
   try {
     for (const side of sides) side.sha = deps.revParse(options.repo, side.ref);
     for (const side of sides) {
-      deps.git(["worktree", "add", "--detach", side.dir, side.sha], options.repo);
+      try {
+        deps.git(["worktree", "add", "--detach", side.dir, side.sha], options.repo);
+      } catch (error) {
+        // the add can fail after it made the folder (a path too long to check out): the folder is ours to clean up
+        if (deps.exists(side.dir)) added.push(side.dir);
+        throw error;
+      }
       added.push(side.dir);
       deps.prepare?.(side.label as "base" | "candidate", side.dir);
       deps.install(side.dir);
+      deps.clearBuild(options.targetDir);
       deps.build(side.dir, options.targetDir);
       deps.copyBuild(options.targetDir, side.exe);
     }

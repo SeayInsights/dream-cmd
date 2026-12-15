@@ -28,6 +28,8 @@ export interface Item {
   kind: EvidenceEntry["kind"] | "check";
   verdict: ItemVerdict;
   detail: string;
+  /** False for a reading that was compared with nothing (memory with no recorded budget): it is not a pass. */
+  judged?: boolean;
   /** Paths under each run's folder, and under the diff folder, with forward slashes. */
   files: { base?: string; candidate?: string; diff?: string };
 }
@@ -44,6 +46,8 @@ export interface FeatureVerdict {
   risk: Feature["risk"];
   scenario: string | null;
   verdict: Verdict;
+  /** Readings of its scenario that were compared with nothing, so "as before" does not cover them. */
+  unjudged: number;
 }
 
 export interface Comparison {
@@ -52,6 +56,8 @@ export interface Comparison {
   features: FeatureVerdict[];
   scenarios: ScenarioVerdict[];
   counts: Record<Verdict, number>;
+  /** Checks that fail in both builds: not a change between them, and not a pass either. `<scenario>: <name>`. */
+  failingInBoth: string[];
 }
 
 export interface CompareInput {
@@ -69,6 +75,7 @@ export interface CompareInput {
 }
 
 const EXAMPLES = 3;
+const FAILS_IN_BOTH = "fails in both builds";
 const MIB = 1024 * 1024;
 const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -119,8 +126,14 @@ function compareScreenshots(
   candidateBytes: Buffer,
   input: CompareInput
 ): { verdict: ItemVerdict; detail: string; diff?: string } {
-  const a = PNG.sync.read(baseBytes);
-  const b = PNG.sync.read(candidateBytes);
+  let a: PNG;
+  let b: PNG;
+  try {
+    a = PNG.sync.read(baseBytes);
+    b = PNG.sync.read(candidateBytes);
+  } catch (error) {
+    return { verdict: "changed", detail: `a screenshot could not be read, so the two cannot be compared (${error instanceof Error ? error.message : String(error)})` };
+  }
   if (a.width !== b.width || a.height !== b.height) {
     return { verdict: "changed", detail: `the screenshot is a different size: ${a.width}x${a.height} before, ${b.width}x${b.height} now` };
   }
@@ -143,20 +156,30 @@ function compareScreenshots(
   return { verdict: "same", detail: why, diff: diffFile };
 }
 
-function privateMiB(path: string): number {
-  return (JSON.parse(readFileSync(path, "utf8")) as { privateWorkingSet: number }).privateWorkingSet / MIB;
+/** The private working set in MiB, or null when the reading has no usable number (a failed measurement is not zero). */
+function privateMiB(path: string): number | null {
+  try {
+    const value = (JSON.parse(readFileSync(path, "utf8")) as { privateWorkingSet?: unknown }).privateWorkingSet;
+    return typeof value === "number" && Number.isFinite(value) ? value / MIB : null;
+  } catch {
+    return null;
+  }
 }
 
-function compareEntry(base: EvidenceEntry, candidate: EvidenceEntry, input: CompareInput): Pick<Item, "verdict" | "detail"> & { diff?: string } {
+function compareEntry(base: EvidenceEntry, candidate: EvidenceEntry, input: CompareInput): Pick<Item, "verdict" | "detail" | "judged"> & { diff?: string } {
   const basePath = join(input.base.dir, base.file);
   const candidatePath = join(input.candidate.dir, candidate.file);
   if (base.kind === "memory") {
     const before = privateMiB(basePath);
     const now = privateMiB(candidatePath);
     const key = `${base.scenario}/${base.name}`;
+    if (before === null || now === null) {
+      const which = before === null && now === null ? "either build" : before === null ? "the base" : "the candidate";
+      return { verdict: "changed", detail: `the memory reading of ${which} is unreadable (it holds no number), so memory cannot be judged` };
+    }
     const budget = input.memoryBudgetMiB?.[key];
     const readings = `base ${before.toFixed(1)} MiB, candidate ${now.toFixed(1)} MiB`;
-    if (budget === undefined) return { verdict: "same", detail: `no budget is recorded for ${key}, so memory was not judged (${readings})` };
+    if (budget === undefined) return { verdict: "same", judged: false, detail: `no budget is recorded for ${key}, so memory was not judged (${readings})` };
     return now > budget
       ? { verdict: "changed", detail: `the app uses more memory than the recorded budget of ${budget} MiB (${readings})` }
       : { verdict: "same", detail: `within the recorded budget of ${budget} MiB (${readings})` };
@@ -174,8 +197,8 @@ function compareScenario(scenario: string, input: CompareInput): ScenarioVerdict
     const before = inBase.get(name);
     const after = inCandidate.get(name);
     if (before && after) {
-      const { verdict, detail, diff } = compareEntry(before, after, input);
-      items.push({ name, kind: before.kind, verdict, detail, files: { base: before.file, candidate: after.file, ...(diff ? { diff } : {}) } });
+      const { verdict, detail, diff, judged } = compareEntry(before, after, input);
+      items.push({ name, kind: before.kind, verdict, detail, ...(judged === false ? { judged } : {}), files: { base: before.file, candidate: after.file, ...(diff ? { diff } : {}) } });
     } else if (before) {
       items.push({ name, kind: before.kind, verdict: "missing", detail: "the candidate no longer records this", files: { base: before.file } });
     } else if (after) {
@@ -192,7 +215,7 @@ function compareScenario(scenario: string, input: CompareInput): ScenarioVerdict
     const present = Object.fromEntries(Object.entries(files).filter(([, v]) => v !== undefined)) as Item["files"];
     if (before && after) {
       const verdict: ItemVerdict = before.ok === after.ok ? "same" : "changed";
-      const detail = before.ok && after.ok ? "passes in both builds" : !before.ok && !after.ok ? "fails in both builds" : before.ok ? "passed before and now fails" : "failed before and now passes";
+      const detail = before.ok && after.ok ? "passes in both builds" : !before.ok && !after.ok ? FAILS_IN_BOTH : before.ok ? "passed before and now fails" : "failed before and now passes";
       items.push({ name, kind: "check", verdict, detail, files: present });
     } else if (before) {
       items.push({ name, kind: "check", verdict: "missing", detail: "the candidate no longer makes this check", files: present });
@@ -214,11 +237,30 @@ export function compareBuilds(input: CompareInput): Comparison {
 
   const features = input.inventory.features.map((f): FeatureVerdict => {
     const found = f.scenario === null ? undefined : scenarios.find((s) => s.scenario === f.scenario);
-    return { id: f.id, area: f.area, risk: f.risk, scenario: f.scenario, verdict: found ? found.verdict : "uncovered" };
+    return {
+      id: f.id,
+      area: f.area,
+      risk: f.risk,
+      scenario: f.scenario,
+      verdict: found ? found.verdict : "uncovered",
+      unjudged: found ? found.items.filter((i) => i.judged === false).length : 0
+    };
   });
   const counts: Record<Verdict, number> = { same: 0, changed: 0, new: 0, missing: 0, uncovered: 0 };
   for (const f of features) counts[f.verdict] += 1;
-  return { base: input.base.run.build.sha, candidate: input.candidate.run.build.sha, features, scenarios, counts };
+  const failingInBoth = scenarios.flatMap((s) => s.items.filter((i) => i.kind === "check" && i.verdict === "same" && i.detail === FAILS_IN_BOTH).map((i) => `${s.scenario}: ${i.name}`));
+  return { base: input.base.run.build.sha, candidate: input.candidate.run.build.sha, features, scenarios, counts, failingInBoth };
+}
+
+/**
+ * 0 when something was compared and nothing changed (uncovered features do not count either way), 1 when a feature or a
+ * scenario changed, is new or is gone (a scenario no feature names still counts), 2 when nothing was compared at all: two
+ * runs that recorded nothing agree about nothing, and must not read as "nothing changed".
+ */
+export function exitCodeFor(comparison: Comparison): 0 | 1 | 2 {
+  if (comparison.scenarios.every((s) => s.items.length === 0)) return 2;
+  const { changed, new: added, missing } = comparison.counts;
+  return changed + added + missing === 0 && comparison.scenarios.every((s) => s.verdict === "same") ? 0 : 1;
 }
 
 const FEATURE_WORDS: Record<Verdict, string> = {
@@ -246,20 +288,28 @@ export function renderReport(comparison: Comparison): string {
   lines.push(
     `${plural(comparison.features.length, "feature")} in the inventory: ${c.same} unchanged, ${c.changed} changed, ${c.new} new, ${c.missing} gone, ${c.uncovered} not compared because no scenario covers ${c.uncovered === 1 ? "it" : "them"}.`
   );
+  if (comparison.failingInBoth.length > 0) {
+    const n = comparison.failingInBoth.length;
+    lines.push(`${n === 1 ? "1 check fails" : `${n} checks fail`} in both builds, so ${n === 1 ? "it is" : "they are"} not a change between them and not a pass either: ${comparison.failingInBoth.join("; ")}.`);
+  }
   lines.push("");
   lines.push("Features");
   for (const f of comparison.features) {
     const where = f.scenario === null ? "behavior/inventory.json" : `base ${f.scenario}/, candidate ${f.scenario}/`;
-    lines.push(`- ${f.id} (${f.area}, ${f.risk} risk) ${FEATURE_WORDS[f.verdict]} [evidence: ${where}]`);
+    const caveat = f.unjudged > 0 ? ` (${plural(f.unjudged, "memory reading")} ${f.unjudged === 1 ? "was" : "were"} not judged)` : "";
+    lines.push(`- ${f.id} (${f.area}, ${f.risk} risk) ${FEATURE_WORDS[f.verdict]}${f.verdict === "same" ? caveat : ""} [evidence: ${where}]`);
   }
   lines.push("");
   lines.push("Scenarios");
   for (const s of comparison.scenarios) {
     const compared = s.items.length;
     const different = s.items.filter((i) => i.verdict !== "same");
+    const unjudged = s.items.filter((i) => i.judged === false).length;
     const body =
       s.verdict === "same"
-        ? `all ${compared} pieces of evidence and checks are as before`
+        ? unjudged === 0
+          ? `all ${compared} pieces of evidence and checks are as before`
+          : `${compared - unjudged} of ${compared} pieces of evidence and checks are as before; ${plural(unjudged, "memory reading")} ${unjudged === 1 ? "was" : "were"} not judged (no budget is recorded for ${unjudged === 1 ? "it" : "them"})`
         : s.verdict === "new"
           ? "only the candidate runs it"
           : s.verdict === "missing"

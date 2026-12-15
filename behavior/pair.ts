@@ -5,13 +5,14 @@
 //        [--masks <json>] [--max-diff-pixels 0]
 //
 // Writes <out>/base and <out>/candidate (one run each), <out>/compare.json, <out>/report.md and <out>/pair.json (the disk
-// used). Exit 0 when nothing changed, 1 when something did, 2 when the pair could not be made. Windows only.
+// used). Exit 0 when something was compared and nothing changed, 1 when something did, 2 when the pair could not be made
+// or nothing was compared. Windows only.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { compareBuilds, renderReport, type Rect } from "./lib/compare.ts";
+import { compareBuilds, exitCodeFor, renderReport, type Rect } from "./lib/compare.ts";
 import type { Run } from "./lib/evidence.ts";
 import { runPair, type PairDeps } from "./lib/pair.ts";
 import { loadInventory } from "./inventory.ts";
@@ -99,16 +100,18 @@ export function realDeps(args: PairArgs): PairDeps {
     // The config comes from this checkout, not the worktree: a commit that predates the harness can still be built
     // under the harness's own identifier.
     build: (dir, targetDir) => void sh("npx", ["tauri", "build", "--no-bundle", "--config", `"${harnessConfig}"`], dir, { CARGO_TARGET_DIR: targetDir }),
-    copyBuild: (targetDir, to) => copyFileSync(join(targetDir, "release", "dream-command.exe"), to),
+    // The shared folder keeps the last build's exe. A build that exits 0 without relinking would leave it, and it would be
+    // copied out as this commit's: so it is deleted before each build, and a build that made none is an error.
+    clearBuild: (targetDir) => rmSync(join(targetDir, "release", "dream-command.exe"), { force: true }),
+    copyBuild: (targetDir, to) => {
+      const exe = join(targetDir, "release", "dream-command.exe");
+      if (!existsSync(exe)) throw new Error(`the build made no ${exe}`);
+      copyFileSync(exe, to);
+    },
     run: async (exe, out, sha) => {
       await runBuild({ exe, out, identifier: "com.twinrootsllc.dreamcommand.behavior", port: args.port, scenarios: args.scenarios, sha, keepWork: false, runs: 1 });
     }
   };
-}
-
-/** 0 when no feature changed, is new or is gone; 1 otherwise. An uncovered feature is not a change, and is not a pass either. */
-export function exitCodeFor(counts: Record<"changed" | "new" | "missing", number>): 0 | 1 {
-  return counts.changed + counts.new + counts.missing === 0 ? 0 : 1;
 }
 
 async function main(): Promise<void> {
@@ -136,7 +139,7 @@ async function main(): Promise<void> {
   writeFileSync(join(args.out, "report.md"), report);
   console.log(report);
   console.log(`disk used by the pair: ${(result.disk.usedBytes / GB).toFixed(1)} GB (${(result.disk.freeBeforeBytes / GB).toFixed(1)} GB free before, ${(result.disk.freeAfterBytes / GB).toFixed(1)} GB after)`);
-  process.exitCode = exitCodeFor(comparison.counts);
+  process.exitCode = exitCodeFor(comparison);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

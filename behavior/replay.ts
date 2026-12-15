@@ -7,7 +7,7 @@
 // behavior/pair.ts does. Writes <out>/<id>/compare.json and report.md, and <out>/replay.json. Exit 0 when every defect
 // was caught, 1 when one was not, 2 when a replay could not be made. Windows only.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compareBuilds, renderReport } from "./lib/compare.ts";
 import { DEFECTS, applyDefect, judgeReplay, type Defect } from "./lib/defects.ts";
@@ -26,6 +26,16 @@ export function prepareFor(defect: Defect, io: { read(path: string): string; wri
     const path = join(dir, defect.file);
     io.write(path, applyDefect(io.read(path), defect));
   };
+}
+
+interface ReplayResult {
+  id: string;
+  history: string;
+  expectedScenario: string;
+  caught: boolean;
+  verdicts: Record<string, string>;
+  otherScenariosThatDiffer: string[];
+  differences: string[];
 }
 
 /** 0 when every defect was caught, 1 when one was not. */
@@ -47,14 +57,15 @@ async function main(): Promise<void> {
   const only = take("only");
   if (!ref) throw new Error("--ref is required (the clean commit)");
   const args = parsePairArgs(["--base", ref, "--candidate", ref, ...argv]);
-  const repoRoot = resolve(HERE, "..");
+    // read first: a control file that cannot be read would otherwise be found only after every build
+  const controlCounts = control ? (JSON.parse(readFileSync(control, "utf8")) as { counts: Record<string, number> }).counts : null;
   const chosen = DEFECTS.filter((d) => only === undefined || d.id === only);
   if (chosen.length === 0) throw new Error(`no defect "${only}"; the defects are ${DEFECTS.map((d) => d.id).join(", ")}`);
 
   const inventory = loadInventory(join(HERE, "inventory.json"));
   const budget = (JSON.parse(readFileSync(join(HERE, "memory-budget.json"), "utf8")) as { mib: Record<string, number> }).mib;
   const readRun = (dir: string) => JSON.parse(readFileSync(join(dir, "run.json"), "utf8")) as Run;
-  const results: Array<Record<string, unknown>> = [];
+  const results: ReplayResult[] = [];
   let sha = "";
 
   for (const defect of chosen) {
@@ -101,12 +112,11 @@ async function main(): Promise<void> {
     });
   }
 
-  const controlCounts = control ? (JSON.parse(readFileSync(control, "utf8")) as { counts: Record<string, number> }).counts : null;
   writeFileSync(
     join(args.out, "replay.json"),
-    `${JSON.stringify({ measured: new Date().toISOString().slice(0, 10), sha, repoRoot: repoRoot.replace(/\\/g, "/"), control: controlCounts, results }, null, 2)}\n`
+    `${JSON.stringify({ measured: new Date().toISOString().slice(0, 10), sha, control: controlCounts, results }, null, 2)}\n`
   );
-  process.exitCode = replayExitCode(results as Array<{ caught: boolean }>);
+  process.exitCode = replayExitCode(results);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
