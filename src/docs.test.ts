@@ -16,6 +16,7 @@ import supervisorCoreTestsRaw from "../src-tauri/tests/supervisor_core.rs?raw";
 import supervisorCostRaw from "../docs/measurements/2026-11-20-supervisor-log-cost.json?raw";
 import supervisorMutantsRawAsIs from "../docs/measurements/2026-11-20-supervisor-mutants.txt?raw";
 import adr18Raw from "../docs/adr/0018-claude-backend-over-stream-json.md?raw";
+import claudeHooksRealRawAsIs from "../src-tauri/tests/claude_hooks_real.rs?raw";
 import claudeStreamSrcAsIs from "../src-tauri/src/supervisor/claude/stream.rs?raw";
 import claudeLaunchSrcAsIs from "../src-tauri/src/supervisor/claude/launch.rs?raw";
 import claudeBatchSrcAsIs from "../src-tauri/src/supervisor/claude/batch.rs?raw";
@@ -621,7 +622,7 @@ describe("ADR 0018", () => {
       "a machine with only the shim gets",
       "Only the native `claude.exe` was run",
       "A grandchild that keeps the running CLI's output open",
-      "The deny-by-hook proof is work order 60ef684a",
+      "**Seen from the real CLI by work order 60ef684a**",
       "What the CLI prints then was not recorded (work order d505509d)",
       "A tool result larger than 16 MiB",
       "The process group of a CLI that was reaped",
@@ -1073,6 +1074,36 @@ describe("ADR 0020", () => {
       expect(proof, name).toContain(`fn ${name}()`);
     }
     expect(adr19).toContain("`src-tauri/tests/enforcement_proof.rs` (work order b9e78b4d)");
+  });
+
+  it("holds the hook findings of ADR 0018 and 0019 to the real-CLI tests that show them, each ignored, and to the work order that holds the remedy", () => {
+    const adr18 = lf(adr18Raw).replace(/\s+/g, " ");
+    const adr19 = lf(adr19Raw).replace(/\s+/g, " ");
+    const tests = lf(claudeHooksRealRawAsIs);
+    const count = (re: RegExp) => (tests.match(re) ?? []).length;
+    expect(count(/^#\[test\]$/gm)).toBe(6);
+    expect(count(/^#\[ignore = "starts the real claude CLI"\]$/gm)).toBe(6);
+    for (const name of [
+      "control_a_command_the_host_allows_runs_with_no_hook_after_the_host_was_asked",
+      "a_folders_own_allow_rule_is_ignored_by_the_cli_until_the_cli_trusts_the_folder_and_a_hook_of_the_folder_still_runs",
+      "a_hook_that_exits_with_two_stops_a_command_the_host_would_have_allowed_and_the_host_is_not_asked",
+      "a_hook_that_says_deny_in_json_stops_a_command_the_host_would_have_allowed",
+      "a_hook_that_says_allow_takes_the_hosts_question_away_and_the_tool_runs",
+      "a_hook_that_fails_in_any_way_lets_the_tool_go_on_to_the_hosts_question_and_run"
+    ]) {
+      expect(tests, name).toContain(`fn ${name}()`);
+    }
+    for (const part of [
+      "**Seen from the real CLI by work order 60ef684a**",
+      "**A hook that fails fails open:**",
+      "**A hook that says `permissionDecision: allow` takes the host's question away:**",
+      "**A folder's own `permissions.allow` was ignored**",
+      "work order e65420ef holds that"
+    ]) {
+      expect(adr18, part).toContain(part);
+    }
+    expect(adr19).toContain("**A hook that says allow does the same (found by work order 60ef684a against the real CLI, 2026-12-14):**");
+    expect(adr19).toContain("Work order e65420ef decides the remedy.");
   });
 
   it("holds the real-server tests it cites, each ignored, over the tape recorder, and the order of an interrupt in a test that runs", () => {
