@@ -49,7 +49,8 @@ feature the verdict of its scenario, or `uncovered` when no scenario drives it. 
 passing. Screenshots are compared by pixel (any difference counts, one colour step included; `--max-diff-pixels`
 allows some; `--masks <json>` ignores regions by `<scenario>/<name>`), text, outlines, calls and console exactly, checks by
 whether they pass, and memory against `memory-budget.json` (the largest reading in 40 recorded runs times 1.25) and not
-against the other build.
+against the other build. The first 20 of those 40 runs were taken before the memory reading used start times (`ownTree`), so
+the audit budget (268 MiB) is about 22% looser than the later 20 alone would give (219); tighten it when more runs are recorded.
 
 `replay` puts back three defects (`lib/defects.ts`), each a small change held to the source by a test, builds the clean commit
 beside the changed one, and says whether the comparison sees it. Two of the three really happened (the shell that grew to

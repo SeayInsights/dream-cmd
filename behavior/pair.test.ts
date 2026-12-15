@@ -3,7 +3,7 @@
 // behind whether the pair worked or not.
 import { describe, expect, it } from "vitest";
 import { runPair, type PairDeps, type PairOptions } from "./lib/pair.ts";
-import { parsePairArgs } from "./pair.ts";
+import { exitCodeFor, parsePairArgs } from "./pair.ts";
 
 const GB = 1024 ** 3;
 
@@ -71,6 +71,24 @@ describe("runPair", () => {
     const secondBuild = calls.findIndex((c, i) => c.startsWith("build ") && i > calls.findIndex((x) => x.startsWith("build ")));
     expect(firstCopy).toBeGreaterThan(-1);
     expect(firstCopy).toBeLessThan(secondBuild);
+  });
+
+  it("copies each exe from the shared target folder, right after that side's own build and before the next side is built", async () => {
+    const { deps, calls } = harness();
+    await runPair(options, deps);
+    expect(calls.filter((c) => c.startsWith("build ") || c.startsWith("copy "))).toEqual([
+      "build W:/pair/base",
+      "copy T:/target -> W:/pair/base.exe",
+      "build W:/pair/candidate",
+      "copy T:/target -> W:/pair/candidate.exe"
+    ]);
+  });
+
+  it("checks each worktree out at the sha it recorded, not at the ref, so a branch that moves cannot make the report name a commit that was not built", async () => {
+    const { deps, calls } = harness();
+    await runPair(options, deps);
+    const adds = calls.filter((c) => c.startsWith("git worktree add"));
+    expect(adds).toEqual(["git worktree add --detach W:/pair/base aaaaaaa1", "git worktree add --detach W:/pair/candidate bbbbbbb2"]);
   });
 
   it("runs the base and then the candidate, one after the other, each from the sha it was built from", async () => {
@@ -181,6 +199,31 @@ describe("runPair", () => {
     expect(existing.size).toBe(1);
   });
 
+  it("keeps removing the remaining worktrees when removing the first one fails", async () => {
+    let built = 0;
+    const removes: string[] = [];
+    const existing = new Set<string>();
+    const { deps } = harness({
+      build() {
+        built += 1;
+        if (built === 2) throw new Error("rustc exited 101");
+      },
+      exists: (path) => existing.has(path),
+      git(args) {
+        if (args[0] === "worktree" && args[1] === "add") existing.add(args[args.length - 2]!);
+        if (args[0] === "worktree" && args[1] === "remove") {
+          removes.push(args[args.length - 1]!);
+          if (removes.length === 1) throw new Error("locked");
+          existing.delete(args[args.length - 1]!);
+        }
+      }
+    });
+    await expect(runPair(options, deps)).rejects.toThrow(/rustc exited 101[\s\S]*locked/);
+    // both worktrees exist (the candidate's build failed), the candidate's removal fails first, the base's is still tried
+    expect(removes).toEqual(["W:/pair/candidate", "W:/pair/base"]);
+    expect([...existing]).toEqual(["W:/pair/candidate"]);
+  });
+
   it("leaves no worktree behind when a run fails", async () => {
     const { deps, existing } = harness({
       run: async () => {
@@ -256,6 +299,21 @@ describe("parsePairArgs", () => {
 
   it("refuses a scenario that does not exist", () => {
     expect(() => parsePairArgs(["--base", "a", "--candidate", "b", "--out", "o", "--scenarios", "files,nope"])).toThrow(/no scenario "nope"/);
+  });
+});
+
+describe("exitCodeFor", () => {
+  const counts = (over: Partial<Record<"same" | "changed" | "new" | "missing" | "uncovered", number>> = {}) => ({ same: 6, changed: 0, new: 0, missing: 0, uncovered: 7, ...over });
+
+  it("is 0 when nothing changed, whatever is uncovered", () => {
+    expect(exitCodeFor(counts())).toBe(0);
+    expect(exitCodeFor(counts({ uncovered: 13, same: 0 }))).toBe(0);
+  });
+
+  it("is 1 when a feature changed, is new or is gone", () => {
+    expect(exitCodeFor(counts({ changed: 1 }))).toBe(1);
+    expect(exitCodeFor(counts({ new: 1 }))).toBe(1);
+    expect(exitCodeFor(counts({ missing: 1 }))).toBe(1);
   });
 });
 

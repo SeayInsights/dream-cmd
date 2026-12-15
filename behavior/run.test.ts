@@ -87,6 +87,20 @@ describe("which processes are the app's", () => {
     const own = ownTree([...all, stray, member], made, 100);
     expect(own.members.map((p) => p.pid)).toContain(61);
     expect(own.strays.map((p) => p.pid)).toEqual([60]);
+    // the leftover check is made from the same list, so a stray must be in it too
+    expect(processesStartedWith([...all, stray, member], made, 100).map((p) => p.pid)).toEqual(expect.arrayContaining([60, 61]));
+  });
+
+  it("keeps a process that started in the same millisecond as the app, and keeps everything when the app's own start is unknown", () => {
+    const same = new Map(created).set(8, 1000);
+    expect(processesStartedWith(all, same, 100).map((p) => p.pid)).toContain(8);
+    const noRoot = new Map(created);
+    noRoot.delete(100);
+    expect(processesStartedWith(all, noRoot, 100).map((p) => p.pid).sort((a, b) => a - b)).toEqual([7, 8, 9, 100]);
+  });
+
+  it("does not count a process as gone because its start time cannot be read now", () => {
+    expect(stillAlive([{ pid: 8, created: 1100 }], new Map(), new Set([8]))).toEqual([8]);
   });
 
   it("keeps a process whose start time is unknown, so a child that appeared between two readings is not dropped", () => {

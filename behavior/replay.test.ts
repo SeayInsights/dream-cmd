@@ -88,16 +88,39 @@ describe("judgeReplay", () => {
 
 describe("the recorded replay", () => {
   const path = join(ROOT, "docs", "measurements", "2026-12-15-behavior-replay.json");
-  it("has a result for every defect, with the commit it was run on and what the comparison said", () => {
+  interface ReplayRecord {
+    sha: string;
+    control: { same: number; changed: number; new: number; missing: number; uncovered: number };
+    results: Array<{ id: string; caught: boolean; expectedScenario: string; verdicts: Record<string, string> }>;
+  }
+  const record = () => JSON.parse(readFileSync(path, "utf8")) as ReplayRecord;
+
+  it("has a result for every defect, with the commit it was run on", () => {
     expect(existsSync(path)).toBe(true);
-    const record = JSON.parse(readFileSync(path, "utf8")) as { sha: string; results: Array<{ id: string; caught: boolean; verdicts: Record<string, string> }> };
-    expect(record.sha).toMatch(/^[0-9a-f]{7,40}$/);
-    expect(record.results.map((r) => r.id).sort()).toEqual(DEFECTS.map((d) => d.id).sort());
-    for (const r of record.results) expect(typeof r.caught).toBe("boolean");
+    expect(record().sha).toMatch(/^[0-9a-f]{7,40}$/);
+    expect(record().results.map((r) => r.id).sort()).toEqual(DEFECTS.map((d) => d.id).sort());
   });
 
-  it("says the clean build compared with itself was the same everywhere", () => {
-    const record = JSON.parse(readFileSync(path, "utf8")) as { control: { changed: number; new: number; missing: number } };
-    expect(record.control).toMatchObject({ changed: 0, new: 0, missing: 0 });
+  it("names, for each defect, the scenario the defect says it touches", () => {
+    for (const r of record().results) expect(r.expectedScenario).toBe(DEFECTS.find((d) => d.id === r.id)!.expect.scenario);
+  });
+
+  it("says caught exactly when the scenario it touches was not the same, so the flag and the verdicts cannot disagree", () => {
+    for (const r of record().results) {
+      expect(r.verdicts[r.expectedScenario]).toBeDefined();
+      expect(r.caught).toBe(r.verdicts[r.expectedScenario] !== "same");
+    }
+  });
+
+  // The README says the comparison sees all three. If a later replay does not, this fails until the record and the README
+  // both say so.
+  it("says the comparison caught every one of the defects", () => {
+    for (const r of record().results) expect(r.caught).toBe(true);
+  });
+
+  it("says the clean build compared with itself was the same everywhere it has a scenario, and had something to compare", () => {
+    const { control } = record();
+    expect(control).toMatchObject({ changed: 0, new: 0, missing: 0 });
+    expect(control.same).toBeGreaterThan(0);
   });
 });

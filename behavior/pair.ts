@@ -106,6 +106,11 @@ export function realDeps(args: PairArgs): PairDeps {
   };
 }
 
+/** 0 when no feature changed, is new or is gone; 1 otherwise. An uncovered feature is not a change, and is not a pass either. */
+export function exitCodeFor(counts: Record<"changed" | "new" | "missing", number>): 0 | 1 {
+  return counts.changed + counts.new + counts.missing === 0 ? 0 : 1;
+}
+
 async function main(): Promise<void> {
   const args = parsePairArgs(process.argv.slice(2));
   mkdirSync(args.out, { recursive: true });
@@ -131,7 +136,7 @@ async function main(): Promise<void> {
   writeFileSync(join(args.out, "report.md"), report);
   console.log(report);
   console.log(`disk used by the pair: ${(result.disk.usedBytes / GB).toFixed(1)} GB (${(result.disk.freeBeforeBytes / GB).toFixed(1)} GB free before, ${(result.disk.freeAfterBytes / GB).toFixed(1)} GB after)`);
-  process.exitCode = comparison.counts.changed + comparison.counts.new + comparison.counts.missing === 0 ? 0 : 1;
+  process.exitCode = exitCodeFor(comparison.counts);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

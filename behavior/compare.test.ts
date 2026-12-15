@@ -217,6 +217,13 @@ describe("compareBuilds: screenshots", () => {
     expect(itemOf(outside.result, "files", "shot").verdict).toBe("changed");
   });
 
+  it("hides exactly the masked rectangle: a pixel just outside any of its four edges still counts", () => {
+    const masks = { "files/shot": [{ x: 2, y: 2, width: 3, height: 3 }] };
+    const at = (x: number, y: number) => itemOf(compare(shot(png(8, 8)), shot(onePixel(x, y)), { masks }).result, "files", "shot").verdict;
+    for (const [x, y] of [[2, 2], [4, 4], [3, 3]] as const) expect(at(x, y)).toBe("same");
+    for (const [x, y] of [[1, 3], [5, 3], [3, 1], [3, 5]] as const) expect(at(x, y)).toBe("changed");
+  });
+
   it("says changed, with both sizes, when the screenshots are not the same size", () => {
     const { result } = compare(shot(png(8, 8)), shot(png(8, 12)));
     const item = itemOf(result, "files", "shot");
@@ -246,6 +253,11 @@ describe("compareBuilds: memory", () => {
     expect(item.detail).toContain("130");
     expect(item.detail).toContain("150");
     expect(scenarioOf(result, "files").verdict).toBe("same");
+  });
+
+  it("says same when the candidate is exactly at the budget, and changed one MiB over", () => {
+    expect(itemOf(compare(mem(130), mem(180), { memoryBudgetMiB: { "files/end": 180 } }).result, "files", "end").verdict).toBe("same");
+    expect(itemOf(compare(mem(130), mem(181), { memoryBudgetMiB: { "files/end": 180 } }).result, "files", "end").verdict).toBe("changed");
   });
 
   it("says changed when the candidate is over the budget, naming the budget", () => {
