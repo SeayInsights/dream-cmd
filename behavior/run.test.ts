@@ -248,6 +248,8 @@ describe("the script that logs the page's Tauri commands", () => {
     const page = pageWith(async () => new Response("<html></html>"));
     await page.fetch("http://localhost:5173/index.html");
     await page.fetch("https://example.com/ipc.localhost/fs_list");
+    // the Tauri address inside another site's address must not count either (this is what holds the ^ in the pattern)
+    await page.fetch("https://example.com/?u=http://ipc.localhost/fs_list");
     expect(page.__behavior.calls).toEqual([]);
   });
 
