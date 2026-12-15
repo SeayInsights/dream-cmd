@@ -334,11 +334,11 @@ fn a_session_starts_and_the_start_is_the_first_event_in_its_log() {
     let events = rig.start("s1");
     assert_eq!(events.len(), 1);
     assert_eq!((events[0].seq, events[0].session_id.as_str(), events[0].v), (1, "s1", 1));
-    assert_eq!(events[0].kind, EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into() });
+    assert_eq!(events[0].kind, EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: None });
     let sessions = rig.sessions();
-    assert_eq!(sessions, vec![SessionSummary { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), state: SessionState::Idle, last_seq: 1 }]);
+    assert_eq!(sessions, vec![SessionSummary { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), state: SessionState::Idle, last_seq: 1, agent_id: None, model: None }]);
     let spec = rig.world.started.lock().unwrap().clone();
-    assert_eq!(spec, vec![StartSpec { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: false, had_messages: false }]);
+    assert_eq!(spec, vec![StartSpec { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: false, had_messages: false, agent_id: None, model: None }]);
     assert_eq!(rig.log("s1"), events, "the log holds what the reply said it appended");
 }
 
@@ -563,6 +563,52 @@ fn a_backend_is_told_whether_the_session_has_had_a_message_when_it_is_resumed() 
     rig.ok(json!({"type": "resume", "session_id": "talked"}));
     let specs = rig.world.started.lock().unwrap().clone();
     assert_eq!(specs.iter().filter(|s| s.session_id == "talked").last().map(|s| (s.resume, s.had_messages)), Some((true, true)));
+}
+
+#[test]
+fn a_resumed_session_starts_on_the_agent_and_model_it_was_started_with() {
+    let mut rig = Rig::new();
+    let events = rig.ok(json!({"type": "start_session", "session_id": "s1", "backend": "claude", "cwd": "C:/work", "agent_id": "a1", "model": "claude-sonnet-5-5"}));
+    assert_eq!(events[0].kind, EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: Some("a1".into()), model: Some("claude-sonnet-5-5".into()) });
+    rig.ok(json!({"type": "start_session", "session_id": "plain", "backend": "claude", "cwd": "C:/work"}));
+    let first = rig.world.started.lock().unwrap().clone();
+    assert_eq!((first[0].agent_id.as_deref(), first[0].model.as_deref()), (Some("a1"), Some("claude-sonnet-5-5")), "the backend is started on the agent and the model");
+    assert_eq!((first[1].agent_id.clone(), first[1].model.clone()), (None, None), "a session that is no agent names neither");
+    let summary = rig.sessions().into_iter().find(|s| s.session_id == "s1").unwrap();
+    assert_eq!((summary.agent_id.as_deref(), summary.model.as_deref()), (Some("a1"), Some("claude-sonnet-5-5")));
+
+    // suspended and resumed in the same run: the same agent and model, on a resume
+    rig.ok(json!({"type": "suspend", "session_id": "s1"}));
+    rig.ok(json!({"type": "resume", "session_id": "s1"}));
+    // and after the app was closed and opened again: the log is what remembers them
+    rig.reopen();
+    let after = rig.sessions().into_iter().find(|s| s.session_id == "s1").unwrap();
+    assert_eq!((after.agent_id.as_deref(), after.model.as_deref()), (Some("a1"), Some("claude-sonnet-5-5")), "the log was read back with them");
+    rig.ok(json!({"type": "resume", "session_id": "s1"}));
+    rig.ok(json!({"type": "resume", "session_id": "plain"}));
+
+    let all = rig.world.started.lock().unwrap().clone();
+    let s1: Vec<_> = all.iter().filter(|s| s.session_id == "s1").collect();
+    assert_eq!(s1.len(), 3, "started, resumed, resumed after a reopen");
+    for spec in &s1 {
+        assert_eq!((spec.agent_id.as_deref(), spec.model.as_deref()), (Some("a1"), Some("claude-sonnet-5-5")), "{spec:?}");
+    }
+    assert_eq!(s1.iter().map(|s| s.resume).collect::<Vec<_>>(), vec![false, true, true]);
+    let plain = all.iter().filter(|s| s.session_id == "plain").last().unwrap();
+    assert!(plain.resume && plain.agent_id.is_none() && plain.model.is_none(), "{plain:?}");
+}
+
+#[test]
+fn a_start_with_a_model_that_is_not_a_name_or_an_agent_that_is_not_a_field_is_refused_and_nothing_is_logged() {
+    let rig = Rig::new();
+    for (agent, model) in [(json!(null), json!("--dangerous")), (json!(null), json!("")), (json!(null), json!("two words")), (json!(null), json!("x".repeat(129))), (json!(""), json!(null)), (json!("bad\nid"), json!(null))] {
+        let (code, _) = rig.refused(json!({"type": "start_session", "session_id": "s1", "backend": "claude", "cwd": "C:/work", "agent_id": agent, "model": model}));
+        assert_eq!(code, RejectCode::MalformedRequest, "agent {agent} model {model}");
+    }
+    assert_eq!(rig.sessions(), vec![], "no refused start made a session");
+    assert!(rig.world.started.lock().unwrap().is_empty(), "no backend was started for a refused start");
+    // the same id is still free
+    rig.start("s1");
 }
 
 #[test]
@@ -832,7 +878,7 @@ fn a_session_whose_log_is_damaged_is_named_and_the_others_carry_on() {
     let dir = Dir::new();
     {
         let mut log = EventLog::open(&dir.file()).unwrap();
-        let start = EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into() };
+        let start = EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: None };
         log.append("bad", 1, &start).unwrap();
         log.append("good", 2, &start).unwrap();
         // an event the rules do not allow after a start: the numbers are whole, the order is not
@@ -878,7 +924,7 @@ fn a_name_another_copy_of_the_app_has_already_put_in_the_log_cannot_be_started_a
     let rig = Rig::new();
     // a second instance of the app, working on the same file, began a session after this supervisor opened
     let mut other = EventLog::open(&rig.dir.file()).unwrap();
-    other.append("elsewhere", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/other".into() }).unwrap();
+    other.append("elsewhere", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/other".into(), agent_id: None, model: None }).unwrap();
     assert_eq!(rig.refused(json!({"type": "start_session", "session_id": "elsewhere", "backend": "claude", "cwd": "C:/work"})).0, RejectCode::SessionExists);
     assert!(rig.world.started.lock().unwrap().is_empty(), "no process was started for it");
     assert_eq!(other.read("elsewhere", 0).unwrap().len(), 1, "and its log was not written to");
@@ -1411,7 +1457,7 @@ fn measure_the_cost() {
     for _ in 0..3 {
         let dir = Dir::new();
         let mut log = EventLog::open(&dir.file()).unwrap();
-        log.append("m", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into() }).unwrap();
+        log.append("m", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: None }).unwrap();
         let mut appends = Vec::new();
         for n in 0..2000u64 {
             let t = Instant::now();
@@ -1423,7 +1469,7 @@ fn measure_the_cost() {
 
     // a session that already holds 150,000 events (made in one transaction, not measured), then 2000 appends to it
     let kinds = [
-        EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into() },
+        EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: None },
         EventKind::MessageSent { from: "owner".into(), text: text.clone() },
         EventKind::AgentText { text: text.clone() },
         EventKind::TurnEnded { ok: true, reason: None },

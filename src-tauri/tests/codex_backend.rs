@@ -41,7 +41,7 @@ fn options() -> CodexOptions {
 }
 
 fn spec(session: &str, dir: &Dir, resume: bool, had_messages: bool) -> StartSpec {
-    StartSpec { session_id: session.to_string(), backend: "codex".to_string(), cwd: dir.text(), resume, had_messages }
+    StartSpec { session_id: session.to_string(), backend: "codex".to_string(), cwd: dir.text(), resume, had_messages, agent_id: None, model: None }
 }
 
 fn sink_of(events: &Events) -> BackendSink {
@@ -203,9 +203,9 @@ fn a_program_that_is_not_there_and_a_folder_that_is_not_there_are_refused_with_t
     let path = gone.text();
     drop(gone);
     let events: Events = Arc::new(Mutex::new(Vec::new()));
-    let err = CodexFactory::new(options()).start(&StartSpec { session_id: "x".into(), backend: "codex".into(), cwd: path.clone(), resume: false, had_messages: false }, sink_of(&events)).err().unwrap();
+    let err = CodexFactory::new(options()).start(&StartSpec { session_id: "x".into(), backend: "codex".into(), cwd: path.clone(), resume: false, had_messages: false, agent_id: None, model: None }, sink_of(&events)).err().unwrap();
     assert!(err.contains("does not exist"), "{err}");
-    let err = CodexFactory::new(options()).start(&StartSpec { session_id: "x".into(), backend: "claude".into(), cwd: dir.text(), resume: false, had_messages: false }, sink_of(&events)).err().unwrap();
+    let err = CodexFactory::new(options()).start(&StartSpec { session_id: "x".into(), backend: "claude".into(), cwd: dir.text(), resume: false, had_messages: false, agent_id: None, model: None }, sink_of(&events)).err().unwrap();
     assert!(err.contains("\"claude\""), "a factory starts its own backend only: {err}");
 }
 

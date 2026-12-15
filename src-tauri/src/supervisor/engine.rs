@@ -35,7 +35,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use super::approval::{ApprovalGate, ApprovalRequest, GateOutcome, Recheck};
-use super::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
+use super::backend::{valid_model, BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
 use super::event_log::{EventLog, LogError};
 use super::protocol::{check_version, AlwaysScope, next_state, replay, Command, Event, EventKind, Outcome, RejectCode, ReplayError, Request, Response, SessionState, SessionSummary, PROTOCOL_VERSION};
 
@@ -63,6 +63,8 @@ type Backend = Arc<dyn SessionBackend>;
 struct Live {
     backend_name: String,
     cwd: String,
+    agent_id: Option<String>,
+    model: Option<String>,
     state: SessionState,
     last_seq: u64,
     /// Which start of this session's backend is the current one. An event from any other start is dropped.
@@ -250,12 +252,12 @@ impl Inner {
         Ok(event)
     }
 
-    fn record_start(&mut self, session: &str, backend: &str, cwd: &str) -> Result<Event, Rec> {
+    fn record_start(&mut self, session: &str, backend: &str, cwd: &str, agent_id: Option<String>, model: Option<String>) -> Result<Event, Rec> {
         let taken = |name: &String| name.eq_ignore_ascii_case(session);
         if self.live.keys().any(taken) || self.damaged.iter().any(|d| taken(&d.0)) {
             return Err(Rec::Exists);
         }
-        let kind = EventKind::SessionStarted { backend: backend.to_string(), cwd: cwd.to_string() };
+        let kind = EventKind::SessionStarted { backend: backend.to_string(), cwd: cwd.to_string(), agent_id: agent_id.clone(), model: model.clone() };
         let state = next_state(None, &kind).expect("a start can begin a session");
         let at = (self.clock)();
         // expecting the session not to exist: if another writer began it a moment ago, this one is refused, not doubled
@@ -266,7 +268,7 @@ impl Inner {
         };
         self.live.insert(
             session.to_string(),
-            Live { backend_name: backend.to_string(), cwd: cwd.to_string(), state, last_seq: event.seq, generation: 0, backend: None, pending_request: None, pending_tool: None, claimed: None, messages: 0 },
+            Live { backend_name: backend.to_string(), cwd: cwd.to_string(), agent_id, model, state, last_seq: event.seq, generation: 0, backend: None, pending_request: None, pending_tool: None, claimed: None, messages: 0 },
         );
         self.order.push(session.to_string());
         self.publish(&event);
@@ -373,13 +375,13 @@ impl Supervisor {
             };
             match replay(&events) {
                 Ok(state) => {
-                    let (backend_name, cwd) = match &events[0].kind {
-                        EventKind::SessionStarted { backend, cwd } => (backend.clone(), cwd.clone()),
+                    let (backend_name, cwd, agent_id, model) = match &events[0].kind {
+                        EventKind::SessionStarted { backend, cwd, agent_id, model } => (backend.clone(), cwd.clone(), agent_id.clone(), model.clone()),
                         _ => unreachable!("replay accepts a log only if it begins with a start"),
                     };
                     inner.live.insert(
                         session.clone(),
-                        Live { backend_name, cwd, state, last_seq: events.len() as u64, generation: 0, backend: None, pending_request: None, pending_tool: None, claimed: None, messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64 },
+                        Live { backend_name, cwd, agent_id, model, state, last_seq: events.len() as u64, generation: 0, backend: None, pending_request: None, pending_tool: None, claimed: None, messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64 },
                     );
                     inner.order.push(session);
                 }
@@ -486,7 +488,7 @@ impl Supervisor {
         let outcome = match command {
             Command::ListSessions {} => self.list(),
             Command::Replay { session_id, after_seq } => self.replay(&session_id, after_seq),
-            Command::StartSession { session_id, backend, cwd } => self.start_session(session_id, backend, cwd),
+            Command::StartSession { session_id, backend, cwd, agent_id, model } => self.start_session(session_id, backend, cwd, agent_id, model),
             Command::SendMessage { session_id, from, text } => self.send_message(&session_id, from, text),
             Command::Interrupt { session_id } => self.interrupt(&session_id),
             Command::AnswerApproval { session_id, request_id, allow } => self.answer_approval(&session_id, &request_id, allow),
@@ -504,7 +506,7 @@ impl Supervisor {
         let sessions = inner
             .order
             .iter()
-            .filter_map(|s| inner.live.get(s).map(|l| SessionSummary { session_id: s.clone(), backend: l.backend_name.clone(), cwd: l.cwd.clone(), state: l.state, last_seq: l.last_seq }))
+            .filter_map(|s| inner.live.get(s).map(|l| SessionSummary { session_id: s.clone(), backend: l.backend_name.clone(), cwd: l.cwd.clone(), state: l.state, last_seq: l.last_seq, agent_id: l.agent_id.clone(), model: l.model.clone() }))
             .collect();
         Outcome::Sessions { sessions }
     }
@@ -537,7 +539,7 @@ impl Supervisor {
         let spec = {
             let inner = self.inner();
             let live = inner.live.get(session).ok_or_else(|| "no such session".to_string())?;
-            StartSpec { session_id: session.to_string(), backend: live.backend_name.clone(), cwd: live.cwd.clone(), resume, had_messages: live.messages > 0 }
+            StartSpec { session_id: session.to_string(), backend: live.backend_name.clone(), cwd: live.cwd.clone(), resume, had_messages: live.messages > 0, agent_id: live.agent_id.clone(), model: live.model.clone() }
         };
         let sink = self.sink_for(session, generation);
         let backend: Backend = self.shared.factory.start(&spec, sink)?;
@@ -574,13 +576,19 @@ impl Supervisor {
         rej(RejectCode::BackendUnavailable, reason)
     }
 
-    fn start_session(&self, session_id: String, backend: String, cwd: String) -> Outcome {
+    fn start_session(&self, session_id: String, backend: String, cwd: String, agent_id: Option<String>, model: Option<String>) -> Outcome {
         if !valid_field(&backend) || !valid_field(&cwd) {
             return rej(RejectCode::MalformedRequest, format!("a session needs a backend and a folder, each 1 to {MAX_FIELD_BYTES} bytes with no control characters or invisible formatting marks"));
         }
+        if agent_id.as_deref().is_some_and(|a| !valid_field(a)) {
+            return rej(RejectCode::MalformedRequest, format!("an agent is named by 1 to {MAX_FIELD_BYTES} bytes with no control characters or invisible formatting marks"));
+        }
+        if model.as_deref().is_some_and(|m| !valid_model(m)) {
+            return rej(RejectCode::MalformedRequest, "a model is a name: 1 to 128 letters, digits and . - _ : [ ] /, not starting with -; leave it out for the backend's own default");
+        }
         let (event, generation) = {
             let mut inner = self.inner();
-            match record_outcome(inner.record_start(&session_id, &backend, &cwd)) {
+            match record_outcome(inner.record_start(&session_id, &backend, &cwd, agent_id, model)) {
                 Ok(e) => (e, inner.start_generation(&session_id)),
                 Err(o) => return o,
             }

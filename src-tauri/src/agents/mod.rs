@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 
+use crate::supervisor::backend::valid_model;
 use crate::supervisor::engine::valid_field;
 
 /// The layout of the file, kept in SQLite's `user_version`.
@@ -108,14 +109,6 @@ fn backend_ok(backend: &str) -> bool {
     !backend.is_empty() && backend.len() <= MAX_BACKEND && backend.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
-/// A model is a name: the same shape the Claude backend accepts, so that one stored here is never refused later for its form.
-fn model_ok(model: &str) -> bool {
-    !model.is_empty()
-        && model.len() <= MAX_MODEL
-        && !model.starts_with('-')
-        && model.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':' | b'[' | b']' | b'/'))
-}
-
 fn check_fields(name: &str, backend: &str, model: &Option<String>, role: &str) -> Result<(), AgentError> {
     if !valid_field(name) || name.chars().count() > MAX_NAME {
         return Err(AgentError::Invalid(format!("an agent's name is 1 to {MAX_NAME} characters with no control characters or invisible formatting marks")));
@@ -124,7 +117,7 @@ fn check_fields(name: &str, backend: &str, model: &Option<String>, role: &str) -
         return Err(AgentError::Invalid(format!("a backend is named by 1 to {MAX_BACKEND} lower-case letters, digits, - and _")));
     }
     if let Some(model) = model {
-        if !model_ok(model) {
+        if !valid_model(model) {
             return Err(AgentError::Invalid(format!("{model:?} is not a model name: 1 to {MAX_MODEL} letters, digits and . - _ : [ ] /, not starting with -; leave it out for the backend's own default")));
         }
     }

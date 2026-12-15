@@ -527,7 +527,7 @@ fn direct_backend_with(options: ClaudeOptions, session: &str, resume: bool) -> (
     let sink_events = events.clone();
     let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(move |e| sink_events.lock().unwrap().push(e));
     let factory = ClaudeFactory::new(options);
-    let spec = StartSpec { session_id: session.to_string(), backend: "claude".to_string(), cwd: dir.text(), resume, had_messages: false };
+    let spec = StartSpec { session_id: session.to_string(), backend: "claude".to_string(), cwd: dir.text(), resume, had_messages: false, agent_id: None, model: None };
     let backend = factory.start(&spec, sink).unwrap_or_else(|e| panic!("did not start: {e}"));
     (backend, events, dir)
 }
@@ -834,7 +834,7 @@ fn a_stopped_backend_says_nothing_more_while_its_process_is_still_talking() {
         })
     };
     let factory = ClaudeFactory::new(ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() });
-    let spec = StartSpec { session_id: "d7".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume: false, had_messages: false };
+    let spec = StartSpec { session_id: "d7".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume: false, had_messages: false, agent_id: None, model: None };
     let backend = factory.start(&spec, sink).unwrap();
     send_within(&backend, "stream-forever").unwrap();
     wait_until("the first words to reach the sink", WAIT, || entered.load(Ordering::SeqCst));

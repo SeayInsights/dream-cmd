@@ -37,7 +37,17 @@ pub enum AlwaysScope {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     /// Begin a session on a backend, in a folder. The caller names the session, so a retry of a lost reply cannot start two.
-    StartSession { session_id: String, backend: String, cwd: String },
+    /// `agent_id` says which stored agent (ADR 0021) the session is, and `model` the model it runs on; each is left out for a
+    /// session that is neither (the backend's own default model). Both are in the log and are what a resume starts again on.
+    StartSession {
+        session_id: String,
+        backend: String,
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+    },
     /// A user turn. `from` says who wrote it (the owner, or another agent), and the log keeps it.
     SendMessage { session_id: String, from: String, text: String },
     Interrupt { session_id: String },
@@ -70,7 +80,14 @@ pub struct Request {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EventKind {
-    SessionStarted { backend: String, cwd: String },
+    SessionStarted {
+        backend: String,
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+    },
     MessageSent { from: String, text: String },
     AgentText { text: String },
     /// The backend says the turn is over. A supervisor never decides that for it (ADR 0016: hooks can run after the reply).
@@ -122,6 +139,10 @@ pub struct SessionSummary {
     pub cwd: String,
     pub state: SessionState,
     pub last_seq: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

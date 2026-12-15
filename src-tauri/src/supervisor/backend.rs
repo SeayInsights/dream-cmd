@@ -18,6 +18,19 @@ pub struct StartSpec {
     /// True when a message was recorded for the session before: a conversation exists, or should, for a resume to continue.
     /// A session that was started and suspended without one has nothing to resume, and that is not an error.
     pub had_messages: bool,
+    /// The stored agent this session is, when it is one (ADR 0021).
+    pub agent_id: Option<String>,
+    /// The model the session was started on, when one was named: a resume starts on the same one. `None` is the backend's own
+    /// default.
+    pub model: Option<String>,
+}
+
+/// A model is a name: it cannot be given in a form the CLI would read as an option.
+pub fn valid_model(model: &str) -> bool {
+    !model.is_empty()
+        && model.len() <= 128
+        && !model.starts_with('-')
+        && model.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':' | b'[' | b']' | b'/'))
 }
 
 /// What a backend reports, from any thread, as it happens.

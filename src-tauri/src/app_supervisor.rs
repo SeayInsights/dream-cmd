@@ -135,7 +135,7 @@ impl AppSupervisor {
             return Err(SessionError::new("too_many_sessions", format!("{live} sessions are open (not ended) and at most {} may be; end one first", self.max_live)));
         }
         let session_id = self.new_session_id();
-        let events = self.events(Command::StartSession { session_id: session_id.clone(), backend: BACKEND_NAME.to_string(), cwd: cwd.clone() })?;
+        let events = self.events(Command::StartSession { session_id: session_id.clone(), backend: BACKEND_NAME.to_string(), cwd: cwd.clone(), agent_id: None, model: None })?;
         Ok(StartedSession { session_id, cwd, events })
     }
 
