@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ProcessInfo } from "../src/tools/memoryMeasure.ts";
-import { BEHAVIOR_IDENTIFIER, cleanData, dataDirsFor, guardIdentifier, processesStartedWith, stillAlive, webViewArguments } from "./lib/app.ts";
+import { BEHAVIOR_IDENTIFIER, cleanData, dataDirsFor, guardIdentifier, leftoverCheck, ownTree, processesStartedWith, stillAlive, watchedProcesses, webViewArguments } from "./lib/app.ts";
 import { createRecorder, stableDigest, type EvidenceEntry, type Run } from "./lib/evidence.ts";
 import { INSTRUMENT_SCRIPT, VOLATILE_MASKS, compactAxTree, listDir, normalizeCalls, pathMasks } from "./lib/page.ts";
 import { loadInventory, summarize } from "./inventory.ts";
@@ -70,6 +70,43 @@ describe("which processes are the app's", () => {
     expect(owned.map((p) => p.pid).sort((a, b) => a - b)).toEqual([8, 9, 100]);
   });
 
+  // measured 2026-12-15 (behavior replay): the app was given a pid an earlier parent had held, and ten of that parent's
+  // orphans, still running, were counted as the app's children: 17 processes and 400 MiB where a clean run has 7 and 172
+  it("does not count the orphans of an earlier process that held the app's pid, nor anything they started", () => {
+    const orphans = [proc(70, 100, "orphan.exe"), proc(71, 70, "orphan-child.exe")];
+    const table = [...all, ...orphans];
+    const made = new Map(created).set(70, 20).set(71, 30);
+    expect(processesStartedWith(table, made, 100).map((p) => p.pid).sort((a, b) => a - b)).toEqual([8, 9, 100]);
+    expect(ownTree(table, made, 100).members.map((p) => p.pid).sort((a, b) => a - b)).toEqual([8, 9, 100]);
+  });
+
+  it("gives the tree and the strays apart, so a count of the tree is not a count of the strays", () => {
+    const stray: ProcessInfo = { ...proc(60, 1, "msedgewebview2.exe"), commandLine: "msedgewebview2.exe --user-data-dir=C:\\data\\x" };
+    const member: ProcessInfo = { ...proc(61, 100, "msedgewebview2.exe"), commandLine: "msedgewebview2.exe --user-data-dir=C:\\data\\x" };
+    const made = new Map(created).set(60, 1500).set(61, 1500);
+    const own = ownTree([...all, stray, member], made, 100);
+    expect(own.members.map((p) => p.pid)).toContain(61);
+    expect(own.strays.map((p) => p.pid)).toEqual([60]);
+    // the leftover check is made from the same list, so a stray must be in it too
+    expect(processesStartedWith([...all, stray, member], made, 100).map((p) => p.pid)).toEqual(expect.arrayContaining([60, 61]));
+  });
+
+  it("keeps a process that started in the same millisecond as the app, and keeps everything when the app's own start is unknown", () => {
+    const same = new Map(created).set(8, 1000);
+    expect(processesStartedWith(all, same, 100).map((p) => p.pid)).toContain(8);
+    const noRoot = new Map(created);
+    noRoot.delete(100);
+    expect(processesStartedWith(all, noRoot, 100).map((p) => p.pid).sort((a, b) => a - b)).toEqual([7, 8, 9, 100]);
+  });
+
+  it("keeps a process whose start time was never read as alive when it is still there, whatever start time it shows now", () => {
+    expect(stillAlive([{ pid: 50, created: null }], new Map([[50, 999]]), new Set([50]))).toEqual([50]);
+  });
+
+  it("does not count a process as gone because its start time cannot be read now", () => {
+    expect(stillAlive([{ pid: 8, created: 1100 }], new Map(), new Set([8]))).toEqual([8]);
+  });
+
   it("keeps a process whose start time is unknown, so a child that appeared between two readings is not dropped", () => {
     const owned = processesStartedWith([...all, proc(11, 8)], created, 100);
     expect(owned.map((p) => p.pid)).toContain(11);
@@ -83,6 +120,47 @@ describe("which processes are the app's", () => {
 
   it("says nothing is alive when none of the pids is there", () => {
     expect(stillAlive([{ pid: 8, created: 1100 }], new Map(), new Set())).toEqual([]);
+  });
+});
+
+describe("watchedProcesses", () => {
+  const proc = (pid: number, ppid: number): ProcessInfo => ({ pid, ppid, name: "x.exe", commandLine: "", privateWorkingSet: 1, workingSet: 1, privateBytes: 1 });
+
+  it("watches the app's tree with each process's start time, and says the table was read", () => {
+    const r = watchedProcesses(100, { processes: () => [proc(100, 1), proc(8, 100)], creationTimes: () => new Map([[100, 1000], [8, 1100]]) });
+    expect(r.treeRead).toBe(true);
+    expect(r.known).toEqual([{ pid: 100, created: 1000 }, { pid: 8, created: 1100 }]);
+  });
+
+  it("falls back to the app's own pid, and says the table was not read, when either read fails", () => {
+    const fail = () => {
+      throw new Error("powershell failed");
+    };
+    for (const read of [
+      { processes: fail, creationTimes: () => new Map<number, number>() },
+      { processes: () => [proc(100, 1)], creationTimes: fail }
+    ]) {
+      expect(watchedProcesses(100, read)).toEqual({ known: [{ pid: 100, created: null }], treeRead: false });
+    }
+  });
+});
+
+describe("leftoverCheck", () => {
+  it("passes when the process table was read and nothing is left", () => {
+    expect(leftoverCheck({ leftover: [], treeRead: true })).toEqual({ ok: true, detail: "" });
+  });
+
+  it("fails and names the pids that are left", () => {
+    const r = leftoverCheck({ leftover: [12, 34], treeRead: true });
+    expect(r.ok).toBe(false);
+    expect(r.detail).toBe("12,34");
+  });
+
+  // a read that failed leaves only the app's own pid to watch: "nothing left" then means "nothing of what could be seen"
+  it("fails, and says why, when the process table could not be read, even though nothing is left of what was watched", () => {
+    const r = leftoverCheck({ leftover: [], treeRead: false });
+    expect(r.ok).toBe(false);
+    expect(r.detail).toMatch(/could not read the process table.*only the app itself/);
   });
 });
 

@@ -12,8 +12,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { collectProcesses } from "../src/tools/collectProcesses.ts";
-import { selectTree, summarize } from "../src/tools/memoryMeasure.ts";
-import { BEHAVIOR_IDENTIFIER, cleanData, dataDirsFor, guardIdentifier, portIsBusy, startApp } from "./lib/app.ts";
+import { summarize } from "../src/tools/memoryMeasure.ts";
+import { BEHAVIOR_IDENTIFIER, cleanData, dataDirsFor, guardIdentifier, leftoverCheck, ownTree, portIsBusy, readCreationTimes, startApp } from "./lib/app.ts";
+import type { StopResult } from "./lib/app.ts";
 import { connectToPage, type Cdp } from "./lib/cdp.ts";
 import { createRecorder, type CheckResult, type Run } from "./lib/evidence.ts";
 import { VOLATILE_MASKS, capturePage, drainCalls, installInstruments, listDir, pathMasks, readCalls } from "./lib/page.ts";
@@ -85,7 +86,8 @@ export interface RunResult {
 
 function memoryOf(pid: number) {
   const all = collectProcesses();
-  const { members, strays } = selectTree(all, pid);
+  // By start time as well as by parent pid: a pid Windows gave out again must not bring an earlier parent's orphans in.
+  const { members, strays } = ownTree(all, readCreationTimes(), pid);
   const s = summarize(members, pid);
   return { processes: s.count, privateWorkingSet: s.privateWorkingSet, workingSet: s.workingSet, privateBytes: s.privateBytes, byRole: s.byRole, unreadable: s.incomplete.length, strays: strays.length };
 }
@@ -110,6 +112,7 @@ export async function runBuild(options: RunOptions): Promise<RunResult> {
   let cdp: Cdp | null = null;
   let failure: unknown = null;
   let leftover: number[] = [];
+  let stopResult: StopResult = { leftover: [], treeRead: false };
 
   try {
     const page = await until(
@@ -180,12 +183,16 @@ export async function runBuild(options: RunOptions): Promise<RunResult> {
     failure = error;
   } finally {
     cdp?.close();
-    leftover = (await app.stop()).leftover;
+    stopResult = await app.stop();
+    leftover = stopResult.leftover;
   }
 
   try {
     if (failure) throw failure;
-    rec.check("runner", "the app and everything it started is gone after the run", leftover.length === 0, leftover.join(","));
+    {
+      const gone = leftoverCheck(stopResult);
+      rec.check("runner", "the app and everything it started is gone after the run", gone.ok, gone.detail);
+    }
     const run = rec.finish({
       build: { sha: options.sha, identifier: options.identifier, exeSha256: createHash("sha256").update(readFileSync(exe)).digest("hex") },
       scenarios: options.scenarios,
