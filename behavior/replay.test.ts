@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Comparison } from "./lib/compare.ts";
 import { DEFECTS, applyDefect, judgeReplay, type Defect } from "./lib/defects.ts";
+import { prepareFor, replayExitCode } from "./replay.ts";
 import { scenarioIds } from "./scenarios/index.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -86,12 +87,33 @@ describe("judgeReplay", () => {
   });
 });
 
+describe("prepareFor", () => {
+  const defect: Defect = { id: "x", history: "a defect from the history of the project", file: "src/a.css", find: "one", replace: "two", expect: { scenario: "files" } };
+
+  it("changes the candidate's file and leaves the base's alone, so the base stays the clean build to compare against", () => {
+    const written: Array<[string, string]> = [];
+    const prepare = prepareFor(defect, { read: () => "has one in it", write: (path, text) => void written.push([path, text]) });
+    prepare("base", "W/base");
+    expect(written).toEqual([]);
+    prepare("candidate", "W/candidate");
+    expect(written).toEqual([[join("W/candidate", "src/a.css"), "has two in it"]]);
+  });
+});
+
+describe("replayExitCode", () => {
+  it("is 0 only when every defect was caught", () => {
+    expect(replayExitCode([{ caught: true }, { caught: true }])).toBe(0);
+    expect(replayExitCode([{ caught: true }, { caught: false }])).toBe(1);
+    expect(replayExitCode([{ caught: false }])).toBe(1);
+  });
+});
+
 describe("the recorded replay", () => {
   const path = join(ROOT, "docs", "measurements", "2026-12-15-behavior-replay.json");
   interface ReplayRecord {
     sha: string;
     control: { same: number; changed: number; new: number; missing: number; uncovered: number };
-    results: Array<{ id: string; caught: boolean; expectedScenario: string; verdicts: Record<string, string> }>;
+    results: Array<{ id: string; caught: boolean; expectedScenario: string; verdicts: Record<string, string>; otherScenariosThatDiffer: string[]; differences: string[] }>;
   }
   const record = () => JSON.parse(readFileSync(path, "utf8")) as ReplayRecord;
 
@@ -109,6 +131,14 @@ describe("the recorded replay", () => {
     for (const r of record().results) {
       expect(r.verdicts[r.expectedScenario]).toBeDefined();
       expect(r.caught).toBe(r.verdicts[r.expectedScenario] !== "same");
+    }
+  });
+
+  it("lists the other scenarios that differ exactly as the verdicts show them, and says what differed whenever it was caught", () => {
+    for (const r of record().results) {
+      const others = Object.entries(r.verdicts).filter(([id, v]) => id !== r.expectedScenario && v !== "same").map(([id]) => id).sort();
+      expect([...r.otherScenariosThatDiffer].sort()).toEqual(others);
+      if (r.caught) expect(r.differences.length).toBeGreaterThan(0);
     }
   });
 

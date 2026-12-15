@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compareBuilds, renderReport } from "./lib/compare.ts";
-import { DEFECTS, applyDefect, judgeReplay } from "./lib/defects.ts";
+import { DEFECTS, applyDefect, judgeReplay, type Defect } from "./lib/defects.ts";
 import type { Run } from "./lib/evidence.ts";
 import { runPair } from "./lib/pair.ts";
 import { loadInventory } from "./inventory.ts";
@@ -18,6 +18,20 @@ import { parsePairArgs, realDeps } from "./pair.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const GB = 1024 ** 3;
+
+/** Puts a defect into the candidate's worktree only: the base must stay clean or there is nothing to compare it with. */
+export function prepareFor(defect: Defect, io: { read(path: string): string; write(path: string, text: string): void }): (side: "base" | "candidate", dir: string) => void {
+  return (side, dir) => {
+    if (side !== "candidate") return;
+    const path = join(dir, defect.file);
+    io.write(path, applyDefect(io.read(path), defect));
+  };
+}
+
+/** 0 when every defect was caught, 1 when one was not. */
+export function replayExitCode(results: Array<{ caught: boolean }>): 0 | 1 {
+  return results.every((r) => r.caught) ? 0 : 1;
+}
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
@@ -59,11 +73,7 @@ async function main(): Promise<void> {
       },
       {
         ...deps,
-        prepare(side, dir) {
-          if (side !== "candidate") return;
-          const path = join(dir, defect.file);
-          writeFileSync(path, applyDefect(readFileSync(path, "utf8"), defect));
-        }
+        prepare: prepareFor(defect, { read: (path) => readFileSync(path, "utf8"), write: (path, text) => writeFileSync(path, text) })
       }
     );
     sha = pair.base.sha;
@@ -96,7 +106,7 @@ async function main(): Promise<void> {
     join(args.out, "replay.json"),
     `${JSON.stringify({ measured: new Date().toISOString().slice(0, 10), sha, repoRoot: repoRoot.replace(/\\/g, "/"), control: controlCounts, results }, null, 2)}\n`
   );
-  process.exitCode = results.every((r) => r.caught === true) ? 0 : 1;
+  process.exitCode = replayExitCode(results as Array<{ caught: boolean }>);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

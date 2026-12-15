@@ -165,12 +165,31 @@ describe("compareBuilds: the verdicts", () => {
     expect(item.detail).toMatch(/passed.*now fails/i);
   });
 
+  it("says changed when a check that failed now passes, and says so in words", () => {
+    const { result } = compare({ ...baseSpec, checks: [{ scenario: "files", name: "the tree lists the folder", ok: false }] }, baseSpec);
+    const item = itemOf(result, "files", "the tree lists the folder");
+    expect(item.verdict).toBe("changed");
+    expect(item.detail).toMatch(/failed before.*now passes/i);
+  });
+
   it("does not call a check that failed in both builds changed, but says it failed in both", () => {
     const failing: Spec = { ...baseSpec, checks: [{ scenario: "files", name: "the tree lists the folder", ok: false }] };
     const { result } = compare(failing, failing);
     const item = itemOf(result, "files", "the tree lists the folder");
     expect(item.verdict).toBe("same");
     expect(item.detail).toMatch(/fails in both/i);
+  });
+
+  it("says a feature is missing when its scenario ran only in the base, and new when it runs only in the candidate", () => {
+    const audit = { scenario: "audit", name: "a", kind: "text" as const, data: "x" };
+    const withAudit: Spec = { ...baseSpec, evidence: [...baseSpec.evidence!, audit] };
+    const only = inventory([feature("audit-verify-log", "audit")]);
+    const gone = compare(withAudit, baseSpec, { inventory: only }).result;
+    expect(gone.features[0]!.verdict).toBe("missing");
+    expect(gone.counts.missing).toBe(1);
+    const added = compare(baseSpec, withAudit, { inventory: only }).result;
+    expect(added.features[0]!.verdict).toBe("new");
+    expect(added.counts.new).toBe(1);
   });
 
   it("gives a feature the verdict of its scenario", () => {
@@ -222,6 +241,23 @@ describe("compareBuilds: screenshots", () => {
     const at = (x: number, y: number) => itemOf(compare(shot(png(8, 8)), shot(onePixel(x, y)), { masks }).result, "files", "shot").verdict;
     for (const [x, y] of [[2, 2], [4, 4], [3, 3]] as const) expect(at(x, y)).toBe("same");
     for (const [x, y] of [[1, 3], [5, 3], [3, 1], [3, 5]] as const) expect(at(x, y)).toBe("changed");
+  });
+
+  it("does not let a mask wider than the image spill into the next rows", () => {
+    // 20 wide from x=4 on an 8-wide image: it must stop at the right edge of row 1, not cover row 2
+    const masks = { "files/shot": [{ x: 4, y: 1, width: 20, height: 1 }] };
+    const at = (x: number, y: number) => itemOf(compare(shot(png(8, 8)), shot(onePixel(x, y)), { masks }).result, "files", "shot").verdict;
+    expect(at(6, 1)).toBe("same");
+    expect(at(1, 2)).toBe("changed");
+    expect(at(5, 2)).toBe("changed");
+  });
+
+  it("counts an anti-aliased edge pixel as different: a text edge that moved is a change", () => {
+    const edge = (middle: number) => png(8, 8, (x, y) => (x === 3 && y === 3 ? [middle, middle, middle] : x < 4 ? [0, 0, 0] : [255, 255, 255]));
+    const base = shot(edge(0));
+    const item = itemOf(compare(base, shot(edge(128))).result, "files", "shot");
+    expect(item.verdict).toBe("changed");
+    expect(item.detail).toMatch(/1 pixel/);
   });
 
   it("says changed, with both sizes, when the screenshots are not the same size", () => {
@@ -305,6 +341,15 @@ describe("renderReport", () => {
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) expect(line).toMatch(/\[evidence: [^\]]+\]\s*$/);
     expect(lines.some((l) => l.includes("files/tree.txt"))).toBe(true);
+  });
+
+  it("names the diff image in the line about a screenshot that changed", () => {
+    const { result } = compare(
+      { ...baseSpec, evidence: baseSpec.evidence!.map((e) => (e.name === "shot" ? { ...e, data: png(8, 8) } : e)) },
+      { ...baseSpec, evidence: baseSpec.evidence!.map((e) => (e.name === "shot" ? { ...e, data: png(8, 8, (x, y) => (x === 1 && y === 1 ? [0, 0, 0] : [255, 255, 255])) } : e)) }
+    );
+    const line = renderReport(result).split("\n").find((l) => l.includes("files / shot"))!;
+    expect(line).toContain("diff files/shot.diff.png");
   });
 
   it("says how many pieces of evidence and checks a scenario that is the same held", () => {

@@ -99,6 +99,10 @@ describe("which processes are the app's", () => {
     expect(processesStartedWith(all, noRoot, 100).map((p) => p.pid).sort((a, b) => a - b)).toEqual([7, 8, 9, 100]);
   });
 
+  it("keeps a process whose start time was never read as alive when it is still there, whatever start time it shows now", () => {
+    expect(stillAlive([{ pid: 50, created: null }], new Map([[50, 999]]), new Set([50]))).toEqual([50]);
+  });
+
   it("does not count a process as gone because its start time cannot be read now", () => {
     expect(stillAlive([{ pid: 8, created: 1100 }], new Map(), new Set([8]))).toEqual([8]);
   });

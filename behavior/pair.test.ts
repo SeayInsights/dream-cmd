@@ -14,7 +14,10 @@ function harness(overrides: Partial<PairDeps> = {}, free: number[] = [50 * GB, 4
   let freeReads = 0;
   const deps: PairDeps = {
     revParse: (_repo, ref) => (ref === "main" ? "aaaaaaa1" : "bbbbbbb2"),
-    freeBytes: () => free[Math.min(freeReads++, free.length - 1)]!,
+    freeBytes() {
+      calls.push("free");
+      return free[Math.min(freeReads++, free.length - 1)]!;
+    },
     exists: (path) => existing.has(path),
     git(args) {
       calls.push(`git ${args.join(" ")}`);
@@ -32,6 +35,7 @@ function harness(overrides: Partial<PairDeps> = {}, free: number[] = [50 * GB, 4
     },
     copyBuild: (targetDir, to) => void calls.push(`copy ${targetDir} -> ${to}`),
     run: async (exe, out, sha) => void calls.push(`run ${exe} ${out} ${sha}`),
+    prepare: (side, dir) => void calls.push(`prepare ${side} ${dir}`),
     ...overrides
   };
   return { deps, calls, builds, existing };
@@ -51,7 +55,7 @@ describe("runPair", () => {
   it("refuses to start when the free disk is below the threshold, before it touches anything", async () => {
     const { deps, calls } = harness({}, [10 * GB]);
     await expect(runPair(options, deps)).rejects.toThrow(/free disk/i);
-    expect(calls).toEqual([]);
+    expect(calls.filter((c) => c !== "free")).toEqual([]);
   });
 
   it("says in the refusal how much is free and how much is needed", async () => {
@@ -243,14 +247,15 @@ describe("runPair", () => {
   });
 
   it("lets the caller change a worktree after it is checked out and before anything is installed or built, for a named side", async () => {
-    const prepared: string[] = [];
-    const { deps, calls } = harness({ prepare: (side, dir) => void prepared.push(`${side} ${dir}`) });
+    const { deps, calls } = harness();
     await runPair(options, deps);
-    expect(prepared).toEqual(["base W:/pair/base", "candidate W:/pair/candidate"]);
-    // base's preparation comes after its worktree is added and before its install
-    const add = calls.findIndex((c) => c.startsWith("git worktree add") && c.includes("W:/pair/base"));
-    const install = calls.findIndex((c) => c === "install W:/pair/base");
-    expect(add).toBeLessThan(install);
+    for (const side of ["base", "candidate"]) {
+      const dir = `W:/pair/${side}`;
+      const at = (text: string) => calls.findIndex((c) => c.includes(text));
+      const order = [at(`git worktree add --detach ${dir}`), at(`prepare ${side} ${dir}`), at(`install ${dir}`), at(`build ${dir}`), at(`copy T:/target -> ${dir}.exe`)];
+      expect(order.every((i) => i >= 0)).toBe(true);
+      expect(order).toEqual([...order].sort((x, y) => x - y));
+    }
   });
 
   it("leaves no worktree behind when the preparation fails", async () => {
@@ -261,6 +266,18 @@ describe("runPair", () => {
     });
     await expect(runPair(options, deps)).rejects.toThrow(/patch does not apply/);
     expect(existing.size).toBe(0);
+  });
+
+  it("starts when the free disk is exactly the threshold, and refuses one byte under it", async () => {
+    await expect(runPair(options, harness({}, [20 * GB, 20 * GB]).deps)).resolves.toBeDefined();
+    await expect(runPair(options, harness({}, [20 * GB - 1]).deps)).rejects.toThrow(/free disk/i);
+  });
+
+  it("reads the free disk after the runs, so what the runs wrote is counted as used", async () => {
+    const { deps, calls } = harness();
+    await runPair(options, deps);
+    const lastRun = calls.map((c, i) => [c, i] as const).filter(([c]) => c.startsWith("run ")).map(([, i]) => i).pop()!;
+    expect(calls.lastIndexOf("free")).toBeGreaterThan(lastRun);
   });
 
   it("records the free disk before and after, and the difference as used", async () => {
