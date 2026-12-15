@@ -256,9 +256,14 @@ fn what_the_gate_cannot_hold_is_said_by_each_backend_and_is_so_for_what_the_serv
     }
     let codex = BACKENDS[1].factory().gate_limits();
     assert!(codex.iter().any(|l| l.what.contains("a command the server judges safe") && l.why.contains("never sees it")), "{codex:?}");
-    // Claude's depends on whose settings the CLI reads
-    let claude_with = |settings| ClaudeFactory::new(ClaudeOptions { program: fake_claude(), approvals: ClaudeApprovals::AskHost, settings, ..ClaudeOptions::default() }).gate_limits();
-    let (owner, folder) = (claude_with(Settings::Owner), claude_with(Settings::Isolated));
+    // Claude's: with the host asked about every tool (its own hook says ask, work order e65420ef) what is left is that hook failing; when
+    // nothing is asked it depends on whose settings the CLI reads
+    let claude_with = |approvals, settings| ClaudeFactory::new(ClaudeOptions { program: fake_claude(), approvals, settings, ..ClaudeOptions::default() }).gate_limits();
+    for settings in [Settings::Owner, Settings::Isolated] {
+        let asking = claude_with(ClaudeApprovals::AskHost, settings);
+        assert!(asking.len() == 1 && asking[0].what.contains("the host's own hook that makes it ask") && asking[0].why.contains("fails"), "{asking:?}");
+    }
+    let (owner, folder) = (claude_with(ClaudeApprovals::Refuse, Settings::Owner), claude_with(ClaudeApprovals::Refuse, Settings::Isolated));
     assert!(owner[0].what.contains("the owner's own settings") && folder[0].what.contains("a trusted folder"), "{owner:?} {folder:?}");
 
     // and it is so, for what the server does not ask about: a command the Codex stand-in runs without asking never reaches the gate,

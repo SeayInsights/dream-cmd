@@ -80,7 +80,7 @@ pub fn app_options(program: PathBuf) -> ClaudeOptions {
 impl AppSupervisor {
     /// The supervisor of the shipped app: its log under `app_data_dir/sessions`, the Claude backend asking the host for each
     /// approval the CLI would put to a person, and the approval gate (its rules file and audit log under the same directory)
-    /// deciding them. A tool the owner's own settings already allow never reaches the gate (ADR 0019, decision 13).
+    /// deciding them. The CLI is given a hook of the host's own that says ask for every tool, so a tool the settings allow reaches the gate too (ADR 0019, work order e65420ef; the owner's own settings file was not run with it).
     pub fn open_in_app(app_data_dir: &Path) -> Result<AppSupervisor, SessionError> {
         AppSupervisor::open_in_app_with(app_data_dir, ClaudeOptions::default().program)
     }

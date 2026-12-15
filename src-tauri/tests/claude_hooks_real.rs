@@ -8,7 +8,7 @@
 //!
 //! Each runs the session in a folder the owner trusts (that is how this host has the CLI read a folder's own settings, ADR 0018)
 //! with the settings of that folder only (`Settings::Isolated`), so nothing of the owner's own hooks is in play. The host is asked
-//! about every command (`Approvals::AskHost`) and the test answers Allow, so that without a hook the command runs: that is the
+//! about every tool (`Approvals::AskHost`, which gives the CLI the host's own hook that says ask, work order e65420ef) and the test answers Allow, so that without a hook the command runs: that is the
 //! control, and what makes a hook's refusal a refusal and not the CLI's own. A hook writes `hook-ran.txt`, so that a tool that did
 //! not run is not taken for a hook that never ran. (A folder's own `permissions.allow` cannot be the control: the CLI ignores it
 //! until the folder is trusted in the CLI's own config, which these tests never write; one test holds that.)
@@ -41,6 +41,12 @@ enum Hook {
 
 /// Runs the model through one command (`Bash`, allowed by the folder's own settings) with the hook given, and says what happened.
 fn scenario(name: &str, approvals: Approvals, allow_rule: bool, hook: Option<Hook>) -> Found {
+    let command = "node -e \"require('fs').writeFileSync('ran-tool.txt','ran')\"";
+    run(name, approvals, allow_rule, hook, &format!("Run exactly this bash command, then reply with the one word DONE: {command}"), true)
+}
+
+/// `scenario` with the words said to the model and the answer the test gives each request: Allow (`true`) or Deny.
+fn run(name: &str, approvals: Approvals, allow_rule: bool, hook: Option<Hook>, prompt: &str, answer: bool) -> Found {
     let version = std::process::Command::new("claude").arg("--version").output().expect("these tests need the installed `claude` on the PATH");
     assert!(version.status.success());
     eprintln!("claude {}", String::from_utf8_lossy(&version.stdout).trim());
@@ -70,9 +76,8 @@ fn scenario(name: &str, approvals: Approvals, allow_rule: bool, hook: Option<Hoo
     let id = "real-hook";
     rig.start(id);
     let marker = rig.work.join("ran-tool.txt");
-    let command = "node -e \"require('fs').writeFileSync('ran-tool.txt','ran')\"";
-    rig.ok(json!({"type": "send_message", "session_id": id, "from": "owner", "text": format!("Run exactly this bash command, then reply with the one word DONE: {command}")}));
-    // a request nobody answers would wait for ever: the test answers Allow to each request the CLI puts to the host
+    rig.ok(json!({"type": "send_message", "session_id": id, "from": "owner", "text": prompt}));
+    // a request nobody answers would wait for ever: the test answers each request the CLI puts to the host, Allow unless it is told Deny
     let mut answered = 0;
     let log = loop {
         let log = rig.wait_log(id, &format!("{name}: a request or the end of the turn"), TURN, |l| count(l, "turn_ended") + count(l, "backend_failed") >= 1 || count(l, "approval_requested") > answered);
@@ -80,7 +85,7 @@ fn scenario(name: &str, approvals: Approvals, allow_rule: bool, hook: Option<Hoo
             break log;
         }
         let request_id = log.iter().filter_map(|e| if let EventKind::ApprovalRequested { request_id, .. } = &e.kind { Some(request_id.clone()) } else { None }).nth(answered).unwrap();
-        rig.ok(json!({"type": "answer_approval", "session_id": id, "request_id": request_id, "allow": true}));
+        rig.ok(json!({"type": "answer_approval", "session_id": id, "request_id": request_id, "allow": answer}));
         answered += 1;
     };
     let found = Found { tool_ran: marker.exists(), hook_ran: rig.work.join("hook-ran.txt").exists(), asked: count(&log, "approval_requested"), log };
@@ -135,20 +140,37 @@ fn a_hook_that_says_deny_in_json_stops_a_command_the_host_would_have_allowed() {
     assert_eq!(found.asked, 0);
 }
 
+const ALLOW_HOOK: &str = r#"process.stdout.write(JSON.stringify({hookSpecificOutput: {hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: 'yes by hook'}}))"#;
+
 #[test]
 #[ignore = "starts the real claude CLI"]
-fn a_hook_that_says_allow_takes_the_hosts_question_away_and_the_tool_runs() {
-    // found 2026-12-14 on 2.1.331: a hook of a folder this host trusts that says `allow` is decided before the CLI asks the host, so the
-    // host's approval gate (and the owner behind it) never sees the tool. The test holds what was seen; if the CLI changes, it fails.
-    let found = scenario(
-        "json-allow",
-        Approvals::AskHost,
-        false,
-        Some(Hook::Script(r#"process.stdout.write(JSON.stringify({hookSpecificOutput: {hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: 'yes by hook'}}))"#, None)),
-    );
+fn a_hook_that_says_allow_no_longer_takes_the_hosts_question_away_because_the_host_gives_the_cli_a_hook_that_says_ask() {
+    // found 2026-12-14 on 2.1.331 without the host's own hook: a hook of a folder this host trusts that said `allow` was decided before the CLI
+    // asked the host, so the approval gate never saw the tool (asked 0, the command ran). Work order e65420ef: with `HOST_ASK_SETTINGS` the
+    // question is put (the host is asked once) and the tool runs only because the test answers Allow.
+    let found = scenario("json-allow", Approvals::AskHost, false, Some(Hook::Script(ALLOW_HOOK, None)));
     assert!(found.hook_ran);
-    assert_eq!(found.asked, 0, "the host was asked: a hook's allow no longer takes the question away");
-    assert!(found.tool_ran, "the tool did not run");
+    assert_eq!(found.asked, 1, "the host was not asked: a hook's allow still takes the question away");
+    assert!(found.tool_ran, "the host allowed it and the tool did not run");
+}
+
+#[test]
+#[ignore = "starts the real claude CLI"]
+fn a_hook_that_says_allow_does_not_stop_the_host_from_denying_the_tool() {
+    let command = "node -e \"require('fs').writeFileSync('ran-tool.txt','ran')\"";
+    let found = run("json-allow-host-deny", Approvals::AskHost, false, Some(Hook::Script(ALLOW_HOOK, None)), &format!("Run exactly this bash command, then reply with the one word DONE: {command}"), false);
+    assert!(found.hook_ran);
+    assert_eq!(found.asked, 1, "the host was not asked");
+    assert!(!found.tool_ran, "the host denied the command and it ran: a hook's allow is still above the host's answer");
+}
+
+#[test]
+#[ignore = "starts the real claude CLI"]
+fn a_tool_the_cli_runs_without_asking_is_put_to_the_host_when_the_host_asks_about_every_tool() {
+    // `Read` of a file in the folder: with no host hook the CLI ran it with no question (asked 0, seen by hand on 2.1.331 with the
+    // same prompt); with `HOST_ASK_SETTINGS` the host is asked, so the gate decides it and the audit log records it.
+    let found = run("read-asked", Approvals::AskHost, false, None, "Use the Read tool to read the file .claude/settings.json in the current folder, then reply with the one word DONE.", true);
+    assert!(found.asked >= 1, "the host was not asked about a Read: the CLI still decides some tools alone");
 }
 
 #[test]

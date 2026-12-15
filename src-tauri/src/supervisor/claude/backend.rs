@@ -60,14 +60,22 @@ impl ClaudeFactory {
 
 impl BackendFactory for ClaudeFactory {
     /// ADR 0019 ("a tool the owner's own settings allow is not gated"): the CLI decides by the settings it reads before it asks the
-    /// host, so what those settings already allow runs with no request. Which settings are read depends on how the sessions start.
+    /// host. When the host decides the approvals, it gives the CLI a hook of its own that says `ask` for every tool
+    /// (`HOST_ASK_SETTINGS`), which the CLI was seen to put before a hook's `allow` and a rule's allow (work order e65420ef), so
+    /// what is left is the hook failing: a hook that fails lets the CLI go on by the settings alone. When nothing is asked (the CLI
+    /// refuses what would prompt), what the settings already allow runs with no request, and which settings are read depends on how
+    /// the sessions start.
     fn gate_limits(&self) -> Vec<GateLimit> {
-        let limit = match self.options.settings {
-            Settings::Owner => GateLimit {
+        let limit = match (self.options.approvals, self.options.settings) {
+            (super::launch::Approvals::AskHost, _) => GateLimit {
+                what: "a tool, if the CLI does not run the host's own hook that makes it ask",
+                why: "a hook that fails lets the CLI decide by the settings alone, so a tool they allow would run with no request and no rule or profile could deny it; the host's hook is `echo`, run by the CLI's shell, and its failure was not tried (ADR 0019)",
+            },
+            (_, Settings::Owner) => GateLimit {
                 what: "a tool the owner's own settings already allow",
                 why: "the CLI decides by the owner's settings before it asks this host, so such a tool runs with no request and no rule or profile can deny it (ADR 0019)",
             },
-            Settings::Isolated => GateLimit {
+            (_, Settings::Isolated) => GateLimit {
                 what: "a tool the settings of a trusted folder already allow",
                 why: "the CLI decides by the folder's own settings before it asks this host, so such a tool runs with no request and no rule or profile can deny it (ADR 0019)",
             },
