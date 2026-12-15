@@ -91,8 +91,8 @@ pub fn capability_of(tool: &str) -> Option<Capability> {
         "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => Capability::EditFiles,
         "Bash" | "BashOutput" | "KillShell" | "PowerShell" => Capability::RunCommands,
         "WebFetch" | "WebSearch" => Capability::Network,
-        // the CLI's own working tools (work order f8ee51bb): they touch no file, no network and no other system themselves; what a
-        // subagent or a skill goes on to do is asked of the gate by its own tool calls. Left out on purpose: `ExitPlanMode` (it is
+        // the CLI's own working tools (work order f8ee51bb): by what they are for they touch no file, no network and no other system themselves (not tried for each); what a
+        // subagent or a skill goes on to do is expected to reach the gate as tool calls of its own (seen in part, ADR 0019). Left out on purpose: `ExitPlanMode` (it is
         // the owner's approval of a plan), `AskUserQuestion`, `Monitor` (it runs a command), `ScheduleWakeup`, `Cron*`,
         // `EnterWorktree`, `SendMessage`, `Workflow` and every connector tool.
         "Task" | "Agent" | "Skill" | "ToolSearch" | "TodoWrite" | "TaskCreate" | "TaskUpdate" | "TaskList" | "TaskGet" | "TaskOutput" | "TaskStop" => Capability::AgentTools,
