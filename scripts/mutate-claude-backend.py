@@ -112,7 +112,7 @@ m("backend", "        if spec.backend != BACKEND_NAME {", "        if false {", 
 m("backend", "        if !std::path::Path::new(&spec.cwd).is_dir() {", "        if false {", "a folder that is not there is not noticed")
 m("backend", "        let mode = if spec.resume {", "        let mode = if false {", "a resumed session is started as a new one")
 m("backend", "        if status.success() {\n            Ok(true)", "        if status.success() {\n            Ok(false)", "a session that can be resumed is said not to")
-m("backend", "        let mut command = self.command(uuid, Mode::Resume, cwd, env);\n        command.stdin(Stdio::null())", "        let mut command = self.command(uuid, Mode::New, cwd, env);\n        command.stdin(Stdio::null())", "the question whether it can be resumed is asked as a new session")
+m("backend", "        let mut command = self.command(uuid, Mode::Resume, cwd, env, None);\n        command.stdin(Stdio::null())", "        let mut command = self.command(uuid, Mode::New, cwd, env, None);\n        command.stdin(Stdio::null())", "the question whether it can be resumed is asked as a new session")
 m("backend", ".current_dir(cwd).env_clear();", ".current_dir(cwd);", "the app's environment is inherited whole")
 m("backend", "        command.envs(env.iter().map(|(k, v)| (k, v)));", "        command.envs(std::env::vars_os());", "the app's environment is passed")
 m("backend", "    fn stop(&self) {\n        self.shared.stopping.store(true, Ordering::SeqCst);\n", "    fn stop(&self) {\n", "a stopped backend still reports its process ending")
@@ -170,7 +170,7 @@ m("backend", "    if !err.is_empty() {\n        return clip(&plain(err), 500);\n
 m('stream', "    let controls: String = strip_escape_sequences(text).chars().map(|c| if c.is_control() && c != '\\n' && c != '\\t' { '\\u{fffd}' } else { c }).collect();", '    let controls: String = strip_escape_sequences(text).chars().map(|c| c).collect();', 'control characters are kept in what the CLI said')
 m("launch", "    SESSION_MARKERS.contains(&upper) || SESSION_MARKER_PREFIXES.iter().any(|p| upper.starts_with(p))", "    SESSION_MARKERS.contains(&upper)", "a family of host variables is not removed")
 m("engine", "            EventKind::MessageSent { .. } => live.messages += 1,\n", "", "a message is not counted")
-m("engine", "resume, had_messages: live.messages > 0 }", "resume, had_messages: false }", "a backend is told no message was ever sent")
+m("engine", "resume, had_messages: live.messages > 0, agent_id: live.agent_id.clone(), model: live.model.clone() }", "resume, had_messages: false, agent_id: live.agent_id.clone(), model: live.model.clone() }", "a backend is told no message was ever sent")
 m("engine", "messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64 }", "messages: 0 }", "the messages of a log are not counted when it is opened")
 
 

@@ -90,9 +90,17 @@ impl EventLog {
         // Read before writing anything, so a file that is not ours (junk, foreign, or newer) is left as it was.
         // One statement, so the two answers are of one moment: another copy of the app creating the log at the same time
         // must not be seen half made and taken for a foreign file.
-        let (found, objects): (i64, i64) = conn
-            .query_row("SELECT u.user_version, (SELECT count(*) FROM sqlite_master) FROM pragma_user_version AS u", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        let (found, objects, application): (i64, i64, i64) = conn
+            .query_row(
+                "SELECT u.user_version, (SELECT count(*) FROM sqlite_master), a.application_id FROM pragma_user_version AS u, pragma_application_id AS a",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
             .map_err(sql)?;
+        // The agents file is layout 1 as well (ADR 0021); it carries a mark of its own, and a log must not be made in it.
+        if application == crate::agents::APPLICATION_ID {
+            return Err(LogError::NotALog("it is the agents file".to_string()));
+        }
         if found > LAYOUT_VERSION {
             return Err(LogError::UnsupportedLayout { found, supported: LAYOUT_VERSION });
         }

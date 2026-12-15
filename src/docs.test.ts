@@ -33,6 +33,14 @@ import claudeHostExampleRaw from "../src-tauri/examples/claude_host.rs?raw";
 import claudeRecordScriptRaw from "../scripts/record-claude-stream.mjs?raw";
 import adr19Raw from "../docs/adr/0019-approval-gate-v1.md?raw";
 import adr20Raw from "../docs/adr/0020-codex-backend-over-app-server.md?raw";
+import adr21Raw from "../docs/adr/0021-agents-per-project.md?raw";
+import agentsSrcAsIs from "../src-tauri/src/agents/mod.rs?raw";
+import agentsTestsRawAsIs from "../src-tauri/tests/agents_store.rs?raw";
+import routerSrcAsIs from "../src-tauri/src/supervisor/router.rs?raw";
+import eventLogSrcAsIs from "../src-tauri/src/supervisor/event_log.rs?raw";
+import agentsMutantsRawAsIs from "../docs/measurements/2026-12-15-agents-mutants.txt?raw";
+import agentsMutantScriptRawAsIs from "../scripts/mutate-agents.py?raw";
+import appSupervisorTestsRawAsIs from "../src-tauri/tests/app_supervisor.rs?raw";
 import codexRealTestsRawAsIs from "../src-tauri/tests/codex_real.rs?raw";
 import codexTeeRawAsIs from "../src-tauri/examples/codex_tee.rs?raw";
 import codexBackendTestsRawAsIs from "../src-tauri/tests/codex_backend.rs?raw";
@@ -296,10 +304,10 @@ describe("ADR 0017", () => {
     const count = (raw: string, needle: string) => raw.split(needle).length - 1;
     const core = count(supervisorCoreTestsRaw, "#[test]");
     const ignored = count(supervisorCoreTestsRaw, "#[ignore]");
-    expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(12);
+    expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(13);
     expect(count(supervisorLogTestsRaw, "#[test]")).toBe(23);
     expect(ignored).toBe(1); // the cost measurement, run by hand
-    expect(adr).toContain("supervisor_protocol.rs` (12 tests: 11 when this was made, and one added by work order 8aba9518 for the scope word of an allow always)");
+    expect(adr).toContain("supervisor_protocol.rs` (13 tests: 11 when this was made, one added by work order 8aba9518 for the scope word of an allow always, and one by work order 46af24d5 for the agent and the model a start may name)");
     expect(adr).toContain("supervisor_event_log.rs` (23, including");
     expect(adr).toContain(`supervisor_core.rs\` (${core - ignored}, through the loopback`);
     // the race it names: twenty rounds of two copies beginning one name
@@ -557,7 +565,7 @@ describe("ADR 0018", () => {
   it("gives the counts of tests it states, as the test files have them", () => {
     expect(count(claudeStreamTestsRaw, "#[test]")).toBe(36);
     expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(26);
-    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(71);
+    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(72);
     expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
     expect(count(claudeRealTestsRaw, "#[test]")).toBe(11);
     expect(count(claudeRealTestsRaw, "#[ignore")).toBe(11);
@@ -591,9 +599,9 @@ describe("ADR 0018", () => {
       expect(lf(raw), `${name}: a block comment`).not.toContain("/*");
       expect(lines.filter((l) => l.trimStart().startsWith("#!")), `${name}: an inner attribute`).toEqual(name === "claude_app_death.rs" ? ["#![allow(unused_imports, dead_code)] // the tests are Windows-only: on Unix nothing here is used"] : []);
     }
-    expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(12);
-    expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(49);
-    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (25 when this was written, 26 now: work order e65420ef added one;", "`claude_backend.rs` (71,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` had 11 tests when this was written (12 now: work order 8aba9518 added one) and `supervisor_core.rs` has 49", "are what `cargo test` printed for each file at the commit the review last ran, on Windows and on Linux the same but for `claude_app_death.rs`, whose two tests run on Windows only", "the five files whose tests all run where they run", "and that is a tripwire and not a proof"]) {
+    expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(13);
+    expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(52);
+    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (25 when this was written, 26 now: work order e65420ef added one;", "`claude_backend.rs` (72,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` had 11 tests when this was written (13 now: work order 8aba9518 added one and work order 46af24d5 another) and `supervisor_core.rs` has 52", "are what `cargo test` printed for each file at the commit the review last ran, on Windows and on Linux the same but for `claude_app_death.rs`, whose two tests run on Windows only", "the five files whose tests all run where they run", "and that is a tripwire and not a proof"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });
@@ -1201,5 +1209,72 @@ describe("ADR 0020", () => {
     ]) {
       expect(adr, part).toContain(part);
     }
+  });
+});
+
+describe("ADR 0021: the agents of a project", () => {
+  const adr = lf(adr21Raw).replace(/\s+/g, " ");
+
+  it("is in the index and names the tests that hold it, which exist", () => {
+    expect(adrIndexRaw).toContain("[0021](0021-agents-per-project.md)");
+    const tests = lf(agentsTestsRawAsIs);
+    for (const name of [
+      "an_agent_is_stored_per_project_read_back_updated_and_removed",
+      "a_name_is_taken_within_a_project_and_a_field_that_is_not_allowed_is_refused",
+      "an_orchestrator_is_in_the_same_project_never_itself_never_a_cycle_and_is_not_removed_while_others_answer_to_it",
+      "two_writers_each_making_a_link_that_is_fine_alone_do_not_make_a_ring",
+      "a_file_from_a_newer_layout_or_made_by_something_else_is_refused_and_left_as_it_was",
+    ]) {
+      expect(tests, name).toContain(`fn ${name}(`);
+    }
+    expect(tests.split("\n#[test]\n").length - 1 + (tests.startsWith("#[test]\n") ? 1 : 0)).toBe(6);
+    expect(adr).toContain("`agents_store.rs` (6 tests)");
+    expect(lf(supervisorCoreTestsRaw)).toContain("fn a_resumed_session_starts_on_the_agent_and_model_it_was_started_with(");
+    expect(lf(supervisorCoreTestsRaw)).toContain("fn a_router_starts_each_session_on_the_factory_its_backend_names_and_refuses_an_unregistered_one(");
+    expect(lf(appSupervisorTestsRawAsIs)).toContain("fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_unusable_provider_is_refused(");
+    expect(lf(supervisorProtocolTestsRaw)).toContain("fn a_start_names_its_agent_and_model_and_leaves_them_out_when_there_are_none(");
+  });
+
+  it("says what the code does, and the code does it", () => {
+    const agents = lf(agentsSrcAsIs);
+    // the mark that tells the two files of Dream Command apart, in the record and in both files' code
+    expect(adr).toContain("`application_id` 0x44434147");
+    expect(agents).toContain("pub const APPLICATION_ID: i64 = 0x4443_4147;");
+    expect(lf(eventLogSrcAsIs)).toContain("if application == crate::agents::APPLICATION_ID {");
+    // the write transaction that holds the orchestrator rules
+    expect(adr).toContain("Who answers to whom is held in one write transaction.");
+    expect(agents).toContain("TransactionBehavior::Immediate");
+    // the router, and the one backend the app registers
+    expect(lf(routerSrcAsIs)).toContain("Some(factory) => factory.start(spec, sink),");
+    expect(lf(appSupervisorRaw)).toContain("RouterFactory::new().with(BACKEND_NAME, Arc::new(ClaudeFactory::new(options)))");
+    expect(adr).toContain("**The app registers Claude only.**");
+    // no Tauri command reaches an agent yet, as the record says
+    expect(lf(sessionsCommandsRaw)).not.toMatch(/pub async fn agent_/);
+    expect(lf(libRaw)).not.toMatch(/agent_(start|create|list)/);
+    expect(adr).toContain("**Nothing in the app creates an agent yet.**");
+  });
+
+  it("says what was and was not checked, in the words that say it", () => {
+    for (const part of [
+      "**No real Claude or Codex run was made with a model named by an agent.**",
+      "**The orchestrator does nothing yet.**",
+      "**One gate profile still applies to every session**",
+      "Removing an agent leaves the `agent_id` in the log of the sessions it ran",
+      "**Twenty hand breakages** of the new code",
+      "the first version of the race test did not catch that one",
+      "The first version of the agents store accepted the session log as its own file",
+    ]) {
+      expect(adr, part).toContain(part);
+    }
+    // the record of the breakages is the one the script writes, and every row of it was caught
+    const record = lf(agentsMutantsRawAsIs).trim().split("\n");
+    expect(record[record.length - 1]).toBe("TOTAL 20: 20 killed, 0 not");
+    expect(record.filter((l) => l.startsWith("KILLED ")).length).toBe(20);
+    expect((lf(agentsMutantScriptRawAsIs).match(/^ \('/gm) ?? []).length).toBe(20);
+  });
+
+  it("is named by ADR 0017 where the contract gained the two fields", () => {
+    expect(lf(adr17Raw)).toContain("**A start may name an agent and a model (work order 46af24d5, ADR 0021).**");
+    expect(lf(supervisorProtocolRawAsIs)).toContain("agent_id: Option<String>,");
   });
 });

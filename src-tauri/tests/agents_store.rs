@@ -167,6 +167,9 @@ fn two_writers_each_making_a_link_that_is_fine_alone_do_not_make_a_ring() {
         let outcomes: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
         let linked = outcomes.iter().filter(|o| o.is_ok()).count();
         assert_eq!(linked, 1, "round {round}: exactly one of two opposite links is made, got {outcomes:?}");
+        // the one that lost waited for the other and was then told why (the ring), not turned away with a busy file
+        let refused = outcomes.iter().find_map(|o| o.as_ref().err()).unwrap();
+        assert!(matches!(refused, AgentError::Orchestrator(why) if why.contains("ring")), "round {round}: the loser is refused for the ring, got {refused:?}");
         let store = AgentStore::open(&path).unwrap();
         let (a_now, b_now) = (store.get(&a.id).unwrap().unwrap(), store.get(&b.id).unwrap().unwrap());
         assert!(a_now.orchestrator_id.is_none() || b_now.orchestrator_id.is_none(), "round {round}: a ring was stored");
@@ -194,6 +197,13 @@ fn a_file_from_a_newer_layout_or_made_by_something_else_is_refused_and_left_as_i
     let before = std::fs::read(&foreign).unwrap();
     assert!(matches!(AgentStore::open(&foreign), Err(AgentError::NotAnAgentsFile(_))));
     assert_eq!(std::fs::read(&foreign).unwrap(), before, "a file made by something else is left byte for byte");
+
+    // and the other way: the session log is not made in the agents file (it would add its table to it)
+    let agents = dir.path().join("agents-only.db");
+    drop(AgentStore::open(&agents).unwrap());
+    let before = std::fs::read(&agents).unwrap();
+    assert!(matches!(dream_command_lib::supervisor::event_log::EventLog::open(&agents), Err(dream_command_lib::supervisor::event_log::LogError::NotALog(_))));
+    assert_eq!(std::fs::read(&agents).unwrap(), before, "the agents file is left byte for byte by an attempt to open it as a log");
 
     // the session log is such a file: agents do not go into it
     let log = dir.path().join("sessions.db");
