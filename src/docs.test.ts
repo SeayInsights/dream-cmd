@@ -556,7 +556,7 @@ describe("ADR 0018", () => {
 
   it("gives the counts of tests it states, as the test files have them", () => {
     expect(count(claudeStreamTestsRaw, "#[test]")).toBe(36);
-    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(25);
+    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(26);
     expect(count(claudeBackendTestsRaw, "#[test]")).toBe(71);
     expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
     expect(count(claudeRealTestsRaw, "#[test]")).toBe(11);
@@ -593,7 +593,7 @@ describe("ADR 0018", () => {
     }
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(12);
     expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(49);
-    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (25,", "`claude_backend.rs` (71,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` had 11 tests when this was written (12 now: work order 8aba9518 added one) and `supervisor_core.rs` has 49", "are what `cargo test` printed for each file at the commit the review last ran, on Windows and on Linux the same but for `claude_app_death.rs`, whose two tests run on Windows only", "the five files whose tests all run where they run", "and that is a tripwire and not a proof"]) {
+    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (25 when this was written, 26 now: work order e65420ef added one;", "`claude_backend.rs` (71,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` had 11 tests when this was written (12 now: work order 8aba9518 added one) and `supervisor_core.rs` has 49", "are what `cargo test` printed for each file at the commit the review last ran, on Windows and on Linux the same but for `claude_app_death.rs`, whose two tests run on Windows only", "the five files whose tests all run where they run", "and that is a tripwire and not a proof"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });
@@ -981,7 +981,7 @@ describe("ADR 0019, decision 13: the shipped app creates the supervisor", () => 
       "At most 16 sessions may be live at once",
       "refused as `too_many_sessions`",
       "**A tool the owner's own settings allow is not gated (found in review 2026-12-13).**",
-      "that is a decision for the owner and is not made here",
+      "That was the state until work order e65420ef (2026-12-15, the remedy below).",
       "takes the owner's allow or deny for the request that waits, but it was tested over a stand-in of the commands and never seen in the running app"
     ]) {
       expect(adr, part).toContain(part);
@@ -1081,14 +1081,16 @@ describe("ADR 0020", () => {
     const adr19 = lf(adr19Raw).replace(/\s+/g, " ");
     const tests = lf(claudeHooksRealRawAsIs);
     const count = (re: RegExp) => (tests.match(re) ?? []).length;
-    expect(count(/^#\[test\]$/gm)).toBe(6);
-    expect(count(/^#\[ignore = "starts the real claude CLI"\]$/gm)).toBe(6);
+    expect(count(/^#\[test\]$/gm)).toBe(8);
+    expect(count(/^#\[ignore = "starts the real claude CLI"\]$/gm)).toBe(8);
     for (const name of [
       "control_a_command_the_host_allows_runs_with_no_hook_after_the_host_was_asked",
       "a_folders_own_allow_rule_is_ignored_by_the_cli_until_the_cli_trusts_the_folder_and_a_hook_of_the_folder_still_runs",
       "a_hook_that_exits_with_two_stops_a_command_the_host_would_have_allowed_and_the_host_is_not_asked",
       "a_hook_that_says_deny_in_json_stops_a_command_the_host_would_have_allowed",
-      "a_hook_that_says_allow_takes_the_hosts_question_away_and_the_tool_runs",
+      "a_hook_that_says_allow_no_longer_takes_the_hosts_question_away_because_the_host_gives_the_cli_a_hook_that_says_ask",
+      "a_hook_that_says_allow_does_not_stop_the_host_from_denying_the_tool",
+      "a_tool_the_cli_runs_without_asking_is_put_to_the_host_when_the_host_asks_about_every_tool",
       "a_hook_that_fails_in_any_way_lets_the_tool_go_on_to_the_hosts_question_and_run"
     ]) {
       expect(tests, name).toContain(`fn ${name}()`);
@@ -1096,14 +1098,19 @@ describe("ADR 0020", () => {
     for (const part of [
       "**Seen from the real CLI by work order 60ef684a**",
       "**A hook that fails fails open:**",
-      "**A hook that says `permissionDecision: allow` takes the host's question away:**",
+      "**A hook that says `permissionDecision: allow` takes the host's question away (until work order e65420ef gave the CLI a hook of the host's own that says `ask`, ADR 0019):**",
       "**A folder's own `permissions.allow` was ignored**",
-      "work order e65420ef holds that"
+      "work order e65420ef holds that, and addresses it (PR 34, 2026-12-15; ADR 0019)"
     ]) {
       expect(adr18, part).toContain(part);
     }
     expect(adr19).toContain("**A hook that says allow does the same (found by work order 60ef684a against the real CLI, 2026-12-14):**");
-    expect(adr19).toContain("Work order e65420ef decides the remedy.");
+    expect(adr19).toContain("**Remedy (work order e65420ef, 2026-12-15; the owner chose it from four: this, record only, both, document only):**");
+    expect(adr19).not.toContain("Work order e65420ef decides the remedy.");
+    // the older statements that an owner-allowed tool never reaches the gate are dated, not left as present tense
+    expect(adr19).toContain("(until work order e65420ef a tool the owner's own settings already allowed never reached the gate");
+    expect(adr19).not.toContain("(a tool the owner's own settings already allow never reaches the gate");
+    expect(adr19).toContain("A cost the owner should know: a tool the gate does not know by name");
   });
 
   it("holds the real-server tests it cites, each ignored, over the tape recorder, and the order of an interrupt in a test that runs", () => {

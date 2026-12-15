@@ -127,10 +127,24 @@ pub fn arguments(options: &ClaudeOptions, uuid: &str, mode: Mode, trusted: bool)
     }
     match options.approvals {
         Approvals::Refuse => args.extend(["--permission-prompts", "none"].iter().map(|s| s.to_string())),
-        Approvals::AskHost => args.extend(["--permission-prompt-tool", "stdio"].iter().map(|s| s.to_string())),
+        Approvals::AskHost => {
+            args.extend(["--permission-prompt-tool", "stdio"].iter().map(|s| s.to_string()));
+            args.extend(["--settings", HOST_ASK_SETTINGS].iter().map(|s| s.to_string()));
+        }
     }
     args
 }
+
+/// The settings the host gives the CLI itself (`--settings`) when the host decides the approvals (`Approvals::AskHost`): one
+/// `PreToolUse` hook, for every tool, that says `ask`. The CLI decides a tool by its settings before it asks the host, and a hook
+/// of the settings it reads that says `allow`, or a rule that allows the tool, took the question away: the host's gate never saw the
+/// tool and the audit log never recorded it (ADR 0019, work order e65420ef). Seen on the real CLI (2.1.331): with this hook the
+/// CLI asks the host about a tool that a hook of a trusted folder allows and about one that an allow rule names (and about `Read`,
+/// which it runs without asking when no hook says otherwise); a hook that says `deny` still stops the tool and the host is not asked.
+/// The gate's own rules then decide every tool, so a tool that is safe is allowed there and recorded. The hook is `echo` of the
+/// answer, which the CLI runs in its shell. Not given when the CLI refuses what would prompt (`Approvals::Refuse`): a hook that says
+/// `ask` there would refuse every tool.
+pub const HOST_ASK_SETTINGS: &str = r#"{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"the host decides\"}}'"}]}]}}"#;
 
 /// The environment a backend is given, and the names (never the values) of what was taken out.
 #[derive(Debug)]

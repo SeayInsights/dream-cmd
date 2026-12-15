@@ -8,7 +8,7 @@ mod support;
 use support::Dir;
 
 use dream_command_lib::supervisor::claude::batch::{TextBatcher, MAX_BATCH_BYTES, WINDOW};
-use dream_command_lib::supervisor::claude::launch::{arguments, is_trusted, scrub_environment, session_uuid, setting_sources, Approvals, ClaudeOptions, Mode, Settings};
+use dream_command_lib::supervisor::claude::launch::{arguments, is_trusted, HOST_ASK_SETTINGS, scrub_environment, session_uuid, setting_sources, Approvals, ClaudeOptions, Mode, Settings};
 
 /// What the spike found set in a child of Claude Code (ADR 0016): the record keeps the names.
 const SPIKE: &str = include_str!("../../docs/measurements/2026-11-19-agent-backends.json");
@@ -77,8 +77,40 @@ fn a_resumed_session_names_its_id_with_resume() {
 fn asking_the_host_uses_the_prompt_tool_and_not_the_none_setting() {
     let options = ClaudeOptions { approvals: Approvals::AskHost, ..ClaudeOptions::default() };
     let args = arguments(&options, U, Mode::New, false);
-    assert_eq!(args, with(&["--session-id", U, "--setting-sources", "user", "--permission-prompt-tool", "stdio"]));
+    assert_eq!(args, with(&["--session-id", U, "--setting-sources", "user", "--permission-prompt-tool", "stdio", "--settings", HOST_ASK_SETTINGS]));
     assert!(!args.iter().any(|a| a == "--permission-prompts"));
+}
+
+#[test]
+fn the_host_gives_the_cli_a_hook_that_says_ask_for_every_tool_only_when_it_is_the_host_that_decides() {
+    // work order e65420ef: a hook or a rule that allows a tool took the question away from the host's gate; the host's own hook puts it back
+    let settings: serde_json::Value = serde_json::from_str(HOST_ASK_SETTINGS).expect("the settings the host gives are JSON");
+    let groups = settings["hooks"]["PreToolUse"].as_array().expect("a PreToolUse hook");
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0]["matcher"], "*", "every tool, not the tools somebody thought of");
+    let command = groups[0]["hooks"][0]["command"].as_str().unwrap();
+    assert_eq!(groups[0]["hooks"][0]["type"], "command");
+    let said = command.strip_prefix("echo '").and_then(|c| c.strip_suffix('\'')).expect("the hook is echo of one JSON answer");
+    let said: serde_json::Value = serde_json::from_str(said).expect("what the hook prints is JSON");
+    assert_eq!(said["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+    assert_eq!(said["hookSpecificOutput"]["permissionDecision"], "ask", "ask, never allow: an allow would take the question away again");
+    assert!(settings.get("permissions").is_none(), "the host's settings allow and deny nothing themselves");
+    assert_eq!(settings.as_object().unwrap().keys().collect::<Vec<_>>(), vec!["hooks"], "nothing else is set: not `disableAllHooks`, not an allowing hook of another event");
+    assert_eq!(settings["hooks"].as_object().unwrap().keys().collect::<Vec<_>>(), vec!["PreToolUse"]);
+
+    // a session that is resumed is started the same way as a new one: it is a production path too (the hook is not a thing of a new session)
+    for mode in [Mode::New, Mode::Resume] {
+        for settings in [Settings::Owner, Settings::Isolated] {
+            for trusted in [false, true] {
+                let asking = arguments(&ClaudeOptions { approvals: Approvals::AskHost, settings, ..ClaudeOptions::default() }, U, mode, trusted);
+                assert_eq!(asking.iter().filter(|a| a.as_str() == "--settings").count(), 1, "{mode:?} {settings:?} {trusted}: {asking:?}");
+                let at = asking.iter().position(|a| a == "--settings").unwrap();
+                assert_eq!(asking[at + 1], HOST_ASK_SETTINGS);
+                let refusing = arguments(&ClaudeOptions { approvals: Approvals::Refuse, settings, ..ClaudeOptions::default() }, U, mode, trusted);
+                assert!(!refusing.iter().any(|a| a == "--settings"), "a hook that says ask would refuse every tool when nothing is asked: {refusing:?}");
+            }
+        }
+    }
 }
 
 #[test]
