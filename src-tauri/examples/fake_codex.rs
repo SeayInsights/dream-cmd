@@ -263,23 +263,34 @@ impl Server {
                 self.finish(thread, &turn, "completed", None);
             }
             "runs" => {
-                // a command as the real server (codex-cli 0.154.0, work order 76d12400) puts it: the item starts, the owner is asked,
-                // and after an accept the item ends (`runs ends`) or, when the shell cannot be started, never does (`runs hangs`);
-                // a decline ends the item `declined`
-                let item = |status: &str| json!({"type": "commandExecution", "id": "exec-1", "command": "ls", "cwd": "C:\\fake", "status": status, "commandActions": []});
-                notify("item/started", json!({"threadId": thread, "turnId": turn, "item": item("inProgress")}));
-                self.next_request += 1;
-                let request_id = 100 + self.next_request;
-                request(request_id, "item/commandExecution/requestApproval", json!({"kind": "command", "itemId": "exec-1", "threadId": thread, "turnId": turn, "startedAtMs": 1, "command": "ls", "cwd": "C:\\fake", "commandActions": [{"type": "unknown", "command": "ls"}]}));
-                let Some(answer) = self.answer_to(request_id, thread, &turn) else { return };
-                let decision = answer.pointer("/result/decision").and_then(Value::as_str).unwrap_or("none").to_string();
-                notify("serverRequest/resolved", json!({"threadId": thread, "requestId": rid(request_id)}));
-                if decision != "accept" {
-                    notify("item/completed", json!({"threadId": thread, "turnId": turn, "item": item("declined")}));
-                } else if rest == "ends" {
-                    notify("item/completed", json!({"threadId": thread, "turnId": turn, "item": item("completed")}));
+                // a command (or, with `edit`, a file change) as the real server (codex-cli 0.154.0, work order 76d12400) puts it: the
+                // item starts, the owner is asked, and after an accept the item ends (`ends`, or `failed`: it ended with the status
+                // failed) or, when the shell cannot be started, never does (`hangs`); a decline ends the item `declined`, unless the
+                // story is `quiet`, which ends no item at all. `twice` does it for a second item after the first is answered.
+                let words: Vec<&str> = rest.split_whitespace().collect();
+                let how = words.first().copied().unwrap_or("ends");
+                let edit = words.contains(&"edit");
+                let (kind, method) = if edit { ("fileChange", "item/fileChange/requestApproval") } else { ("commandExecution", "item/commandExecution/requestApproval") };
+                let mut decisions = Vec::new();
+                for n in 1..=(if words.contains(&"twice") { 2 } else { 1 }) {
+                    let id = format!("{turn}-item-{n}"); // the real server's item ids are new for every item, so one turn's are never another's
+                    let item = |status: &str| json!({"type": kind, "id": id, "command": "ls", "cwd": "C:\\fake", "status": status, "commandActions": []});
+                    notify("item/started", json!({"threadId": thread, "turnId": turn, "item": item("inProgress")}));
+                    self.next_request += 1;
+                    let request_id = 100 + self.next_request;
+                    request(request_id, method, json!({"kind": "command", "itemId": id, "threadId": thread, "turnId": turn, "startedAtMs": 1, "command": "ls", "cwd": "C:\\fake", "commandActions": [{"type": "unknown", "command": "ls"}]}));
+                    let Some(answer) = self.answer_to(request_id, thread, &turn) else { return };
+                    let decision = answer.pointer("/result/decision").and_then(Value::as_str).unwrap_or("none").to_string();
+                    notify("serverRequest/resolved", json!({"threadId": thread, "requestId": rid(request_id)}));
+                    match (how, decision.as_str()) {
+                        ("quiet", _) => {}
+                        (_, "accept") if how == "hangs" => {}
+                        (_, "accept") => notify("item/completed", json!({"threadId": thread, "turnId": turn, "item": item(if how == "failed" { "failed" } else { "completed" })})),
+                        _ => notify("item/completed", json!({"threadId": thread, "turnId": turn, "item": item("declined")})),
+                    }
+                    decisions.push(decision);
                 }
-                self.words(thread, &turn, &format!("runs {decision}"));
+                self.words(thread, &turn, &format!("runs {}", decisions.join(" ")));
                 self.finish(thread, &turn, "completed", None);
             }
             "fail" => self.finish(thread, &turn, "failed", Some(rest)),

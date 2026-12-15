@@ -94,7 +94,7 @@ impl CodexOptions {
     /// Why these options cannot start a session, if they cannot: no sandbox with nobody asked.
     pub fn refused(&self) -> Option<String> {
         if self.sandbox == Sandbox::FullAccess && self.approvals != Approvals::AskHost {
-            return Some("a session with no sandbox must put every command to the owner: full access is allowed only together with asking the host for approvals, because with the policy `never` nothing would be asked and any command would run".to_string());
+            return Some("a session with no sandbox must have the host asked about approvals: full access is allowed only together with asking the host (the policy `untrusted`), because with the policy `never` nothing would be asked and any command would run".to_string());
         }
         None
     }

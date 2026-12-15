@@ -201,7 +201,7 @@ fn a_real_command_that_is_accepted_is_taken_by_the_server_and_what_it_then_did_i
         EventKind::TurnEnded { ok, reason } => (*ok, reason.clone()),
         other => panic!("{other:?}"),
     };
-    assert!(marker.exists() || (!ok && reason.as_deref().is_some_and(|r| r.contains("never reported its end"))), "the command did not run and the turn did not say so: ok {ok}, reason {reason:?}");
+    assert!(marker.exists() || (!ok && reason.as_deref().is_some_and(|r| r.contains("never reported") && r.contains("end, so the command or change may not have run"))), "the command did not run and the turn did not say so: ok {ok}, reason {reason:?}");
     println!("MEASURE_ACCEPT_TURN ok {ok} reason {reason:?}");
     println!("MEASURE_ACCEPT_ASKED {asked} RAN {}", marker.exists());
     println!("MEASURE_ACCEPT_WORDS {:?}", words(&log));

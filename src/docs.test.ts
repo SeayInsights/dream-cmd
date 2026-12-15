@@ -1140,7 +1140,10 @@ describe("ADR 0020", () => {
       "a_session_started_with_full_access_has_no_sandbox_on_its_thread_new_or_resumed_and_the_others_keep_theirs",
       "full_access_without_asking_the_owner_is_refused_before_any_process_is_started",
       "a_gate_that_is_told_what_it_cannot_see_is_told_that_a_session_without_a_sandbox_has_only_its_answer_in_front_of_a_command",
-      "an_allowed_command_that_never_reports_its_end_makes_the_turn_a_failure_that_says_so_and_one_that_ends_or_was_declined_does_not"
+      "an_allowed_command_that_never_reports_its_end_makes_the_turn_a_failure_that_says_so_and_one_that_ends_or_was_declined_does_not",
+      "an_allowed_file_change_that_never_reports_its_end_is_reported_like_a_command",
+      "two_allowed_items_that_never_report_their_end_are_counted_in_the_words",
+      "what_one_turn_left_unfinished_is_not_held_against_the_next_turn_of_the_session"
     ]) {
       // each is a test that runs: `#[test]` and nothing ignoring it between the attribute and the name
       expect(backend, name).toContain(`#[test]\nfn ${name}()`);
@@ -1149,12 +1152,13 @@ describe("ADR 0020", () => {
       "It is refused at the start (before any process) with `Approvals::Refuse`",
       "`gate_limits` says so",
       "never reported its end, so the command or change may not have run",
+      "Not tested: an `item/completed` that arrives after `turn/completed`",
       "`workspace-write` under the configured `elevated` sandbox was not run",
-      "the tapes of the runs that named another sandbox still show `read-only`"
+      "the tapes of the four runs that named another sandbox show `read-only` in `thread/start`"
     ]) {
       expect(adr, part).toContain(part);
     }
-    expect(lf(codexRealTestsRawAsIs)).toContain("never reported its end");
+    expect(lf(codexRealTestsRawAsIs)).toContain('r.contains("never reported")');
   });
 
   it("keeps its limits in the words that say them", () => {
@@ -1167,7 +1171,7 @@ describe("ADR 0020", () => {
       "**No command was judged safe.**",
       "**Seen from the real server by work order 76d12400**",
       "**No sandbox Codex offers ran a shell on this machine, in the app's way or in `codex exec`'s; no sandbox at all did.**",
-      "**A session may be started with no sandbox, only by the owner's choice and only with every command asked**",
+      "**A session may be started with no sandbox, only by the owner's choice and only with the host asked about approvals**",
       "**An allowed command or file change that never reports its end makes the turn a failure that says so.**",
       "**Not established:** whether a command the owner accepts runs inside the read-only sandbox or outside it.",
       "The app does not start Codex sessions yet.",

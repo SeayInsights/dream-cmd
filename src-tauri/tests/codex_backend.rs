@@ -997,7 +997,7 @@ fn a_session_started_with_full_access_has_no_sandbox_on_its_thread_new_or_resume
 fn full_access_without_asking_the_owner_is_refused_before_any_process_is_started() {
     let dir = Dir::new();
     let err = start_in(&dir, CodexOptions { sandbox: Sandbox::FullAccess, approvals: Approvals::Refuse, ..options() }, "r1", false, false).err().expect("refused");
-    assert!(err.contains("no sandbox") && err.contains("every command to the owner"), "{err}");
+    assert!(err.contains("no sandbox") && err.contains("asked about approvals") && err.contains("`never`"), "{err}");
     assert!(received(dir.path()).is_empty(), "no process was started: {:?}", received(dir.path()));
 }
 
@@ -1010,6 +1010,31 @@ fn a_gate_that_is_told_what_it_cannot_see_is_told_that_a_session_without_a_sandb
     assert!(open[1].why.contains("no sandbox") && open[1].why.contains("own rights"), "{}", open[1].why);
 }
 
+/// A session (one rig, so one thread) in which each of `turns` is a `runs ...` story of the stand-in and the owner answers every
+/// request of it with `allow`: how each turn ended.
+fn story_turns(turns: &[&str], allow: bool) -> Vec<(bool, Option<String>)> {
+    let rig = Rig::with_factory(Arc::new(CodexFactory::new(asking())), None);
+    rig.start_as("c1", "codex");
+    let mut ends = Vec::new();
+    for story in turns {
+        let from = rig.log("c1").len();
+        rig.ok(json!({"type": "send_message", "session_id": "c1", "from": "owner", "text": *story}));
+        let mut answered = 0;
+        loop {
+            let log = rig.wait_log("c1", "a request or the end of the turn", WAIT, |l| count(&l[from..], "turn_ended") == 1 || count(&l[from..], "approval_requested") > answered);
+            let turn = &log[from..];
+            if count(turn, "turn_ended") == 1 {
+                ends.push(turn_end_of(turn));
+                break;
+            }
+            let request_id = turn.iter().filter_map(|e| if let EventKind::ApprovalRequested { request_id, .. } = &e.kind { Some(request_id.clone()) } else { None }).nth(answered).unwrap();
+            rig.ok(json!({"type": "answer_approval", "session_id": "c1", "request_id": request_id, "allow": allow}));
+            answered += 1;
+        }
+    }
+    ends
+}
+
 fn turn_end_of(log: &[dream_command_lib::supervisor::protocol::Event]) -> (bool, Option<String>) {
     match &log.iter().rev().find(|e| matches!(e.kind, EventKind::TurnEnded { .. })).expect("the turn ended").kind {
         EventKind::TurnEnded { ok, reason } => (*ok, reason.clone()),
@@ -1017,23 +1042,45 @@ fn turn_end_of(log: &[dream_command_lib::supervisor::protocol::Event]) -> (bool,
     }
 }
 
-/// A turn in which the server asks about one command, the owner answers `allow`, and the server ends it as `how` says.
-fn command_turn(how: &str, allow: bool) -> (bool, Option<String>) {
-    let rig = Rig::with_factory(Arc::new(CodexFactory::new(asking())), None);
-    rig.start_as("c1", "codex");
-    rig.ok(json!({"type": "send_message", "session_id": "c1", "from": "owner", "text": format!("runs {how}")}));
-    let log = rig.wait_log("c1", "the request", WAIT, |l| count(l, "approval_requested") == 1);
-    let request_id = log.iter().find_map(|e| if let EventKind::ApprovalRequested { request_id, .. } = &e.kind { Some(request_id.clone()) } else { None }).unwrap();
-    rig.ok(json!({"type": "answer_approval", "session_id": "c1", "request_id": request_id, "allow": allow}));
-    turn_end_of(&rig.wait_log("c1", "the turn to end", WAIT, |l| count(l, "turn_ended") == 1))
+fn the_turn(story: &str, allow: bool) -> (bool, Option<String>) {
+    story_turns(&[story], allow).remove(0)
 }
 
 #[test]
 fn an_allowed_command_that_never_reports_its_end_makes_the_turn_a_failure_that_says_so_and_one_that_ends_or_was_declined_does_not() {
-    let (ok, reason) = command_turn("hangs", true);
+    let (ok, reason) = the_turn("runs hangs", true);
     assert!(!ok, "the turn did not go well: the command the owner allowed may not have run");
     let reason = reason.expect("the words say why");
     assert!(reason.contains("never reported its end") && reason.contains("may not have run"), "{reason}");
-    assert_eq!(command_turn("ends", true), (true, None), "an allowed command that ended is a turn that went well");
-    assert_eq!(command_turn("hangs", false), (true, None), "a declined command ends declined, and that is not a failure");
+    assert_eq!(the_turn("runs ends", true), (true, None), "an allowed command that ended is a turn that went well");
+    assert_eq!(the_turn("runs hangs", false), (true, None), "a declined command ends declined, and that is not a failure");
+    // an item the owner declined is not counted even when the server never ends it; one the owner allowed is, when it never ends
+    assert_eq!(the_turn("runs quiet", false), (true, None), "a decline is not an allow, whether or not the server ends the item");
+    assert!(!the_turn("runs quiet", true).0, "an allow whose item never ends is reported");
+    // a command that ended with the status failed has ended: what it did is the agent's to say
+    assert_eq!(the_turn("runs failed", true), (true, None));
+}
+
+#[test]
+fn an_allowed_file_change_that_never_reports_its_end_is_reported_like_a_command() {
+    let (ok, reason) = the_turn("runs hangs edit", true);
+    assert!(!ok && reason.as_deref().is_some_and(|r| r.contains("never reported its end")), "{ok} {reason:?}");
+    assert_eq!(the_turn("runs ends edit", true), (true, None));
+    assert_eq!(the_turn("runs hangs edit", false), (true, None));
+}
+
+#[test]
+fn two_allowed_items_that_never_report_their_end_are_counted_in_the_words() {
+    let (ok, reason) = the_turn("runs hangs twice", true);
+    assert!(!ok);
+    let reason = reason.unwrap();
+    assert!(reason.contains("2 items") && reason.contains("never reported their end"), "{reason}");
+}
+
+#[test]
+fn what_one_turn_left_unfinished_is_not_held_against_the_next_turn_of_the_session() {
+    let ends = story_turns(&["runs hangs", "runs ends", "say hello"], true);
+    assert!(!ends[0].0, "the first turn is the one that is reported");
+    assert_eq!(ends[1], (true, None), "the next turn, with a command of its own that ended");
+    assert_eq!(ends[2], (true, None), "and the one after it, with no command at all");
 }
