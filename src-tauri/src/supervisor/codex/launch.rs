@@ -24,9 +24,28 @@ impl Approvals {
             Approvals::AskHost => "untrusted",
         }
     }
-    /// Both are read-only: what the gate allows is done by a request Codex made, not by a wider sandbox.
-    pub fn sandbox(self) -> &'static str {
-        "read-only"
+}
+
+/// What surrounds a command Codex runs (the `sandbox` of `thread/start`). Work order 76d12400: on the machine where Codex's
+/// Windows sandbox was measured, a command the owner allowed did not run under any sandbox Codex offers, in the app or in
+/// `codex exec` (ADR 0020, finding 13), so there is a way to start without one, and it is the owner's to choose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Sandbox {
+    /// `read-only`: what the gate allows is done by a request Codex made, not by a wider sandbox. The default.
+    #[default]
+    ReadOnly,
+    /// `danger-full-access`: no sandbox. A command the owner (or a rule) allows runs with the owner's own rights, and what
+    /// the server judges safe runs with them too, so the gate's answer is the only control on a command. It is allowed only
+    /// together with `Approvals::AskHost`: with `Refuse` (the policy `never`) nothing would be asked and anything would run.
+    FullAccess,
+}
+
+impl Sandbox {
+    pub fn word(self) -> &'static str {
+        match self {
+            Sandbox::ReadOnly => "read-only",
+            Sandbox::FullAccess => "danger-full-access",
+        }
     }
 }
 
@@ -47,6 +66,8 @@ pub struct CodexOptions {
     /// named explicitly, because the owner's configured default may be one the account is refused (ADR 0016).
     pub model: Option<String>,
     pub approvals: Approvals,
+    /// The sandbox of every session. `Sandbox::ReadOnly` unless the owner chose otherwise.
+    pub sandbox: Sandbox,
     pub mcp_servers: McpServers,
     /// Where the record of which Codex thread belongs to which session is kept (a folder of the app's own). `None`: the
     /// record is not kept, and a session cannot be resumed after its process ended.
@@ -61,10 +82,21 @@ impl Default for CodexOptions {
             program: default_program(),
             model: None,
             approvals: Approvals::AskHost,
+            sandbox: Sandbox::ReadOnly,
             mcp_servers: McpServers::None,
             state_dir: None,
             handshake_timeout: Duration::from_secs(60),
         }
+    }
+}
+
+impl CodexOptions {
+    /// Why these options cannot start a session, if they cannot: no sandbox with nobody asked.
+    pub fn refused(&self) -> Option<String> {
+        if self.sandbox == Sandbox::FullAccess && self.approvals != Approvals::AskHost {
+            return Some("a session with no sandbox must have the host asked about approvals: full access is allowed only together with asking the host (the policy `untrusted`), because with the policy `never` nothing would be asked and any command would run".to_string());
+        }
+        None
     }
 }
 

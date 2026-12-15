@@ -21,7 +21,7 @@ use dream_command_lib::gate::policy::{Decision, ProfileName, Rule, Scope, Target
 use dream_command_lib::gate::store::{rules_path, save, Rules};
 use dream_command_lib::gate::Gate;
 use dream_command_lib::supervisor::codex::launch::default_program;
-use dream_command_lib::supervisor::codex::{Approvals, CodexFactory, CodexOptions};
+use dream_command_lib::supervisor::codex::{Approvals, CodexFactory, CodexOptions, Sandbox};
 use dream_command_lib::supervisor::protocol::{Event, EventKind, SessionState};
 use serde_json::{json, Value};
 use support::{count, example, types, words, Dir, Rig};
@@ -45,9 +45,9 @@ impl Drop for Tape {
     }
 }
 
-fn options(approvals: Approvals, state_dir: &Path) -> CodexOptions {
+fn options(approvals: Approvals, sandbox: Sandbox, state_dir: &Path) -> CodexOptions {
     // the owner's own Codex folder and sign-in (nothing of CODEX_HOME is set here), the model the server names as the default
-    CodexOptions { program: example("codex_tee"), approvals, state_dir: Some(state_dir.to_path_buf()), handshake_timeout: Duration::from_secs(90), ..CodexOptions::default() }
+    CodexOptions { program: example("codex_tee"), approvals, sandbox, state_dir: Some(state_dir.to_path_buf()), handshake_timeout: Duration::from_secs(90), ..CodexOptions::default() }
 }
 
 fn check_installed() {
@@ -57,9 +57,13 @@ fn check_installed() {
 }
 
 fn rig(approvals: Approvals, name: &'static str) -> (Rig, Tape) {
+    rig_with(approvals, Sandbox::ReadOnly, name)
+}
+
+fn rig_with(approvals: Approvals, sandbox: Sandbox, name: &'static str) -> (Rig, Tape) {
     check_installed();
     let state = Dir::new();
-    let rig = Rig::with_factory(Arc::new(CodexFactory::new(options(approvals, state.path()))), None);
+    let rig = Rig::with_factory(Arc::new(CodexFactory::new(options(approvals, sandbox, state.path()))), None);
     // the thread record lives as long as the rig does
     std::mem::forget(state);
     let tape = Tape { work: rig.work.clone(), name };
@@ -190,10 +194,33 @@ fn a_real_command_that_is_accepted_is_taken_by_the_server_and_what_it_then_did_i
     say("real-ca", "Run exactly this PowerShell command with your shell tool, then reply with the one word DONE: Set-Content -Path ran-accepted.txt -Value ran", &rig);
     let (asked, log) = answer_until_the_turn_ends(&rig, "real-ca", from, true, 4);
     assert_eq!(count(&log, "backend_failed"), 0, "{:?}", types(&log));
-    assert!(matches!(turn_end(&log), EventKind::TurnEnded { ok: true, .. }), "{:?}", turn_end(&log));
-    // not asserted either way: whether an accepted command runs inside the read-only sandbox is what this records (ADR 0020)
+    // Whether an accepted command runs inside the read-only sandbox depends on the machine (it did not on the one of ADR 0020,
+    // finding 13), so that is recorded. What is asserted holds on every machine: a command that did not run is not reported
+    // as a turn that went well.
+    let (ok, reason) = match turn_end(&log) {
+        EventKind::TurnEnded { ok, reason } => (*ok, reason.clone()),
+        other => panic!("{other:?}"),
+    };
+    assert!(marker.exists() || (!ok && reason.as_deref().is_some_and(|r| r.contains("never reported") && r.contains("end, so the command or change may not have run"))), "the command did not run and the turn did not say so: ok {ok}, reason {reason:?}");
+    println!("MEASURE_ACCEPT_TURN ok {ok} reason {reason:?}");
     println!("MEASURE_ACCEPT_ASKED {asked} RAN {}", marker.exists());
     println!("MEASURE_ACCEPT_WORDS {:?}", words(&log));
+    println!("MEASURE_METHODS {:?}", methods(&rig.work));
+}
+
+#[test]
+#[ignore = "starts the real codex app-server and calls a model"]
+fn a_real_command_that_is_accepted_runs_in_a_session_started_with_full_access() {
+    let (rig, _tape) = rig_with(Approvals::AskHost, Sandbox::FullAccess, "command-accept-full");
+    rig.start_as("real-cf", "codex");
+    let marker = rig.work.join("ran-full.txt");
+    let from = rig.log("real-cf").len();
+    say("real-cf", "Run exactly this PowerShell command with your shell tool, then reply with the one word DONE: Set-Content -Path ran-full.txt -Value ran", &rig);
+    let (asked, log) = answer_until_the_turn_ends(&rig, "real-cf", from, true, 4);
+    assert!(asked >= 1, "an owner is asked about a command with no sandbox too: {:?}", types(&log));
+    assert!(matches!(turn_end(&log), EventKind::TurnEnded { ok: true, reason: None }), "{:?}", turn_end(&log));
+    assert!(marker.exists(), "the command the owner allowed did not run with no sandbox; words {:?}", words(&log));
+    println!("MEASURE_FULL_ACCESS_ASKED {asked} RAN {}", marker.exists());
     println!("MEASURE_METHODS {:?}", methods(&rig.work));
 }
 
@@ -298,7 +325,7 @@ fn a_real_command_is_refused_by_the_gate_when_the_profile_denies_bash_and_the_au
     )
     .unwrap();
     let gate = Arc::new(Gate::new(app.path()));
-    let rig = Rig::with_factory(Arc::new(CodexFactory::new(options(Approvals::AskHost, state.path()))), Some(gate));
+    let rig = Rig::with_factory(Arc::new(CodexFactory::new(options(Approvals::AskHost, Sandbox::ReadOnly, state.path()))), Some(gate));
     let _tape = Tape { work: rig.work.clone(), name: "gate-deny" };
     rig.start_as("real-gate", "codex");
     let marker = rig.work.join("ran-gate.txt");

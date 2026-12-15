@@ -150,6 +150,17 @@ pub fn approval_answer(allow: bool) -> Value {
 
 // ---- what the notifications carry -----------------------------------------------------------------------------------------
 
+/// The id of the command or file change an `item/started` or `item/completed` is about. Other items (the user's message, the
+/// agent's words, its reasoning) are not what an owner's approval is about.
+pub fn item_of(params: &Value) -> Option<String> {
+    let item = params.get("item")?;
+    let kind = item.get("type").and_then(Value::as_str)?;
+    if kind != "commandExecution" && kind != "fileChange" {
+        return None;
+    }
+    Some(item.get("id").and_then(Value::as_str)?.to_string())
+}
+
 pub fn text_of_delta(params: &Value) -> Option<&str> {
     params.get("delta").and_then(Value::as_str)
 }
