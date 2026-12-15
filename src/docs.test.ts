@@ -1118,6 +1118,10 @@ describe("ADR 0020", () => {
     expect(adr19).toContain("A cost the owner should know: a tool the gate does not know by name");
     expect(adr19).toContain("Work order f8ee51bb (2026-12-15) answered it for the CLI's own tools");
     expect(adr19).toContain("There is no rules-file version bump");
+    expect(adr19).toContain("reading a profile fills in that one entry as an ask");
+    expect(adr19).toContain("An entry the owner wrote is kept whatever it says");
+    expect(adr19).not.toContain("so it keeps denying them until the owner edits it");
+    expect(adr19).toContain("reading it fills in that one entry as an ask, what a fresh Custom profile says");
     expect(adr19).toContain("The second run kept the names: `Agent`, then `Bash`");
     expect(adr19).toContain("The request event does not say whether the subagent or the session asked for `Bash`");
   });

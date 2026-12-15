@@ -387,7 +387,9 @@ fn rules_are_written_and_read_back_exactly_and_the_file_is_in_the_app_data_gate_
     let rules = Rules {
         version: RULES_VERSION,
         profile: ProfileName::Custom,
-        custom: ProfileSpec { capabilities: [(Capability::ReadFiles, Decision::Allow), (Capability::GitPush, Decision::Deny)].into_iter().collect(), unknown_tools: Decision::Ask },
+        // an agent_tools entry is part of what is written: a file read back fills in that one entry when it is missing (a file from before
+        // the capability), so a profile kept without it would not read back as it was
+        custom: ProfileSpec { capabilities: [(Capability::ReadFiles, Decision::Allow), (Capability::GitPush, Decision::Deny), (Capability::AgentTools, Decision::Deny)].into_iter().collect(), unknown_tools: Decision::Ask },
         rules: vec![
             rule("a", tool("Bash"), Decision::Allow, Scope::Project("C:/work/app".into())),
             rule("b", Target::Capability(Capability::Network), Decision::Deny, Scope::User),
@@ -437,6 +439,31 @@ fn a_profile_that_is_custom_with_no_custom_profile_in_the_file_asks_about_everyt
     for tool_name in ["Read", "Edit", "Bash", "WebFetch", "SomeNewTool"] {
         assert_eq!(verdict(rules.profile, &rules.profile_spec(), &rules.rules, tool_name).0, Decision::Ask, "{tool_name}");
     }
+}
+
+#[test]
+fn a_rules_file_written_before_agent_tools_existed_is_read_with_them_asked_and_the_version_is_still_one() {
+    // the file as the build before this capability wrote it: a Custom profile in use, seven capabilities, version 1
+    let dir = Dir::new("pre-agent-tools");
+    dir.put(r#"{"version":1,"profile":"custom","custom":{"capabilities":{"read_files":"allow","edit_files":"ask","run_commands":"ask","network":"deny","git_commit":"ask","git_push":"deny","dream_studio":"ask"},"unknown_tools":"deny"},"rules":[]}"#);
+    let Loaded::Ok(rules) = load(&dir.file()) else { panic!("an older file was refused: {:?}", load(&dir.file())) };
+    assert_eq!(RULES_VERSION, 1, "no version bump: a bump makes every stored file unusable");
+    assert_eq!(rules.version, 1);
+    let spec = rules.profile_spec();
+    assert_eq!(spec.policy(Capability::AgentTools), Decision::Ask);
+    assert_eq!(verdict(rules.profile, &spec, &rules.rules, "Task").0, Decision::Ask, "the CLI's own working tools are asked, not silently denied");
+    // what the owner had set is untouched
+    assert_eq!(spec.policy(Capability::ReadFiles), Decision::Allow);
+    assert_eq!(spec.policy(Capability::Network), Decision::Deny);
+    assert_eq!(spec.unknown_tools, Decision::Deny);
+    // the same file with the owner's own entry says what the owner said
+    dir.put(r#"{"version":1,"profile":"custom","custom":{"capabilities":{"read_files":"allow","agent_tools":"deny"},"unknown_tools":"ask"},"rules":[]}"#);
+    let Loaded::Ok(written) = load(&dir.file()) else { panic!("refused") };
+    assert_eq!(written.profile_spec().policy(Capability::AgentTools), Decision::Deny, "an entry the owner wrote is kept");
+    // and what is saved afterwards holds the entry, so the file is no longer in the older shape
+    save(&dir.file(), &rules).unwrap();
+    assert!(std::fs::read_to_string(dir.file()).unwrap().contains("agent_tools"));
+    assert_eq!(load(&dir.file()), Loaded::Ok(rules));
 }
 
 #[test]
@@ -586,18 +613,37 @@ fn powershell_is_a_command_like_bash_for_every_profile_and_the_git_hold() {
 }
 
 #[test]
-fn a_profile_stored_before_agent_tools_existed_denies_them_and_a_rule_can_tighten_but_not_open_them() {
-    // a Custom profile as it was written with seven capabilities: the missing one is a deny, never an allow
+fn a_profile_stored_before_agent_tools_existed_reads_them_as_ask_and_a_rule_works_on_it_as_on_any_ask() {
+    // a Custom profile as it was written with seven capabilities: the capability it has no entry for is read as an ask (what a fresh
+    // Custom profile says), never an allow and no longer a silent deny of the CLI's own working tools
     let old: ProfileSpec = serde_json::from_str(
         r#"{"capabilities":{"read_files":"allow","edit_files":"allow","run_commands":"ask","network":"ask","git_commit":"ask","git_push":"deny","dream_studio":"ask"},"unknown_tools":"ask"}"#,
     )
     .expect("the stored profile is still read");
     // the key a stored file would hold for it is the capability's word, and the profile above is the shape those files have
     assert_eq!(serde_json::to_string(&Capability::AgentTools).unwrap(), "\"agent_tools\"");
-    assert_eq!(old.policy(Capability::AgentTools), Decision::Deny);
-    assert_eq!(verdict(ProfileName::Custom, &old, &[], "Task").0, Decision::Deny);
+    assert_eq!(old.policy(Capability::AgentTools), Decision::Ask);
+    assert_eq!(verdict(ProfileName::Custom, &old, &[], "Task").0, Decision::Ask);
+    // only that capability is filled in: every other one the profile does not list is still a deny, and what it lists is kept
+    let sparse: ProfileSpec = serde_json::from_str(r#"{"capabilities":{"read_files":"allow"},"unknown_tools":"ask"}"#).unwrap();
+    assert_eq!(sparse.policy(Capability::AgentTools), Decision::Ask);
+    assert_eq!(sparse.policy(Capability::EditFiles), Decision::Deny, "a capability the profile does not list and that is not agent_tools is still a deny");
+    assert_eq!(sparse.policy(Capability::ReadFiles), Decision::Allow);
+    // an entry the owner wrote is never replaced, whichever way it says
+    for word in ["allow", "ask", "deny"] {
+        let text = format!(r#"{{"capabilities":{{"agent_tools":"{word}"}},"unknown_tools":"ask"}}"#);
+        let written: ProfileSpec = serde_json::from_str(&text).unwrap();
+        let expected = match word {
+            "allow" => Decision::Allow,
+            "ask" => Decision::Ask,
+            _ => Decision::Deny,
+        };
+        assert_eq!(written.policy(Capability::AgentTools), expected, "an agent_tools entry of {word} is kept");
+    }
     let allow = [rule("task-ok", Target::Capability(Capability::AgentTools), Decision::Allow, Scope::User)];
-    assert_eq!(verdict(ProfileName::Custom, &old, &allow, "Task").0, Decision::Deny, "a rule does not open a deny");
+    assert_eq!(verdict(ProfileName::Custom, &old, &allow, "Task").0, Decision::Allow, "an allow rule opens an ask, as it does for every capability");
+    let deny_rule = [rule("task-no", Target::Capability(Capability::AgentTools), Decision::Deny, Scope::User)];
+    assert_eq!(verdict(ProfileName::Custom, &old, &deny_rule, "Task").0, Decision::Deny, "a rule can still tighten it");
     // and in the built-in profile a rule that denies or asks wins as it does for any capability
     let deny = [rule("no-agents", Target::Capability(Capability::AgentTools), Decision::Deny, Scope::User)];
     assert_eq!(verdict(ProfileName::Builder, &builder(), &deny, "Task").0, Decision::Deny);
