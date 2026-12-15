@@ -1,0 +1,95 @@
+{
+  "measured": "2026-12-15",
+  "note": "Two 20-run measurements of the same build. The first had one unstable item: the check that nothing the app started is left running failed in run 9, naming pid 21948, which was OneDrive.Sync.Service.exe started a day earlier (a pid named as the app child by the process table, not a process the app started). The check now compares start time as well as pid (behavior/lib/app.ts processesStartedWith, stillAlive). The second measurement is of the fixed harness.",
+  "beforeFix": {
+    "runs": 20,
+    "items": 87,
+    "unstable": [
+      {
+        "scenario": "runner",
+        "name": "the app and everything it started is gone after the run",
+        "kind": "check",
+        "detail": "passed in 19 of 20 runs"
+      }
+    ],
+    "failing": [],
+    "digestsAgree": false,
+    "flakeRate": 0.011494252873563218,
+    "build": {
+      "sha": "1715b501c47c4a32b7203f1d33dcfd834f713399",
+      "identifier": "com.twinrootsllc.dreamcommand.behavior",
+      "exeSha256": "c1df39759d8ce5cc2e2bb045adc008a75cb0facd42379b561229b75f20fcb334"
+    },
+    "scenarios": [
+      "files",
+      "changes",
+      "audit"
+    ],
+    "processesLeftBehind": 1,
+    "memory": [
+      {
+        "at": "audit/end-memory",
+        "runs": 20,
+        "minMiB": 169.5,
+        "medianMiB": 173,
+        "maxMiB": 214.1
+      },
+      {
+        "at": "changes/end-memory",
+        "runs": 20,
+        "minMiB": 150.4,
+        "medianMiB": 153.8,
+        "maxMiB": 192.7
+      },
+      {
+        "at": "files/end-memory",
+        "runs": 20,
+        "minMiB": 129.3,
+        "medianMiB": 132.7,
+        "maxMiB": 173.1
+      }
+    ]
+  },
+  "afterFix": {
+    "runs": 20,
+    "items": 87,
+    "unstable": [],
+    "failing": [],
+    "digestsAgree": true,
+    "flakeRate": 0,
+    "build": {
+      "sha": "1715b50",
+      "identifier": "com.twinrootsllc.dreamcommand.behavior",
+      "exeSha256": "c1df39759d8ce5cc2e2bb045adc008a75cb0facd42379b561229b75f20fcb334"
+    },
+    "scenarios": [
+      "files",
+      "changes",
+      "audit"
+    ],
+    "processesLeftBehind": 0,
+    "memory": [
+      {
+        "at": "audit/end-memory",
+        "runs": 20,
+        "minMiB": 169.2,
+        "medianMiB": 171.7,
+        "maxMiB": 175.4
+      },
+      {
+        "at": "changes/end-memory",
+        "runs": 20,
+        "minMiB": 149,
+        "medianMiB": 151.8,
+        "maxMiB": 155.3
+      },
+      {
+        "at": "files/end-memory",
+        "runs": 20,
+        "minMiB": 129.2,
+        "medianMiB": 131.5,
+        "maxMiB": 135.3
+      }
+    ]
+  }
+}
