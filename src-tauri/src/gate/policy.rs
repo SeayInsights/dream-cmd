@@ -52,8 +52,8 @@ pub enum Capability {
     GitPush,
     DreamStudio,
     /// The Claude CLI's own working tools: starting a subagent, loading a skill or a deferred tool, its task list (`agent_tools`).
-    /// A profile that lists nothing for it denies it (`ProfileSpec::policy`), which is what a stored Custom profile from before it
-    /// existed says.
+    /// A profile built in memory that lists nothing for it denies it (`ProfileSpec::policy`); a profile read from a file that lists
+    /// nothing for it is given an ask (`capabilities_as_stored`), which is what a fresh Custom profile says.
     AgentTools,
 }
 
