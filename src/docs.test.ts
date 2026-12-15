@@ -1147,6 +1147,7 @@ describe("ADR 0020", () => {
     ]) {
       // each is a test that runs: `#[test]` and nothing ignoring it between the attribute and the name
       expect(backend, name).toContain(`#[test]\nfn ${name}()`);
+      expect(backend, `${name} is ignored`).not.toMatch(new RegExp(`#\\[ignore[^\\n]*\\n#\\[test\\]\\nfn ${name}\\(`));
     }
     for (const part of [
       "It is refused at the start (before any process) with `Approvals::Refuse`",
