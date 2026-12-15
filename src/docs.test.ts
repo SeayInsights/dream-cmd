@@ -792,11 +792,11 @@ describe("ADR 0019", () => {
   it("holds the built-in profiles to the source, and the tools it places to the names the source matches", () => {
     const reviewer = policy.slice(policy.indexOf("pub fn reviewer()"), policy.indexOf("pub fn builder()"));
     const builder = policy.slice(policy.indexOf("pub fn builder()"), policy.indexOf("pub fn custom_default()"));
-    expect(reviewer).toContain("[(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask)],\n        Deny,");
-    expect(adr).toContain("Reviewer: read files allow; run commands and Dream Studio ask; edit files, network, git commit and git push deny; a tool it does not know deny.");
-    expect(builder).toContain("[(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask)],\n        Ask,");
-    expect(adr).toContain("Builder: read files and edit files allow; run commands, network, git commit and Dream Studio ask; git push deny; a tool it does not know ask.");
-    expect(policy).toContain("(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask)],\n        Ask,");
+    expect(reviewer).toContain("[(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow)],\n        Deny,");
+    expect(adr).toContain("Reviewer: read files and agent tools allow; run commands and Dream Studio ask; edit files, network, git commit and git push deny; a tool it does not know deny.");
+    expect(builder).toContain("[(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow)],\n        Ask,");
+    expect(adr).toContain("Builder: read files, edit files and agent tools allow; run commands, network, git commit and Dream Studio ask; git push deny; a tool it does not know ask.");
+    expect(policy).toContain("(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask)],\n        Ask,");
     expect(adr).toContain("With no file the Reviewer applies and there are no rules");
     expect(store).toContain("profile: ProfileName::Reviewer, custom: custom_default(), rules: Vec::new()");
     expect(adr).toContain("These defaults are the author's proposal, not a decision recorded elsewhere.");
@@ -805,10 +805,14 @@ describe("ADR 0019", () => {
     expect(Object.fromEntries(arms.map(([names, capability]) => [capability, names]))).toEqual({
       ReadFiles: ["Read", "Glob", "Grep", "LS", "NotebookRead"],
       EditFiles: ["Edit", "Write", "MultiEdit", "NotebookEdit"],
-      RunCommands: ["Bash", "BashOutput", "KillShell"],
-      Network: ["WebFetch", "WebSearch"]
+      RunCommands: ["Bash", "BashOutput", "KillShell", "PowerShell"],
+      Network: ["WebFetch", "WebSearch"],
+      AgentTools: ["Task", "Agent", "Skill", "ToolSearch", "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "TaskStop"]
     });
-    expect(adr).toContain("`Read`, `Glob`, `Grep`, `LS` and `NotebookRead` read files; `Edit`, `Write`, `MultiEdit` and `NotebookEdit` edit files; `Bash`, `BashOutput` and `KillShell` run commands; `WebFetch` and `WebSearch` use the network");
+    expect(adr).toContain("`Read`, `Glob`, `Grep`, `LS` and `NotebookRead` read files; `Edit`, `Write`, `MultiEdit` and `NotebookEdit` edit files; `Bash`, `BashOutput`, `KillShell` and `PowerShell` run commands; `WebFetch` and `WebSearch` use the network; `Task`, `Agent`, `Skill`, `ToolSearch`, `TodoWrite`, `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`, `TaskOutput` and `TaskStop` are the CLI's own working tools, the capability `agent_tools` (work order f8ee51bb");
+    for (const left of ["`ExitPlanMode` (it is the owner's approval of a plan)", "`Monitor` (it runs a command)", "every connector tool (`mcp__claude_ai_*`)"]) {
+      expect(adr, left).toContain(left);
+    }
     expect(policy).toContain('tool.starts_with("mcp__dream-studio__") || tool.starts_with("mcp__dream_studio__")');
     expect(adr).toContain("`mcp__dream-studio__` or `mcp__dream_studio__`");
   });
@@ -1081,8 +1085,8 @@ describe("ADR 0020", () => {
     const adr19 = lf(adr19Raw).replace(/\s+/g, " ");
     const tests = lf(claudeHooksRealRawAsIs);
     const count = (re: RegExp) => (tests.match(re) ?? []).length;
-    expect(count(/^#\[test\]$/gm)).toBe(8);
-    expect(count(/^#\[ignore = "starts the real claude CLI"\]$/gm)).toBe(8);
+    expect(count(/^#\[test\]$/gm)).toBe(9);
+    expect(count(/^#\[ignore = "starts the real claude CLI"\]$/gm)).toBe(9);
     for (const name of [
       "control_a_command_the_host_allows_runs_with_no_hook_after_the_host_was_asked",
       "a_folders_own_allow_rule_is_ignored_by_the_cli_until_the_cli_trusts_the_folder_and_a_hook_of_the_folder_still_runs",
@@ -1091,6 +1095,7 @@ describe("ADR 0020", () => {
       "a_hook_that_says_allow_no_longer_takes_the_hosts_question_away_because_the_host_gives_the_cli_a_hook_that_says_ask",
       "a_hook_that_says_allow_does_not_stop_the_host_from_denying_the_tool",
       "a_tool_the_cli_runs_without_asking_is_put_to_the_host_when_the_host_asks_about_every_tool",
+      "a_command_a_subagent_runs_is_put_to_the_host_like_one_the_session_runs",
       "a_hook_that_fails_in_any_way_lets_the_tool_go_on_to_the_hosts_question_and_run"
     ]) {
       expect(tests, name).toContain(`fn ${name}()`);
@@ -1111,6 +1116,10 @@ describe("ADR 0020", () => {
     expect(adr19).toContain("(until work order e65420ef a tool the owner's own settings already allowed never reached the gate");
     expect(adr19).not.toContain("(a tool the owner's own settings already allow never reaches the gate");
     expect(adr19).toContain("A cost the owner should know: a tool the gate does not know by name");
+    expect(adr19).toContain("Work order f8ee51bb (2026-12-15) answered it for the CLI's own tools");
+    expect(adr19).toContain("There is no rules-file version bump");
+    expect(adr19).toContain("The second run kept the names: `Agent`, then `Bash`");
+    expect(adr19).toContain("The request event does not say whether the subagent or the session asked for `Bash`");
   });
 
   it("holds the real-server tests it cites, each ignored, over the tape recorder, and the order of an interrupt in a test that runs", () => {
