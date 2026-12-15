@@ -105,8 +105,23 @@ pub fn capability_of(tool: &str) -> Option<Capability> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProfileSpec {
+    #[serde(deserialize_with = "capabilities_as_stored")]
     pub capabilities: BTreeMap<Capability, Decision>,
     pub unknown_tools: Decision,
+}
+
+/// Reads a stored profile's capabilities. A profile written before `agent_tools` existed has no entry for it, and a capability a
+/// profile does not list is a deny, so it would have kept denying the CLI's own working tools with nothing to say why. That entry
+/// alone is read as an ask, which is what a fresh Custom profile says; an entry the owner wrote is never replaced, and every other
+/// capability a profile does not list is still a deny. There is no rules-file version for this: a bump would make every stored file
+/// unusable.
+fn capabilities_as_stored<'de, D>(deserializer: D) -> Result<BTreeMap<Capability, Decision>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let mut capabilities = BTreeMap::<Capability, Decision>::deserialize(deserializer)?;
+    capabilities.entry(Capability::AgentTools).or_insert(Decision::Ask);
+    Ok(capabilities)
 }
 
 impl ProfileSpec {
