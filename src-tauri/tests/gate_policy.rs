@@ -43,12 +43,19 @@ fn a_tool_is_placed_by_its_exact_name_and_a_near_name_is_not_known() {
         ("NotebookEdit", Capability::EditFiles),
         ("BashOutput", Capability::RunCommands),
         ("KillShell", Capability::RunCommands),
+        ("PowerShell", Capability::RunCommands),
         ("WebSearch", Capability::Network),
+        ("Task", Capability::AgentTools),
+        ("Agent", Capability::AgentTools),
+        ("Skill", Capability::AgentTools),
+        ("ToolSearch", Capability::AgentTools),
+        ("TodoWrite", Capability::AgentTools),
+        ("TaskStop", Capability::AgentTools),
         ("mcp__dream_studio__anything", Capability::DreamStudio),
     ] {
         assert_eq!(capability_of(name), Some(capability), "{name}");
     }
-    for name in ["bash", "BASH", "Bash ", "ReadX", "Rea", "mcp__other__thing", "", "Task"] {
+    for name in ["bash", "BASH", "Bash ", "ReadX", "Rea", "mcp__other__thing", "", "task", "Powershell", "powershell", "TaskX", "Skills"] {
         assert_eq!(capability_of(name), None, "{name:?}");
     }
 }
@@ -70,7 +77,7 @@ fn every_capability_has_a_name_and_every_built_in_profile_says_something_about_e
         }
     }
     let words: Vec<&str> = CAPABILITIES.iter().map(|c| c.word()).collect();
-    assert_eq!(words, ["read_files", "edit_files", "run_commands", "network", "git_commit", "git_push", "dream_studio"]);
+    assert_eq!(words, ["read_files", "edit_files", "run_commands", "network", "git_commit", "git_push", "dream_studio", "agent_tools"]);
 }
 
 // ---- the profile is the envelope ----------------------------------------------------------------------------------
@@ -79,15 +86,15 @@ fn every_capability_has_a_name_and_every_built_in_profile_says_something_about_e
 fn each_built_in_profile_is_exactly_what_adr_0019_says() {
     use Capability::*;
     use Decision::*;
-    let table = |entries: [(Capability, Decision); 7]| entries.into_iter().collect::<std::collections::BTreeMap<_, _>>();
+    let table = |entries: [(Capability, Decision); 8]| entries.into_iter().collect::<std::collections::BTreeMap<_, _>>();
     let r = reviewer();
-    assert_eq!(r.capabilities, table([(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask)]));
+    assert_eq!(r.capabilities, table([(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow)]));
     assert_eq!(r.unknown_tools, Deny);
     let b = builder();
-    assert_eq!(b.capabilities, table([(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask)]));
+    assert_eq!(b.capabilities, table([(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow)]));
     assert_eq!(b.unknown_tools, Ask);
     let c = custom_default();
-    assert_eq!(c.capabilities, table([(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask)]));
+    assert_eq!(c.capabilities, table([(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask)]));
     assert_eq!(c.unknown_tools, Ask);
 }
 
@@ -533,4 +540,63 @@ fn rules_that_could_not_be_read_back_are_never_written_and_a_failed_write_leaves
     assert!(error.contains("not saved"), "{error}");
     assert_eq!(std::fs::read(dir.file()).unwrap(), before);
     assert_eq!(load(&dir.file()), Loaded::Ok(good));
+}
+
+// ---- the CLI's own working tools (work order f8ee51bb) --------------------------------------------------------------
+
+/// What the owner left out on purpose: each is unknown to the gate, so the profile's answer for an unknown tool applies.
+const LEFT_OUT: [&str; 9] = ["ExitPlanMode", "AskUserQuestion", "Monitor", "ScheduleWakeup", "CronCreate", "EnterWorktree", "SendMessage", "Workflow", "mcp__claude_ai_Notion__notion-search"];
+
+#[test]
+fn the_tools_left_out_of_agent_tools_are_unknown_to_the_gate() {
+    for name in LEFT_OUT {
+        assert_eq!(capability_of(name), None, "{name}");
+    }
+}
+
+#[test]
+fn the_cli_working_tools_are_allowed_by_the_reviewer_and_the_builder_and_asked_by_a_fresh_custom_profile_and_the_left_out_ones_are_not() {
+    let tools = ["Task", "Agent", "Skill", "ToolSearch", "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "TaskStop"];
+    for name in tools {
+        assert_eq!(capability_of(name), Some(Capability::AgentTools), "{name}");
+        assert_eq!(verdict(ProfileName::Reviewer, &reviewer(), &[], name), (Decision::Allow, Why::Profile { profile: ProfileName::Reviewer, capability: Some(Capability::AgentTools) }), "{name}");
+        assert_eq!(verdict(ProfileName::Builder, &builder(), &[], name).0, Decision::Allow, "{name}");
+        assert_eq!(verdict(ProfileName::Custom, &custom_default(), &[], name).0, Decision::Ask, "{name}");
+    }
+    // a tool left out keeps the answer for a tool the gate does not know: denied by the Reviewer, asked by the Builder
+    for name in LEFT_OUT {
+        assert_eq!(verdict(ProfileName::Reviewer, &reviewer(), &[], name).0, Decision::Deny, "{name}");
+        assert_eq!(verdict(ProfileName::Builder, &builder(), &[], name).0, Decision::Ask, "{name}");
+    }
+}
+
+#[test]
+fn powershell_is_a_command_like_bash_for_every_profile_and_the_git_hold() {
+    assert_eq!(verdict(ProfileName::Reviewer, &reviewer(), &[], "PowerShell").0, Decision::Ask, "the Reviewer asks about a command, it does not deny a shell it has not heard of");
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &[], "PowerShell").0, Decision::Ask);
+    let mut spec = builder();
+    spec.capabilities.insert(Capability::RunCommands, Decision::Allow);
+    assert_eq!(verdict(ProfileName::Builder, &spec, &[], "PowerShell"), (Decision::Ask, Why::GitHeld), "a shell may commit or push: held like Bash");
+    // a rule for the command capability reaches the shell too, so a deny of commands is not stepped round by the other shell
+    let deny = [rule("no-commands", Target::Capability(Capability::RunCommands), Decision::Deny, Scope::User)];
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &deny, "PowerShell").0, Decision::Deny);
+}
+
+#[test]
+fn a_profile_stored_before_agent_tools_existed_denies_them_and_a_rule_can_tighten_but_not_open_them() {
+    // a Custom profile as it was written with seven capabilities: the missing one is a deny, never an allow
+    let old: ProfileSpec = serde_json::from_str(
+        r#"{"capabilities":{"read_files":"allow","edit_files":"allow","run_commands":"ask","network":"ask","git_commit":"ask","git_push":"deny","dream_studio":"ask"},"unknown_tools":"ask"}"#,
+    )
+    .expect("the stored profile is still read");
+    assert_eq!(old.policy(Capability::AgentTools), Decision::Deny);
+    assert_eq!(verdict(ProfileName::Custom, &old, &[], "Task").0, Decision::Deny);
+    let allow = [rule("task-ok", Target::Capability(Capability::AgentTools), Decision::Allow, Scope::User)];
+    assert_eq!(verdict(ProfileName::Custom, &old, &allow, "Task").0, Decision::Deny, "a rule does not open a deny");
+    // and in the built-in profile a rule that denies or asks wins as it does for any capability
+    let deny = [rule("no-agents", Target::Capability(Capability::AgentTools), Decision::Deny, Scope::User)];
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &deny, "Task").0, Decision::Deny);
+    let asking = [rule("ask-agents", Target::Capability(Capability::AgentTools), Decision::Ask, Scope::User)];
+    assert_eq!(verdict(ProfileName::Reviewer, &reviewer(), &asking, "Skill").0, Decision::Ask);
+    assert_eq!(verdict(ProfileName::Reviewer, &reviewer(), &asking, "Read").0, Decision::Allow, "and only for that capability");
 }

@@ -51,9 +51,13 @@ pub enum Capability {
     GitCommit,
     GitPush,
     DreamStudio,
+    /// The Claude CLI's own working tools: starting a subagent, loading a skill or a deferred tool, its task list (`agent_tools`).
+    /// A profile that lists nothing for it denies it (`ProfileSpec::policy`), which is what a stored Custom profile from before it
+    /// existed says.
+    AgentTools,
 }
 
-pub const CAPABILITIES: [Capability; 7] = [
+pub const CAPABILITIES: [Capability; 8] = [
     Capability::ReadFiles,
     Capability::EditFiles,
     Capability::RunCommands,
@@ -61,6 +65,7 @@ pub const CAPABILITIES: [Capability; 7] = [
     Capability::GitCommit,
     Capability::GitPush,
     Capability::DreamStudio,
+    Capability::AgentTools,
 ];
 
 impl Capability {
@@ -73,6 +78,7 @@ impl Capability {
             Capability::GitCommit => "git_commit",
             Capability::GitPush => "git_push",
             Capability::DreamStudio => "dream_studio",
+            Capability::AgentTools => "agent_tools",
         }
     }
 }
@@ -83,8 +89,13 @@ pub fn capability_of(tool: &str) -> Option<Capability> {
     Some(match tool {
         "Read" | "Glob" | "Grep" | "LS" | "NotebookRead" => Capability::ReadFiles,
         "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => Capability::EditFiles,
-        "Bash" | "BashOutput" | "KillShell" => Capability::RunCommands,
+        "Bash" | "BashOutput" | "KillShell" | "PowerShell" => Capability::RunCommands,
         "WebFetch" | "WebSearch" => Capability::Network,
+        // the CLI's own working tools (work order f8ee51bb): they touch no file, no network and no other system themselves; what a
+        // subagent or a skill goes on to do is asked of the gate by its own tool calls. Left out on purpose: `ExitPlanMode` (it is
+        // the owner's approval of a plan), `AskUserQuestion`, `Monitor` (it runs a command), `ScheduleWakeup`, `Cron*`,
+        // `EnterWorktree`, `SendMessage`, `Workflow` and every connector tool.
+        "Task" | "Agent" | "Skill" | "ToolSearch" | "TodoWrite" | "TaskCreate" | "TaskUpdate" | "TaskList" | "TaskGet" | "TaskOutput" | "TaskStop" => Capability::AgentTools,
         _ if tool.starts_with("mcp__dream-studio__") || tool.starts_with("mcp__dream_studio__") => Capability::DreamStudio,
         _ => return None,
     })
@@ -104,7 +115,7 @@ impl ProfileSpec {
         self.capabilities.get(&capability).copied().unwrap_or(Decision::Deny)
     }
 
-    fn of(entries: [(Capability, Decision); 7], unknown_tools: Decision) -> ProfileSpec {
+    fn of(entries: [(Capability, Decision); 8], unknown_tools: Decision) -> ProfileSpec {
         ProfileSpec { capabilities: entries.into_iter().collect(), unknown_tools }
     }
 }
@@ -128,23 +139,23 @@ impl ProfileName {
 }
 
 /// The built-in Reviewer: reads, and nothing that changes anything without a person saying so. Edits, the network, git and a
-/// tool it does not know are denied; commands and Dream Studio are asked.
+/// tool it does not know are denied; commands and Dream Studio are asked; the CLI's own working tools are allowed.
 pub fn reviewer() -> ProfileSpec {
     use Capability::*;
     use Decision::*;
     ProfileSpec::of(
-        [(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask)],
+        [(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow)],
         Deny,
     )
 }
 
 /// The built-in Builder: reads and edits freely. Commands, the network, a commit, Dream Studio and a tool it does not know are
-/// asked; a push is denied until the owner changes it.
+/// asked; the CLI's own working tools are allowed; a push is denied until the owner changes it.
 pub fn builder() -> ProfileSpec {
     use Capability::*;
     use Decision::*;
     ProfileSpec::of(
-        [(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask)],
+        [(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow)],
         Ask,
     )
 }
@@ -154,7 +165,7 @@ pub fn custom_default() -> ProfileSpec {
     use Capability::*;
     use Decision::*;
     ProfileSpec::of(
-        [(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask)],
+        [(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask)],
         Ask,
     )
 }
