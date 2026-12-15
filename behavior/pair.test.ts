@@ -3,7 +3,8 @@
 // behind whether the pair worked or not.
 import { describe, expect, it } from "vitest";
 import { runPair, type PairDeps, type PairOptions } from "./lib/pair.ts";
-import { parsePairArgs } from "./pair.ts";
+import { childEnvironment, launchEnvironment, startApp, webViewArguments } from "./lib/app.ts";
+import { commandEnvironment, parsePairArgs, sh } from "./pair.ts";
 
 const GB = 1024 ** 3;
 
@@ -369,3 +370,106 @@ describe("parsePairArgs", () => {
   });
 });
 
+describe("what the commit under test is given of the developer's environment", () => {
+  // The names are the ones present on this machine on 2026-12-15 or the ones every CI and cloud tool uses.
+  const secrets = ["GITHUB_TOKEN", "GH_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN", "CARGO_REGISTRY_TOKEN", "CLAUDE_CODE_MESSAGING_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AZURE_CLIENT_SECRET", "GOOGLE_APPLICATION_CREDENTIALS", "MY_SERVICE_PASSWORD", "DB_PASSWD", "SIGNING_PRIVATE_KEY", "SSH_AUTH_SOCK", "github_token", "AWS_REGION", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_ENTRYPOINT", "AZURE_TENANT_ID", "OPENAI_ORG_ID", "Aws_Profile"];
+  const ordinary = ["PATH", "Path", "SystemRoot", "ComSpec", "TEMP", "TMP", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "ProgramFiles(x86)", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR", "KEYBOARD_LAYOUT", "TERM_PROGRAM", "OneDriveConsumer"];
+  const env = Object.fromEntries([...secrets, ...ordinary].map((k) => [k, `value of ${k}`]));
+
+  it("drops every variable that carries a credential and keeps the ones a build needs", () => {
+    const kept = childEnvironment(env);
+    for (const name of secrets) expect(kept, name).not.toHaveProperty(name);
+    for (const name of ordinary) expect(kept[name], name).toBe(`value of ${name}`);
+  });
+
+  it("does not change the environment it was given", () => {
+    const before = { ...env };
+    childEnvironment(env);
+    expect(env).toEqual(before);
+  });
+
+  it("gives the build its own variables on top of the cleaned environment, and a build variable wins", () => {
+    const run = commandEnvironment({ CARGO_TARGET_DIR: "T:/target", PATH: "mine" }, env);
+    expect(run.CARGO_TARGET_DIR).toBe("T:/target");
+    expect(run.PATH).toBe("mine");
+    expect(run.USERPROFILE).toBe("value of USERPROFILE");
+    for (const name of secrets) expect(run, name).not.toHaveProperty(name);
+  });
+
+  it("starts the app with the debugging port and the cleaned environment, and nothing else added", () => {
+    const launch = launchEnvironment(9333, env);
+    expect(launch.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toBe(webViewArguments(9333));
+    expect(launch.USERPROFILE).toBe("value of USERPROFILE");
+    for (const name of secrets) expect(launch, name).not.toHaveProperty(name);
+    expect(Object.keys(launch).length).toBe(Object.keys(childEnvironment(env)).length + 1);
+  });
+});
+
+describe("the commands and the app really are started with the cleaned environment", () => {
+  const withSecret = (name: string, value: string, body: () => void) => {
+    const had = process.env[name];
+    process.env[name] = value;
+    try {
+      body();
+    } finally {
+      if (had === undefined) delete process.env[name];
+      else process.env[name] = had;
+    }
+  };
+
+  it("runs a build command with this environment minus its credentials, and the variables the build asks for", () => {
+    withSecret("BEHAVIOR_TEST_API_TOKEN", "do-not-pass", () => {
+      let seen: NodeJS.ProcessEnv | undefined;
+      const out = sh("npm", ["ci"], "W:/wt", { CARGO_TARGET_DIR: "T:/t" }, ((_c: string, _a: string[], options: { env?: NodeJS.ProcessEnv }) => {
+        seen = options.env;
+        return { status: 0, stdout: " done \n", stderr: "" };
+      }) as never);
+      expect(out).toBe("done");
+      expect(seen).toBeDefined();
+      expect(seen).not.toHaveProperty("BEHAVIOR_TEST_API_TOKEN");
+      expect(seen!.CARGO_TARGET_DIR).toBe("T:/t");
+      expect(Object.keys(seen!).length).toBeGreaterThan(3);
+    });
+  });
+
+  it("cleans the environment of a command that was given no variables of its own, git included", () => {
+    withSecret("BEHAVIOR_TEST_SECRET_VALUE", "do-not-pass", () => {
+      let seen: NodeJS.ProcessEnv | undefined;
+      sh("git", ["rev-parse", "HEAD"], "R:/repo", undefined, ((_c: string, _a: string[], options: { env?: NodeJS.ProcessEnv }) => {
+        seen = options.env;
+        return { status: 0, stdout: "abc\n", stderr: "" };
+      }) as never);
+      expect(seen).not.toHaveProperty("BEHAVIOR_TEST_SECRET_VALUE");
+    });
+  });
+
+  it("still says what a failed command printed, last lines only", () => {
+    const failing = (() => ({ status: 3, stdout: "", stderr: Array.from({ length: 10 }, (_, i) => `line ${i}`).join("\n") })) as never;
+    expect(() => sh("npm", ["ci"], "W:/wt", undefined, failing)).toThrow(/npm ci exited 3: line 4\nline 5\nline 6\nline 7\nline 8\nline 9$/);
+  });
+
+  it("starts the app with the debugging port and without the credentials", () => {
+    let seen: NodeJS.ProcessEnv | undefined;
+    const fake = ((_exe: string, _args: string[], options: { env?: NodeJS.ProcessEnv }) => {
+      seen = options.env;
+      return { pid: 4242 };
+    }) as never;
+    const app = startApp({ exe: "a.exe", port: 9333 }, fake, { PATH: "p", GITHUB_TOKEN: "x", ANTHROPIC_API_KEY: "y" });
+    expect(app.pid).toBe(4242);
+    expect(seen).toEqual({ PATH: "p", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: webViewArguments(9333) });
+  });
+
+  it("says so when the app could not be started", () => {
+    expect(() => startApp({ exe: "a.exe", port: 9333 }, (() => ({ pid: undefined })) as never, {})).toThrow("could not start a.exe");
+  });
+});
+
+describe("the port the pair is given", () => {
+  const base = ["--base", "a", "--candidate", "b", "--out", "o"];
+  it("is a whole number from 1 to 65535, as it is for a single run", () => {
+    for (const bad of ["0", "-1", "65536", "92.5", "nine"]) expect(() => parsePairArgs([...base, "--port", bad]), bad).toThrow(/--port must be a whole number from 1 to 65535/);
+    expect(parsePairArgs([...base, "--port", "1"]).port).toBe(1);
+    expect(parsePairArgs([...base, "--port", "65535"]).port).toBe(65535);
+    expect(parsePairArgs(base).port).toBe(9222);
+  });
+});

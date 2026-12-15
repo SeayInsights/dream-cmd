@@ -1,8 +1,9 @@
 // Starting the app under a name of its own, and stopping it for certain. The harness deletes the data folders of the
 // identifier it runs under before each run, so the identifier is guarded: it must end in ".behavior", which no real
-// build of Dream Command uses, or nothing is deleted and nothing is started.
+// build of Dream Command uses, or nothing is deleted and nothing is started. The build itself is guarded too: it must
+// carry that identifier, or it is not run.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { collectProcesses } from "../../src/tools/collectProcesses.ts";
 import { selectTree, type ProcessInfo } from "../../src/tools/memoryMeasure.ts";
@@ -14,6 +15,24 @@ export const BEHAVIOR_IDENTIFIER = "com.twinrootsllc.dreamcommand.behavior";
 export function guardIdentifier(identifier: string): void {
   if (!/^[a-z0-9]+(\.[a-z0-9-]+)+\.behavior$/.test(identifier)) {
     throw new Error(`the identifier "${identifier}" does not end in .behavior; the harness only deletes the data of a build made for it (see behavior/tauri.behavior.conf.json)`);
+  }
+}
+
+/**
+ * Whether the build holds the identifier's bytes. Tauri bakes the identifier into the exe as plain UTF-8 text: measured
+ * 2026-12-15, a build made with behavior/tauri.behavior.conf.json holds "com.twinrootsllc.dreamcommand.behavior" and a
+ * normal debug build holds only "com.twinrootsllc.dreamcommand", so the test tells them apart. It is a strong sign and
+ * not a proof (text elsewhere in a file could match), and it is the check the identifier argument alone could not make.
+ */
+export function exeCarriesIdentifier(exe: string, identifier: string): boolean {
+  return readFileSync(exe).includes(Buffer.from(identifier, "utf8"));
+}
+
+/** Throws unless the file exists and carries the identifier: a normal build would run on, and be driven in, a real profile. */
+export function guardExe(exe: string, identifier: string): void {
+  if (!existsSync(exe)) throw new Error(`no such executable: ${exe} (build one: npm run behavior:build)`);
+  if (!exeCarriesIdentifier(exe, identifier)) {
+    throw new Error(`the executable ${exe} does not carry the identifier ${identifier}, so it was not built for the harness and would run on a real profile; build one with npm run behavior:build`);
   }
 }
 
@@ -88,6 +107,22 @@ export function webViewArguments(port: number): string {
   return `--remote-debugging-port=${port} --disable-lcd-text`;
 }
 
+// A name that holds a credential, or one of the prefixes of the tools that keep theirs in the environment. A pattern, not
+// a list of every name: a commit under test is built and run with whatever is left, so leaving a secret out matters more
+// than keeping a harmless variable.
+const SECRET_NAME = /(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|AUTH_SOCK)/i;
+const SECRET_PREFIX = /^(ANTHROPIC_|OPENAI_|CLAUDE_CODE_|AWS_|AZURE_)/i;
+
+/** The environment a commit under test is given: this one without the variables that carry a credential. Not a sandbox. */
+export function childEnvironment(env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !SECRET_NAME.test(name) && !SECRET_PREFIX.test(name)));
+}
+
+/** What the app is started with: the cleaned environment and the webview's arguments (the debugging port). */
+export function launchEnvironment(port: number, env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
+  return { ...childEnvironment(env), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: webViewArguments(port) };
+}
+
 /** When each process started, in ms since the epoch, by pid. A pid Windows gave out again has a later start time. */
 export function readCreationTimes(): Map<number, number> {
   const script =
@@ -131,9 +166,8 @@ export function stillAlive(known: { pid: number; created: number | null }[], cre
     .map((k) => k.pid);
 }
 
-export function startApp(options: { exe: string; port: number }): RunningApp {
-  const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: webViewArguments(options.port) };
-  const child = spawn(options.exe, [], { env, stdio: "ignore", detached: false, windowsHide: false });
+export function startApp(options: { exe: string; port: number }, start: typeof spawn = spawn, env: Record<string, string | undefined> = process.env): RunningApp {
+  const child = start(options.exe, [], { env: launchEnvironment(options.port, env), stdio: "ignore", detached: false, windowsHide: false });
   if (child.pid === undefined) throw new Error(`could not start ${options.exe}`);
   const pid = child.pid;
   let stopped: Promise<StopResult> | null = null;

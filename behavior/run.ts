@@ -5,15 +5,16 @@
 //        [--sha <commit the build was made from>] [--port 9222] [--identifier <...>.behavior] [--keep-work]
 //
 // The build runs under its own identifier, so its app data and its webview profile are not yours; both are deleted before
-// and after the run, and the identifier is refused unless it ends in ".behavior". Windows only. See behavior/README.md.
+// and after the run, and the identifier is refused unless it ends in ".behavior". The build is refused too unless it
+// carries that identifier. Windows only. See behavior/README.md.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { collectProcesses } from "../src/tools/collectProcesses.ts";
 import { summarize } from "../src/tools/memoryMeasure.ts";
-import { BEHAVIOR_IDENTIFIER, cleanData, dataDirsFor, guardIdentifier, leftoverCheck, ownTree, portIsBusy, readCreationTimes, startApp } from "./lib/app.ts";
+import { BEHAVIOR_IDENTIFIER, cleanData, dataDirsFor, guardExe, guardIdentifier, leftoverCheck, ownTree, portIsBusy, readCreationTimes, startApp } from "./lib/app.ts";
 import type { StopResult } from "./lib/app.ts";
 import { connectToPage, type Cdp } from "./lib/cdp.ts";
 import { createRecorder, type CheckResult, type Run } from "./lib/evidence.ts";
@@ -96,7 +97,8 @@ export async function runBuild(options: RunOptions): Promise<RunResult> {
   guardIdentifier(options.identifier);
   const exe = resolve(options.exe);
   const out = resolve(options.out);
-  if (!existsSync(exe)) throw new Error(`no such executable: ${exe} (build one: npx tauri build --no-bundle --config behavior/tauri.behavior.conf.json)`);
+  // before anything is deleted, started or asked of the port: the build must be one made for the harness
+  guardExe(exe, options.identifier);
   if (await portIsBusy(options.port)) throw new Error(`something already answers on port ${options.port}; stop it or pass --port, so the run does not drive another window`);
 
   const dirs = dataDirsFor(options.identifier);

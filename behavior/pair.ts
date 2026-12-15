@@ -12,6 +12,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statfsSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { childEnvironment } from "./lib/app.ts";
 import { compareBuilds, exitCodeFor, renderReport, type Rect } from "./lib/compare.ts";
 import type { Run } from "./lib/evidence.ts";
 import { runPair, type PairDeps } from "./lib/pair.ts";
@@ -60,6 +61,8 @@ export function parsePairArgs(argv: string[], cwd = process.cwd()): PairArgs {
     if (!Number.isFinite(n) || n < 0) throw new Error(`--${name} must be a number of at least 0`);
     return n;
   };
+  const port = Number(values.get("port") ?? 9222);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("--port must be a whole number from 1 to 65535");
   const chosen = (values.get("scenarios") ?? scenarioIds.join(",")).split(",").map((s) => s.trim()).filter(Boolean);
   for (const id of chosen) if (!(scenarioIds as readonly string[]).includes(id)) throw new Error(`no scenario "${id}"; the scenarios are ${scenarioIds.join(", ")}`);
   const workRoot = resolve(values.get("work-root") ?? join(tmpdir(), "behavior-pair"));
@@ -74,12 +77,17 @@ export function parsePairArgs(argv: string[], cwd = process.cwd()): PairArgs {
     scenarios: chosen as ScenarioId[],
     masks: values.get("masks") ?? null,
     maxDiffPixels: number("max-diff-pixels", 0),
-    port: number("port", 9222)
+    port
   };
 }
 
-function sh(command: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv): string {
-  const result = spawnSync(command, args, { cwd, env: env ? { ...process.env, ...env } : process.env, encoding: "utf8", shell: process.platform === "win32" && command !== "git", maxBuffer: 64 * 1024 * 1024 });
+/** What a command is run with: this environment without its credentials (the commit under test is built here), plus `extra`. */
+export function commandEnvironment(extra: Record<string, string | undefined> = {}, base: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
+  return { ...childEnvironment(base), ...extra };
+}
+
+export function sh(command: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv, run: typeof spawnSync = spawnSync): string {
+  const result = run(command, args, { cwd, env: commandEnvironment(env), encoding: "utf8", shell: process.platform === "win32" && command !== "git", maxBuffer: 64 * 1024 * 1024 });
   if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} exited ${result.status}: ${(result.stderr || result.stdout || "").trim().split("\n").slice(-6).join("\n")}`);
   return result.stdout.trim();
 }

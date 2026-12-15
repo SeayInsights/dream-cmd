@@ -6,7 +6,8 @@ base and a candidate commit, compares them and writes a plain-English report. Na
 mode are later phases (plan: Dream Studio docstore `workstreams/behavior-harness/plan.md`).
 
 Windows only. Nothing here changes your own Dream Command data: the harness runs a build made for it, under the identifier
-`com.twinrootsllc.dreamcommand.behavior`, and refuses any identifier that does not end in `.behavior`.
+`com.twinrootsllc.dreamcommand.behavior`. It refuses any identifier that does not end in `.behavior`, and it refuses an exe
+that does not carry that identifier (see below), so a run cannot be pointed at your own build by mistake.
 
 ## Use
 
@@ -17,13 +18,23 @@ npm run behavior:stability -- --exe ... --out <folder> --runs 20 [--sha ...]
 ```
 
 `behavior:build` overwrites `src-tauri/target/release/dream-command.exe`. A build made this way carries the harness
-identifier and is not the app you use; build it again without `--config` to get the normal one back.
+identifier and is not the app you use; build it again without `--config` to get the normal one back. `run` and `stability`
+read the identifier out of the exe (Tauri bakes it in as plain text) and refuse an exe that does not carry
+`com.twinrootsllc.dreamcommand.behavior`, before anything is deleted, started or asked of the port. That is a strong sign
+and not a proof: text elsewhere in a file could match.
 
 `run` writes `<out>/run.json` and one folder per scenario. `stability` runs the build N times and writes
 `<out>/stability.json`: which pieces of evidence or checks differed between runs, and the spread of memory.
 
 A run opens a window on screen for about 15 seconds, uses port 9222 (`--port` to change it) and deletes the harness
-identifier's app data and webview profile before and after. It refuses to start if something already answers on the port.
+identifier's app data and webview profile before and after. It also empties `%TEMP%\behavior-work`, the folder its fixtures
+are made in, before each run. It refuses to start if something already answers on the port.
+
+`npx vitest run behavior` skips the test that drives the real app, and says so (reported as skipped, not passed). To run it,
+build for the harness and name the exe: `$env:BEHAVIOR_EXE = "src-tauri/target/release/dream-command.exe"; npx vitest run behavior/run.test.ts`.
+
+Evidence folders hold the text of the window and, in `run.json` and `pair.json`, the paths of your exe and your output
+folder, so they are not for committing or sharing as they are. `behavior/run-output` is ignored by git; put evidence there.
 
 ## Comparing two commits (phase 2)
 
@@ -61,6 +72,19 @@ beside the changed one, and says whether the comparison sees it. Two of the thre
 5203 px, work order 1edabe29; a Changes panel with no hint, work order 48833317); the third is modelled on what the audit
 viewer's chain check was built to guarantee. The recorded result is `docs/measurements/2026-12-15-behavior-replay.json`.
 
+## What the harness trusts
+
+`pair` and `replay` build a commit and run it on this machine: `npm ci` (with its install scripts), `npx tauri build`
+(Cargo build scripts, `build.rs` and the config's `beforeBuildCommand`), and then the exe it made. That is the commit's
+code running as you. The harness is not a sandbox, and it does not make a commit safe to run. Use it on commits you would
+run anyway; for a ref you do not control, use a throwaway account or a virtual machine with no credentials in it.
+
+What it does do is leave your secrets out of the environment those commands and the app are given: every variable whose
+name holds TOKEN, SECRET, PASSWORD, PASSWD, CREDENTIAL, API_KEY, ACCESS_KEY or PRIVATE_KEY, `SSH_AUTH_SOCK`, and the
+`ANTHROPIC_`, `OPENAI_`, `CLAUDE_CODE_`, `AWS_` and `AZURE_` prefixes (`childEnvironment` in `lib/app.ts`). Code running as
+you can still read your files, your ssh keys and the credential store, so this removes the easy leak, not the risk. A build
+that needs a private registry's token will fail for want of it.
+
 ## What it records
 
 For each snapshot of a scenario, of ONE element (`scope`) and not the whole window:
@@ -92,6 +116,14 @@ is gone.
   every run, so recording them could never be reproduced. They are in the inventory as `dashboard-data` with no scenario.
 - Memory is a measurement, not a reproduction: it is left out of the stable digest and meant to be compared by
   tolerance against a budget.
+- The debugging port has no password. While a run is on, the window's DevTools port answers on `127.0.0.1` only (read with
+  `netstat -ano` during a real run, 2026-12-15: `LISTENING 127.0.0.1:9222`), so another program on this machine can drive
+  the page for those 15 seconds, and for as long as a hung run keeps the window open.
+- An interrupted run is not cleaned up. There is no Ctrl-C handler: the window stays open, and the next run says the port is
+  busy until you close it.
+- What a run and a pair delete, they delete by name, with no mark saying the harness made it: `%TEMP%\behavior-work`, the
+  harness identifier's two data folders, and `<target-dir>\release\dream-command.exe` before each build. Do not point
+  `--target-dir` at `src-tauri\target`, or the pair deletes the release exe you built there.
 
 ## How it works, and why it is built this way
 
