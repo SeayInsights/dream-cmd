@@ -180,7 +180,8 @@ impl CodexFactory {
     fn handshake(&self, hello: &mut Handshake, spec: &StartSpec, known_thread: Option<String>, record: Option<&ThreadRecord>) -> Result<String, String> {
         hello.call("initialize", |id| protocol::initialize(id))?;
         hello.shared.write(protocol::notification("initialized"), Some(CONTROL_WAIT)).map_err(|e| hello.explain(e))?;
-        let model = match &self.options.model {
+        // the session's own model (an agent's, ADR 0021) before the factory's, and that one before the account's default
+        let model = match spec.model.as_ref().or(self.options.model.as_ref()) {
             Some(model) => model.clone(),
             None => {
                 let models = hello.call("model/list", |id| protocol::request(id, "model/list", json!({})))?;

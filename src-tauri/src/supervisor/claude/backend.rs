@@ -112,7 +112,7 @@ impl BackendFactory for ClaudeFactory {
         } else {
             Mode::New
         };
-        let mut command = self.command(&uuid, mode, &spec.cwd, &environment.kept);
+        let mut command = self.command(&uuid, mode, &spec.cwd, &environment.kept, spec.model.as_deref());
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         ProcessTree::prepare(&mut command);
         let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;
@@ -152,12 +152,18 @@ impl BackendFactory for ClaudeFactory {
 }
 
 impl ClaudeFactory {
-    fn command(&self, uuid: &str, mode: Mode, cwd: &str, env: &[(std::ffi::OsString, std::ffi::OsString)]) -> Command {
+    /// `model` is the model the session was started on (an agent's, ADR 0021); it takes the place of the factory's own model for this
+    /// start. `None`: the factory's model, which is none unless the app named one.
+    fn command(&self, uuid: &str, mode: Mode, cwd: &str, env: &[(std::ffi::OsString, std::ffi::OsString)], model: Option<&str>) -> Command {
         let mut command = Command::new(&self.options.program);
+        let options = match model {
+            Some(model) => ClaudeOptions { model: Some(model.to_string()), ..self.options.clone() },
+            None => self.options.clone(),
+        };
         // one place makes the arguments for a start and for the question whether a session can be resumed, so a folder that
         // is not trusted is not read by either
         let trusted = is_trusted(&self.options, std::path::Path::new(cwd));
-        command.args(arguments(&self.options, uuid, mode, trusted)).current_dir(cwd).env_clear();
+        command.args(arguments(&options, uuid, mode, trusted)).current_dir(cwd).env_clear();
         command.envs(env.iter().map(|(k, v)| (k, v)));
         #[cfg(windows)]
         {
@@ -181,7 +187,8 @@ impl ClaudeFactory {
     /// is bounded by `probe_timeout` whatever the process leaves running: once it has ended, what still holds its output
     /// is ended and the readers are given a moment, not waited for.
     fn session_exists(&self, uuid: &str, cwd: &str, env: &[(std::ffi::OsString, std::ffi::OsString)]) -> Result<bool, String> {
-        let mut command = self.command(uuid, Mode::Resume, cwd, env);
+        // the question is whether the conversation exists; the model does not decide that
+        let mut command = self.command(uuid, Mode::Resume, cwd, env, None);
         command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         ProcessTree::prepare(&mut command);
         let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;

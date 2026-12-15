@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use dream_command_lib::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
+use dream_command_lib::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec};
+use dream_command_lib::supervisor::router::RouterFactory;
 use dream_command_lib::supervisor::event_log::EventLog;
 use dream_command_lib::supervisor::protocol::{Event, EventKind, Outcome, RejectCode, Response, SessionState, SessionSummary};
 use dream_command_lib::supervisor::{Loopback, Supervisor};
@@ -609,6 +610,78 @@ fn a_start_with_a_model_that_is_not_a_name_or_an_agent_that_is_not_a_field_is_re
     assert!(rig.world.started.lock().unwrap().is_empty(), "no backend was started for a refused start");
     // the same id is still free
     rig.start("s1");
+}
+
+/// A factory that writes down which backend each start was for and says it was its own.
+struct Named {
+    name: &'static str,
+    starts: Arc<Mutex<Vec<(String, StartSpec)>>>,
+    limit: Option<GateLimit>,
+}
+
+impl BackendFactory for Named {
+    fn start(&self, spec: &StartSpec, sink: BackendSink) -> Result<Arc<dyn SessionBackend>, String> {
+        self.starts.lock().unwrap().push((self.name.to_string(), spec.clone()));
+        let world = Arc::new(World::default());
+        Ok(Arc::new(Fake { world, session: spec.session_id.clone(), sink, stuck: Gate::default() }))
+    }
+    fn gate_limits(&self) -> Vec<GateLimit> {
+        self.limit.clone().into_iter().collect()
+    }
+}
+
+#[test]
+fn a_router_starts_each_session_on_the_factory_its_backend_names_and_refuses_an_unregistered_one() {
+    let starts = Arc::new(Mutex::new(Vec::new()));
+    let shared = GateLimit { what: "a tool the settings allow", why: "decided before the host is asked" };
+    let router = RouterFactory::new()
+        .with("claude", Arc::new(Named { name: "the claude factory", starts: starts.clone(), limit: Some(shared.clone()) }))
+        .with("codex", Arc::new(Named { name: "the codex factory", starts: starts.clone(), limit: Some(shared.clone()) }));
+    assert_eq!(router.backends(), vec!["claude".to_string(), "codex".to_string()]);
+    assert_eq!(router.gate_limits(), vec![shared.clone()], "a limit two factories share is said once");
+
+    let dir = Dir::new();
+    let sup = Supervisor::open(&dir.file(), Arc::new(router), clock()).unwrap();
+    let lb = Loopback::new(&sup);
+    let ask = |n: u64, command: Value| -> Outcome {
+        let text = lb.request(&json!({"v": 1, "id": n, "command": command}).to_string());
+        serde_json::from_str::<Response>(&text).unwrap().outcome
+    };
+    let start = |n: u64, id: &str, backend: &str, model: Option<&str>| {
+        let mut command = json!({"type": "start_session", "session_id": id, "backend": backend, "cwd": "C:/work", "agent_id": format!("agent-{id}")});
+        if let Some(model) = model {
+            command["model"] = json!(model);
+        }
+        ask(n, command)
+    };
+    assert!(matches!(start(1, "c1", "claude", Some("claude-opus-5-5")), Outcome::Ok { .. }));
+    assert!(matches!(start(2, "x1", "codex", Some("gpt-5")), Outcome::Ok { .. }));
+    assert!(matches!(start(3, "c2", "claude", None), Outcome::Ok { .. }));
+
+    let seen = starts.lock().unwrap().clone();
+    let by = |who: &str, session: &str| seen.iter().find(|(n, s)| n == who && s.session_id == session).map(|(_, s)| s.clone());
+    let c1 = by("the claude factory", "c1").expect("the Claude factory started c1");
+    assert_eq!((c1.model.as_deref(), c1.agent_id.as_deref()), (Some("claude-opus-5-5"), Some("agent-c1")), "the factory is given the session's model and agent");
+    let x1 = by("the codex factory", "x1").expect("the Codex factory started x1");
+    assert_eq!((x1.backend.as_str(), x1.model.as_deref()), ("codex", Some("gpt-5")));
+    assert_eq!(by("the claude factory", "c2").unwrap().model, None, "a session that names no model is given none");
+    assert!(by("the codex factory", "c1").is_none() && by("the claude factory", "x1").is_none(), "no session went to the other factory");
+
+    // a backend nobody registered is refused with the names that are, and the session says so in its log
+    match start(4, "g1", "gemini", None) {
+        Outcome::Rejected { code, message } => {
+            assert_eq!(code, RejectCode::BackendUnavailable);
+            assert!(message.contains("gemini") && message.contains("claude, codex"), "{message}");
+        }
+        other => panic!("an unregistered backend was not refused: {other:?}"),
+    }
+    assert_eq!(seen.len(), 3, "no factory was asked to start the refused one");
+    assert_eq!(starts.lock().unwrap().len(), 3);
+    // with nothing registered the refusal says so
+    let empty = RouterFactory::new();
+    let err = empty.start(&StartSpec { session_id: "e".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: false, had_messages: false, agent_id: None, model: None }, Arc::new(|_| {})).err().unwrap();
+    assert!(err.contains("none"), "{err}");
+    sup.shutdown();
 }
 
 #[test]

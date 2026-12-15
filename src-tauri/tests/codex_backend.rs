@@ -1084,3 +1084,21 @@ fn what_one_turn_left_unfinished_is_not_held_against_the_next_turn_of_the_sessio
     assert_eq!(ends[1], (true, None), "the next turn, with a command of its own that ended");
     assert_eq!(ends[2], (true, None), "and the one after it, with no command at all");
 }
+
+#[test]
+fn a_session_started_on_a_model_asks_the_server_for_it_before_the_factorys_own() {
+    let model_asked = |factory: Option<&str>, session: Option<&str>| -> String {
+        let dir = Dir::new();
+        let events: Events = Arc::new(Mutex::new(Vec::new()));
+        let options = CodexOptions { model: factory.map(str::to_string), ..options() };
+        let start = StartSpec { model: session.map(str::to_string), ..spec("d1", &dir, false, false) };
+        let backend = CodexFactory::new(options).start(&start, sink_of(&events)).unwrap_or_else(|e| panic!("did not start: {e}"));
+        let asked = received_key(dir.path(), "thread/start")[0]["model"].as_str().unwrap().to_string();
+        backend.stop();
+        asked
+    };
+    assert_eq!(model_asked(None, Some("agents-model")), "agents-model");
+    assert_eq!(model_asked(Some("factory-model"), Some("agents-model")), "agents-model", "the session's model wins over the factory's");
+    assert_eq!(model_asked(Some("factory-model"), None), "factory-model");
+    assert_eq!(model_asked(None, None), "fake-default", "neither: the account's default from model/list");
+}

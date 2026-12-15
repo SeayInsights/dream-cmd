@@ -1233,3 +1233,35 @@ fn a_value_that_is_not_text_reaches_the_process_whole() {
     });
     assert_eq!(said, format!("CLAUDE_CONFIG_DIR={weird:?}"), "the owner's configuration folder arrives as it was, also when it is not text");
 }
+
+#[test]
+fn a_session_started_on_a_model_runs_the_cli_on_it_before_the_factorys_own() {
+    let start_with = |factory_model: Option<&str>, session_model: Option<&str>| -> String {
+        let dir = Dir::new();
+        let events: Events = Arc::new(Mutex::new(Vec::new()));
+        let sink_events = events.clone();
+        let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(move |e| sink_events.lock().unwrap().push(e));
+        let options = ClaudeOptions { program: fake_claude(), model: factory_model.map(str::to_string), ..ClaudeOptions::default() };
+        let spec = StartSpec { session_id: "m1".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume: false, had_messages: false, agent_id: None, model: session_model.map(str::to_string) };
+        let backend = ClaudeFactory::new(options).start(&spec, sink).unwrap_or_else(|e| panic!("did not start: {e}"));
+        // the stand-in writes its arguments down once it is running, which is after the start has returned
+        let path = dir.path().join(".fake-claude").join("starts.log");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let log = loop {
+            match std::fs::read_to_string(&path) {
+                Ok(text) if !text.is_empty() => break text,
+                _ => {
+                    assert!(std::time::Instant::now() < deadline, "the stand-in never wrote down its arguments");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        };
+        backend.stop();
+        log.lines().last().unwrap().to_string()
+    };
+    let model_of = |line: &str| line.split(' ').collect::<Vec<_>>().windows(2).find(|w| w[0] == "--model").map(|w| w[1].to_string());
+    assert_eq!(model_of(&start_with(None, Some("claude-opus-5-5"))), Some("claude-opus-5-5".to_string()), "the session's model");
+    assert_eq!(model_of(&start_with(Some("claude-haiku-5-5"), Some("claude-opus-5-5"))), Some("claude-opus-5-5".to_string()), "the session's model wins over the factory's");
+    assert_eq!(model_of(&start_with(Some("claude-haiku-5-5"), None)), Some("claude-haiku-5-5".to_string()), "a session that names none runs on the factory's");
+    assert_eq!(model_of(&start_with(None, None)), None, "neither: the CLI is given no --model and chooses its own");
+}
