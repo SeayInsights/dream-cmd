@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "features": [
+    {
+      "id": "shell-top-bar",
+      "area": "Shell",
+      "covers": ["component:TopBar"],
+      "reached": "The bar across the top of the window: its buttons Files, Sessions, Tasks, Audit, Connectors",
+      "fixture": null,
+      "evidence": ["screenshot", "text", "a11y"],
+      "risk": "low",
+      "scenario": "files"
+    },
+    {
+      "id": "files-open-folder",
+      "area": "Files",
+      "covers": ["command:fs_list", "component:FileTree", "component:FilesPanel", "component:WorkspacePanel"],
+      "reached": "Files button, type a folder in the Folder box, press Open; the tree lists the folder and expands a subfolder",
+      "fixture": "project-basic",
+      "evidence": ["screenshot", "text", "a11y", "console", "calls", "datadir"],
+      "risk": "medium",
+      "scenario": "files"
+    },
+    {
+      "id": "files-edit-save",
+      "area": "Files",
+      "covers": ["command:fs_read", "command:fs_write", "component:Editor"],
+      "reached": "Open a file from the tree so it opens in an editor tab, change it, save it; the file on disk has the new text",
+      "fixture": "project-basic",
+      "evidence": ["screenshot", "text", "console", "calls", "datadir"],
+      "risk": "high",
+      "scenario": "files"
+    },
+    {
+      "id": "changes-status-diff",
+      "area": "Changes",
+      "covers": ["command:git_status", "command:git_diff", "component:GitPanel"],
+      "reached": "Files button, then the Changes tab on a folder that is a git repository; the changed files are listed and a diff opens",
+      "fixture": "project-basic",
+      "evidence": ["screenshot", "text", "a11y", "console", "calls"],
+      "risk": "medium",
+      "scenario": "changes"
+    },
+    {
+      "id": "changes-live-watch",
+      "area": "Changes",
+      "covers": ["command:git_watch", "command:git_unwatch"],
+      "reached": "With the Changes tab shown, a file is edited outside the app; the list updates without pressing anything",
+      "fixture": "project-basic",
+      "evidence": ["text", "console", "calls"],
+      "risk": "medium",
+      "scenario": "changes"
+    },
+    {
+      "id": "review-worktree-diff",
+      "area": "Review",
+      "covers": ["command:git_worktrees", "command:git_review_changes", "command:git_review_diff", "component:ReviewPanel"],
+      "reached": "Files button, then the Review tab; pick a worktree and read its diff against its base",
+      "fixture": "project-with-worktree",
+      "evidence": ["screenshot", "text", "calls"],
+      "risk": "medium",
+      "scenario": null
+    },
+    {
+      "id": "terminal-shell",
+      "area": "Terminal",
+      "covers": ["command:pty_spawn", "command:pty_write", "command:pty_resize", "command:pty_ack", "command:pty_kill", "component:Terminal"],
+      "reached": "Files button, then the Terminal tab; a shell starts, a typed command runs, the pane resizes, the shell is ended",
+      "fixture": "project-basic",
+      "evidence": ["screenshot", "text", "calls", "memory"],
+      "risk": "high",
+      "scenario": null
+    },
+    {
+      "id": "audit-verify-log",
+      "area": "Audit",
+      "covers": ["command:audit_log_read", "component:AuditLogPanel"],
+      "reached": "Audit button; the page reads the audit log in the app data folder, says whether the hash chain holds, lists records newest first and searches them",
+      "fixture": "audit-log",
+      "evidence": ["screenshot", "text", "a11y", "console", "calls", "datadir"],
+      "risk": "high",
+      "scenario": "audit"
+    },
+    {
+      "id": "audit-repair",
+      "area": "Audit",
+      "covers": ["command:audit_log_repair"],
+      "reached": "Audit page, on a log with an unfinished last record, the repair action",
+      "fixture": "audit-log",
+      "evidence": ["text", "calls", "datadir"],
+      "risk": "high",
+      "scenario": null
+    },
+    {
+      "id": "tasks-work-order-graph",
+      "area": "Tasks",
+      "covers": ["command:get_work_order_graph", "component:TasksPanel"],
+      "reached": "Tasks button; the work order graph is read from Dream Studio's database, read-only",
+      "fixture": "dream-studio-database",
+      "evidence": ["screenshot", "text", "calls"],
+      "risk": "medium",
+      "scenario": null
+    },
+    {
+      "id": "dashboard-data",
+      "area": "Dashboard",
+      "covers": [
+        "command:get_status",
+        "command:get_projects",
+        "command:get_capabilities",
+        "command:get_freshness",
+        "command:get_work_orders",
+        "command:get_approvals",
+        "command:get_evidence",
+        "command:get_contract_atlas",
+        "command:get_adapters",
+        "component:Sidebar",
+        "component:AdapterList",
+        "component:AdapterCard"
+      ],
+      "reached": "The main view and the sidebar, filled from the nine read-only get_* commands against Dream Studio's database",
+      "fixture": "dream-studio-database",
+      "evidence": ["screenshot", "text", "calls"],
+      "risk": "medium",
+      "scenario": null
+    },
+    {
+      "id": "connectors-panel",
+      "area": "Connectors",
+      "covers": ["component:ConnectorsPanel"],
+      "reached": "Connectors button; the adapters and their derived state",
+      "fixture": "dream-studio-database",
+      "evidence": ["screenshot", "text"],
+      "risk": "low",
+      "scenario": null
+    },
+    {
+      "id": "sessions-agent-chat",
+      "area": "Sessions",
+      "covers": [
+        "command:session_start",
+        "command:session_send",
+        "command:session_interrupt",
+        "command:session_end",
+        "command:session_resume",
+        "command:session_answer",
+        "command:session_replay",
+        "command:session_list",
+        "command:session_watch",
+        "component:SessionsPanel"
+      ],
+      "reached": "Sessions button; start an agent session, send it a message, answer an approval, interrupt, end and resume it",
+      "fixture": "agent-backend",
+      "evidence": ["screenshot", "text", "calls"],
+      "risk": "high",
+      "scenario": null
+    }
+  ],
+  "excluded": []
+}
