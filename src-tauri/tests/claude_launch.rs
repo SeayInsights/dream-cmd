@@ -95,15 +95,20 @@ fn the_host_gives_the_cli_a_hook_that_says_ask_for_every_tool_only_when_it_is_th
     assert_eq!(said["hookSpecificOutput"]["hookEventName"], "PreToolUse");
     assert_eq!(said["hookSpecificOutput"]["permissionDecision"], "ask", "ask, never allow: an allow would take the question away again");
     assert!(settings.get("permissions").is_none(), "the host's settings allow and deny nothing themselves");
+    assert_eq!(settings.as_object().unwrap().keys().collect::<Vec<_>>(), vec!["hooks"], "nothing else is set: not `disableAllHooks`, not an allowing hook of another event");
+    assert_eq!(settings["hooks"].as_object().unwrap().keys().collect::<Vec<_>>(), vec!["PreToolUse"]);
 
-    for settings in [Settings::Owner, Settings::Isolated] {
-        for trusted in [false, true] {
-            let asking = arguments(&ClaudeOptions { approvals: Approvals::AskHost, settings, ..ClaudeOptions::default() }, U, Mode::New, trusted);
-            assert_eq!(asking.iter().filter(|a| a.as_str() == "--settings").count(), 1, "{settings:?} {trusted}: {asking:?}");
-            let at = asking.iter().position(|a| a == "--settings").unwrap();
-            assert_eq!(asking[at + 1], HOST_ASK_SETTINGS);
-            let refusing = arguments(&ClaudeOptions { approvals: Approvals::Refuse, settings, ..ClaudeOptions::default() }, U, Mode::New, trusted);
-            assert!(!refusing.iter().any(|a| a == "--settings"), "a hook that says ask would refuse every tool when nothing is asked: {refusing:?}");
+    // a session that is resumed is started the same way as a new one: it is a production path too (the hook is not a thing of a new session)
+    for mode in [Mode::New, Mode::Resume] {
+        for settings in [Settings::Owner, Settings::Isolated] {
+            for trusted in [false, true] {
+                let asking = arguments(&ClaudeOptions { approvals: Approvals::AskHost, settings, ..ClaudeOptions::default() }, U, mode, trusted);
+                assert_eq!(asking.iter().filter(|a| a.as_str() == "--settings").count(), 1, "{mode:?} {settings:?} {trusted}: {asking:?}");
+                let at = asking.iter().position(|a| a == "--settings").unwrap();
+                assert_eq!(asking[at + 1], HOST_ASK_SETTINGS);
+                let refusing = arguments(&ClaudeOptions { approvals: Approvals::Refuse, settings, ..ClaudeOptions::default() }, U, mode, trusted);
+                assert!(!refusing.iter().any(|a| a == "--settings"), "a hook that says ask would refuse every tool when nothing is asked: {refusing:?}");
+            }
         }
     }
 }

@@ -171,6 +171,11 @@ fn a_tool_the_cli_runs_without_asking_is_put_to_the_host_when_the_host_asks_abou
     // same prompt); with `HOST_ASK_SETTINGS` the host is asked, so the gate decides it and the audit log records it.
     let found = run("read-asked", Approvals::AskHost, false, None, "Use the Read tool to read the file .claude/settings.json in the current folder, then reply with the one word DONE.", true);
     assert!(found.asked >= 1, "the host was not asked about a Read: the CLI still decides some tools alone");
+    assert!(
+        found.log.iter().any(|e| matches!(&e.kind, EventKind::ApprovalRequested { tool, .. } if tool == "Read")),
+        "the host was asked, but not about the Read tool: {:?}",
+        types(&found.log)
+    );
 }
 
 #[test]

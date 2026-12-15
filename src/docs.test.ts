@@ -1100,13 +1100,17 @@ describe("ADR 0020", () => {
       "**A hook that fails fails open:**",
       "**A hook that says `permissionDecision: allow` takes the host's question away (until work order e65420ef gave the CLI a hook of the host's own that says `ask`, ADR 0019):**",
       "**A folder's own `permissions.allow` was ignored**",
-      "work order e65420ef holds that, and closed it on 2026-12-15 (ADR 0019)"
+      "work order e65420ef holds that, and addresses it (PR 34, 2026-12-15; ADR 0019)"
     ]) {
       expect(adr18, part).toContain(part);
     }
     expect(adr19).toContain("**A hook that says allow does the same (found by work order 60ef684a against the real CLI, 2026-12-14):**");
     expect(adr19).toContain("**Remedy (work order e65420ef, 2026-12-15; the owner chose it from four: this, record only, both, document only):**");
     expect(adr19).not.toContain("Work order e65420ef decides the remedy.");
+    // the older statements that an owner-allowed tool never reaches the gate are dated, not left as present tense
+    expect(adr19).toContain("(until work order e65420ef a tool the owner's own settings already allowed never reached the gate");
+    expect(adr19).not.toContain("(a tool the owner's own settings already allow never reaches the gate");
+    expect(adr19).toContain("A cost the owner should know: a tool the gate does not know by name");
   });
 
   it("holds the real-server tests it cites, each ignored, over the tape recorder, and the order of an interrupt in a test that runs", () => {
