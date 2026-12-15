@@ -11,7 +11,7 @@
 //!   first is answered or withdrawn, or its turn ends.
 //! - what this backend does not handle is declined in the protocol's own shape and said when the turn ends, never left to wait.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::launch::{arguments, codex_home, environment, mcp_server_names, CodexOptions, McpServers, ThreadRecord};
+use super::launch::{arguments, codex_home, environment, mcp_server_names, CodexOptions, McpServers, Sandbox, ThreadRecord};
 use super::protocol::{self, classify, Asked, Message};
 use crate::process_tree::ProcessTree;
 use crate::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec};
@@ -54,15 +54,25 @@ impl BackendFactory for CodexFactory {
     /// ADR 0020 ("What the backend can and cannot make the gate enforce"): the server asks the host about a file change and about a
     /// command it does not itself judge safe; what it does not ask about, the gate never sees.
     fn gate_limits(&self) -> Vec<GateLimit> {
-        vec![GateLimit {
+        let mut limits = vec![GateLimit {
             what: "a command the server judges safe, such as reading a file or a folder",
             why: "the server runs it without asking this host, so the gate never sees it and a profile that denies commands does not stop it (ADR 0020)",
-        }]
+        }];
+        if self.options.sandbox == Sandbox::FullAccess {
+            limits.push(GateLimit {
+                what: "what a command that was allowed does, or one the server judges safe",
+                why: "the session has no sandbox (the owner chose full access, work order 76d12400), so such a command runs with the owner's own rights and nothing but the gate's answer stood in front of it (ADR 0020)",
+            });
+        }
+        limits
     }
 
     fn start(&self, spec: &StartSpec, sink: BackendSink) -> Result<Arc<dyn SessionBackend>, String> {
         if spec.backend != BACKEND_NAME {
             return Err(format!("this factory starts the {BACKEND_NAME:?} backend, not {:?}", spec.backend));
+        }
+        if let Some(why) = self.options.refused() {
+            return Err(why);
         }
         if !std::path::Path::new(&spec.cwd).is_dir() {
             return Err(format!("the folder {:?} does not exist", spec.cwd));
@@ -177,7 +187,7 @@ impl CodexFactory {
                 default_model(&models).ok_or("the server lists no model this account can use (`model/list` is empty): sign in with the Codex CLI, or name a model")?
             }
         };
-        let settings = json!({"cwd": spec.cwd, "model": model, "approvalPolicy": self.options.approvals.policy(), "sandbox": self.options.approvals.sandbox()});
+        let settings = json!({"cwd": spec.cwd, "model": model, "approvalPolicy": self.options.approvals.policy(), "sandbox": self.options.sandbox.word()});
         if let Some(thread_id) = known_thread {
             let mut params = settings.clone();
             params["threadId"] = json!(thread_id);
@@ -305,6 +315,8 @@ struct Pending {
     /// The server's own id for its request: the answer is addressed to it.
     rpc_id: Value,
     method: String,
+    /// The item (the command or the file change) the request is about, when the request names one.
+    item_id: Option<String>,
 }
 
 #[derive(Default)]
@@ -323,6 +335,11 @@ struct State {
     queued: VecDeque<(String, String)>,
     /// What was declined this turn because this backend does not handle it, for the words that end the turn.
     declined: Vec<String>,
+    /// The commands and file changes the server has begun this turn and not ended (`item/started`, `item/completed`), and which
+    /// of them the owner allowed. An item allowed and never ended is said when the turn ends: the server answers an allowed
+    /// command it could not start with nothing at all (work order 76d12400).
+    started: HashSet<String>,
+    allowed: HashSet<String>,
 }
 
 impl State {
@@ -333,6 +350,8 @@ impl State {
         self.announced = None;
         self.queued.clear();
         self.declined.clear();
+        self.started.clear();
+        self.allowed.clear();
     }
 }
 
@@ -408,10 +427,20 @@ impl SessionBackend for CodexBackend {
                 });
             }
             state.announced = None;
-            state.pending.remove(request_id).ok_or_else(|| format!("no request {request_id:?} is waiting"))?
+            let pending = state.pending.remove(request_id).ok_or_else(|| format!("no request {request_id:?} is waiting"))?;
+            if let (true, Some(item)) = (allow, &pending.item_id) {
+                state.allowed.insert(item.clone());
+            }
+            pending
         };
         debug_assert!(matches!(pending.method.as_str(), "item/commandExecution/requestApproval" | "item/fileChange/requestApproval"));
-        self.shared.write(protocol::result(&pending.rpc_id, protocol::approval_answer(allow)), Some(CONTROL_WAIT))?;
+        if let Err(e) = self.shared.write(protocol::result(&pending.rpc_id, protocol::approval_answer(allow)), Some(CONTROL_WAIT)) {
+            // an answer that was never written allowed nothing
+            if let Some(item) = &pending.item_id {
+                lock(&self.shared.state).allowed.remove(item);
+            }
+            return Err(e);
+        }
         // the next request, if the server made one while this was waiting, is put to the owner now
         let _ = lock(&self.shared.to_pump).send(Msg::Promote);
         Ok(())
@@ -590,22 +619,40 @@ impl Pump {
                     self.learn_turn(id);
                 }
             }
+            "item/started" | "item/completed" => {
+                if let Some(id) = protocol::item_of(params) {
+                    let mut state = lock(&self.shared.state);
+                    if method == "item/started" {
+                        state.started.insert(id);
+                    } else {
+                        state.started.remove(&id);
+                        state.allowed.remove(&id);
+                    }
+                }
+            }
             "turn/completed" => {
                 self.flush_text();
                 let (ok, reason) = protocol::turn_end(params);
                 // the server's words are the log's to keep, with a key in them masked and bounded, as the words of a failed start are
                 let reason = reason.map(|r| clip(&plain(&r), 1000));
-                let declined = {
+                let (declined, unfinished) = {
                     let mut state = lock(&self.shared.state);
                     let declined = std::mem::take(&mut state.declined);
+                    let unfinished = state.allowed.intersection(&state.started).count();
                     state.clear_turn();
-                    declined
+                    (declined, unfinished)
                 };
-                let reason = match (reason, declined.is_empty()) {
-                    (reason, true) => reason,
-                    (None, false) => Some(declined_words(&declined)),
-                    (Some(reason), false) => Some(format!("{reason}; {}", declined_words(&declined))),
-                };
+                let mut parts: Vec<String> = reason.into_iter().collect();
+                if !declined.is_empty() {
+                    parts.push(declined_words(&declined));
+                }
+                // The UI shows the words of a turn that did not go well and none of one that did, so an allowed command that never
+                // reported an end makes the turn one that did not.
+                let ok = ok && unfinished == 0;
+                if unfinished > 0 {
+                    parts.push(unfinished_words(unfinished));
+                }
+                let reason = if parts.is_empty() { None } else { Some(parts.join("; ")) };
                 self.say(BackendEvent::TurnEnded { ok, reason });
             }
             "serverRequest/resolved" => {
@@ -666,7 +713,8 @@ impl Pump {
                 let key = request_key(&rpc_id);
                 let announce = {
                     let mut state = lock(&self.shared.state);
-                    state.pending.insert(key.clone(), Pending { rpc_id, method: method.to_string() });
+                    let item_id = params.get("itemId").and_then(Value::as_str).map(str::to_string);
+                    state.pending.insert(key.clone(), Pending { rpc_id, method: method.to_string(), item_id });
                     if state.announced.is_none() {
                         state.announced = Some(key.clone());
                         true
@@ -714,6 +762,12 @@ fn request_key(id: &Value) -> String {
         Value::String(s) => format!("codex-{s}"),
         other => format!("codex-{other}"),
     }
+}
+
+/// What is said when the turn ends and a command or file change the owner allowed never reported its end.
+fn unfinished_words(n: usize) -> String {
+    let what = if n == 1 { "an item the owner allowed never reported its end".to_string() } else { format!("{n} items the owner allowed never reported their end") };
+    format!("{what}, so the command or change may not have run (the Codex server said nothing more of it; read the agent's own words above)")
 }
 
 fn declined_words(declined: &[String]) -> String {
@@ -862,7 +916,7 @@ mod tests {
             // B waits behind A, and A has just been answered: nothing is announced, and the promotion has not been handled yet
             let mut state = lock(&shared.state);
             state.queued.push_back(("codex-20".to_string(), "Bash".to_string()));
-            state.pending.insert("codex-20".to_string(), Pending { rpc_id: json!(20), method: "item/commandExecution/requestApproval".to_string() });
+            state.pending.insert("codex-20".to_string(), Pending { rpc_id: json!(20), method: "item/commandExecution/requestApproval".to_string(), item_id: None });
         }
         let mut pump = Pump { shared: shared.clone(), sink, batcher: TextBatcher::new(), reported: false };
         pump.request(json!(30), "item/commandExecution/requestApproval", &json!({}));

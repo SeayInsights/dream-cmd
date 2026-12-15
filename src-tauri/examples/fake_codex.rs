@@ -262,6 +262,26 @@ impl Server {
                 self.words(thread, &turn, &format!("safe ran {rest}"));
                 self.finish(thread, &turn, "completed", None);
             }
+            "runs" => {
+                // a command as the real server (codex-cli 0.154.0, work order 76d12400) puts it: the item starts, the owner is asked,
+                // and after an accept the item ends (`runs ends`) or, when the shell cannot be started, never does (`runs hangs`);
+                // a decline ends the item `declined`
+                let item = |status: &str| json!({"type": "commandExecution", "id": "exec-1", "command": "ls", "cwd": "C:\\fake", "status": status, "commandActions": []});
+                notify("item/started", json!({"threadId": thread, "turnId": turn, "item": item("inProgress")}));
+                self.next_request += 1;
+                let request_id = 100 + self.next_request;
+                request(request_id, "item/commandExecution/requestApproval", json!({"kind": "command", "itemId": "exec-1", "threadId": thread, "turnId": turn, "startedAtMs": 1, "command": "ls", "cwd": "C:\\fake", "commandActions": [{"type": "unknown", "command": "ls"}]}));
+                let Some(answer) = self.answer_to(request_id, thread, &turn) else { return };
+                let decision = answer.pointer("/result/decision").and_then(Value::as_str).unwrap_or("none").to_string();
+                notify("serverRequest/resolved", json!({"threadId": thread, "requestId": rid(request_id)}));
+                if decision != "accept" {
+                    notify("item/completed", json!({"threadId": thread, "turnId": turn, "item": item("declined")}));
+                } else if rest == "ends" {
+                    notify("item/completed", json!({"threadId": thread, "turnId": turn, "item": item("completed")}));
+                }
+                self.words(thread, &turn, &format!("runs {decision}"));
+                self.finish(thread, &turn, "completed", None);
+            }
             "fail" => self.finish(thread, &turn, "failed", Some(rest)),
             "reject" => {
                 // the server refuses nothing here: it answers a turn with an error the client must not wait on

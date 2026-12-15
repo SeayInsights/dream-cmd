@@ -9,4 +9,4 @@ pub mod launch;
 pub mod protocol;
 
 pub use backend::{default_model, CodexBackend, CodexFactory, BACKEND_NAME};
-pub use launch::{Approvals, CodexOptions, McpServers};
+pub use launch::{Approvals, CodexOptions, McpServers, Sandbox};

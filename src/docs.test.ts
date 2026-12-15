@@ -1110,12 +1110,13 @@ describe("ADR 0020", () => {
     const real = lf(codexRealTestsRawAsIs);
     const tests = real.split("\n").filter((l) => l.trim() === "#[test]").length;
     const ignored = real.split("\n").filter((l) => l.startsWith('#[ignore = "starts the real codex app-server')).length;
-    expect(tests).toBe(8);
+    expect(tests).toBe(9);
     expect(ignored).toBe(tests);
     for (const name of [
       "a_real_turn_streams_its_text_and_ends_and_the_same_server_takes_the_next",
       "a_real_command_asks_as_bash_and_a_decline_ends_it_without_running_it",
       "a_real_command_that_is_accepted_is_taken_by_the_server_and_what_it_then_did_is_recorded",
+      "a_real_command_that_is_accepted_runs_in_a_session_started_with_full_access",
       "a_real_file_change_asks_as_edit_and_a_decline_and_an_accept_are_each_taken",
       "a_real_interrupt_ends_a_running_turn_and_the_session_takes_another",
       "a_real_interrupt_while_a_request_waits_ends_the_turn_and_the_session_takes_another",
@@ -1132,6 +1133,30 @@ describe("ADR 0020", () => {
     expect(adr).toContain("only then `serverRequest/resolved` for the request that waited");
   });
 
+  it("holds decisions 14 and 15 to the tests that run them, and to the real-server findings that led to them", () => {
+    const backend = lf(codexBackendTestsRawAsIs);
+    const adr = lf(adr20Raw).replace(/\s+/g, " ");
+    for (const name of [
+      "a_session_started_with_full_access_has_no_sandbox_on_its_thread_new_or_resumed_and_the_others_keep_theirs",
+      "full_access_without_asking_the_owner_is_refused_before_any_process_is_started",
+      "a_gate_that_is_told_what_it_cannot_see_is_told_that_a_session_without_a_sandbox_has_only_its_answer_in_front_of_a_command",
+      "an_allowed_command_that_never_reports_its_end_makes_the_turn_a_failure_that_says_so_and_one_that_ends_or_was_declined_does_not"
+    ]) {
+      // each is a test that runs: `#[test]` and nothing ignoring it between the attribute and the name
+      expect(backend, name).toContain(`#[test]\nfn ${name}()`);
+    }
+    for (const part of [
+      "It is refused at the start (before any process) with `Approvals::Refuse`",
+      "`gate_limits` says so",
+      "never reported its end, so the command or change may not have run",
+      "`workspace-write` under the configured `elevated` sandbox was not run",
+      "the tapes of the runs that named another sandbox still show `read-only`"
+    ]) {
+      expect(adr, part).toContain(part);
+    }
+    expect(lf(codexRealTestsRawAsIs)).toContain("never reported its end");
+  });
+
   it("keeps its limits in the words that say them", () => {
     for (const part of [
       "**the gate never sees it**",
@@ -1140,6 +1165,10 @@ describe("ADR 0020", () => {
       "**An accepted command did not run on this machine.**",
       "**`decline` is not listed, and the server took it all the same**",
       "**No command was judged safe.**",
+      "**Seen from the real server by work order 76d12400**",
+      "**No sandbox Codex offers ran a shell on this machine, in the app's way or in `codex exec`'s; no sandbox at all did.**",
+      "**A session may be started with no sandbox, only by the owner's choice and only with every command asked**",
+      "**An allowed command or file change that never reports its end makes the turn a failure that says so.**",
       "**Not established:** whether a command the owner accepts runs inside the read-only sandbox or outside it.",
       "The app does not start Codex sessions yet.",
       "`codex_real.rs` holds the ignored tests",

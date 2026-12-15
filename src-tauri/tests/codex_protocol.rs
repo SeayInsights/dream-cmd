@@ -8,7 +8,7 @@ use std::ffi::OsString;
 
 use dream_command_lib::supervisor::codex::launch::{arguments, codex_home, environment, mcp_server_names, CodexOptions, McpServers, ThreadRecord};
 use dream_command_lib::supervisor::codex::protocol::{self, approval_answer, asked, classify, decline, turn_end, Asked, Message};
-use dream_command_lib::supervisor::codex::{default_model, Approvals};
+use dream_command_lib::supervisor::codex::{default_model, Approvals, Sandbox};
 use serde_json::{json, Value};
 use support::Dir;
 
@@ -248,10 +248,11 @@ fn a_session_s_thread_is_kept_and_found_and_a_record_that_cannot_be_read_is_an_e
 }
 
 #[test]
-fn approvals_say_which_policy_and_which_sandbox_codex_is_started_with() {
+fn approvals_say_which_policy_and_the_sandbox_says_which_sandbox_codex_is_started_with() {
     assert_eq!(Approvals::AskHost.policy(), "untrusted");
     assert_eq!(Approvals::Refuse.policy(), "never");
-    assert_eq!((Approvals::AskHost.sandbox(), Approvals::Refuse.sandbox()), ("read-only", "read-only"));
+    assert_eq!((Sandbox::ReadOnly.word(), Sandbox::FullAccess.word()), ("read-only", "danger-full-access"));
+    assert_eq!(Sandbox::default(), Sandbox::ReadOnly);
 }
 
 #[test]

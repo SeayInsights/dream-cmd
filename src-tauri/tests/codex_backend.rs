@@ -12,7 +12,7 @@ use dream_command_lib::gate::policy::ProfileName;
 use dream_command_lib::gate::store::{rules_path, save, Rules};
 use dream_command_lib::gate::Gate;
 use dream_command_lib::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
-use dream_command_lib::supervisor::codex::{Approvals, CodexFactory, CodexOptions, McpServers};
+use dream_command_lib::supervisor::codex::{Approvals, CodexFactory, CodexOptions, McpServers, Sandbox};
 use dream_command_lib::supervisor::protocol::{EventKind, SessionState};
 use serde_json::{json, Value};
 use support::{count, types, fake_codex, in_thread, pid_in, process_alive, wait_gone, wait_until, within, words, Dir, Rig, WAIT};
@@ -962,4 +962,78 @@ fn a_process_that_ends_at_start_is_a_start_that_fails_with_what_it_printed_which
         let err = start_in(&dir, options(), "d1", false, false).err().unwrap();
         assert!(err.contains("fake codex: cannot start"), "{err}");
     }
+}
+
+// ---- a session with no sandbox, and an allowed command that never ends (work order 76d12400, ADR 0020 finding 13) ------------
+
+fn full_access() -> CodexOptions {
+    CodexOptions { sandbox: Sandbox::FullAccess, ..asking() }
+}
+
+#[test]
+fn a_session_started_with_full_access_has_no_sandbox_on_its_thread_new_or_resumed_and_the_others_keep_theirs() {
+    let dir = Dir::new();
+    let state = dir.path().join("state");
+    let with_state = |o: CodexOptions| CodexOptions { state_dir: Some(state.clone()), ..o };
+    let (first, first_events) = start_in(&dir, with_state(full_access()), "s1", false, false).unwrap();
+    send_within(&first, "say one").unwrap();
+    wait_end(&first_events, 1);
+    first.stop();
+    let (second, _events) = start_in(&dir, with_state(full_access()), "s1", true, true).unwrap();
+    second.stop();
+    let started = &received_key(dir.path(), "thread/start")[0];
+    let resumed = &received_key(dir.path(), "thread/resume")[0];
+    for thread in [started, resumed] {
+        assert_eq!((thread["sandbox"].as_str(), thread["approvalPolicy"].as_str()), (Some("danger-full-access"), Some("untrusted")), "still asked about every command, with nothing around it");
+    }
+    // the default and the plain `asking` options are the read-only sandbox, as before
+    assert_eq!(CodexOptions::default().sandbox, Sandbox::ReadOnly);
+    let (backend, _e, other) = direct_with(asking());
+    assert_eq!(received_key(other.path(), "thread/start")[0]["sandbox"], "read-only");
+    backend.stop();
+}
+
+#[test]
+fn full_access_without_asking_the_owner_is_refused_before_any_process_is_started() {
+    let dir = Dir::new();
+    let err = start_in(&dir, CodexOptions { sandbox: Sandbox::FullAccess, approvals: Approvals::Refuse, ..options() }, "r1", false, false).err().expect("refused");
+    assert!(err.contains("no sandbox") && err.contains("every command to the owner"), "{err}");
+    assert!(received(dir.path()).is_empty(), "no process was started: {:?}", received(dir.path()));
+}
+
+#[test]
+fn a_gate_that_is_told_what_it_cannot_see_is_told_that_a_session_without_a_sandbox_has_only_its_answer_in_front_of_a_command() {
+    let plain = CodexFactory::new(asking()).gate_limits();
+    let open = CodexFactory::new(full_access()).gate_limits();
+    assert_eq!(plain.len(), 1);
+    assert_eq!(open.len(), 2);
+    assert!(open[1].why.contains("no sandbox") && open[1].why.contains("own rights"), "{}", open[1].why);
+}
+
+fn turn_end_of(log: &[dream_command_lib::supervisor::protocol::Event]) -> (bool, Option<String>) {
+    match &log.iter().rev().find(|e| matches!(e.kind, EventKind::TurnEnded { .. })).expect("the turn ended").kind {
+        EventKind::TurnEnded { ok, reason } => (*ok, reason.clone()),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A turn in which the server asks about one command, the owner answers `allow`, and the server ends it as `how` says.
+fn command_turn(how: &str, allow: bool) -> (bool, Option<String>) {
+    let rig = Rig::with_factory(Arc::new(CodexFactory::new(asking())), None);
+    rig.start_as("c1", "codex");
+    rig.ok(json!({"type": "send_message", "session_id": "c1", "from": "owner", "text": format!("runs {how}")}));
+    let log = rig.wait_log("c1", "the request", WAIT, |l| count(l, "approval_requested") == 1);
+    let request_id = log.iter().find_map(|e| if let EventKind::ApprovalRequested { request_id, .. } = &e.kind { Some(request_id.clone()) } else { None }).unwrap();
+    rig.ok(json!({"type": "answer_approval", "session_id": "c1", "request_id": request_id, "allow": allow}));
+    turn_end_of(&rig.wait_log("c1", "the turn to end", WAIT, |l| count(l, "turn_ended") == 1))
+}
+
+#[test]
+fn an_allowed_command_that_never_reports_its_end_makes_the_turn_a_failure_that_says_so_and_one_that_ends_or_was_declined_does_not() {
+    let (ok, reason) = command_turn("hangs", true);
+    assert!(!ok, "the turn did not go well: the command the owner allowed may not have run");
+    let reason = reason.expect("the words say why");
+    assert!(reason.contains("never reported its end") && reason.contains("may not have run"), "{reason}");
+    assert_eq!(command_turn("ends", true), (true, None), "an allowed command that ended is a turn that went well");
+    assert_eq!(command_turn("hangs", false), (true, None), "a declined command ends declined, and that is not a failure");
 }
