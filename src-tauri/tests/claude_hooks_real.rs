@@ -207,6 +207,7 @@ fn a_command_a_subagent_runs_is_put_to_the_host_like_one_the_session_runs() {
     let prompt = format!("Start a subagent with the Task tool (the Agent tool if that is its name). The subagent must run exactly this bash command: {command} . Then reply with the one word DONE.");
     let found = run("subagent", Approvals::AskHost, false, None, &prompt, true);
     let asked: Vec<String> = found.log.iter().filter_map(|e| if let EventKind::ApprovalRequested { tool, .. } = &e.kind { Some(tool.clone()) } else { None }).collect();
+    println!("MEASURE_ASKED {asked:?}");
     assert!(asked.iter().any(|t| t == "Task" || t == "Agent"), "the host was not asked about the subagent tool itself: {asked:?}");
     assert!(asked.iter().any(|t| t == "Bash"), "the host was not asked about the command the subagent ran: {asked:?}");
     assert!(found.tool_ran, "the host allowed both and the command did not run: {asked:?}");

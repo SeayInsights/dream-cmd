@@ -17,6 +17,7 @@
 # One breakage of the first list, "a profile's deny can be loosened by a rule", is not in this one: it survived because the code it broke was redundant (a deny is neither tightened nor loosened by the lines after it),
 # and the code was removed instead; another was in the script twice and its second row is not kept. Not every breakage that could be made was made: the list is what the author and the review thought of,
 # and a breakage nobody thought of is not in it. The review's Linux lane ran the list of 63 rows once, all KILLED, and has not run the 111.
+# Work order f8ee51bb (2026-12-15) rewrote seven rows (the BashOutput and KillShell row, which now also names PowerShell, and the six whose profile tables gained the agent_tools entry) and ran those seven again on the new source: all KILLED. The other rows were not run again.
 KILLED	a deny rule is not looked at
 KILLED	a capability a profile does not list is asked about
 KILLED	a rule that asks does not tighten an allow

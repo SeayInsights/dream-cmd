@@ -1118,6 +1118,8 @@ describe("ADR 0020", () => {
     expect(adr19).toContain("A cost the owner should know: a tool the gate does not know by name");
     expect(adr19).toContain("Work order f8ee51bb (2026-12-15) answered it for the CLI's own tools");
     expect(adr19).toContain("There is no rules-file version bump");
+    expect(adr19).toContain("The second run kept the names: `Agent`, then `Bash`");
+    expect(adr19).toContain("The request event does not say whether the subagent or the session asked for `Bash`");
   });
 
   it("holds the real-server tests it cites, each ignored, over the tape recorder, and the order of an interrupt in a test that runs", () => {

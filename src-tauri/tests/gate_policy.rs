@@ -545,7 +545,10 @@ fn rules_that_could_not_be_read_back_are_never_written_and_a_failed_write_leaves
 // ---- the CLI's own working tools (work order f8ee51bb) --------------------------------------------------------------
 
 /// What the owner left out on purpose: each is unknown to the gate, so the profile's answer for an unknown tool applies.
-const LEFT_OUT: [&str; 9] = ["ExitPlanMode", "AskUserQuestion", "Monitor", "ScheduleWakeup", "CronCreate", "EnterWorktree", "SendMessage", "Workflow", "mcp__claude_ai_Notion__notion-search"];
+const LEFT_OUT: [&str; 14] = [
+    "ExitPlanMode", "EnterPlanMode", "AskUserQuestion", "Monitor", "ScheduleWakeup", "CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "SendMessage", "Workflow", "RemoteTrigger",
+    "mcp__example_connector__search",
+];
 
 #[test]
 fn the_tools_left_out_of_agent_tools_are_unknown_to_the_gate() {
@@ -589,6 +592,8 @@ fn a_profile_stored_before_agent_tools_existed_denies_them_and_a_rule_can_tighte
         r#"{"capabilities":{"read_files":"allow","edit_files":"allow","run_commands":"ask","network":"ask","git_commit":"ask","git_push":"deny","dream_studio":"ask"},"unknown_tools":"ask"}"#,
     )
     .expect("the stored profile is still read");
+    // the key a stored file would hold for it is the capability's word, and the profile above is the shape those files have
+    assert_eq!(serde_json::to_string(&Capability::AgentTools).unwrap(), "\"agent_tools\"");
     assert_eq!(old.policy(Capability::AgentTools), Decision::Deny);
     assert_eq!(verdict(ProfileName::Custom, &old, &[], "Task").0, Decision::Deny);
     let allow = [rule("task-ok", Target::Capability(Capability::AgentTools), Decision::Allow, Scope::User)];
