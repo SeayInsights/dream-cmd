@@ -88,7 +88,7 @@ pub struct AgentChanges {
     pub role: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Agent {
     pub id: String,
     pub project: String,
