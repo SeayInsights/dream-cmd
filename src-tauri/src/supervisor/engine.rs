@@ -175,7 +175,7 @@ fn misleading(c: char) -> bool {
 }
 
 /// A field from a command: not empty, within its size, and no control characters and none of the `misleading` marks.
-fn valid_field(text: &str) -> bool {
+pub fn valid_field(text: &str) -> bool {
     !text.is_empty() && text.len() <= MAX_FIELD_BYTES && !text.chars().any(|c| c.is_control() || misleading(c))
 }
 

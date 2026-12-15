@@ -1,3 +1,4 @@
+pub mod agents;
 pub mod app_supervisor;
 pub mod commands;
 pub mod gate;
