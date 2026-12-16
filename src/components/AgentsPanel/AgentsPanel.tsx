@@ -108,8 +108,8 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
     try {
       await work();
     } catch (error) {
-      // a refusal that came after the owner opened another folder is about the first one: it is not shown under the second
-      if (alive.current && folderRef.current === project) setActionError(words(error));
+      // a refusal that came after the owner opened another folder is about the first one: it is shown, with that folder named, not under the second's name alone
+      if (alive.current) setActionError(folderRef.current === project ? words(error) : `In ${project}: ${words(error)}`);
     }
     if (!alive.current) return;
     setBusy(null);
@@ -143,9 +143,15 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
           await client.setOrchestrator(saved.id, wanted);
         } catch (error) {
           // the agent is kept as saved, and the form stays open on what was asked
-          if (alive.current && folderRef.current === project) {
-            setDraft({ ...form, id: saved.id });
-            setActionError(`${saved.name} was saved, but it could not be set to answer to ${nameOf(wanted) ?? "that agent"}: ${words(error)}`);
+          if (alive.current) {
+            const said = `${saved.name} was saved, but it could not be set to answer to ${nameOf(wanted) ?? "that agent"}: ${words(error)}`;
+            if (folderRef.current === project) {
+              setDraft({ ...form, id: saved.id });
+              setActionError(said);
+            } else {
+              // the form belongs to the folder it was filled in; the notice says which folder it is about
+              setActionError(`In ${project}: ${said}`);
+            }
           }
           return;
         }

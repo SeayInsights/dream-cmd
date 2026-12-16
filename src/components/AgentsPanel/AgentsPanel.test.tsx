@@ -106,8 +106,8 @@ describe("AgentsPanel folder changes during an action", () => {
     await settle();
     release();
     await settle();
-    // the name is taken in the first folder: that refusal is not about the second
-    expect(screen.queryByRole("alert")).toBeNull();
+    // the name is taken in the first folder: the refusal is shown, naming that folder, and the second's list is its own
+    expect(screen.getByRole("alert").textContent).toBe('In C:\\one: there is already an agent named "alpha" (name_taken)');
     expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining("beta")]);
   });
 });
@@ -376,7 +376,7 @@ describe("AgentsPanel answers that arrive late", () => {
     expect(rows()[0].textContent).toContain("fresh");
   });
 
-  it("does not say an agent could not be ordered, or open its form, in a folder that was opened after the save", async () => {
+  it("says in which folder an agent could not be ordered, and does not open its form, when another folder was opened after the save", async () => {
     const client = new FakeAgentsClient();
     const one = "C:\\one";
     const lead = client.seed({ name: "lead" }, one);
@@ -394,7 +394,8 @@ describe("AgentsPanel answers that arrive late", () => {
     await settle();
     release();
     await settle();
-    expect(screen.queryByRole("alert")).toBeNull();
+    // the notice is shown, naming the folder it is about; the form of the first folder is not opened in the second
+    expect(screen.getByRole("alert").textContent).toBe("In C:\\one: worker was saved, but it could not be set to answer to lead: that would make a cycle (orchestrator_refused)");
     expect(screen.queryByRole("form")).toBeNull();
     expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining("other")]);
   });
