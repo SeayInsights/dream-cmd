@@ -3,6 +3,7 @@ pub mod app_supervisor;
 pub mod commands;
 pub mod connections;
 pub mod gate;
+pub mod handoffs;
 pub mod process_tree;
 pub mod pty;
 pub mod supervisor;

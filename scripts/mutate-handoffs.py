@@ -1,0 +1,82 @@
+"""scripts/mutate-handoffs.py (work order b11768fb, ADR 0022): breakages of the hand-off store.
+
+Breaks the hand-off store one way at a time; the test named for each must fail; the file is put back. A row whose
+old text is not found exactly once is reported, never skipped.
+usage: python scripts/mutate-agents.py <result file> [part of a name ...]   (it edits sources one at a time and restores them; do not use the tree meanwhile)
+"""
+import os
+import subprocess
+import sys
+
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repository
+
+
+def cargo(args):
+    p = subprocess.run(f"cargo test --manifest-path src-tauri/Cargo.toml {args}", cwd=R, shell=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    out = p.stdout + p.stderr
+    if "could not compile" in out or "error[E" in out:
+        return "COMPILE-ERROR"
+    return "SURVIVED" if p.returncode == 0 else "KILLED"
+
+
+B = [
+ ('store: a sender that is not the orchestrator is accepted', 'src-tauri/src/handoffs/mod.rs', 'if target.orchestrator_id.as_deref() != Some(sender.id.as_str()) {', 'if false {', '--test handoffs_store work_is_handed_only_down'),
+ ('store: another project is accepted', 'src-tauri/src/handoffs/mod.rs', 'if sender.project != target.project {', 'if false {', '--test handoffs_store work_is_handed_only_down'),
+ ('store: handing work to itself is accepted', 'src-tauri/src/handoffs/mod.rs', 'if sender.id == target.id {', 'if false {', '--test handoffs_store work_is_handed_only_down'),
+ ('store: the cap of a target is not checked', 'src-tauri/src/handoffs/mod.rs', 'if open_target >= MAX_OPEN_PER_TARGET {', 'if false {', '--test handoffs_store open_hand_offs_are_capped'),
+ ('store: the cap of a target is off by one', 'src-tauri/src/handoffs/mod.rs', 'if open_target >= MAX_OPEN_PER_TARGET {', 'if open_target > MAX_OPEN_PER_TARGET {', '--test handoffs_store open_hand_offs_are_capped'),
+ ('store: the cap of a project is not checked', 'src-tauri/src/handoffs/mod.rs', 'if open_project >= MAX_OPEN_PER_PROJECT {', 'if false {', '--test handoffs_store open_hand_offs_are_capped'),
+ ('store: a delivered hand-off does not count as open', 'src-tauri/src/handoffs/mod.rs', 'status IN (\'sent\', \'delivered\')", [&target.id]', 'status = \'sent\'", [&target.id]', '--test handoffs_store open_hand_offs_are_capped'),
+ ('store: the room is counted in a deferred transaction', 'src-tauri/src/handoffs/mod.rs', 'let tx = Transaction::new(&mut self.conn, TransactionBehavior::Immediate).map_err(sql)?;\n        let open_target', 'let tx = Transaction::new(&mut self.conn, TransactionBehavior::Deferred).map_err(sql)?;\n        let open_target', '--test handoffs_store two_writers_cannot'),
+ ('store: a task has no length limit', 'src-tauri/src/handoffs/mod.rs', 'if text.len() > max {', 'if false {', '--test handoffs_store a_task_and_a_reply_have_limits'),
+ ('store: a task is cut instead of refused', 'src-tauri/src/handoffs/mod.rs', 'if text.len() > max {', 'if text.len() > max + 1_000_000 {', '--test handoffs_store a_task_and_a_reply_have_limits'),
+ ('store: control characters are text', 'src-tauri/src/handoffs/mod.rs', "if text.chars().any(|c| c.is_control() && c != '\\n' && c != '\\r' && c != '\\t') {", 'if false {', '--test handoffs_store a_task_and_a_reply_have_limits'),
+ ('store: an empty task is kept', 'src-tauri/src/handoffs/mod.rs', 'if text.trim().is_empty() {', 'if text.is_empty() {', '--test handoffs_store a_task_and_a_reply_have_limits'),
+ ('store: anyone may answer', 'src-tauri/src/handoffs/mod.rs', '.filter(|h| h.target_id == by_agent).ok_or_else(|| HandoffError::NotFound(id.to_string()))?;\n        if current.status != Status::Delivered', '.ok_or_else(|| HandoffError::NotFound(id.to_string()))?;\n        if current.status != Status::Delivered', '--test handoffs_store the_status_moves_one_way'),
+ ('store: a reply to a hand-off not yet delivered', 'src-tauri/src/handoffs/mod.rs', 'if current.status != Status::Delivered {', 'if current.status.is_open() == false {', '--test handoffs_store the_status_moves_one_way'),
+ ('store: a reply twice', 'src-tauri/src/handoffs/mod.rs', 'if current.status != Status::Delivered {', 'if false {', '--test handoffs_store the_status_moves_one_way'),
+ ('store: a replied hand-off can fail', 'src-tauri/src/handoffs/mod.rs', 'AND status IN (\'sent\', \'delivered\')", rusqlite::params![id, reason', '", rusqlite::params![id, reason', '--test handoffs_store the_status_moves_one_way'),
+ ('store: a delivered hand-off can be delivered again', 'src-tauri/src/handoffs/mod.rs', 'WHERE id = ?1 AND status = \'sent\'"', 'WHERE id = ?1"', '--test handoffs_store the_status_moves_one_way'),
+ ('store: a reason is not checked', 'src-tauri/src/handoffs/mod.rs', 'if reason.trim().is_empty() || reason.len() > MAX_REASON', 'if false && reason.len() > MAX_REASON', '--test handoffs_store the_status_moves_one_way'),
+ ('store: a stranger reads a hand-off', 'src-tauri/src/handoffs/mod.rs', '.filter(|h| h.sender_id == agent || h.target_id == agent).ok_or_else', '.ok_or_else', '--test handoffs_store a_task_is_stored_read_by'),
+ ('store: the target may read as the sender', 'src-tauri/src/handoffs/mod.rs', '.filter(|h| h.sender_id == agent || h.target_id == agent)', '.filter(|h| h.sender_id == agent || h.target_id == agent || true)', '--test handoffs_store a_task_is_stored_read_by'),
+ ('store: reading by the sender does not take an ended hand-off off the list', 'src-tauri/src/handoffs/mod.rs', 'if found.sender_id == agent && !found.status.is_open() {', 'if false {', '--test handoffs_store a_sender_sees_what_is_open'),
+ ("store: reading by the target takes it off the sender's list", 'src-tauri/src/handoffs/mod.rs', 'if found.sender_id == agent && !found.status.is_open() {', 'if !found.status.is_open() {', '--test handoffs_store a_sender_sees_what_is_open'),
+ ('store: reading an open hand-off takes it off the list', 'src-tauri/src/handoffs/mod.rs', 'if found.sender_id == agent && !found.status.is_open() {', 'if found.sender_id == agent {', '--test handoffs_store a_sender_sees_what_is_open'),
+ ("store: the sender's list leaves out the open ones", 'src-tauri/src/handoffs/mod.rs', "(status IN ('sent', 'delivered') OR sender_seen = 0)", "(sender_seen = 0 AND status NOT IN ('sent', 'delivered'))", '--test handoffs_store a_sender_sees_what_is_open'),
+ ('store: the list is of every sender', 'src-tauri/src/handoffs/mod.rs', 'WHERE sender_id = ?1 AND (status', 'WHERE ?1 = ?1 AND (status', '--test handoffs_store a_sender_sees_what_is_open'),
+ ('store: the project list is oldest first', 'src-tauri/src/handoffs/mod.rs', 'WHERE project = ?1 ORDER BY rowid DESC', 'WHERE project = ?1 ORDER BY rowid', '--test handoffs_store a_task_is_stored_read_by'),
+ ('store: commits are not synced', 'src-tauri/src/handoffs/mod.rs', 'PRAGMA synchronous = FULL', 'PRAGMA synchronous = NORMAL', '--test handoffs_store the_file_is_marked'),
+ ('store: not in write-ahead mode', 'src-tauri/src/handoffs/mod.rs', 'conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(())).map_err(sql)?;', 'let _ = 0;', '--test handoffs_store the_file_is_marked'),
+ ('store: file with another mark taken', 'src-tauri/src/handoffs/mod.rs', 'if application != APPLICATION_ID && (found != 0 || application != 0 || objects > 0) {', 'if false {', '--test handoffs_store the_file_is_marked'),
+ ('store: newer layout taken', 'src-tauri/src/handoffs/mod.rs', 'if found > LAYOUT_VERSION && application == APPLICATION_ID {', 'if false {', '--test handoffs_store the_file_is_marked'),
+ ('log: takes the hand-offs file', 'src-tauri/src/supervisor/event_log.rs', 'if application == crate::handoffs::APPLICATION_ID {', 'if false {', '--test handoffs_store the_file_is_marked'),
+]
+
+result_file = sys.argv[1]
+only = sys.argv[2:]
+lines = []
+for name, path, old, new, args in B:
+    if only and not any(o in name for o in only):
+        continue
+    full = os.path.join(R, path)
+    raw = open(full, "rb").read()
+    text = raw.decode("utf-8")
+    crlf = "\r\n" in text
+    t = text.replace("\r\n", "\n")
+    n = t.count(old)
+    if n != 1:
+        lines.append(f"ERROR {name}: old text found {n} times")
+        continue
+    mutated = t.replace(old, new)
+    open(full, "wb").write((mutated.replace("\n", "\r\n") if crlf else mutated).encode("utf-8"))
+    try:
+        r = cargo(args)
+    finally:
+        open(full, "wb").write(raw)
+    lines.append(f"{r.replace('survived','SURVIVED')} {name}   [{args}]")
+    print(lines[-1], flush=True)
+killed = sum(1 for l in lines if l.startswith("KILLED"))
+lines.append(f"TOTAL {len(lines)}: {killed} killed, {len(lines) - killed} not")
+open(result_file, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+print(lines[-1])
