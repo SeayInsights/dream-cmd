@@ -1306,7 +1306,9 @@ describe("ADR 0022: hand-offs between agents", () => {
       "The caller is the session, not an argument.",
       "The task text is never put into the target's input",
       "`mcp__dream-command__`",
-      "**Nothing here has been run.**",
+      "**Claude: the way in was run on 2026-12-16**",
+      "**Codex entirely**",
+      "by a `ToolSearch` call first",
     ]) {
       expect(adr, part).toContain(part);
     }
