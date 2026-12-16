@@ -112,6 +112,7 @@ describe("the files scenario", () => {
    * file when it is clicked, takes typed text only into a focused editor, and writes it in front of the file on Save.
    */
   function app(over: { bar?: string; tree?: string[]; shown?: (disk: string) => string; save?: boolean; panel?: string; overwrite?: boolean } = {}): App {
+    let filesTab = false;
     let typed = false;
     let opened = false;
     let expanded = false;
@@ -120,7 +121,8 @@ describe("the files scenario", () => {
     let saved = false;
     return {
       evaluate(expression, seen) {
-        if (TYPED(expression)) typed = true;
+        if (isClick(expression, '=== "Files"')) filesTab = true;
+        if (TYPED(expression)) typed = filesTab;
         if (isClick(expression, '=== "Open"')) opened = typed;
         if (isClick(expression, '=== "src"')) {
           if (!opened) throw new Error("nothing to click: src");
@@ -188,6 +190,15 @@ describe("the files scenario", () => {
   it("fails the tree check when an entry is missing or one too many is listed", async () => {
     expect(failed(await play(files, app({ tree: ["README.md", "src"] }), calls))).toEqual(["the tree lists README.md, package.json and src"]);
     expect(failed(await play(files, app({ tree: ["README.md", "package.json", "src", "extra"] }), calls))).toEqual(["the tree lists README.md, package.json and src"]);
+  });
+
+  it("fails the tree check when the tree has three entries and they are the wrong ones", async () => {
+    expect(failed(await play(files, app({ tree: ["README.md", "other.txt", "more.txt"] }), calls))).toEqual(["the tree lists README.md, package.json and src"]);
+    expect(failed(await play(files, app({ tree: ["x", "package.json", "src"] }), calls))).toEqual(["the tree lists README.md, package.json and src"]);
+  });
+
+  it("does not pass when the Files tab is never clicked: the folder cannot be typed", async () => {
+    await expect(play(files, without((e) => isClick(e, '=== "Files"')), calls)).rejects.toThrow("nothing to click: src");
   });
 
   it("fails the editor check when the editor shows something other than the file on disk", async () => {
@@ -259,12 +270,16 @@ describe("the changes scenario", () => {
    * read after the first one of that stage, so a check can be told apart from the wait that comes before it.
    */
   function app(over: { clean?: string; listedLater?: string; diffLater?: string } = {}): App {
+    let typed = false;
+    let opened = false;
     let changesTab = false;
     let listReads = 0;
     let diffReads = 0;
     return {
       evaluate(expression, seen) {
-        if (TAB(expression)) changesTab = true;
+        if (expression.includes('aria-label=\\"Folder\\"') && expression.includes("Object.getOwnPropertyDescriptor")) typed = true;
+        if (isClick(expression, '=== "Open"')) opened = typed;
+        if (TAB(expression)) changesTab = opened;
         if (!panelText(expression, ".git-panel")) return undefined;
         if (!changesTab) return "";
         if (!existsSync(join(root(), "notes.txt"))) return over.clean ?? "main\nNo changes";
@@ -331,6 +346,23 @@ describe("the changes scenario", () => {
       new Promise<string[]>((resolve) => setTimeout(() => resolve(["stopped at the wait for the list"]), 1500))
     ]);
     expect(outcome.length).toBeGreaterThan(0);
+  });
+
+  // Without the folder typed, or without Open pressed, there is no project and so no Changes tab to show the panel: the
+  // scenario stops at its first wait, which the stand-in cannot satisfy.
+  const stopsAtAWait = (outcome: Promise<Seen>) =>
+    Promise.race([outcome.then(() => "went on", () => "failed"), new Promise<string>((resolve) => setTimeout(() => resolve("stopped at a wait"), 1500))]);
+
+  it("does not pass when the folder is never typed", async () => {
+    const inner = app();
+    const skip: App = { evaluate: (e, s) => (e.includes('aria-label=\\"Folder\\"') && e.includes("Object.getOwnPropertyDescriptor") ? undefined : inner.evaluate(e, s)) };
+    expect(await stopsAtAWait(play(changes, skip, calls))).not.toBe("went on");
+  });
+
+  it("does not pass when Open is never pressed", async () => {
+    const inner = app();
+    const skip: App = { evaluate: (e, s) => (isClick(e, '=== "Open"') ? undefined : inner.evaluate(e, s)) };
+    expect(await stopsAtAWait(play(changes, skip, calls))).not.toBe("went on");
   });
 
   it("needs a fresh page before it asks the page anything", async () => {

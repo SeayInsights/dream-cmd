@@ -18,8 +18,22 @@ function section(text: string, heading: RegExp): string {
   return (end < 0 ? rest : rest.slice(0, end)).join("\n");
 }
 
+/** The text with every run of whitespace, line breaks included, as one space, so a sentence is found wherever it wraps. */
+const flat = (text: string) => text.replace(/\s+/g, " ");
+
 describe("the README says what the harness trusts", () => {
   const trust = section(readme, /trust/i);
+
+  it("says in so many words that the commit's code runs as the developer, that nothing here makes it safe, and that cleaning the environment removes the easy leak and not the risk", () => {
+    const text = flat(trust);
+    expect(text).toContain("That is the commit's code running as you.");
+    expect(text).toContain("it does not make a commit safe to run");
+    expect(text).toContain("this removes the easy leak, not the risk");
+  });
+
+  it("says the cleaned environment is the one given to the build commands and to the app", () => {
+    expect(flat(trust)).toContain("leave your secrets out of the environment those commands and the app are given");
+  });
 
   it("has a section about trust", () => {
     expect(trust.length).toBeGreaterThan(200);
@@ -71,9 +85,23 @@ describe("the README says what the harness does not cover", () => {
     expect(limits).toContain("127.0.0.1");
   });
 
-  it("says an interrupted run is not cleaned up", () => {
-    expect(limits).toMatch(/interrupted run is not cleaned up/i);
-    expect(limits).toMatch(/Ctrl-C/);
+  it("says an interrupted run is not cleaned up: there is no Ctrl-C handler, the window stays open and the next run says the port is busy", () => {
+    const text = flat(limits);
+    expect(text).toMatch(/interrupted run is not cleaned up/i);
+    expect(text).toContain("There is no Ctrl-C handler");
+    expect(text).toContain("the window stays open, and the next run says the port is busy until you close it");
+  });
+
+  it("says what follows from the taskkill limit: an unrelated process's tree would be ended", () => {
+    expect(flat(limits)).toContain("that process's tree would be ended");
+  });
+
+  it("lists what is deleted by name, and says what pointing --target-dir at src-tauri\\target costs", () => {
+    const text = flat(limits);
+    expect(text).toContain("`%TEMP%\\behavior-work`");
+    expect(text).toContain("the harness identifier's two data folders");
+    expect(text).toContain("`<target-dir>\\release\\dream-command.exe` before each build");
+    expect(text).toContain("or the pair deletes the release exe you built there");
   });
 
   it("says the app is ended by pid and that the start time is not checked again just before", () => {

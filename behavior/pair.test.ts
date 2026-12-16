@@ -446,6 +446,27 @@ describe("the commands and the app really are started with the cleaned environme
     });
   });
 
+  it("hands the runner the command, the arguments and the folder it was given, and the environment", () => {
+    let seen: { command: string; args: string[]; cwd?: string } | undefined;
+    sh("npm", ["ci", "--ignore-scripts"], "W:/wt", undefined, ((command: string, args: string[], options: { cwd?: string }) => {
+      seen = { command, args, cwd: options.cwd };
+      return { status: 0, stdout: "", stderr: "" };
+    }) as never);
+    expect(seen).toEqual({ command: "npm", args: ["ci", "--ignore-scripts"], cwd: "W:/wt" });
+  });
+
+  it("really runs the command it is given, in the folder it is given, when no runner is passed", () => {
+    const dir = mkdtempSync(join(tmpdir(), "behavior-sh-test-"));
+    try {
+      sh("git", ["init", "-q"], dir);
+      const top = sh("git", ["rev-parse", "--show-toplevel"], dir);
+      expect(top.replace(/\\/g, "/").toLowerCase()).toBe(dir.replace(/\\/g, "/").toLowerCase());
+      expect(sh("git", ["--version"], dir)).toMatch(/^git version /);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("still says what a failed command printed, last lines only", () => {
     const failing = (() => ({ status: 3, stdout: "", stderr: Array.from({ length: 10 }, (_, i) => `line ${i}`).join("\n") })) as never;
     expect(() => sh("npm", ["ci"], "W:/wt", undefined, failing)).toThrow(/npm ci exited 3: line 4\nline 5\nline 6\nline 7\nline 8\nline 9$/);
@@ -459,12 +480,15 @@ describe("the commands and the app really are started with the cleaned environme
 
   it("starts the app with the debugging port and without the credentials", () => {
     let seen: NodeJS.ProcessEnv | undefined;
-    const fake = ((_exe: string, _args: string[], options: { env?: NodeJS.ProcessEnv }) => {
+    let started: { exe: string; args: string[] } | undefined;
+    const fake = ((exe: string, args: string[], options: { env?: NodeJS.ProcessEnv }) => {
       seen = options.env;
+      started = { exe, args };
       return { pid: 4242 };
     }) as never;
     const app = startApp({ exe: "a.exe", port: 9333 }, fake, { PATH: "p", GITHUB_TOKEN: "x", ANTHROPIC_API_KEY: "y" });
     expect(app.pid).toBe(4242);
+    expect(started).toEqual({ exe: "a.exe", args: [] });
     expect(seen).toEqual({ PATH: "p", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: webViewArguments(9333) });
   });
 

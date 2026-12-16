@@ -244,3 +244,21 @@ describe("runStability, what each part of the answer is made from", () => {
     expect(reportOf(h).memory).toEqual([{ at: "files/end-memory", runs: 3, minMiB: 170.4, medianMiB: 180.4, maxMiB: 190.4 }]);
   });
 });
+
+describe("runStability, the figures in its totals line and in its rounding", () => {
+  it("puts runs, items, unstable and failing each in its own place in the totals line", async () => {
+    const make = (a: string, b: string) => run([entry("files", "e1", a), entry("files", "e2", b), entry("files", "e3", "cc")], [ok("c1", false)]);
+    const h = harness([{ run: make("aa", "aa") }, { run: make("ZZ", "YY") }, { run: make("aa", "aa") }]);
+    await runStability(options(3), h.deps);
+    // 3 runs; 4 items (three pieces of evidence and one check); 2 unstable (e1 and e2); 1 failing (c1)
+    expect(h.log.find((l) => l.includes("items compared"))).toMatch(/^3 runs, 4 items compared, 2 unstable, 1 failing, digests /);
+  });
+
+  it("rounds each of the smallest, the median and the largest to the nearest tenth, and rounds up when it should", async () => {
+    const mem = () => run([entry("files", "end-memory", "m", "memory")], [ok("opens")]);
+    const h = harness([{ run: mem() }], { "run-01/files/end-memory.json": 170.44 * MIB, "run-02/files/end-memory.json": 190.449 * MIB, "run-03/files/end-memory.json": 180.46 * MIB });
+    await runStability(options(3), h.deps);
+    // the median 180.46 is 180.5 to the nearest tenth, and 180.4 if it were cut off; the smallest and largest are not whole tenths
+    expect(reportOf(h).memory).toEqual([{ at: "files/end-memory", runs: 3, minMiB: 170.4, medianMiB: 180.5, maxMiB: 190.4 }]);
+  });
+});

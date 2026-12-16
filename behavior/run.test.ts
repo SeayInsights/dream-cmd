@@ -244,6 +244,15 @@ describe("the guard that checks the build itself, not just the name it is run un
     expect(() => guardExe(join(scratch, "normal.exe"), BEHAVIOR_IDENTIFIER)).toThrow(/does not carry the identifier com\.twinrootsllc\.dreamcommand\.behavior.*behavior:build/s);
   });
 
+  it("judges the build by its bytes and not by its name: a normal build in a file named for the identifier is refused", () => {
+    mkdirSync(join(scratch, BEHAVIOR_IDENTIFIER), { recursive: true });
+    const named = join(scratch, BEHAVIOR_IDENTIFIER, `${BEHAVIOR_IDENTIFIER}.exe`);
+    writeFileSync(named, normal);
+    expect(named).toContain(BEHAVIOR_IDENTIFIER);
+    expect(exeCarriesIdentifier(named, BEHAVIOR_IDENTIFIER)).toBe(false);
+    expect(() => guardExe(named, BEHAVIOR_IDENTIFIER)).toThrow(/does not carry the identifier/);
+  });
+
   it("accepts a build that carries it, and says when there is no such file", () => {
     writeFileSync(join(scratch, "made.exe"), made);
     expect(() => guardExe(join(scratch, "made.exe"), BEHAVIOR_IDENTIFIER)).not.toThrow();
