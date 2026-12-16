@@ -550,6 +550,30 @@ fn model_in(args: &str) -> Option<String> {
 }
 
 #[test]
+fn an_agents_session_resumed_after_the_app_was_opened_again_runs_the_cli_on_the_agents_model() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", Some("claude-opus-5-5"), "").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    let first = start_args(&a.work, 1);
+    assert_eq!(model_in(&first).as_deref(), Some("claude-opus-5-5"));
+    assert!(!first.contains("--resume"), "{first}");
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.resume(&started.session_id).unwrap();
+    // the CLI is asked first whether the conversation exists (a probe, which names no model: the model does not decide that),
+    // and then started on it: the third line the stand-in wrote down
+    assert!(!start_args(&a.work, 2).contains("--model"), "the probe names no model");
+    let second = start_args(&a.work, 3);
+    assert!(second.contains("--resume"), "the start continues the session: {second}");
+    assert_eq!(model_in(&second).as_deref(), Some("claude-opus-5-5"), "the resumed session runs on the agent's model: {second}");
+    let listed = a.app.list().unwrap().into_iter().find(|s| s.session_id == started.session_id).unwrap();
+    assert_eq!((listed.agent_id.as_deref(), listed.model.as_deref()), (Some(writer.id.as_str()), Some("claude-opus-5-5")), "still the agent's session after the reopen");
+}
+
+#[test]
 fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_unusable_provider_is_refused() {
     let a = app_limited(2);
     let project = a.work.to_string_lossy().to_string();
@@ -586,6 +610,11 @@ fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_un
     // a backend whose name only begins like a registered one is another backend
     let lookalike = a.app.create_agent(&project, "lookalike", "claude-extra", None, "").unwrap();
     assert_eq!(a.app.start_agent(&lookalike.id).unwrap_err().code, "provider_unavailable");
+    // ... and one that is only the beginning of a registered name is another backend too
+    for short in ["c", "clau"] {
+        let agent = a.app.create_agent(&project, &format!("short-{short}"), short, None, "").unwrap();
+        assert_eq!(a.app.start_agent(&agent.id).unwrap_err().code, "provider_unavailable", "{short}");
+    }
     // the agents of a folder are found by the folder however it is written
     let roundabout = format!("{}/../{}", project, a.work.file_name().unwrap().to_string_lossy());
     assert_eq!(a.app.list_agents(&roundabout).unwrap().len(), a.app.list_agents(&project).unwrap().len());

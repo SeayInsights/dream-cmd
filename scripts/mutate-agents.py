@@ -59,6 +59,16 @@ B = [
  ('app: a provider is matched by its beginning', 'src-tauri/src/app_supervisor.rs', 'if !self.backends.contains(&agent.backend) {', 'if !self.backends.iter().any(|b| agent.backend.starts_with(b.as_str())) {', '--test app_supervisor a_session_started_as_an_agent'),
  ('app: the agents of a folder are listed by the string given', 'src-tauri/src/app_supervisor.rs', '        let project = canonical_folder(project)?;\n        self.with_agents(|store| store.list(&project))', '        let project = project.to_string();\n        self.with_agents(|store| store.list(&project))', '--test app_supervisor a_session_started_as_an_agent'),
  ('engine: a model from the log is not checked when the backend is started', 'src-tauri/src/supervisor/engine.rs', 'if live.model.as_deref().is_some_and(|m| !valid_model(m)) {\n                return Err(', 'if false && live.model.as_deref().is_some_and(|m| !valid_model(m)) {\n                return Err(', '--test supervisor_core a_model_in_a_log'),
+ ('router: a resume loses the session model', 'src-tauri/src/supervisor/router.rs', 'Some(factory) => factory.start(spec, sink),', 'Some(factory) => factory.start(&StartSpec { model: if spec.resume { None } else { spec.model.clone() }, ..spec.clone() }, sink),', '--test supervisor_core a_router_starts'),
+ ('store: a role is counted in characters', 'src-tauri/src/agents/mod.rs', 'if role.len() > MAX_ROLE ||', 'if role.chars().count() > MAX_ROLE ||', '--test agents_store the_limits_of'),
+ ('store: a backend with a digit is refused', 'src-tauri/src/agents/mod.rs', 'b.is_ascii_lowercase() || b.is_ascii_digit() || b == b\'-\'', 'b.is_ascii_lowercase() || b == b\'-\'', '--test agents_store the_limits_of'),
+ ('store: a backend with an underscore is refused', 'src-tauri/src/agents/mod.rs', 'b == b\'-\' || b == b\'_\')', 'b == b\'-\')', '--test agents_store the_limits_of'),
+ ('store: a carriage return is allowed in a role', 'src-tauri/src/agents/mod.rs', 'c.is_control() && c != \'\\n\' && c != \'\\t\'', 'c.is_control() && c != \'\\n\' && c != \'\\t\' && c != \'\\r\'', '--test agents_store the_limits_of'),
+ ('store: the next layout number is taken as ours', 'src-tauri/src/agents/mod.rs', 'if found > LAYOUT_VERSION && application == APPLICATION_ID {', 'if found > LAYOUT_VERSION + 1 && application == APPLICATION_ID {', '--test agents_store a_file_from_a_newer_layout'),
+ ('router: only the first factory\'s limits are said', 'src-tauri/src/supervisor/router.rs', 'for factory in self.factories.values() {', 'for factory in self.factories.values().take(1) {', '--test supervisor_core a_router_starts'),
+ ('app: a provider is matched by the start of its name', 'src-tauri/src/app_supervisor.rs', 'if !self.backends.contains(&agent.backend) {', 'if !self.backends.iter().any(|b| b.starts_with(&agent.backend)) {', '--test app_supervisor a_session_started_as_an_agent'),
+ ('engine: a model of a log is checked more strictly than a start', 'src-tauri/src/supervisor/engine.rs', 'if live.model.as_deref().is_some_and(|m| !valid_model(m)) {', 'if live.model.as_deref().is_some_and(|m| !valid_model(m) || m.contains(\'/\')) {', '--test supervisor_core a_model_in_a_log'),
+ ('model: a dot is not a name', 'src-tauri/src/supervisor/backend.rs', 'matches!(b, b\'.\' | b\'-\'', 'matches!(b, b\'-\'', '--test agents_store the_limits_of'),
 ]
 
 result_file = sys.argv[1]

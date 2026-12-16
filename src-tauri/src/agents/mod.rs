@@ -1,7 +1,7 @@
 //! The agents of a project (ADR 0021): a name, the backend that runs it, the model it runs on, a role, and the one agent
 //! it answers to, kept in `agents.db`, a SQLite file of Dream Command's own.
 //!
-//! The file is not the session log. The log is append-only and refuses any database that has tables of its own (ADR 0017);
+//! The file is not the session log. The log is append-only and refuses a newer layout, a file with tables and no layout number, and this file by its mark (ADR 0017, ADR 0021);
 //! an agent is edited and removed, so it lives in a file of its own, numbered by `user_version` the same way: a newer file
 //! is not ours to write to and a file made by something else is left as it was.
 //!

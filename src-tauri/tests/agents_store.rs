@@ -188,6 +188,13 @@ fn a_file_from_a_newer_layout_or_made_by_something_else_is_refused_and_left_as_i
     let before = std::fs::read(&newer).unwrap();
     assert_eq!(AgentStore::open(&newer).err(), Some(AgentError::UnsupportedLayout { found: 99, supported: 1 }));
     assert_eq!(std::fs::read(&newer).unwrap(), before, "a newer file is left byte for byte");
+    // the very next layout number is newer too
+    let next = dir.path().join("next.db");
+    {
+        let conn = Connection::open(&next).unwrap();
+        conn.execute_batch(&format!("CREATE TABLE agents (id TEXT); PRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 2;")).unwrap();
+    }
+    assert_eq!(AgentStore::open(&next).err(), Some(AgentError::UnsupportedLayout { found: 2, supported: 1 }), "layout 2 is not ours to write to");
 
     let foreign = dir.path().join("foreign.db");
     {
@@ -285,11 +292,16 @@ fn the_limits_of_a_name_a_role_a_backend_a_model_and_a_project_hold_at_their_edg
     assert!(store.create(&with("r1".into(), b.clone(), m.clone(), "x".repeat(2000))).is_ok());
     assert!(matches!(store.create(&with("r2".into(), b.clone(), m.clone(), "x".repeat(2001))), Err(AgentError::Invalid(_))));
     assert!(store.create(&with("r3".into(), b.clone(), m.clone(), "line one\n\tline two".into())).is_ok());
-    for bad in ["bell\u{7}", "nul\u{0}", "esc\u{1b}[0m"] {
+    assert!(store.create(&with("r5".into(), b.clone(), m.clone(), "\u{20ac}".repeat(666))).is_ok(), "666 characters of three bytes each is 1998 bytes");
+    assert!(matches!(store.create(&with("r6".into(), b.clone(), m.clone(), "\u{20ac}".repeat(1000))), Err(AgentError::Invalid(_))), "1000 characters of three bytes each is 3000 bytes, more than 2000");
+    for bad in ["bell\u{7}", "nul\u{0}", "esc\u{1b}[0m", "carriage\rreturn", "form\u{c}feed"] {
         assert!(matches!(store.create(&with("r4".into(), b.clone(), m.clone(), bad.into())), Err(AgentError::Invalid(_))), "{bad:?}");
     }
     // a backend: 64 bytes of lower-case letters, digits, - and _
     assert!(store.create(&with("b1".into(), "a".repeat(64), m.clone(), String::new())).is_ok());
+    for good in ["gpt5", "my_codex", "a-b", "9lives"] {
+        assert!(store.create(&with(format!("b-{good}"), good.to_string(), m.clone(), String::new())).is_ok(), "{good:?}");
+    }
     for bad in ["a".repeat(65), "has space".into(), "UPPER".into(), "dots.here".into(), "".into()] {
         assert!(matches!(store.create(&with("b2".into(), bad.clone(), m.clone(), String::new())), Err(AgentError::Invalid(_))), "{bad:?}");
     }

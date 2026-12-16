@@ -36,4 +36,14 @@ KILLED router: the first factory for a name wins   [--test supervisor_core a_rou
 KILLED app: a provider is matched by its beginning   [--test app_supervisor a_session_started_as_an_agent]
 KILLED app: the agents of a folder are listed by the string given   [--test app_supervisor a_session_started_as_an_agent]
 KILLED engine: a model from the log is not checked when the backend is started   [--test supervisor_core a_model_in_a_log]
-TOTAL 38: 38 killed, 0 not
+KILLED router: a resume loses the session model   [--test supervisor_core a_router_starts]
+KILLED store: a role is counted in characters   [--test agents_store the_limits_of]
+KILLED store: a backend with a digit is refused   [--test agents_store the_limits_of]
+KILLED store: a backend with an underscore is refused   [--test agents_store the_limits_of]
+KILLED store: a carriage return is allowed in a role   [--test agents_store the_limits_of]
+KILLED store: the next layout number is taken as ours   [--test agents_store a_file_from_a_newer_layout]
+KILLED router: only the first factory's limits are said   [--test supervisor_core a_router_starts]
+KILLED app: a provider is matched by the start of its name   [--test app_supervisor a_session_started_as_an_agent]
+KILLED engine: a model of a log is checked more strictly than a start   [--test supervisor_core a_model_in_a_log]
+KILLED model: a dot is not a name   [--test agents_store the_limits_of]
+TOTAL 48: 48 killed, 0 not

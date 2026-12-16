@@ -683,6 +683,18 @@ fn a_router_starts_each_session_on_the_factory_its_backend_names_and_refuses_an_
     let probe = StartSpec { session_id: "later".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: false, had_messages: false, agent_id: None, model: None };
     later.start(&probe, Arc::new(|_| {})).ok().expect("the later factory starts it");
     assert_eq!(starts.lock().unwrap().last().map(|(n, _)| n.clone()), Some("second".to_string()), "the factory registered last for a name is the one used");
+    // a resume is passed on as it is: the agent and the model of the session reach the factory the backend names
+    let resumes = RouterFactory::new().with("claude", Arc::new(Named { name: "resumer", starts: starts.clone(), limit: None }));
+    let again = StartSpec { session_id: "again".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: true, had_messages: true, agent_id: Some("agent-again".into()), model: Some("claude-opus-5-5".into()) };
+    resumes.start(&again, Arc::new(|_| {})).ok().expect("a resume is started");
+    assert_eq!(starts.lock().unwrap().last().map(|(_, s)| s.clone()), Some(again), "the router changes nothing in a resume's spec");
+    // two factories that each have a limit of their own: the router says both
+    let other = GateLimit { what: "a command the sandbox runs", why: "the server judges it safe" };
+    let two = RouterFactory::new()
+        .with("claude", Arc::new(Named { name: "a", starts: starts.clone(), limit: Some(shared.clone()) }))
+        .with("codex", Arc::new(Named { name: "b", starts: starts.clone(), limit: Some(other.clone()) }));
+    let said = two.gate_limits();
+    assert!(said.len() == 2 && said.contains(&shared) && said.contains(&other), "the limits of every factory: {said:?}");
     let empty = RouterFactory::new();
     let limits = empty.gate_limits();
     assert_eq!(limits.len(), 1, "an empty router does not claim the gate holds everything: {limits:?}");
@@ -700,7 +712,7 @@ fn a_model_in_a_log_that_is_not_a_name_never_reaches_a_backend() {
         // as if the log had been written by something else: a start that names an option as its model
         let mut log = EventLog::open(&dir.file()).unwrap();
         log.append("odd", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: Some("a1".into()), model: Some("--dangerously-do-it".into()) }).unwrap();
-        log.append("fine", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: Some("claude-sonnet-5-5".into()) }).unwrap();
+        log.append("fine", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: Some("a.b_c:d[1m]/x".into()) }).unwrap();
     }
     let sup = Supervisor::open(&dir.file(), Arc::new(Factory(world.clone())), clock()).unwrap();
     let lb = Loopback::new(&sup);
@@ -715,7 +727,7 @@ fn a_model_in_a_log_that_is_not_a_name_never_reaches_a_backend() {
     assert!(world.started.lock().unwrap().is_empty(), "no backend was started for it");
     // the one with a real model is resumed on it
     assert!(matches!(ask(2, json!({"type": "resume", "session_id": "fine"})), Outcome::Ok { .. }));
-    assert_eq!(world.started.lock().unwrap().iter().map(|s| (s.session_id.clone(), s.model.clone())).collect::<Vec<_>>(), vec![("fine".to_string(), Some("claude-sonnet-5-5".to_string()))]);
+    assert_eq!(world.started.lock().unwrap().iter().map(|s| (s.session_id.clone(), s.model.clone())).collect::<Vec<_>>(), vec![("fine".to_string(), Some("a.b_c:d[1m]/x".to_string()))], "every character a model may have is let through at launch, as it is at the start");
     sup.shutdown();
 }
 
