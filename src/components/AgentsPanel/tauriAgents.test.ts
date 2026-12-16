@@ -65,7 +65,9 @@ describe("tauriAgentsClient", () => {
 
   it("turns a refusal into a SessionCallError with its code and its words, and anything else into an unexpected one", async () => {
     invoke.mockRejectedValueOnce({ code: "name_taken", message: "there is already an agent named \"a\"" });
-    await expect(tauriAgentsClient.create("p", { name: "a", backend: "claude", model: null, role: "" })).rejects.toMatchObject({ code: "name_taken", message: "there is already an agent named \"a\"" });
+    const refused = await tauriAgentsClient.create("p", { name: "a", backend: "claude", model: null, role: "" }).catch((e) => e);
+    expect(refused).toBeInstanceOf(SessionCallError);
+    expect(refused).toMatchObject({ code: "name_taken", message: "there is already an agent named \"a\"" });
     invoke.mockRejectedValueOnce("the call was refused");
     const error = await tauriAgentsClient.remove("a").catch((e) => e);
     expect(error).toBeInstanceOf(SessionCallError);

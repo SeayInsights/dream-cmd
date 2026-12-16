@@ -154,14 +154,17 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
     });
   };
 
-  const remove = (agent: Agent) =>
+  const remove = (agent: Agent) => {
+    // the folder as the page holds it (what the Files panel reported), not `agent.project`, which is the folder as the app keeps it
+    const project = folderRef.current;
     void run("remove", async () => {
       await client.remove(agent.id);
-      if (alive.current && folderRef.current === agent.project) {
+      if (alive.current && folderRef.current === project) {
         setConfirming(null);
         setDraft((held) => (held?.id === agent.id ? null : held));
       }
     });
+  };
 
   const chat = (agent: Agent) =>
     void run("chat", async () => {

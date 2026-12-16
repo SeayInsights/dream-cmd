@@ -45,8 +45,10 @@ export class FakeAgentsClient implements AgentsClient {
   }
 
   async list(project: string) {
+    // what the store holds when the call arrives: a held call answers with that, not with what changed while it waited
+    const held = this.agents.filter((a) => a.project === project).map((a) => ({ ...a }));
     await this.enter("list", project);
-    return this.agents.filter((a) => a.project === project).map((a) => ({ ...a }));
+    return held;
   }
 
   async backends() {

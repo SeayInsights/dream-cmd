@@ -339,3 +339,63 @@ describe("AgentsPanel edits that leave things as they are", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
+
+describe("AgentsPanel when the folder is typed in another form than the app keeps it", () => {
+  it("closes the form of an agent that was removed, though the app keeps its folder as C:\\A and the page holds C:/A", async () => {
+    const client = new FakeAgentsClient();
+    // the fake lists by the folder as given; the agent's own `project` is the app's form of it
+    client.list = async (project: string) => client.agents.filter((a) => a.project.replace(/\\/g, "/") === project).map((a) => ({ ...a }));
+    client.seed({ name: "alpha" }, "C:\\A");
+    render(<AgentsPanel client={client} folder="C:/A" onOpenChat={() => {}} />);
+    await settle();
+    press("Edit alpha");
+    press("Remove alpha");
+    fireEvent.click(within(screen.getByRole("group", { name: "Remove alpha" })).getByRole("button", { name: "Remove" }));
+    await settle();
+    expect(client.agents).toHaveLength(0);
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(screen.queryByText("alpha")).toBeNull();
+  });
+});
+
+describe("AgentsPanel answers that arrive late", () => {
+  it("does not let an older list of the same folder replace a newer one", async () => {
+    const client = new FakeAgentsClient();
+    const releaseOld = client.holdNext("list");
+    render(<AgentsPanel client={client} folder="C:\\work" onOpenChat={() => {}} />);
+    await settle();
+    // while the first list is still on its way, an agent is added and the list is read again
+    press("New agent");
+    field("Name", "fresh");
+    press("Add agent");
+    await settle();
+    expect(rows()[0].textContent).toContain("fresh");
+    releaseOld();
+    await settle();
+    expect(screen.queryByText("No agent in this project yet.")).toBeNull();
+    expect(rows()[0].textContent).toContain("fresh");
+  });
+
+  it("does not say an agent could not be ordered, or open its form, in a folder that was opened after the save", async () => {
+    const client = new FakeAgentsClient();
+    const one = "C:\\one";
+    const lead = client.seed({ name: "lead" }, one);
+    client.seed({ name: "other" }, "C:\\two");
+    const view = render(<AgentsPanel client={client} folder={one} onOpenChat={() => {}} />);
+    await settle();
+    press("New agent");
+    field("Name", "worker");
+    field("Answers to", lead.id);
+    client.failNext("setOrchestrator", "orchestrator_refused", "that would make a cycle");
+    const release = client.holdNext("setOrchestrator");
+    press("Add agent");
+    await settle();
+    view.rerender(<AgentsPanel client={client} folder={"C:\\two"} onOpenChat={() => {}} />);
+    await settle();
+    release();
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining("other")]);
+  });
+});
