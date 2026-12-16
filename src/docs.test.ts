@@ -34,6 +34,7 @@ import claudeRecordScriptRaw from "../scripts/record-claude-stream.mjs?raw";
 import adr19Raw from "../docs/adr/0019-approval-gate-v1.md?raw";
 import adr20Raw from "../docs/adr/0020-codex-backend-over-app-server.md?raw";
 import adr21Raw from "../docs/adr/0021-agents-per-project.md?raw";
+import adr22Raw from "../docs/adr/0022-handoffs-between-agents.md?raw";
 import adr23Raw from "../docs/adr/0023-connections-and-the-tool-gateway.md?raw";
 import agentsSrcAsIs from "../src-tauri/src/agents/mod.rs?raw";
 import agentsTestsRawAsIs from "../src-tauri/tests/agents_store.rs?raw";
@@ -1285,6 +1286,34 @@ describe("ADR 0021: the agents of a project", () => {
   it("is named by ADR 0017 where the contract gained the two fields", () => {
     expect(lf(adr17Raw)).toContain("**A start may name an agent and a model (work order 46af24d5, ADR 0021).**");
     expect(lf(supervisorProtocolRawAsIs)).toContain("agent_id: Option<String>,");
+  });
+});
+
+describe("ADR 0022: hand-offs between agents", () => {
+  const adr = lf(adr22Raw).replace(/\s+/g, " ");
+
+  it("is in the index and fixes the store, the direction, the tools, the caller and what is not known", () => {
+    expect(adrIndexRaw).toContain("[0022](0022-handoffs-between-agents.md)");
+    for (const part of [
+      "`handoffs.db`",
+      "0x44434848",
+      "`sent` (written) → `delivered`",
+      "A hand-off goes down the tree and nowhere else.",
+      "`send_task(agent, text)`",
+      "`read_handoff(id)`",
+      "`reply(id, text)`",
+      "`check_replies()`",
+      "The caller is the session, not an argument.",
+      "The task text is never put into the target's input",
+      "`mcp__dream-command__`",
+      "**Nothing here has been run.**",
+    ]) {
+      expect(adr, part).toContain(part);
+    }
+  });
+
+  it("does not claim a hand-off tool exists before one is built", () => {
+    expect(adr).not.toMatch(/\bwas built\b|\bhas been built\b/);
   });
 });
 
