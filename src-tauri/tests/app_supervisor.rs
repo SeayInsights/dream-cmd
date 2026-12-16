@@ -699,16 +699,88 @@ fn an_agents_file_that_cannot_be_used_does_not_stop_the_sessions_and_each_agent_
 fn the_agent_commands_are_the_fields_of_an_agent_and_an_id_and_each_is_registered() {
     // The window reaches the agents only through these: no command takes supervisor text, and one that is not registered in lib.rs is no command.
     let commands = code_of("src/commands/agents.rs");
-    let handlers: Vec<&str> = commands.lines().filter_map(|l| l.trim().strip_prefix("pub async fn ")).filter_map(|l| l.split('(').next()).collect();
+    let handlers: Vec<&str> = commands.lines().filter_map(|l| l.trim().strip_prefix("pub async fn ")).filter_map(|l| l.split('(').next()).filter(|n| n.starts_with("agent_")).collect();
     assert_eq!(handlers, ["agent_list", "agent_backends", "agent_create", "agent_update", "agent_set_orchestrator", "agent_remove", "agent_start"]);
+    // registered in the handler list itself: the `use` line of lib.rs names them too, so it is the list that is read
     let lib = code_of("src/lib.rs");
-    for name in handlers {
-        assert!(lib.contains(&format!("{name},")), "{name} is not registered in lib.rs");
+    let list = &lib[lib.find("generate_handler![").expect("lib.rs has a handler list")..];
+    let list = &list[..list.find(']').unwrap()];
+    for name in &handlers {
+        assert!(list.contains(&format!("{name},")), "{name} is not in the handler list of lib.rs");
     }
-    // each one runs a function of AppSupervisor and nothing else
-    for call in ["list_agents(", "agent_backends(", "create_agent(", "update_agent(", "set_agent_orchestrator(", "remove_agent(", "start_agent("] {
-        assert!(commands.contains(call), "no agent command calls {call}");
+    // each command is one call to the function that does the work, with what it was given and nothing else
+    for (name, call) in [
+        ("agent_list", "list_in(&state, project).await"),
+        ("agent_backends", "backends_in(&state).await"),
+        ("agent_create", "create_in(&state, project, name, backend, model, role).await"),
+        ("agent_update", "update_in(&state, id, name, backend, model, role).await"),
+        ("agent_set_orchestrator", "set_orchestrator_in(&state, id, orchestrator).await"),
+        ("agent_remove", "remove_in(&state, id).await"),
+        ("agent_start", "start_in(&state, id).await"),
+    ] {
+        let at = commands.find(&format!("pub async fn {name}(")).unwrap();
+        let body = &commands[at..];
+        let body = &body[body.find('{').unwrap()..body.find("\n}").unwrap()];
+        assert_eq!(body.trim_matches(|c: char| c == '{' || c.is_whitespace()), call, "{name} must be that one call");
     }
+}
+
+fn block_on<T>(work: impl std::future::Future<Output = T>) -> T {
+    tauri::async_runtime::block_on(work)
+}
+
+fn state_of(a: App) -> (SessionsState, App) {
+    let state = SessionsState::new();
+    state.install(Ok(Arc::new(open_in(a.dir.path(), false).unwrap())));
+    (state, a)
+}
+
+#[test]
+fn the_agent_commands_do_the_work_with_what_the_window_sends_and_hand_back_what_the_store_holds() {
+    use dream_command_lib::commands::agents::{backends_in, create_in, list_in, remove_in, set_orchestrator_in, start_in, update_in};
+    let (state, a) = state_of(app(false));
+    drop(a.app);
+    let project = a.work.to_string_lossy().to_string();
+
+    assert_eq!(block_on(backends_in(&state)).unwrap(), vec!["claude".to_string()]);
+    // every field goes to its own place: the model and the role are not dropped or swapped
+    let lead = block_on(create_in(&state, project.clone(), "lead".into(), "claude".into(), Some("claude-opus-5-5".into()), "plans the work".into())).unwrap();
+    assert_eq!((lead.name.as_str(), lead.backend.as_str(), lead.model.as_deref(), lead.role.as_str()), ("lead", "claude", Some("claude-opus-5-5"), "plans the work"));
+    let worker = block_on(create_in(&state, project.clone(), "worker".into(), "claude".into(), None, "builds".into())).unwrap();
+    assert_eq!(worker.model, None);
+    let listed = block_on(list_in(&state, project.clone())).unwrap();
+    assert_eq!(listed.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["lead", "worker"]);
+    assert!(block_on(list_in(&state, a.dir.path().to_string_lossy().to_string())).unwrap().is_empty(), "the list is the project asked for");
+
+    // an edit changes the agent named, with every field, and the backend is the one sent (a codex agent stays codex)
+    let edited = block_on(update_in(&state, worker.id.clone(), "builder".into(), "claude".into(), Some("claude-sonnet-5-5[1m]".into()), "builds it".into())).unwrap();
+    assert_eq!((edited.id.as_str(), edited.name.as_str(), edited.model.as_deref(), edited.role.as_str()), (worker.id.as_str(), "builder", Some("claude-sonnet-5-5[1m]"), "builds it"));
+    let codex = block_on(create_in(&state, project.clone(), "reviewer".into(), "codex".into(), Some("gpt-5".into()), "".into())).unwrap();
+    let kept = block_on(update_in(&state, codex.id.clone(), "reviewer".into(), "codex".into(), Some("gpt-5".into()), "reads the diff".into())).unwrap();
+    assert_eq!((kept.backend.as_str(), kept.role.as_str()), ("codex", "reads the diff"));
+    assert_eq!(block_on(update_in(&state, worker.id.clone(), "lead".into(), "claude".into(), None, "".into())).unwrap_err().code, "name_taken");
+
+    // the orchestrator the window names is the one stored, and None clears it
+    assert_eq!(block_on(set_orchestrator_in(&state, worker.id.clone(), Some(lead.id.clone()))).unwrap().orchestrator_id.as_deref(), Some(lead.id.as_str()));
+    assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == worker.id).unwrap().orchestrator_id.as_deref(), Some(lead.id.as_str()));
+    assert_eq!(block_on(remove_in(&state, lead.id.clone())).unwrap_err().code, "orchestrator_refused");
+    assert!(block_on(set_orchestrator_in(&state, worker.id.clone(), None)).unwrap().orchestrator_id.is_none());
+
+    // a start is the agent named: its session is in its folder and on its model
+    let started = block_on(start_in(&state, lead.id.clone())).unwrap();
+    assert_eq!(started.events[0].kind, EventKind::SessionStarted { backend: "claude".into(), cwd: started.cwd.clone(), agent_id: Some(lead.id.clone()), model: Some("claude-opus-5-5".into()) });
+    assert_eq!(block_on(start_in(&state, codex.id.clone())).unwrap_err().code, "provider_unavailable");
+    assert_eq!(block_on(start_in(&state, "no-such-agent".into())).unwrap_err().code, "unknown_agent");
+
+    // removed is removed
+    block_on(remove_in(&state, worker.id.clone())).unwrap();
+    assert_eq!(block_on(remove_in(&state, worker.id.clone())).unwrap_err().code, "unknown_agent");
+    state.stop();
+
+    // with no supervisor each says why, in the supervisor's words
+    let none = SessionsState::new();
+    assert_eq!(block_on(backends_in(&none)).unwrap_err().code, "log_unavailable");
+    assert_eq!(block_on(list_in(&none, project)).unwrap_err().code, "log_unavailable");
 }
 
 #[test]

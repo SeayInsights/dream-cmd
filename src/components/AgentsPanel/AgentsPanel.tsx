@@ -47,25 +47,28 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
   const folderRef = useRef(folder);
   folderRef.current = folder;
 
+  // Reads the folder that is open NOW, not the one open when the caller was made: an action that was started in one folder and
+  // finishes in another must not bring the first folder's agents back under the second's name.
   const refresh = useCallback(() => {
     const mine = ++round.current;
-    if (folder === "") {
+    const project = folderRef.current;
+    if (project === "") {
       setAgents(null);
       setLoadError(null);
       return Promise.resolve();
     }
-    return client.list(folder).then(
+    return client.list(project).then(
       (list) => {
-        if (!alive.current || mine !== round.current) return;
+        if (!alive.current || mine !== round.current || folderRef.current !== project) return;
         setAgents(list);
         setLoadError(null);
       },
       (error) => {
-        if (!alive.current || mine !== round.current) return;
+        if (!alive.current || mine !== round.current || folderRef.current !== project) return;
         setLoadError(words(error));
       }
     );
-  }, [client, folder]);
+  }, [client]);
 
   useEffect(() => {
     alive.current = true;
@@ -81,7 +84,7 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
     setConfirming(null);
     setActionError(null);
     void refresh();
-  }, [refresh]);
+  }, [refresh, folder]);
 
   useEffect(() => {
     let stale = false;
@@ -99,12 +102,14 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
 
   const run = async (what: string, work: () => Promise<void>) => {
     if (busy !== null) return;
+    const project = folderRef.current;
     setBusy(what);
     setActionError(null);
     try {
       await work();
     } catch (error) {
-      if (alive.current) setActionError(words(error));
+      // a refusal that came after the owner opened another folder is about the first one: it is not shown under the second
+      if (alive.current && folderRef.current === project) setActionError(words(error));
     }
     if (!alive.current) return;
     setBusy(null);
@@ -138,7 +143,7 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
           await client.setOrchestrator(saved.id, wanted);
         } catch (error) {
           // the agent is kept as saved, and the form stays open on what was asked
-          if (alive.current) {
+          if (alive.current && folderRef.current === project) {
             setDraft({ ...form, id: saved.id });
             setActionError(`${saved.name} was saved, but it could not be set to answer to ${nameOf(wanted) ?? "that agent"}: ${words(error)}`);
           }
@@ -152,7 +157,7 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
   const remove = (agent: Agent) =>
     void run("remove", async () => {
       await client.remove(agent.id);
-      if (alive.current) {
+      if (alive.current && folderRef.current === agent.project) {
         setConfirming(null);
         setDraft((held) => (held?.id === agent.id ? null : held));
       }
@@ -161,6 +166,7 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
   const chat = (agent: Agent) =>
     void run("chat", async () => {
       const started = await client.start(agent.id);
+      // the session was started; it is shown whichever folder is open now, since the Sessions panel lists every session
       if (alive.current) onOpenChat(started.session_id);
     });
 

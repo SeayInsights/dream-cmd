@@ -1253,7 +1253,8 @@ describe("ADR 0021: the agents of a project", () => {
     expect(lf(sessionsCommandsRaw)).not.toMatch(/pub async fn agent_/);
     for (const name of ["agent_list", "agent_backends", "agent_create", "agent_update", "agent_set_orchestrator", "agent_remove", "agent_start"]) {
       expect(lf(agentsCommandsRaw)).toContain(`pub async fn ${name}(`);
-      expect(lf(libRaw)).toContain(`${name},`);
+      // in the handler list itself: the `use` line of lib.rs names them too
+      expect(lf(libRaw).slice(lf(libRaw).indexOf("generate_handler![")).split("]")[0]).toContain(`${name},`);
       expect(adr).toContain(`\`${name}\``);
     }
     expect(adr).toContain("**The window reaches agents through seven commands, and the Agents panel calls each**");

@@ -65,6 +65,53 @@ describe("AgentsPanel list", () => {
   });
 });
 
+describe("AgentsPanel folder changes during an action", () => {
+  const one = "C:\\one";
+  const two = "C:\\two";
+
+  async function twoFolders() {
+    const client = new FakeAgentsClient();
+    const a = client.seed({ name: "alpha" }, one);
+    client.seed({ name: "beta" }, two);
+    const view = render(<AgentsPanel client={client} folder={one} onOpenChat={() => {}} />);
+    await settle();
+    return { client, view, a };
+  }
+
+  it("does not bring the first folder's agents back under the second's name when a remove finishes after the folder changed", async () => {
+    const { client, view, a } = await twoFolders();
+    press(`Remove alpha`);
+    const release = client.holdNext("remove");
+    fireEvent.click(within(screen.getByRole("group", { name: "Remove alpha" })).getByRole("button", { name: "Remove" }));
+    await settle();
+    view.rerender(<AgentsPanel client={client} folder={two} onOpenChat={() => {}} />);
+    await settle();
+    expect(rows()[0].textContent).toContain("beta");
+    release();
+    await settle();
+    expect(screen.getByText(two)).toBeTruthy();
+    expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining("beta")]);
+    expect(screen.queryByText("alpha")).toBeNull();
+    expect(client.agents.some((agent) => agent.id === a.id)).toBe(false);
+  });
+
+  it("does not show a refusal of an action of the first folder under the second", async () => {
+    const { client, view } = await twoFolders();
+    press("New agent");
+    field("Name", "alpha");
+    const release = client.holdNext("create");
+    press("Add agent");
+    await settle();
+    view.rerender(<AgentsPanel client={client} folder={two} onOpenChat={() => {}} />);
+    await settle();
+    release();
+    await settle();
+    // the name is taken in the first folder: that refusal is not about the second
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining("beta")]);
+  });
+});
+
 describe("AgentsPanel form", () => {
   it("adds an agent with a provider from the backends that exist, a model and a role, and shows it read back", async () => {
     const { client } = await open();
@@ -207,5 +254,88 @@ describe("AgentsPanel remove and chat", () => {
     release();
     await settle();
     expect(client.calls.filter((call) => call.startsWith("start"))).toHaveLength(1);
+  });
+});
+
+describe("AgentsPanel edits that leave things as they are", () => {
+  it("does not let a slow list of the earlier folder replace the later folder's list", async () => {
+    const client = new FakeAgentsClient();
+    client.seed({ name: "here" }, "C:\\one");
+    client.seed({ name: "there" }, "C:\\two");
+    const releaseOne = client.holdNext("list");
+    const view = render(<AgentsPanel client={client} folder={"C:\\one"} onOpenChat={() => {}} />);
+    await settle();
+    view.rerender(<AgentsPanel client={client} folder={"C:\\two"} onOpenChat={() => {}} />);
+    await settle();
+    expect(screen.queryByText("there")).not.toBeNull();
+    releaseOne();
+    await settle();
+    expect(screen.queryByText("here")).toBeNull();
+    expect(screen.queryByText("there")).not.toBeNull();
+  });
+
+  it("keeps what an agent answers to when an edit does not touch it, and clears it when Nobody is chosen", async () => {
+    const { client } = await open((c) => {
+      const lead = c.seed({ name: "lead" });
+      c.seed({ name: "worker", orchestrator_id: lead.id });
+    });
+    const lead = client.agents[0];
+    press("Edit worker");
+    expect((screen.getByLabelText("Answers to") as HTMLSelectElement).value).toBe(lead.id);
+    field("Role", "new role");
+    press("Save");
+    await settle();
+    expect(client.agents[1]).toMatchObject({ role: "new role", orchestrator_id: lead.id });
+    expect(client.calls.some((call) => call.startsWith("setOrchestrator"))).toBe(false);
+    press("Edit worker");
+    field("Answers to", "");
+    press("Save");
+    await settle();
+    expect(client.agents[1].orchestrator_id).toBeNull();
+  });
+
+  it("closes the form on Cancel and changes nothing", async () => {
+    const { client } = await open((c) => void c.seed({ name: "writer" }));
+    press("New agent");
+    field("Name", "other");
+    press("Cancel");
+    expect(screen.queryByRole("form")).toBeNull();
+    press("Edit writer");
+    field("Name", "renamed");
+    press("Cancel");
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(client.agents.map((a) => a.name)).toEqual(["writer"]);
+  });
+
+  it("drops a half-filled new-agent form when the folder changes, so it cannot make an agent in the other folder", async () => {
+    const client = new FakeAgentsClient();
+    const view = render(<AgentsPanel client={client} folder={"C:\\one"} onOpenChat={() => {}} />);
+    await settle();
+    press("New agent");
+    field("Name", "half");
+    view.rerender(<AgentsPanel client={client} folder={"C:\\two"} onOpenChat={() => {}} />);
+    await settle();
+    expect(screen.queryByRole("form")).toBeNull();
+  });
+
+  it("sends a model without the spaces around it", async () => {
+    const { client } = await open();
+    press("New agent");
+    field("Name", "a");
+    field("Model", "  claude-opus-5-5 ");
+    press("Add agent");
+    await settle();
+    expect(client.agents[0].model).toBe("claude-opus-5-5");
+  });
+
+  it("takes an earlier refusal off the screen when the next action works", async () => {
+    const { client } = await open((c) => void c.seed({ name: "writer" }));
+    client.failNext("start", "too_many_sessions", "full");
+    press("Chat with writer");
+    await settle();
+    expect(screen.queryByRole("alert")).not.toBeNull();
+    press("Chat with writer");
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

@@ -386,7 +386,10 @@ describe("App shell", () => {
     expect(screen.getByRole("button", { name: /^sessions$/i }).getAttribute("aria-pressed")).toBe("true");
     // the chat shown is the agent's session, not the other one
     expect(screen.getByRole("log", { name: "Chat" }).textContent).toContain("Session started with claude in C:/last.");
-    // pressing Chat again for the same agent selects its session again
+    // the owner reads another session, then presses Chat for the same agent again: its session is the one shown again
+    fireEvent.click(screen.getByRole("button", { name: /C:\/elsewhere/ }));
+    await settle();
+    expect(screen.getByRole("log", { name: "Chat" }).textContent).toContain("Session started with claude in C:/elsewhere.");
     press(/^agents$/i);
     await settle();
     press(/chat with writer/i);
