@@ -46,4 +46,5 @@ KILLED router: only the first factory's limits are said   [--test supervisor_cor
 KILLED app: a provider is matched by the start of its name   [--test app_supervisor a_session_started_as_an_agent]
 KILLED engine: a model of a log is checked more strictly than a start   [--test supervisor_core a_model_in_a_log]
 KILLED model: a dot is not a name   [--test agents_store the_limits_of]
-TOTAL 48: 48 killed, 0 not
+KILLED engine: a model of a log is refused when it is long   [--test supervisor_core a_model_in_a_log]
+TOTAL 49: 49 killed, 0 not

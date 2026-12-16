@@ -713,6 +713,9 @@ fn a_model_in_a_log_that_is_not_a_name_never_reaches_a_backend() {
         let mut log = EventLog::open(&dir.file()).unwrap();
         log.append("odd", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: Some("a1".into()), model: Some("--dangerously-do-it".into()) }).unwrap();
         log.append("fine", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: Some("a.b_c:d[1m]/x".into()) }).unwrap();
+        // the longest name a model may be, and one byte more
+        log.append("longest", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: Some("m".repeat(128)) }).unwrap();
+        log.append("toolong", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: Some("m".repeat(129)) }).unwrap();
     }
     let sup = Supervisor::open(&dir.file(), Arc::new(Factory(world.clone())), clock()).unwrap();
     let lb = Loopback::new(&sup);
@@ -728,6 +731,11 @@ fn a_model_in_a_log_that_is_not_a_name_never_reaches_a_backend() {
     // the one with a real model is resumed on it
     assert!(matches!(ask(2, json!({"type": "resume", "session_id": "fine"})), Outcome::Ok { .. }));
     assert_eq!(world.started.lock().unwrap().iter().map(|s| (s.session_id.clone(), s.model.clone())).collect::<Vec<_>>(), vec![("fine".to_string(), Some("a.b_c:d[1m]/x".to_string()))], "every character a model may have is let through at launch, as it is at the start");
+    // the length too: 128 bytes is a name at launch as it is at the start, 129 is not
+    assert!(matches!(ask(3, json!({"type": "resume", "session_id": "longest"})), Outcome::Ok { .. }), "a model of 128 bytes is resumed");
+    assert!(matches!(ask(4, json!({"type": "resume", "session_id": "toolong"})), Outcome::Rejected { code: RejectCode::BackendUnavailable, .. }), "a model of 129 bytes is not");
+    let seen: Vec<(String, usize)> = world.started.lock().unwrap().iter().map(|s| (s.session_id.clone(), s.model.as_deref().map_or(0, str::len))).collect();
+    assert_eq!(seen, vec![("fine".to_string(), 13), ("longest".to_string(), 128)], "nothing was started for the 129-byte one");
     sup.shutdown();
 }
 

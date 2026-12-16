@@ -69,6 +69,7 @@ B = [
  ('app: a provider is matched by the start of its name', 'src-tauri/src/app_supervisor.rs', 'if !self.backends.contains(&agent.backend) {', 'if !self.backends.iter().any(|b| b.starts_with(&agent.backend)) {', '--test app_supervisor a_session_started_as_an_agent'),
  ('engine: a model of a log is checked more strictly than a start', 'src-tauri/src/supervisor/engine.rs', 'if live.model.as_deref().is_some_and(|m| !valid_model(m)) {', 'if live.model.as_deref().is_some_and(|m| !valid_model(m) || m.contains(\'/\')) {', '--test supervisor_core a_model_in_a_log'),
  ('model: a dot is not a name', 'src-tauri/src/supervisor/backend.rs', 'matches!(b, b\'.\' | b\'-\'', 'matches!(b, b\'-\'', '--test agents_store the_limits_of'),
+ ('engine: a model of a log is refused when it is long', 'src-tauri/src/supervisor/engine.rs', 'if live.model.as_deref().is_some_and(|m| !valid_model(m)) {', 'if live.model.as_deref().is_some_and(|m| !valid_model(m) || m.len() > 100) {', '--test supervisor_core a_model_in_a_log'),
 ]
 
 result_file = sys.argv[1]
