@@ -41,7 +41,7 @@ fn options() -> CodexOptions {
 }
 
 fn spec(session: &str, dir: &Dir, resume: bool, had_messages: bool) -> StartSpec {
-    StartSpec { session_id: session.to_string(), backend: "codex".to_string(), cwd: dir.text(), resume, had_messages }
+    StartSpec { session_id: session.to_string(), backend: "codex".to_string(), cwd: dir.text(), resume, had_messages, agent_id: None, model: None }
 }
 
 fn sink_of(events: &Events) -> BackendSink {
@@ -203,9 +203,9 @@ fn a_program_that_is_not_there_and_a_folder_that_is_not_there_are_refused_with_t
     let path = gone.text();
     drop(gone);
     let events: Events = Arc::new(Mutex::new(Vec::new()));
-    let err = CodexFactory::new(options()).start(&StartSpec { session_id: "x".into(), backend: "codex".into(), cwd: path.clone(), resume: false, had_messages: false }, sink_of(&events)).err().unwrap();
+    let err = CodexFactory::new(options()).start(&StartSpec { session_id: "x".into(), backend: "codex".into(), cwd: path.clone(), resume: false, had_messages: false, agent_id: None, model: None }, sink_of(&events)).err().unwrap();
     assert!(err.contains("does not exist"), "{err}");
-    let err = CodexFactory::new(options()).start(&StartSpec { session_id: "x".into(), backend: "claude".into(), cwd: dir.text(), resume: false, had_messages: false }, sink_of(&events)).err().unwrap();
+    let err = CodexFactory::new(options()).start(&StartSpec { session_id: "x".into(), backend: "claude".into(), cwd: dir.text(), resume: false, had_messages: false, agent_id: None, model: None }, sink_of(&events)).err().unwrap();
     assert!(err.contains("\"claude\""), "a factory starts its own backend only: {err}");
 }
 
@@ -1083,4 +1083,46 @@ fn what_one_turn_left_unfinished_is_not_held_against_the_next_turn_of_the_sessio
     assert!(!ends[0].0, "the first turn is the one that is reported");
     assert_eq!(ends[1], (true, None), "the next turn, with a command of its own that ended");
     assert_eq!(ends[2], (true, None), "and the one after it, with no command at all");
+}
+
+#[test]
+fn a_session_started_on_a_model_asks_the_server_for_it_before_the_factorys_own() {
+    let model_asked = |factory: Option<&str>, session: Option<&str>| -> String {
+        let dir = Dir::new();
+        let events: Events = Arc::new(Mutex::new(Vec::new()));
+        let options = CodexOptions { model: factory.map(str::to_string), ..options() };
+        let start = StartSpec { model: session.map(str::to_string), ..spec("d1", &dir, false, false) };
+        let backend = CodexFactory::new(options).start(&start, sink_of(&events)).unwrap_or_else(|e| panic!("did not start: {e}"));
+        let asked = received_key(dir.path(), "thread/start")[0]["model"].as_str().unwrap().to_string();
+        backend.stop();
+        asked
+    };
+    assert_eq!(model_asked(None, Some("agents-model")), "agents-model");
+    assert_eq!(model_asked(Some("factory-model"), Some("agents-model")), "agents-model", "the session's model wins over the factory's");
+    assert_eq!(model_asked(Some("factory-model"), None), "factory-model");
+    assert_eq!(model_asked(None, None), "fake-default", "neither: the account's default from model/list");
+    // a name with marks, capitals and the longest length is asked for as it is
+    for model in ["gpt-5[1m]", "a.b_c:d[1m]/x", "GPT-5-Codex", &format!("{}abcdefgh", "a.b_c:d[1m]/".repeat(10))] {
+        assert_eq!(model_asked(None, Some(model)), model);
+    }
+}
+
+#[test]
+fn a_session_started_on_a_model_with_marks_is_resumed_on_exactly_that_model() {
+    for model in ["gpt-5[1m]", "a.b_c:d[1m]/x", "GPT-5-Codex", &format!("{}abcdefgh", "a.b_c:d[1m]/".repeat(10))] {
+        let dir = Dir::new();
+        let state = dir.path().join("state");
+        let options = CodexOptions { state_dir: Some(state.clone()), ..options() };
+        let with_model = |resume: bool| StartSpec { model: Some(model.to_string()), ..spec("s1", &dir, resume, resume) };
+        let events: Events = Arc::new(Mutex::new(Vec::new()));
+        let first = CodexFactory::new(options.clone()).start(&with_model(false), sink_of(&events)).unwrap_or_else(|e| panic!("did not start: {e}"));
+        send_within(&first, "say one").unwrap();
+        wait_end(&events, 1);
+        first.stop();
+        let second_events: Events = Arc::new(Mutex::new(Vec::new()));
+        let second = CodexFactory::new(options).start(&with_model(true), sink_of(&second_events)).unwrap_or_else(|e| panic!("did not resume: {e}"));
+        second.stop();
+        assert_eq!(received_key(dir.path(), "thread/start")[0]["model"], model, "the start");
+        assert_eq!(received_key(dir.path(), "thread/resume")[0]["model"], model, "the resume");
+    }
 }

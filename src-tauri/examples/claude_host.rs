@@ -19,7 +19,7 @@ fn main() {
             let _ = out.flush();
         }
     });
-    let spec = StartSpec { session_id: "app-death".to_string(), backend: "claude".to_string(), cwd: args[1].clone(), resume: false, had_messages: false };
+    let spec = StartSpec { session_id: "app-death".to_string(), backend: "claude".to_string(), cwd: args[1].clone(), resume: false, had_messages: false, agent_id: None, model: None };
     let backend = factory.start(&spec, sink).expect("the backend starts");
     backend.send("spawn-child").expect("the message is taken");
     loop {

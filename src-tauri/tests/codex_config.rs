@@ -10,7 +10,7 @@ use dream_command_lib::supervisor::codex::{CodexFactory, CodexOptions, McpServer
 use support::{fake_codex, Dir};
 
 fn start(dir: &Dir, options: CodexOptions) -> Result<(), String> {
-    let spec = StartSpec { session_id: "c1".to_string(), backend: "codex".to_string(), cwd: dir.text(), resume: false, had_messages: false };
+    let spec = StartSpec { session_id: "c1".to_string(), backend: "codex".to_string(), cwd: dir.text(), resume: false, had_messages: false, agent_id: None, model: None };
     let events = Arc::new(Mutex::new(Vec::new()));
     let sink: BackendSink = Arc::new(move |e| events.lock().unwrap().push(e));
     CodexFactory::new(options).start(&spec, sink).map(|backend| backend.stop())

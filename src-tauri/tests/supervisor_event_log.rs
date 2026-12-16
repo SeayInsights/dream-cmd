@@ -50,7 +50,7 @@ impl Drop for Dir {
 }
 
 fn started() -> EventKind {
-    EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into() }
+    EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: None }
 }
 
 fn said(text: &str) -> EventKind {

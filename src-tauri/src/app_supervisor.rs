@@ -23,10 +23,12 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::agents::{Agent, AgentError, AgentStore, NewAgent};
 use crate::gate::Gate;
 use crate::supervisor::approval::ApprovalGate;
 use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, BACKEND_NAME};
 use crate::supervisor::protocol::{Command, Event, Outcome, RejectCode, Request, SessionState, SessionSummary, PROTOCOL_VERSION};
+use crate::supervisor::router::RouterFactory;
 use crate::supervisor::{system_clock, Supervisor};
 
 /// Who an owner's message says it is from. The supervisor keeps it in the log.
@@ -65,6 +67,10 @@ pub struct StartedSession {
 
 pub struct AppSupervisor {
     supervisor: Supervisor,
+    /// The agents of the projects (ADR 0021), or why there are none: the app still starts, and sessions without an agent still run.
+    agents: Result<Mutex<AgentStore>, SessionError>,
+    /// The backends the supervisor can start, by name. An agent whose backend is not here is refused, with the reason.
+    backends: Vec<String>,
     next: AtomicU64,
     max_live: usize,
     /// Held from the count of live sessions to the start of the new one, so that two starts at once cannot both pass the limit.
@@ -100,9 +106,18 @@ impl AppSupervisor {
     pub fn open(app_data_dir: &Path, options: ClaudeOptions, gate: Arc<dyn ApprovalGate>) -> Result<AppSupervisor, SessionError> {
         let folder = app_data_dir.join("sessions");
         std::fs::create_dir_all(&folder).map_err(|e| SessionError::new("log_unavailable", format!("the sessions folder {} could not be made: {e}", folder.display())))?;
-        let supervisor = Supervisor::open_with_gate(&folder.join("sessions.db"), Arc::new(ClaudeFactory::new(options)), system_clock(), gate)
-            .map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
-        Ok(AppSupervisor { supervisor, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()) })
+        // Claude is the one backend registered. Codex has a backend and a factory (ADR 0020) and is registered here when the app can
+        // say whether it is signed in (work order d505509d): an agent set to it is refused until then, with that reason.
+        let router = RouterFactory::new().with(BACKEND_NAME, Arc::new(ClaudeFactory::new(options)));
+        let backends = router.backends();
+        let supervisor = Supervisor::open_with_gate(&folder.join("sessions.db"), Arc::new(router), system_clock(), gate).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
+        let agents = AgentStore::open(&app_data_dir.join("agents").join("agents.db"))
+            .map(Mutex::new)
+            .map_err(|e| SessionError::new("agents_unavailable", e.to_string()));
+        if let Err(why) = &agents {
+            log::error!("agents are unavailable: {why}");
+        }
+        Ok(AppSupervisor { supervisor, agents, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()) })
     }
 
     fn call(&self, command: Command) -> Outcome {
@@ -128,6 +143,25 @@ impl AppSupervisor {
 
     /// Starts a Claude session in `cwd`, under a name made here. Refused when `max_live` sessions are already open: every session not ended counts, a suspended one too.
     pub fn start(&self, cwd: &str) -> Result<StartedSession, SessionError> {
+        self.start_on(cwd, BACKEND_NAME, None, None)
+    }
+
+    /// Starts a session as the stored agent `agent_id`: in the agent's project folder, on its backend and its model, with its id
+    /// in the log. Refused, with the reason, when there is no such agent, when its backend is one this app cannot start (Codex, until
+    /// it can say whether it is signed in), when its folder is gone, or when `max_live` sessions are open.
+    pub fn start_agent(&self, agent_id: &str) -> Result<StartedSession, SessionError> {
+        let agent = self.with_agents(|store| store.get(agent_id))?.ok_or_else(|| SessionError::new("unknown_agent", format!("there is no agent {agent_id:?}")))?;
+        if !self.backends.contains(&agent.backend) {
+            let can = self.backends.join(", ");
+            return Err(SessionError::new(
+                "provider_unavailable",
+                format!("agent {:?} runs on {:?}, which this app cannot start yet (it can start: {can}); change the agent's provider or wait for that one", agent.name, agent.backend),
+            ));
+        }
+        self.start_on(&agent.project, &agent.backend, Some(agent.id.clone()), agent.model.clone())
+    }
+
+    fn start_on(&self, cwd: &str, backend: &str, agent_id: Option<String>, model: Option<String>) -> Result<StartedSession, SessionError> {
         let cwd = canonical_folder(cwd)?;
         let _one_at_a_time = self.starting.lock().unwrap_or_else(|e| e.into_inner());
         let live = self.list()?.iter().filter(|s| s.state != SessionState::Ended).count();
@@ -135,8 +169,27 @@ impl AppSupervisor {
             return Err(SessionError::new("too_many_sessions", format!("{live} sessions are open (not ended) and at most {} may be; end one first", self.max_live)));
         }
         let session_id = self.new_session_id();
-        let events = self.events(Command::StartSession { session_id: session_id.clone(), backend: BACKEND_NAME.to_string(), cwd: cwd.clone() })?;
+        let events = self.events(Command::StartSession { session_id: session_id.clone(), backend: backend.to_string(), cwd: cwd.clone(), agent_id, model })?;
         Ok(StartedSession { session_id, cwd, events })
+    }
+
+    /// Makes an agent of the project in `project` (a folder that exists, as `start` takes it). It answers to nobody until told.
+    pub fn create_agent(&self, project: &str, name: &str, backend: &str, model: Option<&str>, role: &str) -> Result<Agent, SessionError> {
+        let project = canonical_folder(project)?;
+        let new = NewAgent { project, name: name.to_string(), backend: backend.to_string(), model: model.map(str::to_string), role: role.to_string() };
+        self.with_agents(|store| store.create(&new))
+    }
+
+    /// The agents of the project in `project`, in the order they were made.
+    pub fn list_agents(&self, project: &str) -> Result<Vec<Agent>, SessionError> {
+        let project = canonical_folder(project)?;
+        self.with_agents(|store| store.list(&project))
+    }
+
+    fn with_agents<T>(&self, work: impl FnOnce(&mut AgentStore) -> Result<T, AgentError>) -> Result<T, SessionError> {
+        let store = self.agents.as_ref().map_err(|why| why.clone())?;
+        let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
+        work(&mut store).map_err(agent_refused)
     }
 
     pub fn send(&self, session_id: &str, text: &str) -> Result<Vec<Event>, SessionError> {
@@ -225,6 +278,17 @@ impl Drop for Forwarder {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+fn agent_refused(e: AgentError) -> SessionError {
+    let code = match &e {
+        AgentError::NotFound(_) => "unknown_agent",
+        AgentError::NameTaken(_) => "name_taken",
+        AgentError::Invalid(_) => "bad_request",
+        AgentError::Orchestrator(_) => "orchestrator_refused",
+        AgentError::Io(_) | AgentError::Sql(_) | AgentError::UnsupportedLayout { .. } | AgentError::NotAnAgentsFile(_) => "agents_unavailable",
+    };
+    SessionError::new(code, e.to_string())
 }
 
 fn refused(code: RejectCode, message: String) -> SessionError {

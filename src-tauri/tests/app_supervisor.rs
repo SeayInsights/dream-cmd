@@ -532,3 +532,165 @@ fn the_webview_has_no_way_to_send_supervisor_text_or_to_allow_always() {
         assert!(lib.contains(&format!("{name},")), "{name} is not registered in lib.rs");
     }
 }
+
+/// The arguments of the `nth` time (1, 2, ...) the stand-in `claude` was started in `folder`: it writes them down once it is running,
+/// so this waits until that many starts are written.
+fn start_args(folder: &Path, nth: usize) -> String {
+    let path = folder.join(".fake-claude").join("starts.log");
+    let mut lines = Vec::new();
+    wait_until(&format!("the stand-in to write down start {nth}"), LIMIT, || {
+        lines = std::fs::read_to_string(&path).unwrap_or_default().lines().map(str::to_string).collect();
+        lines.len() >= nth
+    });
+    lines[nth - 1].clone()
+}
+
+fn model_in(args: &str) -> Option<String> {
+    args.split(' ').collect::<Vec<_>>().windows(2).find(|w| w[0] == "--model").map(|w| w[1].to_string())
+}
+
+#[test]
+fn an_agents_session_resumed_after_the_app_was_opened_again_runs_the_cli_on_the_agents_model() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", Some("Claude-Opus-5-5[1m]/x:y"), "").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    let first = start_args(&a.work, 1);
+    assert_eq!(model_in(&first).as_deref(), Some("Claude-Opus-5-5[1m]/x:y"));
+    assert!(!first.contains("--resume"), "{first}");
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.resume(&started.session_id).unwrap();
+    // the CLI is asked first whether the conversation exists (a probe, which names no model: the model does not decide that),
+    // and then started on it: the third line the stand-in wrote down
+    assert!(!start_args(&a.work, 2).contains("--model"), "the probe names no model");
+    let second = start_args(&a.work, 3);
+    assert!(second.contains("--resume"), "the start continues the session: {second}");
+    assert_eq!(model_in(&second).as_deref(), Some("Claude-Opus-5-5[1m]/x:y"), "the resumed session runs on the agent's model: {second}");
+    let listed = a.app.list().unwrap().into_iter().find(|s| s.session_id == started.session_id).unwrap();
+    assert_eq!((listed.agent_id.as_deref(), listed.model.as_deref()), (Some(writer.id.as_str()), Some("Claude-Opus-5-5[1m]/x:y")), "still the agent's session after the reopen");
+}
+
+#[test]
+fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_unusable_provider_is_refused() {
+    let a = app_limited(2);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", Some("Claude-Opus-5-5[1m]/x:y"), "writes the code").unwrap();
+    let plain = a.app.create_agent(&project, "plain", "claude", None, "").unwrap();
+    let codex = a.app.create_agent(&project, "reviewer", "codex", Some("gpt-5"), "").unwrap();
+    assert_eq!(a.app.list_agents(&project).unwrap().iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["writer", "plain", "reviewer"]);
+
+    // the agent's session: its folder, its backend, its model, and its id in the log and in the list
+    let started = a.app.start_agent(&writer.id).unwrap();
+    assert_eq!(started.cwd, dream_command_lib::app_supervisor::canonical_folder(&project).unwrap());
+    assert_eq!(started.events[0].kind, EventKind::SessionStarted { backend: "claude".into(), cwd: started.cwd.clone(), agent_id: Some(writer.id.clone()), model: Some("Claude-Opus-5-5[1m]/x:y".into()) });
+    let listed = a.app.list().unwrap().into_iter().find(|s| s.session_id == started.session_id).unwrap();
+    assert_eq!((listed.agent_id.as_deref(), listed.model.as_deref()), (Some(writer.id.as_str()), Some("Claude-Opus-5-5[1m]/x:y")));
+    assert_eq!(model_in(&start_args(&a.work, 1)).as_deref(), Some("Claude-Opus-5-5[1m]/x:y"), "the CLI was started on the agent's model");
+
+    // an agent with no model: the CLI is given none; a plain start of a session is no agent
+    let second = a.app.start_agent(&plain.id).unwrap();
+    assert_eq!(model_in(&start_args(&a.work, 2)), None);
+    assert_eq!(a.app.list().unwrap().into_iter().find(|s| s.session_id == second.session_id).unwrap().agent_id.as_deref(), Some(plain.id.as_str()));
+    // the limit counts an agent's session like any other, and the refusal starts nothing
+    let before = a.app.list().unwrap().len();
+    assert_eq!(a.app.start_agent(&writer.id).unwrap_err().code, "too_many_sessions");
+    assert_eq!(a.app.list().unwrap().len(), before);
+
+    // the longest name a model may be, with every kind of mark in it, is the agent's model as it is: in the file, at the start, in the list and in the log
+    a.app.end(&second.session_id).unwrap();
+    let longest = format!("{}abcdefgh", "a.b_c:d[1m]/".repeat(10));
+    let long = a.app.create_agent(&project, "long", "claude", Some(&longest), "").unwrap();
+    assert_eq!(long.model.as_deref(), Some(longest.as_str()), "as made");
+    assert_eq!(a.app.list_agents(&project).unwrap().iter().find(|x| x.id == long.id).unwrap().model.as_deref(), Some(longest.as_str()), "as listed");
+    let third = a.app.start_agent(&long.id).unwrap();
+    assert!(matches!(&third.events[0].kind, EventKind::SessionStarted { model: Some(m), .. } if *m == longest), "in the log");
+    assert_eq!(model_in(&start_args(&a.work, 3)).as_deref(), Some(longest.as_str()), "on the command line");
+    assert_eq!(a.app.list().unwrap().into_iter().find(|s| s.session_id == third.session_id).unwrap().model.as_deref(), Some(longest.as_str()), "in the session list");
+    a.app.end(&third.session_id).unwrap();
+    let before = a.app.list().unwrap().len();
+
+    // a provider the app cannot start is refused, with the one it can, and nothing was started for it
+    let refused = a.app.start_agent(&codex.id).unwrap_err();
+    assert_eq!(refused.code, "provider_unavailable");
+    assert!(refused.message.contains("codex") && refused.message.contains("claude"), "{}", refused.message);
+    assert_eq!(a.app.list().unwrap().len(), before, "no session was made for the refused agent");
+    // no such agent
+    assert_eq!(a.app.start_agent("nobody").unwrap_err().code, "unknown_agent");
+    // a backend whose name only begins like a registered one is another backend
+    let lookalike = a.app.create_agent(&project, "lookalike", "claude-extra", None, "").unwrap();
+    assert_eq!(a.app.start_agent(&lookalike.id).unwrap_err().code, "provider_unavailable");
+    // ... and one that is only the beginning of a registered name is another backend too
+    for short in ["c", "clau"] {
+        let agent = a.app.create_agent(&project, &format!("short-{short}"), short, None, "").unwrap();
+        assert_eq!(a.app.start_agent(&agent.id).unwrap_err().code, "provider_unavailable", "{short}");
+    }
+    // the agents of a folder are found by the folder however it is written
+    let roundabout = format!("{}/../{}", project, a.work.file_name().unwrap().to_string_lossy());
+    assert_eq!(a.app.list_agents(&roundabout).unwrap().len(), a.app.list_agents(&project).unwrap().len());
+    assert!(a.app.list_agents(&roundabout).unwrap().len() >= 4);
+}
+
+#[test]
+fn an_agents_folder_that_is_gone_is_refused_and_the_agents_are_there_after_the_app_is_opened_again() {
+    let dir = Dir::new();
+    let project = dir.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let id = {
+        let app = open_in(dir.path(), false).unwrap();
+        let agent = app.create_agent(&project.to_string_lossy(), "writer", "claude", None, "").unwrap();
+        app.shutdown();
+        agent.id
+    };
+    let app = open_in(dir.path(), false).unwrap();
+    assert_eq!(app.list_agents(&project.to_string_lossy()).unwrap().len(), 1, "the agent was kept in agents.db");
+    std::fs::remove_dir_all(&project).unwrap();
+    assert_eq!(app.start_agent(&id).unwrap_err().code, "bad_folder");
+    assert_eq!(app.list().unwrap().len(), 0);
+    // an agent cannot be made for a folder that does not exist
+    assert_eq!(app.create_agent(&project.to_string_lossy(), "x", "claude", None, "").unwrap_err().code, "bad_folder");
+}
+
+#[test]
+fn an_agents_model_that_someone_edited_in_the_file_into_something_that_is_not_a_name_is_refused_at_the_start_and_starts_nothing() {
+    let a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let agent = a.app.create_agent(&project, "edited", "claude", Some("Claude-Opus-5-5[1m]/x:y"), "").unwrap();
+    let before = a.app.list().unwrap().len();
+    for bad in ["--dangerously-skip-permissions", "two words", "a&b", "a\"b", "a\nb", "", "-x", &"m".repeat(129)] {
+        {
+            let c = rusqlite::Connection::open(a.dir.path().join("agents").join("agents.db")).unwrap();
+            c.execute("UPDATE agents SET model = ?1 WHERE id = ?2", rusqlite::params![bad, agent.id]).unwrap();
+        }
+        assert_eq!(a.app.start_agent(&agent.id).unwrap_err().code, "malformed_request", "{bad:?} is not a name");
+        assert_eq!(a.app.list().unwrap().len(), before, "no session was made for {bad:?}");
+    }
+    assert!(!a.work.join(".fake-claude").join("starts.log").exists(), "the stand-in claude was never started");
+    // the name that was there before is a name: put it back and the agent starts on it
+    {
+        let c = rusqlite::Connection::open(a.dir.path().join("agents").join("agents.db")).unwrap();
+        c.execute("UPDATE agents SET model = 'Claude-Opus-5-5[1m]/x:y' WHERE id = ?1", rusqlite::params![agent.id]).unwrap();
+    }
+    a.app.start_agent(&agent.id).unwrap();
+    assert_eq!(model_in(&start_args(&a.work, 1)).as_deref(), Some("Claude-Opus-5-5[1m]/x:y"));
+}
+
+#[test]
+fn an_agents_file_that_cannot_be_used_does_not_stop_the_sessions_and_each_agent_call_says_why() {
+    let dir = Dir::new();
+    let folder = dir.path().join("agents");
+    std::fs::create_dir(&folder).unwrap();
+    {
+        let c = rusqlite::Connection::open(folder.join("agents.db")).unwrap();
+        c.execute_batch("CREATE TABLE notes (t TEXT)").unwrap();
+    }
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let app = open_in(dir.path(), false).expect("the app opens without its agents");
+    assert!(app.start(&work.to_string_lossy()).is_ok(), "a session without an agent still starts");
+    for result in [app.list_agents(&work.to_string_lossy()).map(|_| ()), app.create_agent(&work.to_string_lossy(), "a", "claude", None, "").map(|_| ()), app.start_agent("x").map(|_| ())] {
+        assert_eq!(result.unwrap_err().code, "agents_unavailable");
+    }
+}

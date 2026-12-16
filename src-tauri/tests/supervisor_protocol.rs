@@ -12,7 +12,7 @@ fn ev(seq: u64, kind: EventKind) -> Event {
 }
 
 fn started() -> EventKind {
-    EventKind::SessionStarted { backend: "claude".to_string(), cwd: "C:/work".to_string() }
+    EventKind::SessionStarted { backend: "claude".to_string(), cwd: "C:/work".to_string(), agent_id: None, model: None }
 }
 
 fn sent() -> EventKind {
@@ -28,7 +28,7 @@ fn ended_turn() -> EventKind {
 fn commands() -> Vec<(Command, &'static str)> {
     let s = || "s1".to_string();
     vec![
-        (Command::StartSession { session_id: s(), backend: "claude".into(), cwd: "C:/work".into() }, r#"{"type":"start_session","session_id":"s1","backend":"claude","cwd":"C:/work"}"#),
+        (Command::StartSession { session_id: s(), backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: None }, r#"{"type":"start_session","session_id":"s1","backend":"claude","cwd":"C:/work"}"#),
         (Command::SendMessage { session_id: s(), from: "owner".into(), text: "hi".into() }, r#"{"type":"send_message","session_id":"s1","from":"owner","text":"hi"}"#),
         (Command::Interrupt { session_id: s() }, r#"{"type":"interrupt","session_id":"s1"}"#),
         (Command::AnswerApproval { session_id: s(), request_id: "r1".into(), allow: true }, r#"{"type":"answer_approval","session_id":"s1","request_id":"r1","allow":true}"#),
@@ -113,6 +113,33 @@ fn every_event_kind_travels_as_exactly_this_text_and_reads_back() {
 }
 
 #[test]
+fn a_start_names_its_agent_and_model_and_leaves_them_out_when_there_are_none() {
+    let with = Command::StartSession { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), agent_id: Some("a1".into()), model: Some("sonnet".into()) };
+    let text = r#"{"type":"start_session","session_id":"s1","backend":"claude","cwd":"C:/work","agent_id":"a1","model":"sonnet"}"#;
+    assert_eq!(serde_json::to_string(&with).unwrap(), text);
+    assert_eq!(serde_json::from_str::<Command>(text).unwrap(), with);
+    // either alone
+    let only_model = Command::StartSession { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: Some("sonnet".into()) };
+    assert_eq!(serde_json::to_string(&only_model).unwrap(), r#"{"type":"start_session","session_id":"s1","backend":"claude","cwd":"C:/work","model":"sonnet"}"#);
+
+    // the event the start appends, and the summary of the session, carry them the same way
+    let started = EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: Some("a1".into()), model: Some("sonnet".into()) };
+    let started_text = r#"{"type":"session_started","backend":"claude","cwd":"C:/work","agent_id":"a1","model":"sonnet"}"#;
+    assert_eq!(serde_json::to_string(&started).unwrap(), started_text);
+    assert_eq!(serde_json::from_str::<EventKind>(started_text).unwrap(), started);
+    let summary = SessionSummary { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), state: SessionState::Idle, last_seq: 1, agent_id: Some("a1".into()), model: Some("sonnet".into()) };
+    let summary_text = r#"{"session_id":"s1","backend":"claude","cwd":"C:/work","state":"idle","last_seq":1,"agent_id":"a1","model":"sonnet"}"#;
+    assert_eq!(serde_json::to_string(&summary).unwrap(), summary_text);
+    assert_eq!(serde_json::from_str::<SessionSummary>(summary_text).unwrap(), summary);
+
+    // text written before the fields existed still reads, as a session that is no agent and names no model
+    let old = r#"{"type":"session_started","backend":"claude","cwd":"C:/work"}"#;
+    assert_eq!(serde_json::from_str::<EventKind>(old).unwrap(), EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: None });
+    // and a field the contract still does not name is still refused
+    assert!(serde_json::from_str::<Command>(r#"{"type":"start_session","session_id":"s1","backend":"claude","cwd":"C:/work","provider":"x"}"#).is_err());
+}
+
+#[test]
 fn the_table_names_every_command_and_event_kind_once() {
     let mut names: Vec<_> = commands().iter().map(|(c, _)| command_name(c)).collect();
     names.sort();
@@ -144,7 +171,7 @@ fn a_request_event_response_and_summary_have_a_fixed_shape() {
     assert_eq!(serde_json::to_string(&rejected).unwrap(), r#"{"v":1,"id":8,"outcome":{"status":"rejected","code":"wrong_state","message":"ended"}}"#);
 
     let sessions = Outcome::Sessions {
-        sessions: vec![SessionSummary { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), state: SessionState::WaitingApproval, last_seq: 3 }],
+        sessions: vec![SessionSummary { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), state: SessionState::WaitingApproval, last_seq: 3, agent_id: None, model: None }],
     };
     assert_eq!(
         serde_json::to_string(&sessions).unwrap(),

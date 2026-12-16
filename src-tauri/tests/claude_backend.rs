@@ -527,7 +527,7 @@ fn direct_backend_with(options: ClaudeOptions, session: &str, resume: bool) -> (
     let sink_events = events.clone();
     let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(move |e| sink_events.lock().unwrap().push(e));
     let factory = ClaudeFactory::new(options);
-    let spec = StartSpec { session_id: session.to_string(), backend: "claude".to_string(), cwd: dir.text(), resume, had_messages: false };
+    let spec = StartSpec { session_id: session.to_string(), backend: "claude".to_string(), cwd: dir.text(), resume, had_messages: false, agent_id: None, model: None };
     let backend = factory.start(&spec, sink).unwrap_or_else(|e| panic!("did not start: {e}"));
     (backend, events, dir)
 }
@@ -834,7 +834,7 @@ fn a_stopped_backend_says_nothing_more_while_its_process_is_still_talking() {
         })
     };
     let factory = ClaudeFactory::new(ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() });
-    let spec = StartSpec { session_id: "d7".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume: false, had_messages: false };
+    let spec = StartSpec { session_id: "d7".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume: false, had_messages: false, agent_id: None, model: None };
     let backend = factory.start(&spec, sink).unwrap();
     send_within(&backend, "stream-forever").unwrap();
     wait_until("the first words to reach the sink", WAIT, || entered.load(Ordering::SeqCst));
@@ -1232,4 +1232,78 @@ fn a_value_that_is_not_text_reaches_the_process_whole() {
         rig.said("s1", "envraw CLAUDE_CONFIG_DIR")
     });
     assert_eq!(said, format!("CLAUDE_CONFIG_DIR={weird:?}"), "the owner's configuration folder arrives as it was, also when it is not text");
+}
+
+#[test]
+fn a_session_started_on_a_model_runs_the_cli_on_it_before_the_factorys_own() {
+    let start_with = |factory_model: Option<&str>, session_model: Option<&str>| -> String {
+        let dir = Dir::new();
+        let events: Events = Arc::new(Mutex::new(Vec::new()));
+        let sink_events = events.clone();
+        let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(move |e| sink_events.lock().unwrap().push(e));
+        let options = ClaudeOptions { program: fake_claude(), model: factory_model.map(str::to_string), ..ClaudeOptions::default() };
+        let spec = StartSpec { session_id: "m1".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume: false, had_messages: false, agent_id: None, model: session_model.map(str::to_string) };
+        let backend = ClaudeFactory::new(options).start(&spec, sink).unwrap_or_else(|e| panic!("did not start: {e}"));
+        // the stand-in writes its arguments down once it is running, which is after the start has returned
+        let path = dir.path().join(".fake-claude").join("starts.log");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let log = loop {
+            match std::fs::read_to_string(&path) {
+                Ok(text) if !text.is_empty() => break text,
+                _ => {
+                    assert!(std::time::Instant::now() < deadline, "the stand-in never wrote down its arguments");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        };
+        backend.stop();
+        log.lines().last().unwrap().to_string()
+    };
+    let model_of = |line: &str| line.split(' ').collect::<Vec<_>>().windows(2).find(|w| w[0] == "--model").map(|w| w[1].to_string());
+    assert_eq!(model_of(&start_with(None, Some("claude-opus-5-5"))), Some("claude-opus-5-5".to_string()), "the session's model");
+    assert_eq!(model_of(&start_with(Some("claude-haiku-5-5"), Some("claude-opus-5-5"))), Some("claude-opus-5-5".to_string()), "the session's model wins over the factory's");
+    assert_eq!(model_of(&start_with(Some("claude-haiku-5-5"), None)), Some("claude-haiku-5-5".to_string()), "a session that names none runs on the factory's");
+    assert_eq!(model_of(&start_with(None, None)), None, "neither: the CLI is given no --model and chooses its own");
+    // a name with every kind of mark in it, and the longest, reaches the argument as it is: not cut, not folded to lower case, not cleaned
+    for model in punctuated_models() {
+        assert_eq!(model_of(&start_with(None, Some(&model))), Some(model.clone()), "{model}");
+    }
+}
+
+/// Names a model may have that are not plain: marks, capitals and the longest length.
+fn punctuated_models() -> Vec<String> {
+    vec!["claude-sonnet-5-5[1m]".to_string(), "a.b_c:d[1m]/x".to_string(), "Claude-Opus-5-5".to_string(), format!("{}abcdefgh", "a.b_c:d[1m]/".repeat(10))]
+}
+
+#[test]
+fn a_session_started_on_a_model_is_resumed_on_the_same_model() {
+    let model_of = |args: &str| args.split(' ').collect::<Vec<_>>().windows(2).find(|w| w[0] == "--model").map(|w| w[1].to_string());
+    let rig = Rig::fake();
+    rig.ok(json!({"type": "start_session", "session_id": "m1", "backend": "claude", "cwd": rig.work_text(), "model": "claude-opus-5-5"}));
+    let first = rig.said("m1", "args");
+    assert!(first.contains("--session-id "), "{first}");
+    assert_eq!(model_of(&first).as_deref(), Some("claude-opus-5-5"), "{first}");
+    // a turn has been had, so the session has a conversation to resume, and the resume is of that conversation, on the same model
+    rig.ok(json!({"type": "suspend", "session_id": "m1"}));
+    rig.ok(json!({"type": "resume", "session_id": "m1"}));
+    let resumed = rig.said("m1", "args");
+    assert!(resumed.contains("--resume ") && !resumed.contains("--session-id"), "it was a resume: {resumed}");
+    assert_eq!(model_of(&resumed).as_deref(), Some("claude-opus-5-5"), "the resumed CLI runs on the model the session was started with: {resumed}");
+    // a name with marks, capitals or the longest length is resumed on exactly that name
+    for (i, model) in punctuated_models().into_iter().enumerate() {
+        let id = format!("p{i}");
+        rig.ok(json!({"type": "start_session", "session_id": id, "backend": "claude", "cwd": rig.work_text(), "model": model}));
+        assert_eq!(model_of(&rig.said(&id, "args")), Some(model.clone()), "{model}");
+        rig.ok(json!({"type": "suspend", "session_id": id}));
+        rig.ok(json!({"type": "resume", "session_id": id}));
+        let again = rig.said(&id, "args");
+        assert!(again.contains("--resume "), "{again}");
+        assert_eq!(model_of(&again), Some(model.clone()), "resumed: {model}");
+    }
+    // a session that named none is resumed with none
+    rig.start("plain");
+    assert_eq!(model_of(&rig.said("plain", "args")), None);
+    rig.ok(json!({"type": "suspend", "session_id": "plain"}));
+    rig.ok(json!({"type": "resume", "session_id": "plain"}));
+    assert_eq!(model_of(&rig.said("plain", "args")), None);
 }

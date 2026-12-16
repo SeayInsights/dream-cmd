@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use dream_command_lib::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
+use dream_command_lib::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec};
+use dream_command_lib::supervisor::router::RouterFactory;
 use dream_command_lib::supervisor::event_log::EventLog;
 use dream_command_lib::supervisor::protocol::{Event, EventKind, Outcome, RejectCode, Response, SessionState, SessionSummary};
 use dream_command_lib::supervisor::{Loopback, Supervisor};
@@ -334,11 +335,11 @@ fn a_session_starts_and_the_start_is_the_first_event_in_its_log() {
     let events = rig.start("s1");
     assert_eq!(events.len(), 1);
     assert_eq!((events[0].seq, events[0].session_id.as_str(), events[0].v), (1, "s1", 1));
-    assert_eq!(events[0].kind, EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into() });
+    assert_eq!(events[0].kind, EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: None });
     let sessions = rig.sessions();
-    assert_eq!(sessions, vec![SessionSummary { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), state: SessionState::Idle, last_seq: 1 }]);
+    assert_eq!(sessions, vec![SessionSummary { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), state: SessionState::Idle, last_seq: 1, agent_id: None, model: None }]);
     let spec = rig.world.started.lock().unwrap().clone();
-    assert_eq!(spec, vec![StartSpec { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: false, had_messages: false }]);
+    assert_eq!(spec, vec![StartSpec { session_id: "s1".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: false, had_messages: false, agent_id: None, model: None }]);
     assert_eq!(rig.log("s1"), events, "the log holds what the reply said it appended");
 }
 
@@ -563,6 +564,242 @@ fn a_backend_is_told_whether_the_session_has_had_a_message_when_it_is_resumed() 
     rig.ok(json!({"type": "resume", "session_id": "talked"}));
     let specs = rig.world.started.lock().unwrap().clone();
     assert_eq!(specs.iter().filter(|s| s.session_id == "talked").last().map(|s| (s.resume, s.had_messages)), Some((true, true)));
+}
+
+#[test]
+fn a_resumed_session_starts_on_the_agent_and_model_it_was_started_with() {
+    let mut rig = Rig::new();
+    let events = rig.ok(json!({"type": "start_session", "session_id": "s1", "backend": "claude", "cwd": "C:/work", "agent_id": "a1", "model": "claude-sonnet-5-5"}));
+    assert_eq!(events[0].kind, EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: Some("a1".into()), model: Some("claude-sonnet-5-5".into()) });
+    rig.ok(json!({"type": "start_session", "session_id": "plain", "backend": "claude", "cwd": "C:/work"}));
+    let first = rig.world.started.lock().unwrap().clone();
+    assert_eq!((first[0].agent_id.as_deref(), first[0].model.as_deref()), (Some("a1"), Some("claude-sonnet-5-5")), "the backend is started on the agent and the model");
+    assert_eq!((first[1].agent_id.clone(), first[1].model.clone()), (None, None), "a session that is no agent names neither");
+    let summary = rig.sessions().into_iter().find(|s| s.session_id == "s1").unwrap();
+    assert_eq!((summary.agent_id.as_deref(), summary.model.as_deref()), (Some("a1"), Some("claude-sonnet-5-5")));
+
+    // suspended and resumed in the same run: the same agent and model, on a resume
+    rig.ok(json!({"type": "suspend", "session_id": "s1"}));
+    rig.ok(json!({"type": "resume", "session_id": "s1"}));
+    // and after the app was closed and opened again: the log is what remembers them
+    rig.reopen();
+    let after = rig.sessions().into_iter().find(|s| s.session_id == "s1").unwrap();
+    assert_eq!((after.agent_id.as_deref(), after.model.as_deref()), (Some("a1"), Some("claude-sonnet-5-5")), "the log was read back with them");
+    rig.ok(json!({"type": "resume", "session_id": "s1"}));
+    rig.ok(json!({"type": "resume", "session_id": "plain"}));
+
+    let all = rig.world.started.lock().unwrap().clone();
+    let s1: Vec<_> = all.iter().filter(|s| s.session_id == "s1").collect();
+    assert_eq!(s1.len(), 3, "started, resumed, resumed after a reopen");
+    for spec in &s1 {
+        assert_eq!((spec.agent_id.as_deref(), spec.model.as_deref()), (Some("a1"), Some("claude-sonnet-5-5")), "{spec:?}");
+    }
+    assert_eq!(s1.iter().map(|s| s.resume).collect::<Vec<_>>(), vec![false, true, true]);
+    let plain = all.iter().filter(|s| s.session_id == "plain").last().unwrap();
+    assert!(plain.resume && plain.agent_id.is_none() && plain.model.is_none(), "{plain:?}");
+}
+
+#[test]
+fn a_start_with_a_model_that_is_not_a_name_or_an_agent_that_is_not_a_field_is_refused_and_nothing_is_logged() {
+    let rig = Rig::new();
+    for (agent, model) in [(json!(null), json!("--dangerous")), (json!(null), json!("")), (json!(null), json!("two words")), (json!(null), json!("x".repeat(129))), (json!(""), json!(null)), (json!("bad\nid"), json!(null))] {
+        let (code, _) = rig.refused(json!({"type": "start_session", "session_id": "s1", "backend": "claude", "cwd": "C:/work", "agent_id": agent, "model": model}));
+        assert_eq!(code, RejectCode::MalformedRequest, "agent {agent} model {model}");
+    }
+    assert_eq!(rig.sessions(), vec![], "no refused start made a session");
+    assert!(rig.world.started.lock().unwrap().is_empty(), "no backend was started for a refused start");
+    // the same id is still free
+    rig.start("s1");
+}
+
+/// A factory that writes down which backend each start was for and says it was its own.
+struct Named {
+    name: &'static str,
+    starts: Arc<Mutex<Vec<(String, StartSpec)>>>,
+    limit: Option<GateLimit>,
+}
+
+impl BackendFactory for Named {
+    fn start(&self, spec: &StartSpec, sink: BackendSink) -> Result<Arc<dyn SessionBackend>, String> {
+        self.starts.lock().unwrap().push((self.name.to_string(), spec.clone()));
+        let world = Arc::new(World::default());
+        Ok(Arc::new(Fake { world, session: spec.session_id.clone(), sink, stuck: Gate::default() }))
+    }
+    fn gate_limits(&self) -> Vec<GateLimit> {
+        self.limit.clone().into_iter().collect()
+    }
+}
+
+#[test]
+fn a_router_starts_each_session_on_the_factory_its_backend_names_and_refuses_an_unregistered_one() {
+    let starts = Arc::new(Mutex::new(Vec::new()));
+    let shared = GateLimit { what: "a tool the settings allow", why: "decided before the host is asked" };
+    let router = RouterFactory::new()
+        .with("claude", Arc::new(Named { name: "the claude factory", starts: starts.clone(), limit: Some(shared.clone()) }))
+        .with("codex", Arc::new(Named { name: "the codex factory", starts: starts.clone(), limit: Some(shared.clone()) }));
+    assert_eq!(router.backends(), vec!["claude".to_string(), "codex".to_string()]);
+    assert_eq!(router.gate_limits(), vec![shared.clone()], "a limit two factories share is said once");
+
+    let dir = Dir::new();
+    let sup = Supervisor::open(&dir.file(), Arc::new(router), clock()).unwrap();
+    let lb = Loopback::new(&sup);
+    let ask = |n: u64, command: Value| -> Outcome {
+        let text = lb.request(&json!({"v": 1, "id": n, "command": command}).to_string());
+        serde_json::from_str::<Response>(&text).unwrap().outcome
+    };
+    let start = |n: u64, id: &str, backend: &str, model: Option<&str>| {
+        let mut command = json!({"type": "start_session", "session_id": id, "backend": backend, "cwd": "C:/work", "agent_id": format!("agent-{id}")});
+        if let Some(model) = model {
+            command["model"] = json!(model);
+        }
+        ask(n, command)
+    };
+    assert!(matches!(start(1, "c1", "claude", Some("Claude-Opus-5-5[1m]/x:y")), Outcome::Ok { .. }));
+    assert!(matches!(start(2, "x1", "codex", Some("gpt-5")), Outcome::Ok { .. }));
+    assert!(matches!(start(3, "c2", "claude", None), Outcome::Ok { .. }));
+
+    let seen = starts.lock().unwrap().clone();
+    let by = |who: &str, session: &str| seen.iter().find(|(n, s)| n == who && s.session_id == session).map(|(_, s)| s.clone());
+    let c1 = by("the claude factory", "c1").expect("the Claude factory started c1");
+    assert_eq!((c1.model.as_deref(), c1.agent_id.as_deref()), (Some("Claude-Opus-5-5[1m]/x:y"), Some("agent-c1")), "the factory is given the session's model and agent");
+    let x1 = by("the codex factory", "x1").expect("the Codex factory started x1");
+    assert_eq!((x1.backend.as_str(), x1.model.as_deref()), ("codex", Some("gpt-5")));
+    assert_eq!(by("the claude factory", "c2").unwrap().model, None, "a session that names no model is given none");
+    assert!(by("the codex factory", "c1").is_none() && by("the claude factory", "x1").is_none(), "no session went to the other factory");
+
+    // a backend nobody registered is refused with the names that are, and the session says so in its log
+    match start(4, "g1", "gemini", None) {
+        Outcome::Rejected { code, message } => {
+            assert_eq!(code, RejectCode::BackendUnavailable);
+            assert!(message.contains("gemini") && message.contains("claude, codex"), "{message}");
+        }
+        other => panic!("an unregistered backend was not refused: {other:?}"),
+    }
+    assert_eq!(seen.len(), 3, "no factory was asked to start the refused one");
+    // a name registered twice is the later factory, and with nothing registered the refusal says so
+    let later = RouterFactory::new()
+        .with("claude", Arc::new(Named { name: "first", starts: starts.clone(), limit: None }))
+        .with("claude", Arc::new(Named { name: "second", starts: starts.clone(), limit: None }));
+    let probe = StartSpec { session_id: "later".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: false, had_messages: false, agent_id: None, model: None };
+    later.start(&probe, Arc::new(|_| {})).ok().expect("the later factory starts it");
+    assert_eq!(starts.lock().unwrap().last().map(|(n, _)| n.clone()), Some("second".to_string()), "the factory registered last for a name is the one used");
+    // a resume is passed on as it is: the agent and the model of the session reach the factory the backend names
+    let resumes = RouterFactory::new().with("claude", Arc::new(Named { name: "resumer", starts: starts.clone(), limit: None }));
+    let again = StartSpec { session_id: "again".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: true, had_messages: true, agent_id: Some("agent-again".into()), model: Some("Claude-Opus-5-5[1m]/x:y".into()) };
+    resumes.start(&again, Arc::new(|_| {})).ok().expect("a resume is started");
+    assert_eq!(starts.lock().unwrap().last().map(|(_, s)| s.clone()), Some(again), "the router changes nothing in a resume's spec");
+    // two factories that each have a limit of their own: the router says both
+    let other = GateLimit { what: "a command the sandbox runs", why: "the server judges it safe" };
+    let two = RouterFactory::new()
+        .with("claude", Arc::new(Named { name: "a", starts: starts.clone(), limit: Some(shared.clone()) }))
+        .with("codex", Arc::new(Named { name: "b", starts: starts.clone(), limit: Some(other.clone()) }));
+    let said = two.gate_limits();
+    assert!(said.len() == 2 && said.contains(&shared) && said.contains(&other), "the limits of every factory: {said:?}");
+    let empty = RouterFactory::new();
+    let limits = empty.gate_limits();
+    assert_eq!(limits.len(), 1, "an empty router does not claim the gate holds everything: {limits:?}");
+    assert!(limits[0].what == "anything" && limits[0].why.contains("no backend is registered"), "{limits:?}");
+    let err = empty.start(&StartSpec { session_id: "e".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: false, had_messages: false, agent_id: None, model: None }, Arc::new(|_| {})).err().unwrap();
+    assert!(err.contains("none"), "{err}");
+    sup.shutdown();
+}
+
+#[test]
+fn a_model_in_a_log_that_is_not_a_name_never_reaches_a_backend() {
+    let world = Arc::new(World::default());
+    let dir = Dir::new();
+    {
+        // as if the log had been written by something else: a start that names an option as its model
+        let mut log = EventLog::open(&dir.file()).unwrap();
+        log.append("odd", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: Some("a1".into()), model: Some("--dangerously-do-it".into()) }).unwrap();
+        log.append("fine", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: Some("a.b_c:d[1m]/x".into()) }).unwrap();
+        // the longest name a model may be, and one byte more
+        log.append("longest", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: Some("m".repeat(128)) }).unwrap();
+        log.append("toolong", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: Some("m".repeat(129)) }).unwrap();
+    }
+    let sup = Supervisor::open(&dir.file(), Arc::new(Factory(world.clone())), clock()).unwrap();
+    let lb = Loopback::new(&sup);
+    let ask = |n: u64, command: Value| serde_json::from_str::<Response>(&lb.request(&json!({"v": 1, "id": n, "command": command}).to_string())).unwrap().outcome;
+    match ask(1, json!({"type": "resume", "session_id": "odd"})) {
+        Outcome::Rejected { code, message } => {
+            assert_eq!(code, RejectCode::BackendUnavailable);
+            assert!(message.contains("not a name"), "{message}");
+        }
+        other => panic!("a resume on an option as a model was not refused: {other:?}"),
+    }
+    assert!(world.started.lock().unwrap().is_empty(), "no backend was started for it");
+    // the one with a real model is resumed on it
+    assert!(matches!(ask(2, json!({"type": "resume", "session_id": "fine"})), Outcome::Ok { .. }));
+    assert_eq!(world.started.lock().unwrap().iter().map(|s| (s.session_id.clone(), s.model.clone())).collect::<Vec<_>>(), vec![("fine".to_string(), Some("a.b_c:d[1m]/x".to_string()))], "every character a model may have is let through at launch, as it is at the start");
+    // the length too: 128 bytes is a name at launch as it is at the start, 129 is not
+    assert!(matches!(ask(3, json!({"type": "resume", "session_id": "longest"})), Outcome::Ok { .. }), "a model of 128 bytes is resumed");
+    assert!(matches!(ask(4, json!({"type": "resume", "session_id": "toolong"})), Outcome::Rejected { code: RejectCode::BackendUnavailable, .. }), "a model of 129 bytes is not");
+    let seen: Vec<(String, usize)> = world.started.lock().unwrap().iter().map(|s| (s.session_id.clone(), s.model.as_deref().map_or(0, str::len))).collect();
+    assert_eq!(seen, vec![("fine".to_string(), 13), ("longest".to_string(), 128)], "nothing was started for the 129-byte one");
+    sup.shutdown();
+}
+
+/// What is and is not a model's name, the one table both ways in are held to: a start command, and a log the supervisor reads when a session is resumed.
+fn models() -> (Vec<String>, Vec<String>) {
+    let mut good: Vec<String> = ["claude-sonnet-5-5", "a.b_c:d[1m]/x", "A1", "x", "a-b", &"m".repeat(101), &"m".repeat(127), &"m".repeat(128)].map(str::to_string).to_vec();
+    // each punctuation mark a name may have, as its first byte; and 128 bytes of every kind of character at once
+    good.extend([".x", "_x", ":x", "[x", "]x", "/x"].map(str::to_string));
+    good.push(format!("{}abcdefgh", "a.b_c:d[1m]/".repeat(10)));
+    assert_eq!(good.last().unwrap().len(), 128);
+    let mut bad: Vec<String> = ["", "two words", "--dangerous", "-x", "a;b", "a\\b", "a$b", "caf\u{e9}", &"m".repeat(129), &format!("-{}", "m".repeat(127))].map(str::to_string).to_vec();
+    // every byte value that is not a letter, a digit or one of . - _ : [ ] / , in the middle of a name (as a character: 128 and up are not ASCII)
+    for b in 0u32..=255 {
+        let c = char::from_u32(b).unwrap();
+        if !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '[' | ']' | '/')) {
+            bad.push(format!("a{c}b"));
+        }
+    }
+    (good, bad)
+}
+
+#[test]
+fn a_model_is_a_name_the_same_way_in_a_start_as_in_a_log_that_is_resumed() {
+    let (good, bad) = models();
+    // a start command, with and without an agent: a model of a stored agent is checked the way any other is
+    let rig = Rig::new();
+    for (i, model) in good.iter().chain(bad.iter()).enumerate() {
+        let mut command = json!({"type": "start_session", "session_id": format!("s{i}"), "backend": if i % 3 == 0 { "codex" } else { "claude" }, "cwd": "C:/work", "model": model});
+        if i % 2 == 1 {
+            command["agent_id"] = json!("agent-1");
+        }
+        if i < good.len() {
+            let events = rig.ok(command);
+            assert!(matches!(&events[0].kind, EventKind::SessionStarted { model: Some(m), .. } if m == model), "{model:?} is a name at a start");
+        } else {
+            assert_eq!(rig.refused(command).0, RejectCode::MalformedRequest, "{model:?} is not a name at a start");
+        }
+    }
+    let started: Vec<Option<String>> = rig.world.started.lock().unwrap().iter().map(|s| s.model.clone()).collect();
+    assert_eq!(started, good.iter().cloned().map(Some).collect::<Vec<_>>(), "a backend was started for each name and for nothing else");
+
+    // a log (written by something else, as far as the supervisor knows) that names each of them
+    let world = Arc::new(World::default());
+    let dir = Dir::new();
+    {
+        let mut log = EventLog::open(&dir.file()).unwrap();
+        for (i, model) in good.iter().chain(bad.iter()).enumerate() {
+            log.append(&format!("l{i}"), 1, &EventKind::SessionStarted { backend: if i % 3 == 0 { "codex" } else { "claude" }.into(), cwd: "C:/work".into(), agent_id: None, model: Some(model.clone()) }).unwrap();
+        }
+    }
+    let sup = Supervisor::open(&dir.file(), Arc::new(Factory(world.clone())), clock()).unwrap();
+    let lb = Loopback::new(&sup);
+    for (i, model) in good.iter().chain(bad.iter()).enumerate() {
+        let text = lb.request(&json!({"v": 1, "id": i as u64 + 1, "command": {"type": "resume", "session_id": format!("l{i}")}}).to_string());
+        let outcome = serde_json::from_str::<Response>(&text).unwrap().outcome;
+        if i < good.len() {
+            assert!(matches!(outcome, Outcome::Ok { .. }), "{model:?} is a name in a log: {outcome:?}");
+        } else {
+            assert!(matches!(outcome, Outcome::Rejected { code: RejectCode::BackendUnavailable, .. }), "{model:?} is not a name in a log: {outcome:?}");
+        }
+    }
+    let resumed: Vec<Option<String>> = world.started.lock().unwrap().iter().map(|s| s.model.clone()).collect();
+    assert_eq!(resumed, good.iter().cloned().map(Some).collect::<Vec<_>>(), "a backend was resumed for each name and for nothing else");
+    sup.shutdown();
 }
 
 #[test]
@@ -832,7 +1069,7 @@ fn a_session_whose_log_is_damaged_is_named_and_the_others_carry_on() {
     let dir = Dir::new();
     {
         let mut log = EventLog::open(&dir.file()).unwrap();
-        let start = EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into() };
+        let start = EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: None };
         log.append("bad", 1, &start).unwrap();
         log.append("good", 2, &start).unwrap();
         // an event the rules do not allow after a start: the numbers are whole, the order is not
@@ -878,7 +1115,7 @@ fn a_name_another_copy_of_the_app_has_already_put_in_the_log_cannot_be_started_a
     let rig = Rig::new();
     // a second instance of the app, working on the same file, began a session after this supervisor opened
     let mut other = EventLog::open(&rig.dir.file()).unwrap();
-    other.append("elsewhere", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/other".into() }).unwrap();
+    other.append("elsewhere", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/other".into(), agent_id: None, model: None }).unwrap();
     assert_eq!(rig.refused(json!({"type": "start_session", "session_id": "elsewhere", "backend": "claude", "cwd": "C:/work"})).0, RejectCode::SessionExists);
     assert!(rig.world.started.lock().unwrap().is_empty(), "no process was started for it");
     assert_eq!(other.read("elsewhere", 0).unwrap().len(), 1, "and its log was not written to");
@@ -1411,7 +1648,7 @@ fn measure_the_cost() {
     for _ in 0..3 {
         let dir = Dir::new();
         let mut log = EventLog::open(&dir.file()).unwrap();
-        log.append("m", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into() }).unwrap();
+        log.append("m", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: None }).unwrap();
         let mut appends = Vec::new();
         for n in 0..2000u64 {
             let t = Instant::now();
@@ -1423,7 +1660,7 @@ fn measure_the_cost() {
 
     // a session that already holds 150,000 events (made in one transaction, not measured), then 2000 appends to it
     let kinds = [
-        EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into() },
+        EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: None },
         EventKind::MessageSent { from: "owner".into(), text: text.clone() },
         EventKind::AgentText { text: text.clone() },
         EventKind::TurnEnded { ok: true, reason: None },
