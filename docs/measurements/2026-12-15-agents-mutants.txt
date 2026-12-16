@@ -47,4 +47,7 @@ KILLED app: a provider is matched by the start of its name   [--test app_supervi
 KILLED engine: a model of a log is checked more strictly than a start   [--test supervisor_core a_model_in_a_log]
 KILLED model: a dot is not a name   [--test agents_store the_limits_of]
 KILLED engine: a model of a log is refused when it is long   [--test supervisor_core a_model_in_a_log]
-TOTAL 49: 49 killed, 0 not
+KILLED engine: a model of a start is refused when it is long   [--test supervisor_core a_model_is_a_name_the_same_way]
+KILLED engine: a model of a log is only refused for a dash or a length   [--test supervisor_core a_model_is_a_name_the_same_way]
+KILLED engine: an empty model of a log is let through   [--test supervisor_core a_model_is_a_name_the_same_way]
+TOTAL 52: 52 killed, 0 not

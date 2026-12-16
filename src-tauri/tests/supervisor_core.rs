@@ -739,6 +739,55 @@ fn a_model_in_a_log_that_is_not_a_name_never_reaches_a_backend() {
     sup.shutdown();
 }
 
+/// What is and is not a model's name, the one table both ways in are held to: a start command, and a log the supervisor reads when a session is resumed.
+fn models() -> (Vec<String>, Vec<String>) {
+    let good = ["claude-sonnet-5-5", "a.b_c:d[1m]/x", "A1", "x", &"m".repeat(101), &"m".repeat(127), &"m".repeat(128)].map(str::to_string).to_vec();
+    let bad = ["", "two words", "--dangerous", "-x", "a&b", "a\"b", "a;b", "a\\b", "a$b", "caf\u{e9}", "a\nb", "a\tb", &"m".repeat(129), &format!("-{}", "m".repeat(127))].map(str::to_string).to_vec();
+    (good, bad)
+}
+
+#[test]
+fn a_model_is_a_name_the_same_way_in_a_start_as_in_a_log_that_is_resumed() {
+    let (good, bad) = models();
+    // a start command
+    let rig = Rig::new();
+    for (i, model) in good.iter().chain(bad.iter()).enumerate() {
+        let command = json!({"type": "start_session", "session_id": format!("s{i}"), "backend": "claude", "cwd": "C:/work", "model": model});
+        if i < good.len() {
+            let events = rig.ok(command);
+            assert!(matches!(&events[0].kind, EventKind::SessionStarted { model: Some(m), .. } if m == model), "{model:?} is a name at a start");
+        } else {
+            assert_eq!(rig.refused(command).0, RejectCode::MalformedRequest, "{model:?} is not a name at a start");
+        }
+    }
+    let started: Vec<Option<String>> = rig.world.started.lock().unwrap().iter().map(|s| s.model.clone()).collect();
+    assert_eq!(started, good.iter().cloned().map(Some).collect::<Vec<_>>(), "a backend was started for each name and for nothing else");
+
+    // a log (written by something else, as far as the supervisor knows) that names each of them
+    let world = Arc::new(World::default());
+    let dir = Dir::new();
+    {
+        let mut log = EventLog::open(&dir.file()).unwrap();
+        for (i, model) in good.iter().chain(bad.iter()).enumerate() {
+            log.append(&format!("l{i}"), 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: Some(model.clone()) }).unwrap();
+        }
+    }
+    let sup = Supervisor::open(&dir.file(), Arc::new(Factory(world.clone())), clock()).unwrap();
+    let lb = Loopback::new(&sup);
+    for (i, model) in good.iter().chain(bad.iter()).enumerate() {
+        let text = lb.request(&json!({"v": 1, "id": i as u64 + 1, "command": {"type": "resume", "session_id": format!("l{i}")}}).to_string());
+        let outcome = serde_json::from_str::<Response>(&text).unwrap().outcome;
+        if i < good.len() {
+            assert!(matches!(outcome, Outcome::Ok { .. }), "{model:?} is a name in a log: {outcome:?}");
+        } else {
+            assert!(matches!(outcome, Outcome::Rejected { code: RejectCode::BackendUnavailable, .. }), "{model:?} is not a name in a log: {outcome:?}");
+        }
+    }
+    let resumed: Vec<Option<String>> = world.started.lock().unwrap().iter().map(|s| s.model.clone()).collect();
+    assert_eq!(resumed, good.iter().cloned().map(Some).collect::<Vec<_>>(), "a backend was resumed for each name and for nothing else");
+    sup.shutdown();
+}
+
 #[test]
 fn an_idle_session_can_be_suspended_and_resumed_by_its_id_and_a_running_one_cannot_be_suspended() {
     let rig = Rig::new();

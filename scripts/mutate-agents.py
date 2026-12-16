@@ -70,6 +70,9 @@ B = [
  ('engine: a model of a log is checked more strictly than a start', 'src-tauri/src/supervisor/engine.rs', 'if live.model.as_deref().is_some_and(|m| !valid_model(m)) {', 'if live.model.as_deref().is_some_and(|m| !valid_model(m) || m.contains(\'/\')) {', '--test supervisor_core a_model_in_a_log'),
  ('model: a dot is not a name', 'src-tauri/src/supervisor/backend.rs', 'matches!(b, b\'.\' | b\'-\'', 'matches!(b, b\'-\'', '--test agents_store the_limits_of'),
  ('engine: a model of a log is refused when it is long', 'src-tauri/src/supervisor/engine.rs', 'if live.model.as_deref().is_some_and(|m| !valid_model(m)) {', 'if live.model.as_deref().is_some_and(|m| !valid_model(m) || m.len() > 100) {', '--test supervisor_core a_model_in_a_log'),
+ ('engine: a model of a start is refused when it is long', 'src-tauri/src/supervisor/engine.rs', 'if model.as_deref().is_some_and(|m| !valid_model(m)) {', 'if model.as_deref().is_some_and(|m| !valid_model(m) || m.len() > 100) {', '--test supervisor_core a_model_is_a_name_the_same_way'),
+ ('engine: a model of a log is only refused for a dash or a length', 'src-tauri/src/supervisor/engine.rs', 'if live.model.as_deref().is_some_and(|m| !valid_model(m)) {', 'if live.model.as_deref().is_some_and(|m| m.starts_with(\'-\') || m.len() > 128) {', '--test supervisor_core a_model_is_a_name_the_same_way'),
+ ('engine: an empty model of a log is let through', 'src-tauri/src/supervisor/engine.rs', 'if live.model.as_deref().is_some_and(|m| !valid_model(m)) {', 'if live.model.as_deref().is_some_and(|m| !m.is_empty() && !valid_model(m)) {', '--test supervisor_core a_model_is_a_name_the_same_way'),
 ]
 
 result_file = sys.argv[1]
