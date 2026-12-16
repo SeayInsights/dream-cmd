@@ -320,6 +320,29 @@ fn the_limits_of_a_name_a_role_a_backend_a_model_and_a_project_hold_at_their_edg
 }
 
 #[test]
+fn a_model_with_marks_capitals_or_the_longest_length_is_kept_and_read_back_exactly_and_an_edit_to_a_non_name_changes_nothing() {
+    let dir = Dir::new();
+    let mut store = AgentStore::open(&file(&dir)).unwrap();
+    let models = ["claude-sonnet-5-5[1m]".to_string(), "a.b_c:d[1m]/x".to_string(), "Claude-Opus-5-5".to_string(), format!("{}abcdefgh", "a.b_c:d[1m]/".repeat(10))];
+    for (i, model) in models.iter().enumerate() {
+        let made = store.create(&NewAgent { project: PROJECT.to_string(), name: format!("a{i}"), backend: "claude".into(), model: Some(model.clone()), role: String::new() }).unwrap();
+        assert_eq!(made.model.as_deref(), Some(model.as_str()), "as made: {model}");
+        assert_eq!(store.get(&made.id).unwrap().unwrap().model.as_deref(), Some(model.as_str()), "as read back: {model}");
+    }
+    let listed: Vec<Option<String>> = store.list(PROJECT).unwrap().into_iter().map(|a| a.model).collect();
+    assert_eq!(listed, models.iter().cloned().map(Some).collect::<Vec<_>>(), "as listed");
+    // an edit to a name with marks is kept exactly, and an edit to something that is not a name is refused and changes nothing
+    let target = store.list(PROJECT).unwrap()[0].clone();
+    let changes = |model: Option<String>| AgentChanges { name: target.name.clone(), backend: target.backend.clone(), model, role: target.role.clone() };
+    let updated = store.update(&target.id, &changes(Some(models[3].clone()))).unwrap();
+    assert_eq!(updated.model.as_deref(), Some(models[3].as_str()));
+    for bad in ["--dangerous", "two words", "a&b", "", &"m".repeat(129)] {
+        assert!(matches!(store.update(&target.id, &changes(Some(bad.to_string()))), Err(AgentError::Invalid(_))), "{bad:?}");
+        assert_eq!(store.get(&target.id).unwrap().unwrap().model.as_deref(), Some(models[3].as_str()), "{bad:?} changed nothing");
+    }
+}
+
+#[test]
 fn removing_an_orchestrator_names_every_agent_that_answers_to_it() {
     let dir = Dir::new();
     let mut store = AgentStore::open(&file(&dir)).unwrap();

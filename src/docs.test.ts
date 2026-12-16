@@ -1227,8 +1227,8 @@ describe("ADR 0021: the agents of a project", () => {
     ]) {
       expect(tests, name).toContain(`fn ${name}(`);
     }
-    expect(tests.split("\n#[test]\n").length - 1 + (tests.startsWith("#[test]\n") ? 1 : 0)).toBe(10);
-    expect(adr).toContain("`agents_store.rs` (10 tests)");
+    expect(tests.split("\n#[test]\n").length - 1 + (tests.startsWith("#[test]\n") ? 1 : 0)).toBe(11);
+    expect(adr).toContain("`agents_store.rs` (11 tests)");
     expect(lf(supervisorCoreTestsRaw)).toContain("fn a_resumed_session_starts_on_the_agent_and_model_it_was_started_with(");
     expect(lf(supervisorCoreTestsRaw)).toContain("fn a_router_starts_each_session_on_the_factory_its_backend_names_and_refuses_an_unregistered_one(");
     expect(lf(appSupervisorTestsRawAsIs)).toContain("fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_unusable_provider_is_refused(");
@@ -1260,7 +1260,7 @@ describe("ADR 0021: the agents of a project", () => {
       "**The orchestrator does nothing yet.**",
       "**One gate profile still applies to every session**",
       "Removing an agent leaves the `agent_id` in the log of the sessions it ran",
-      "**Fifty-eight hand breakages** of the new code",
+      "**Sixty-nine hand breakages** of the new code",
       "the first version of the race test did not catch that one",
       "The first version of the agents store accepted the session log as its own file",
     ]) {
@@ -1268,9 +1268,9 @@ describe("ADR 0021: the agents of a project", () => {
     }
     // the record of the breakages is the one the script writes, and every row of it was caught
     const record = lf(agentsMutantsRawAsIs).trim().split("\n");
-    expect(record[record.length - 1]).toBe("TOTAL 58: 58 killed, 0 not");
-    expect(record.filter((l) => l.startsWith("KILLED ")).length).toBe(58);
-    expect((lf(agentsMutantScriptRawAsIs).match(/^ \('/gm) ?? []).length).toBe(58);
+    expect(record[record.length - 1]).toBe("TOTAL 69: 69 killed, 0 not");
+    expect(record.filter((l) => l.startsWith("KILLED ")).length).toBe(69);
+    expect((lf(agentsMutantScriptRawAsIs).match(/^ \('/gm) ?? []).length).toBe(69);
   });
 
   it("is named by ADR 0017 where the contract gained the two fields", () => {

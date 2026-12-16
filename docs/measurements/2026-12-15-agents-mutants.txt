@@ -56,4 +56,15 @@ KILLED model: more punctuation is a name   [--test supervisor_core a_model_is_a_
 KILLED model: a name may not begin with a mark   [--test supervisor_core a_model_is_a_name_the_same_way]
 KILLED model: a long name with a slash is refused   [--test supervisor_core a_model_is_a_name_the_same_way]
 KILLED app: an agent's edited model is not checked when it is started   [--test app_supervisor an_agents_model_that_someone_edited]
-TOTAL 58: 58 killed, 0 not
+KILLED claude: the model on the command line loses its brackets   [--test claude_backend a_session_started_on_a_model_runs_the_cli]
+KILLED claude: the model on the command line is made lower case   [--test claude_backend a_session_started_on_a_model_runs_the_cli]
+KILLED claude: the model on the command line is cut at 64 bytes   [--test claude_backend a_session_started_on_a_model_runs_the_cli]
+KILLED claude: a resumed session's model loses its slash   [--test claude_backend a_session_started_on_a_model_is_resumed]
+KILLED codex: the model asked for loses its brackets   [--test codex_backend a_session_started_on_a_model_asks]
+KILLED codex: the model asked for is cut at 64 bytes   [--test codex_backend a_session_started_on_a_model_asks]
+KILLED codex: a resumed session is asked for the model lower case   [--test codex_backend a_session_started_on_a_model_with_marks]
+KILLED store: a model is stored lower case   [--test agents_store a_model_with_marks]
+KILLED store: a model is cut when it is edited   [--test agents_store a_model_with_marks]
+KILLED store: a model is read back without its brackets   [--test agents_store a_model_with_marks]
+KILLED store: an edit to a model is not checked   [--test agents_store a_model_with_marks]
+TOTAL 69: 69 killed, 0 not

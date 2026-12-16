@@ -1264,6 +1264,15 @@ fn a_session_started_on_a_model_runs_the_cli_on_it_before_the_factorys_own() {
     assert_eq!(model_of(&start_with(Some("claude-haiku-5-5"), Some("claude-opus-5-5"))), Some("claude-opus-5-5".to_string()), "the session's model wins over the factory's");
     assert_eq!(model_of(&start_with(Some("claude-haiku-5-5"), None)), Some("claude-haiku-5-5".to_string()), "a session that names none runs on the factory's");
     assert_eq!(model_of(&start_with(None, None)), None, "neither: the CLI is given no --model and chooses its own");
+    // a name with every kind of mark in it, and the longest, reaches the argument as it is: not cut, not folded to lower case, not cleaned
+    for model in punctuated_models() {
+        assert_eq!(model_of(&start_with(None, Some(&model))), Some(model.clone()), "{model}");
+    }
+}
+
+/// Names a model may have that are not plain: marks, capitals and the longest length.
+fn punctuated_models() -> Vec<String> {
+    vec!["claude-sonnet-5-5[1m]".to_string(), "a.b_c:d[1m]/x".to_string(), "Claude-Opus-5-5".to_string(), format!("{}abcdefgh", "a.b_c:d[1m]/".repeat(10))]
 }
 
 #[test]
@@ -1280,6 +1289,17 @@ fn a_session_started_on_a_model_is_resumed_on_the_same_model() {
     let resumed = rig.said("m1", "args");
     assert!(resumed.contains("--resume ") && !resumed.contains("--session-id"), "it was a resume: {resumed}");
     assert_eq!(model_of(&resumed).as_deref(), Some("claude-opus-5-5"), "the resumed CLI runs on the model the session was started with: {resumed}");
+    // a name with marks, capitals or the longest length is resumed on exactly that name
+    for (i, model) in punctuated_models().into_iter().enumerate() {
+        let id = format!("p{i}");
+        rig.ok(json!({"type": "start_session", "session_id": id, "backend": "claude", "cwd": rig.work_text(), "model": model}));
+        assert_eq!(model_of(&rig.said(&id, "args")), Some(model.clone()), "{model}");
+        rig.ok(json!({"type": "suspend", "session_id": id}));
+        rig.ok(json!({"type": "resume", "session_id": id}));
+        let again = rig.said(&id, "args");
+        assert!(again.contains("--resume "), "{again}");
+        assert_eq!(model_of(&again), Some(model.clone()), "resumed: {model}");
+    }
     // a session that named none is resumed with none
     rig.start("plain");
     assert_eq!(model_of(&rig.said("plain", "args")), None);

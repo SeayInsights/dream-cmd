@@ -1101,4 +1101,28 @@ fn a_session_started_on_a_model_asks_the_server_for_it_before_the_factorys_own()
     assert_eq!(model_asked(Some("factory-model"), Some("agents-model")), "agents-model", "the session's model wins over the factory's");
     assert_eq!(model_asked(Some("factory-model"), None), "factory-model");
     assert_eq!(model_asked(None, None), "fake-default", "neither: the account's default from model/list");
+    // a name with marks, capitals and the longest length is asked for as it is
+    for model in ["gpt-5[1m]", "a.b_c:d[1m]/x", "GPT-5-Codex", &format!("{}abcdefgh", "a.b_c:d[1m]/".repeat(10))] {
+        assert_eq!(model_asked(None, Some(model)), model);
+    }
+}
+
+#[test]
+fn a_session_started_on_a_model_with_marks_is_resumed_on_exactly_that_model() {
+    for model in ["gpt-5[1m]", "a.b_c:d[1m]/x", "GPT-5-Codex", &format!("{}abcdefgh", "a.b_c:d[1m]/".repeat(10))] {
+        let dir = Dir::new();
+        let state = dir.path().join("state");
+        let options = CodexOptions { state_dir: Some(state.clone()), ..options() };
+        let with_model = |resume: bool| StartSpec { model: Some(model.to_string()), ..spec("s1", &dir, resume, resume) };
+        let events: Events = Arc::new(Mutex::new(Vec::new()));
+        let first = CodexFactory::new(options.clone()).start(&with_model(false), sink_of(&events)).unwrap_or_else(|e| panic!("did not start: {e}"));
+        send_within(&first, "say one").unwrap();
+        wait_end(&events, 1);
+        first.stop();
+        let second_events: Events = Arc::new(Mutex::new(Vec::new()));
+        let second = CodexFactory::new(options).start(&with_model(true), sink_of(&second_events)).unwrap_or_else(|e| panic!("did not resume: {e}"));
+        second.stop();
+        assert_eq!(received_key(dir.path(), "thread/start")[0]["model"], model, "the start");
+        assert_eq!(received_key(dir.path(), "thread/resume")[0]["model"], model, "the resume");
+    }
 }
