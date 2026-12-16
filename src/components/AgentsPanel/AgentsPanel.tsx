@@ -1,0 +1,276 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import "./AgentsPanel.css";
+import { SessionCallError } from "../SessionsPanel/sessions";
+import type { Agent, AgentsClient } from "./agents";
+import { tauriAgentsClient } from "./tauriAgents";
+
+export interface AgentsPanelProps {
+  /** Defaults to the Rust commands. Tests pass a stand-in. */
+  client?: AgentsClient;
+  /** The folder open in the workspace: the project whose agents are shown. Empty: none is open. */
+  folder: string;
+  /** A session was started as an agent: the caller shows its chat. */
+  onOpenChat: (sessionId: string) => void;
+}
+
+const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
+
+interface Draft {
+  /** The agent being edited, or null for a new one. */
+  id: string | null;
+  name: string;
+  backend: string;
+  model: string;
+  role: string;
+  orchestrator: string;
+}
+
+const blank = (backend: string): Draft => ({ id: null, name: "", backend, model: "", role: "", orchestrator: "" });
+
+/**
+ * The agents of the open project: each with its provider, model and role and the agent it answers to, a form to make one or change
+ * one, a remove that asks first, and a button that starts a session as the agent and shows its chat. Everything on screen is what
+ * the agents file holds, read back after each change, and a refusal is shown in the store's own words. A provider that this app
+ * cannot start is shown in the agent's row, and its chat button is off with that reason: the agent can still be kept and edited.
+ */
+export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: AgentsPanelProps) {
+  const [agents, setAgents] = useState<Agent[] | null>(null);
+  const [backends, setBackends] = useState<string[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const alive = useRef(true);
+  const round = useRef(0);
+  const folderRef = useRef(folder);
+  folderRef.current = folder;
+
+  const refresh = useCallback(() => {
+    const mine = ++round.current;
+    if (folder === "") {
+      setAgents(null);
+      setLoadError(null);
+      return Promise.resolve();
+    }
+    return client.list(folder).then(
+      (list) => {
+        if (!alive.current || mine !== round.current) return;
+        setAgents(list);
+        setLoadError(null);
+      },
+      (error) => {
+        if (!alive.current || mine !== round.current) return;
+        setLoadError(words(error));
+      }
+    );
+  }, [client, folder]);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  // another project's agents are not this one's: nothing of the earlier folder stays on screen
+  useEffect(() => {
+    setAgents(null);
+    setDraft(null);
+    setConfirming(null);
+    setActionError(null);
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    let stale = false;
+    client.backends().then(
+      (names) => !stale && setBackends(names),
+      (error) => !stale && setLoadError((held) => held ?? `The providers could not be read: ${words(error)}`)
+    );
+    return () => {
+      stale = true;
+    };
+  }, [client]);
+
+  const nameOf = (id: string | null) => (id === null ? null : (agents?.find((a) => a.id === id)?.name ?? "an agent that is no longer there"));
+  const canStart = (agent: Agent) => backends === null || backends.includes(agent.backend);
+
+  const run = async (what: string, work: () => Promise<void>) => {
+    if (busy !== null) return;
+    setBusy(what);
+    setActionError(null);
+    try {
+      await work();
+    } catch (error) {
+      if (alive.current) setActionError(words(error));
+    }
+    if (!alive.current) return;
+    setBusy(null);
+    await refresh();
+  };
+
+  const startNew = () => {
+    setConfirming(null);
+    setDraft(blank(backends?.[0] ?? "claude"));
+  };
+
+  const edit = (agent: Agent) => {
+    setConfirming(null);
+    setActionError(null);
+    setDraft({ id: agent.id, name: agent.name, backend: agent.backend, model: agent.model ?? "", role: agent.role, orchestrator: agent.orchestrator_id ?? "" });
+  };
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    if (draft === null || folder === "") return;
+    const form = draft;
+    const project = folder;
+    const fields = { name: form.name.trim(), backend: form.backend, model: form.model.trim() === "" ? null : form.model.trim(), role: form.role };
+    if (fields.name === "") return;
+    void run("save", async () => {
+      const before = form.id === null ? null : (agents?.find((a) => a.id === form.id) ?? null);
+      const saved = form.id === null ? await client.create(project, fields) : await client.update(form.id, fields);
+      const wanted = form.orchestrator === "" ? null : form.orchestrator;
+      if (wanted !== (before?.orchestrator_id ?? null)) {
+        try {
+          await client.setOrchestrator(saved.id, wanted);
+        } catch (error) {
+          // the agent is kept as saved, and the form stays open on what was asked
+          if (alive.current) {
+            setDraft({ ...form, id: saved.id });
+            setActionError(`${saved.name} was saved, but it could not be set to answer to ${nameOf(wanted) ?? "that agent"}: ${words(error)}`);
+          }
+          return;
+        }
+      }
+      if (alive.current && folderRef.current === project) setDraft(null);
+    });
+  };
+
+  const remove = (agent: Agent) =>
+    void run("remove", async () => {
+      await client.remove(agent.id);
+      if (alive.current) {
+        setConfirming(null);
+        setDraft((held) => (held?.id === agent.id ? null : held));
+      }
+    });
+
+  const chat = (agent: Agent) =>
+    void run("chat", async () => {
+      const started = await client.start(agent.id);
+      if (alive.current) onOpenChat(started.session_id);
+    });
+
+  const others = (draft?.id === null || draft === null ? agents : agents?.filter((a) => a.id !== draft.id)) ?? [];
+  const known = backends !== null && draft !== null && !backends.includes(draft.backend) ? [draft.backend] : [];
+
+  return (
+    <section className="agents-panel" aria-label="Agents">
+      <div className="ap-head">
+        <h2>Agents</h2>
+        <button type="button" onClick={startNew} disabled={folder === "" || busy !== null || draft?.id === null}>
+          New agent
+        </button>
+      </div>
+      <p className="ap-note">{folder === "" ? "Open a folder in Files first: the agents are the project's, and the project is the folder that is open." : <>Agents of <code>{folder}</code></>}</p>
+
+      {loadError !== null ? (
+        <p className="ap-error" role="alert">
+          {loadError}
+        </p>
+      ) : null}
+      {actionError !== null ? (
+        <p className="ap-error" role="alert">
+          {actionError}
+        </p>
+      ) : null}
+
+      {folder === "" ? null : agents === null ? (
+        loadError === null ? (
+          <p className="ap-note" role="status">Reading the agents…</p>
+        ) : null
+      ) : agents.length === 0 ? (
+        <p className="ap-note" role="status">No agent in this project yet.</p>
+      ) : (
+        <ul className="ap-list" aria-label="Agents of the project">
+          {agents.map((agent) => (
+            <li key={agent.id} className="ap-agent">
+              <div className="ap-agent-head">
+                <strong className="ap-name">{agent.name}</strong>
+                <span className="ap-provider">
+                  {agent.backend} · <span className="ap-model">{agent.model ?? "default model"}</span>
+                </span>
+              </div>
+              {agent.role !== "" ? <p className="ap-role">{agent.role}</p> : null}
+              {agent.orchestrator_id !== null ? <p className="ap-note">Answers to {nameOf(agent.orchestrator_id)}</p> : null}
+              {!canStart(agent) ? <p className="ap-note">{agent.backend} cannot be started by this app yet: it is kept, and can be edited.</p> : null}
+              <span className="ap-actions">
+                <button type="button" onClick={() => chat(agent)} disabled={busy !== null || !canStart(agent)} aria-label={`Chat with ${agent.name}`}>
+                  {busy === "chat" ? "Starting…" : "Chat"}
+                </button>
+                <button type="button" onClick={() => edit(agent)} disabled={busy !== null} aria-label={`Edit ${agent.name}`}>
+                  Edit
+                </button>
+                {confirming === agent.id ? (
+                  <span className="ap-confirm" role="group" aria-label={`Remove ${agent.name}`}>
+                    <span>Remove {agent.name}?</span>
+                    <button type="button" className="ap-danger" onClick={() => remove(agent)} disabled={busy !== null}>
+                      Remove
+                    </button>
+                    <button type="button" onClick={() => setConfirming(null)} disabled={busy !== null}>
+                      Keep
+                    </button>
+                  </span>
+                ) : (
+                  <button type="button" onClick={() => setConfirming(agent.id)} disabled={busy !== null} aria-label={`Remove ${agent.name}`}>
+                    Remove
+                  </button>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {draft !== null ? (
+        <form className="ap-form" onSubmit={save} aria-label={draft.id === null ? "New agent" : "Edit agent"}>
+          <label htmlFor="ap-name">Name</label>
+          <input id="ap-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoFocus />
+          <label htmlFor="ap-backend">Provider</label>
+          <select id="ap-backend" value={draft.backend} onChange={(e) => setDraft({ ...draft, backend: e.target.value })}>
+            {[...(backends ?? [draft.backend]), ...known].map((name) => (
+              <option key={name} value={name}>
+                {name}
+                {backends !== null && !backends.includes(name) ? " (not available yet)" : ""}
+              </option>
+            ))}
+          </select>
+          <label htmlFor="ap-model">Model</label>
+          <input id="ap-model" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="the provider's default" spellCheck={false} />
+          <label htmlFor="ap-role">Role</label>
+          <textarea id="ap-role" value={draft.role} rows={2} onChange={(e) => setDraft({ ...draft, role: e.target.value })} />
+          <label htmlFor="ap-orchestrator">Answers to</label>
+          <select id="ap-orchestrator" value={draft.orchestrator} onChange={(e) => setDraft({ ...draft, orchestrator: e.target.value })}>
+            <option value="">Nobody (an orchestrator or on its own)</option>
+            {others.map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.name}
+              </option>
+            ))}
+          </select>
+          <div className="ap-form-foot">
+            <button type="button" onClick={() => setDraft(null)} disabled={busy !== null}>
+              Cancel
+            </button>
+            <button type="submit" disabled={busy !== null || draft.name.trim() === ""}>
+              {busy === "save" ? "Saving…" : draft.id === null ? "Add agent" : "Save"}
+            </button>
+          </div>
+        </form>
+      ) : null}
+    </section>
+  );
+}

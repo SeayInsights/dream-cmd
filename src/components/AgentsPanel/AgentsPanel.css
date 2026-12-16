@@ -1,0 +1,193 @@
+/* Tokens from the approved workspace UI spec (docstore specs/workspace-ui/spec.md, section 10); the brief locked for the project. */
+.agents-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  gap: 10px;
+  background: #141618;
+  color: #eef3ee;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 13px;
+  scrollbar-color: #2b3034 transparent;
+  scrollbar-width: thin;
+}
+
+.ap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ap-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #a8b4ad;
+}
+
+.agents-panel button {
+  flex: none;
+  padding: 4px 12px;
+  background: #101113;
+  color: #eef3ee;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.agents-panel button:disabled {
+  color: #8d9a93;
+  cursor: default;
+}
+
+.agents-panel button:focus-visible,
+.agents-panel input:focus-visible,
+.agents-panel select:focus-visible,
+.agents-panel textarea:focus-visible {
+  outline: 2px solid #95f5d0;
+  outline-offset: 1px;
+}
+
+.ap-note {
+  margin: 0;
+  color: #8d9a93;
+  font-size: 12px;
+}
+
+.ap-note code {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  color: #a8b4ad;
+  overflow-wrap: anywhere;
+}
+
+.ap-error {
+  margin: 0;
+  padding: 8px 10px;
+  background: #612d35;
+  color: #ffc0ca;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+
+.ap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ap-agent {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: #101113;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+}
+
+.ap-agent-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ap-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ap-provider {
+  color: #a8b4ad;
+  font-size: 12px;
+}
+
+.ap-model {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+.ap-role {
+  margin: 0;
+  color: #a8b4ad;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ap-actions,
+.ap-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ap-confirm {
+  color: #ffc0ca;
+}
+
+.agents-panel button.ap-danger {
+  border-color: #612d35;
+  color: #ffc0ca;
+}
+
+.ap-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  background: #101113;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+}
+
+.ap-form label {
+  margin-top: 4px;
+  color: #a8b4ad;
+  font-size: 12px;
+}
+
+.ap-form input,
+.ap-form select,
+.ap-form textarea {
+  padding: 4px 8px;
+  background: #141618;
+  color: #eef3ee;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+  font: inherit;
+}
+
+.ap-form input[id="ap-model"] {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.ap-form textarea {
+  resize: vertical;
+}
+
+.ap-form-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.agents-slot {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.agents-slot[hidden] {
+  display: none;
+}

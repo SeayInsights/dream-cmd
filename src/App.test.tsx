@@ -5,6 +5,7 @@ import { EditorView } from "@codemirror/view";
 import { FakeFsClient } from "./fs/fakeFs";
 import { FakeGitClient } from "./components/GitPanel/fakeGit";
 import { FakeSessionsClient } from "./components/SessionsPanel/fakeSessions";
+import { FakeAgentsClient } from "./components/AgentsPanel/fakeAgents";
 import { FakeAuditLogClient } from "./components/AuditLogPanel/fakeAuditLog";
 import type { AuditLogView } from "./components/AuditLogPanel/auditLog";
 import { FakeWorkOrderGraphClient } from "./components/TasksPanel/fakeWorkOrders";
@@ -339,6 +340,58 @@ describe("App shell", () => {
     expect(screen.queryByRole("region", { name: /^audit log$/i })).toBeNull();
     expect(screen.getByText("Session started with claude in C:/last.")).toBeTruthy();
     expect(sessions.calls.filter((c) => c === "subscribe")).toHaveLength(1);
+  });
+
+  it("reads no agents until the owner presses Agents, lists those of the folder the workspace remembered, and keeps the panel built when it is closed", async () => {
+    storage.setItem("dream-command.workspace-root", "C:/last");
+    const agents = new FakeAgentsClient();
+    agents.seed({ name: "writer", model: "claude-opus-5-5" }, "C:/last");
+    agents.seed({ name: "elsewhere" }, "C:/other");
+    const view = render(<App workspace={stands()} agents={agents} />);
+    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await settle();
+    expect(agents.calls).toEqual([]);
+    press(/^agents$/i);
+    await settle();
+    expect(agents.calls).toEqual(["list C:/last", "backends"]);
+    expect(screen.getByRole("region", { name: /^agents$/i })).toBeTruthy();
+    expect(screen.getByText("writer")).toBeTruthy();
+    expect(screen.queryByText("elsewhere")).toBeNull();
+    // a form half filled in is kept when the panel is closed and opened again, and nothing is read again
+    press(/new agent/i);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "half" } });
+    press(/^agents$/i);
+    expect(screen.queryByRole("region", { name: /^agents$/i })).toBeNull();
+    press(/^agents$/i);
+    await settle();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("half");
+    expect(agents.calls).toEqual(["list C:/last", "backends"]);
+  });
+
+  it("opens the chat of an agent in the Sessions panel: the session the agent started is the one selected", async () => {
+    storage.setItem("dream-command.workspace-root", "C:/last");
+    const agents = new FakeAgentsClient();
+    const writer = agents.seed({ name: "writer" }, "C:/last");
+    const sessions = new FakeSessionsClient();
+    sessions.seed(`session-of-${writer.id}`, "idle", [{ type: "session_started", backend: "claude", cwd: "C:/last" }], { cwd: "C:/last" });
+    sessions.seed("another", "idle", [{ type: "session_started", backend: "claude", cwd: "C:/elsewhere" }], { cwd: "C:/elsewhere" });
+    const view = render(<App workspace={stands()} agents={agents} sessions={sessions} />);
+    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    press(/^agents$/i);
+    await settle();
+    press(/chat with writer/i);
+    await settle();
+    expect(screen.getByRole("region", { name: /agent sessions/i })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: /^agents$/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /^sessions$/i }).getAttribute("aria-pressed")).toBe("true");
+    // the chat shown is the agent's session, not the other one
+    expect(screen.getByRole("log", { name: "Chat" }).textContent).toContain("Session started with claude in C:/last.");
+    // pressing Chat again for the same agent selects its session again
+    press(/^agents$/i);
+    await settle();
+    press(/chat with writer/i);
+    await settle();
+    expect(screen.getByRole("log", { name: "Chat" }).textContent).toContain("Session started with claude in C:/last.");
   });
 
   it("starts a session in the folder the owner opens in Files next, not the one remembered", async () => {

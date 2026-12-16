@@ -1,0 +1,211 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AgentsPanel } from "./AgentsPanel";
+import { FakeAgentsClient } from "./fakeAgents";
+
+afterEach(() => cleanup());
+
+const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
+const press = (name: RegExp | string) => fireEvent.click(screen.getByRole("button", { name }));
+const field = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+const rows = () => within(screen.getByRole("list", { name: "Agents of the project" })).getAllByRole("listitem");
+
+async function open(setup: (client: FakeAgentsClient) => void = () => {}, folder = "C:\\work", onOpenChat = vi.fn()) {
+  const client = new FakeAgentsClient();
+  setup(client);
+  const view = render(<AgentsPanel client={client} folder={folder} onOpenChat={onOpenChat} />);
+  await settle();
+  return { client, view, onOpenChat };
+}
+
+describe("AgentsPanel list", () => {
+  it("says there are no agents, and asks for a folder when none is open", async () => {
+    await open();
+    expect(screen.getByText("No agent in this project yet.")).toBeTruthy();
+    cleanup();
+    const { client } = await open(() => {}, "");
+    expect(screen.getByText(/Open a folder in Files first/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "New agent" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(client.calls).not.toContain("list ");
+  });
+
+  it("lists the agents of the open project with provider, model, role and who each answers to, and not another project's", async () => {
+    await open((c) => {
+      const lead = c.seed({ name: "lead", model: "claude-opus-5-5", role: "plans the work" });
+      c.seed({ name: "builder", orchestrator_id: lead.id });
+      c.seed({ name: "elsewhere" }, "C:\\other");
+    });
+    expect(rows().map((row) => row.textContent)).toEqual([
+      "leadclaude · claude-opus-5-5plans the workChatEditRemove",
+      "builderclaude · default modelAnswers to leadChatEditRemove"
+    ]);
+  });
+
+  it("says why the list is missing, in the store's words, and shows no list", async () => {
+    await open((c) => c.failNext("list", "agents_unavailable", "the agents file could not be used: disk"));
+    expect(screen.getByRole("alert").textContent).toBe("the agents file could not be used: disk (agents_unavailable)");
+    expect(screen.queryByText("No agent in this project yet.")).toBeNull();
+  });
+
+  it("shows another folder's agents after the folder changes, and nothing of the first while it is read", async () => {
+    const client = new FakeAgentsClient();
+    client.seed({ name: "here" }, "C:\\one");
+    client.seed({ name: "there" }, "C:\\two");
+    const view = render(<AgentsPanel client={client} folder={"C:\\one"} onOpenChat={() => {}} />);
+    await settle();
+    expect(rows()[0].textContent).toContain("here");
+    const release = client.holdNext("list");
+    view.rerender(<AgentsPanel client={client} folder={"C:\\two"} onOpenChat={() => {}} />);
+    await settle();
+    expect(screen.queryByText("here")).toBeNull();
+    release();
+    await settle();
+    expect(rows()[0].textContent).toContain("there");
+  });
+});
+
+describe("AgentsPanel form", () => {
+  it("adds an agent with a provider from the backends that exist, a model and a role, and shows it read back", async () => {
+    const { client } = await open();
+    press("New agent");
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude"]);
+    field("Name", "  writer ");
+    field("Model", "claude-sonnet-5-5[1m]");
+    field("Role", "writes the code");
+    press("Add agent");
+    await settle();
+    expect(client.agents).toMatchObject([{ name: "writer", backend: "claude", model: "claude-sonnet-5-5[1m]", role: "writes the code", project: "C:\\work" }]);
+    expect(rows()[0].textContent).toContain("claude · claude-sonnet-5-5[1m]");
+    expect(screen.queryByRole("form")).toBeNull();
+  });
+
+  it("keeps no model when the field is empty, and cannot add without a name", async () => {
+    const { client } = await open();
+    press("New agent");
+    expect((screen.getByRole("button", { name: "Add agent" }) as HTMLButtonElement).disabled).toBe(true);
+    field("Name", "plain");
+    press("Add agent");
+    await settle();
+    expect(client.agents[0].model).toBeNull();
+  });
+
+  it("sets who a new agent answers to, after it is made", async () => {
+    const { client } = await open((c) => void c.seed({ name: "lead" }));
+    press("New agent");
+    field("Name", "worker");
+    field("Answers to", client.agents[0].id);
+    press("Add agent");
+    await settle();
+    expect(client.agents[1].orchestrator_id).toBe(client.agents[0].id);
+    expect(rows()[1].textContent).toContain("Answers to lead");
+  });
+
+  it("shows the store's refusal of a name taken, keeps the form and what was typed, and adds nothing", async () => {
+    const { client } = await open((c) => void c.seed({ name: "writer" }));
+    press("New agent");
+    field("Name", "writer");
+    field("Role", "second");
+    press("Add agent");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe('there is already an agent named "writer" (name_taken)');
+    expect((screen.getByLabelText("Role") as HTMLTextAreaElement).value).toBe("second");
+    expect(client.agents).toHaveLength(1);
+  });
+
+  it("says the agent was saved when the orchestrator was refused, and keeps the form open on what was asked", async () => {
+    const { client } = await open((c) => void c.seed({ name: "lead" }));
+    client.failNext("setOrchestrator", "orchestrator_refused", "that would make a cycle");
+    press("New agent");
+    field("Name", "worker");
+    field("Answers to", client.agents[0].id);
+    press("Add agent");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe("worker was saved, but it could not be set to answer to lead: that would make a cycle (orchestrator_refused)");
+    expect(client.agents.map((a) => a.name)).toEqual(["lead", "worker"]);
+    expect(screen.getByRole("form", { name: "Edit agent" })).toBeTruthy();
+  });
+
+  it("edits an agent's fields and what it answers to, and an agent cannot be offered as its own orchestrator", async () => {
+    const { client } = await open((c) => {
+      c.seed({ name: "lead" });
+      c.seed({ name: "worker" });
+    });
+    press("Edit worker");
+    expect(within(screen.getByLabelText("Answers to")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Nobody (an orchestrator or on its own)", "lead"]);
+    field("Name", "builder");
+    field("Model", "claude-opus-5-5");
+    field("Answers to", client.agents[0].id);
+    press("Save");
+    await settle();
+    expect(client.agents[1]).toMatchObject({ name: "builder", model: "claude-opus-5-5", orchestrator_id: client.agents[0].id });
+  });
+
+  it("keeps an agent whose provider is not one this app can start, offers it in the form as not available, and turns its chat off with the reason", async () => {
+    const { client } = await open((c) => void c.seed({ name: "reviewer", backend: "codex", model: "gpt-5" }));
+    expect(screen.getByText("codex cannot be started by this app yet: it is kept, and can be edited.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Chat with reviewer" }) as HTMLButtonElement).disabled).toBe(true);
+    press("Edit reviewer");
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "codex (not available yet)"]);
+    field("Role", "reads the diff");
+    press("Save");
+    await settle();
+    expect(client.agents[0]).toMatchObject({ backend: "codex", role: "reads the diff" });
+  });
+});
+
+describe("AgentsPanel remove and chat", () => {
+  it("asks before it removes, and a Keep removes nothing", async () => {
+    const { client } = await open((c) => void c.seed({ name: "worker" }));
+    press("Remove worker");
+    expect(screen.getByText("Remove worker?")).toBeTruthy();
+    press("Keep");
+    expect(client.calls).not.toContain(expect.stringMatching(/^remove/));
+    press("Remove worker");
+    fireEvent.click(within(screen.getByRole("group", { name: "Remove worker" })).getByRole("button", { name: "Remove" }));
+    await settle();
+    expect(client.agents).toHaveLength(0);
+    expect(screen.getByText("No agent in this project yet.")).toBeTruthy();
+  });
+
+  it("says why an agent others answer to is not removed, and it stays listed", async () => {
+    const { client } = await open((c) => {
+      const lead = c.seed({ name: "lead" });
+      c.seed({ name: "worker", orchestrator_id: lead.id });
+    });
+    press("Remove lead");
+    fireEvent.click(within(screen.getByRole("group", { name: "Remove lead" })).getByRole("button", { name: "Remove" }));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe("other agents answer to this one; change them first (orchestrator_refused)");
+    expect(client.agents).toHaveLength(2);
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("starts a session as the agent and hands its session to the caller to show", async () => {
+    const { client, onOpenChat } = await open((c) => void c.seed({ name: "writer" }));
+    press("Chat with writer");
+    await settle();
+    expect(client.calls).toContain(`start ${client.agents[0].id}`);
+    expect(onOpenChat).toHaveBeenCalledWith(`session-of-${client.agents[0].id}`);
+  });
+
+  it("says why a chat could not start, in the supervisor's words, and shows no chat", async () => {
+    const { client, onOpenChat } = await open((c) => void c.seed({ name: "writer" }));
+    client.failNext("start", "too_many_sessions", "16 sessions are open (not ended) and at most 16 may be; end one first");
+    press("Chat with writer");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe("16 sessions are open (not ended) and at most 16 may be; end one first (too_many_sessions)");
+    expect(onOpenChat).not.toHaveBeenCalled();
+  });
+
+  it("does not start two sessions from two presses while one is being started", async () => {
+    const { client } = await open((c) => void c.seed({ name: "writer" }));
+    const release = client.holdNext("start");
+    press("Chat with writer");
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Chat with writer" }));
+    release();
+    await settle();
+    expect(client.calls.filter((call) => call.startsWith("start"))).toHaveLength(1);
+  });
+});

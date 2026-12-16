@@ -3,6 +3,8 @@ import capabilitiesRaw from "../src-tauri/capabilities/default.json?raw";
 import clientRaw from "./api/TauriDreamCommandClient.ts?raw";
 import auditLogRaw from "../src-tauri/src/commands/audit_log.rs?raw";
 import sessionsRaw from "../src-tauri/src/commands/sessions.rs?raw";
+import agentsRaw from "../src-tauri/src/commands/agents.rs?raw";
+import tauriAgentsRaw from "./components/AgentsPanel/tauriAgents.ts?raw";
 import tauriAuditLogRaw from "./components/AuditLogPanel/tauriAuditLog.ts?raw";
 import tauriSessionsRaw from "./components/SessionsPanel/tauriSessions.ts?raw";
 import dbRaw from "../src-tauri/src/commands/db.rs?raw";
@@ -51,7 +53,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(git(_watch)?|fs|work_orders|ds_write|audit_log|sessions)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(git(_watch)?|fs|work_orders|ds_write|audit_log|sessions|agents)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -186,6 +188,7 @@ describe("Tauri hardening", () => {
     const workOrders = names(workOrdersRaw);
     const audit = names(auditLogRaw);
     const sessions = names(sessionsRaw);
+    const agents = names(agentsRaw);
     const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
       .map((m) => m[1].split("::").pop() as string)
       .sort();
@@ -203,7 +206,9 @@ describe("Tauri hardening", () => {
     expect(audit).toEqual(["audit_log_read", "audit_log_repair"]);
     // the agent sessions (work order 2e5a9944): the Sessions panel (work orders d6ab2673 and 8aeb4465) calls every one of them
     expect(sessions).toEqual(["session_answer", "session_end", "session_interrupt", "session_list", "session_replay", "session_resume", "session_send", "session_start", "session_watch"]);
-    expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files, ...workOrders, ...audit, ...sessions].sort());
+    // the agents of a project (work order b50b027b): the Agents panel calls every one of them
+    expect(agents).toEqual(["agent_backends", "agent_create", "agent_list", "agent_remove", "agent_set_orchestrator", "agent_start", "agent_update"]);
+    expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files, ...workOrders, ...audit, ...sessions, ...agents].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
     expect([...new Set(calledGit)].sort()).toEqual(git);
@@ -214,6 +219,10 @@ describe("Tauri hardening", () => {
     expect(tauriSessionsRaw).not.toMatch(/api\/event/);
     const calledSessions = [...tauriSessionsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect([...new Set(calledSessions)].sort()).toEqual(sessions);
+    const calledAgents = [...tauriAgentsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect([...new Set(calledAgents)].sort()).toEqual(agents);
+    // the window has no permission to listen to a Tauri event; the agent commands carry the fields of an agent and an id, never request text
+    expect(tauriAgentsRaw).not.toMatch(/api\/event/);
     // the parameter of the feed command: a rename on one side (Rust `on_event`, the page's `onEvent`) leaves the feed with no channel
     expect(sessionsRaw).toMatch(/pub async fn session_watch\(state: State<'_, SessionsState>, on_event: Channel<Event>\)[^{]*\{\s*watch_into\(&state, on_event\)\s*\}/);
     expect(tauriSessionsRaw).toMatch(/invoke<void>\("session_watch", \{ onEvent: channel \}\)/);

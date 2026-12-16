@@ -518,7 +518,7 @@ fn code_of(path: &str) -> String {
 fn the_webview_has_no_way_to_send_supervisor_text_or_to_allow_always() {
     // ADR 0019: a command that wrapped the supervisor's text entry point would let a script in the webview grant "allow always"
     // with the scope of the user. This reads the code, not the behaviour: it is a guard against adding the way, not a proof.
-    for path in ["src/lib.rs", "src/commands/sessions.rs", "src/app_supervisor.rs"] {
+    for path in ["src/lib.rs", "src/commands/sessions.rs", "src/commands/agents.rs", "src/app_supervisor.rs"] {
         let code = code_of(path);
         for word in ["handle_json", "AllowAlways", "allow_always", "AlwaysScope", "Loopback"] {
             assert!(!code.contains(word), "{path} mentions {word}");
@@ -693,4 +693,56 @@ fn an_agents_file_that_cannot_be_used_does_not_stop_the_sessions_and_each_agent_
     for result in [app.list_agents(&work.to_string_lossy()).map(|_| ()), app.create_agent(&work.to_string_lossy(), "a", "claude", None, "").map(|_| ()), app.start_agent("x").map(|_| ())] {
         assert_eq!(result.unwrap_err().code, "agents_unavailable");
     }
+}
+
+#[test]
+fn the_agent_commands_are_the_fields_of_an_agent_and_an_id_and_each_is_registered() {
+    // The window reaches the agents only through these: no command takes supervisor text, and one that is not registered in lib.rs is no command.
+    let commands = code_of("src/commands/agents.rs");
+    let handlers: Vec<&str> = commands.lines().filter_map(|l| l.trim().strip_prefix("pub async fn ")).filter_map(|l| l.split('(').next()).collect();
+    assert_eq!(handlers, ["agent_list", "agent_backends", "agent_create", "agent_update", "agent_set_orchestrator", "agent_remove", "agent_start"]);
+    let lib = code_of("src/lib.rs");
+    for name in handlers {
+        assert!(lib.contains(&format!("{name},")), "{name} is not registered in lib.rs");
+    }
+    // each one runs a function of AppSupervisor and nothing else
+    for call in ["list_agents(", "agent_backends(", "create_agent(", "update_agent(", "set_agent_orchestrator(", "remove_agent(", "start_agent("] {
+        assert!(commands.contains(call), "no agent command calls {call}");
+    }
+}
+
+#[test]
+fn the_app_offers_the_backends_it_can_start_and_edits_orders_and_removes_agents_under_the_store_s_rules() {
+    let a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    assert_eq!(a.app.agent_backends(), vec!["claude".to_string()], "Claude is the one backend registered (Codex waits for sign-in detection, d505509d)");
+
+    let lead = a.app.create_agent(&project, "lead", "claude", Some("claude-opus-5-5"), "plans").unwrap();
+    let worker = a.app.create_agent(&project, "worker", "claude", None, "").unwrap();
+
+    // an edit changes the four fields and leaves what the agent answers to
+    let edited = a.app.update_agent(&worker.id, "builder", "claude", Some("claude-sonnet-5-5[1m]"), "builds it").unwrap();
+    assert_eq!((edited.name.as_str(), edited.model.as_deref(), edited.role.as_str()), ("builder", Some("claude-sonnet-5-5[1m]"), "builds it"));
+    assert_eq!(a.app.update_agent(&worker.id, "lead", "claude", None, "").unwrap_err().code, "name_taken");
+    assert_eq!(a.app.update_agent(&worker.id, "builder", "claude", Some("-rf"), "").unwrap_err().code, "bad_request");
+    assert_eq!(a.app.update_agent("no-such-agent", "x", "claude", None, "").unwrap_err().code, "unknown_agent");
+    // a refused edit changes nothing
+    let listed = a.app.list_agents(&project).unwrap();
+    assert_eq!(listed.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["lead", "builder"]);
+
+    // an orchestrator: set, never to itself, never in a cycle; the one others answer to cannot be removed
+    let set = a.app.set_agent_orchestrator(&worker.id, Some(&lead.id)).unwrap();
+    assert_eq!(set.orchestrator_id.as_deref(), Some(lead.id.as_str()));
+    assert_eq!(a.app.set_agent_orchestrator(&lead.id, Some(&lead.id)).unwrap_err().code, "orchestrator_refused");
+    assert_eq!(a.app.set_agent_orchestrator(&lead.id, Some(&worker.id)).unwrap_err().code, "orchestrator_refused");
+    assert_eq!(a.app.remove_agent(&lead.id).unwrap_err().code, "orchestrator_refused");
+    assert!(a.app.set_agent_orchestrator(&worker.id, None).unwrap().orchestrator_id.is_none());
+
+    // removed, and gone after the app is opened again
+    a.app.remove_agent(&worker.id).unwrap();
+    assert_eq!(a.app.remove_agent(&worker.id).unwrap_err().code, "unknown_agent");
+    assert_eq!(a.app.list_agents(&project).unwrap().iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["lead"]);
+    drop(a.app);
+    let again = open_in(a.dir.path(), false).unwrap();
+    assert_eq!(again.list_agents(&project).unwrap().iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["lead"]);
 }
