@@ -654,14 +654,14 @@ fn a_router_starts_each_session_on_the_factory_its_backend_names_and_refuses_an_
         }
         ask(n, command)
     };
-    assert!(matches!(start(1, "c1", "claude", Some("claude-opus-5-5")), Outcome::Ok { .. }));
+    assert!(matches!(start(1, "c1", "claude", Some("Claude-Opus-5-5[1m]/x:y")), Outcome::Ok { .. }));
     assert!(matches!(start(2, "x1", "codex", Some("gpt-5")), Outcome::Ok { .. }));
     assert!(matches!(start(3, "c2", "claude", None), Outcome::Ok { .. }));
 
     let seen = starts.lock().unwrap().clone();
     let by = |who: &str, session: &str| seen.iter().find(|(n, s)| n == who && s.session_id == session).map(|(_, s)| s.clone());
     let c1 = by("the claude factory", "c1").expect("the Claude factory started c1");
-    assert_eq!((c1.model.as_deref(), c1.agent_id.as_deref()), (Some("claude-opus-5-5"), Some("agent-c1")), "the factory is given the session's model and agent");
+    assert_eq!((c1.model.as_deref(), c1.agent_id.as_deref()), (Some("Claude-Opus-5-5[1m]/x:y"), Some("agent-c1")), "the factory is given the session's model and agent");
     let x1 = by("the codex factory", "x1").expect("the Codex factory started x1");
     assert_eq!((x1.backend.as_str(), x1.model.as_deref()), ("codex", Some("gpt-5")));
     assert_eq!(by("the claude factory", "c2").unwrap().model, None, "a session that names no model is given none");
@@ -685,7 +685,7 @@ fn a_router_starts_each_session_on_the_factory_its_backend_names_and_refuses_an_
     assert_eq!(starts.lock().unwrap().last().map(|(n, _)| n.clone()), Some("second".to_string()), "the factory registered last for a name is the one used");
     // a resume is passed on as it is: the agent and the model of the session reach the factory the backend names
     let resumes = RouterFactory::new().with("claude", Arc::new(Named { name: "resumer", starts: starts.clone(), limit: None }));
-    let again = StartSpec { session_id: "again".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: true, had_messages: true, agent_id: Some("agent-again".into()), model: Some("claude-opus-5-5".into()) };
+    let again = StartSpec { session_id: "again".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: true, had_messages: true, agent_id: Some("agent-again".into()), model: Some("Claude-Opus-5-5[1m]/x:y".into()) };
     resumes.start(&again, Arc::new(|_| {})).ok().expect("a resume is started");
     assert_eq!(starts.lock().unwrap().last().map(|(_, s)| s.clone()), Some(again), "the router changes nothing in a resume's spec");
     // two factories that each have a limit of their own: the router says both

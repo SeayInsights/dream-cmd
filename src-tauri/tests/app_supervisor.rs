@@ -553,10 +553,10 @@ fn model_in(args: &str) -> Option<String> {
 fn an_agents_session_resumed_after_the_app_was_opened_again_runs_the_cli_on_the_agents_model() {
     let mut a = app(false);
     let project = a.work.to_string_lossy().to_string();
-    let writer = a.app.create_agent(&project, "writer", "claude", Some("claude-opus-5-5"), "").unwrap();
+    let writer = a.app.create_agent(&project, "writer", "claude", Some("Claude-Opus-5-5[1m]/x:y"), "").unwrap();
     let started = a.app.start_agent(&writer.id).unwrap();
     let first = start_args(&a.work, 1);
-    assert_eq!(model_in(&first).as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(model_in(&first).as_deref(), Some("Claude-Opus-5-5[1m]/x:y"));
     assert!(!first.contains("--resume"), "{first}");
     let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
     a.app.shutdown();
@@ -568,16 +568,16 @@ fn an_agents_session_resumed_after_the_app_was_opened_again_runs_the_cli_on_the_
     assert!(!start_args(&a.work, 2).contains("--model"), "the probe names no model");
     let second = start_args(&a.work, 3);
     assert!(second.contains("--resume"), "the start continues the session: {second}");
-    assert_eq!(model_in(&second).as_deref(), Some("claude-opus-5-5"), "the resumed session runs on the agent's model: {second}");
+    assert_eq!(model_in(&second).as_deref(), Some("Claude-Opus-5-5[1m]/x:y"), "the resumed session runs on the agent's model: {second}");
     let listed = a.app.list().unwrap().into_iter().find(|s| s.session_id == started.session_id).unwrap();
-    assert_eq!((listed.agent_id.as_deref(), listed.model.as_deref()), (Some(writer.id.as_str()), Some("claude-opus-5-5")), "still the agent's session after the reopen");
+    assert_eq!((listed.agent_id.as_deref(), listed.model.as_deref()), (Some(writer.id.as_str()), Some("Claude-Opus-5-5[1m]/x:y")), "still the agent's session after the reopen");
 }
 
 #[test]
 fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_unusable_provider_is_refused() {
     let a = app_limited(2);
     let project = a.work.to_string_lossy().to_string();
-    let writer = a.app.create_agent(&project, "writer", "claude", Some("claude-opus-5-5"), "writes the code").unwrap();
+    let writer = a.app.create_agent(&project, "writer", "claude", Some("Claude-Opus-5-5[1m]/x:y"), "writes the code").unwrap();
     let plain = a.app.create_agent(&project, "plain", "claude", None, "").unwrap();
     let codex = a.app.create_agent(&project, "reviewer", "codex", Some("gpt-5"), "").unwrap();
     assert_eq!(a.app.list_agents(&project).unwrap().iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["writer", "plain", "reviewer"]);
@@ -585,10 +585,10 @@ fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_un
     // the agent's session: its folder, its backend, its model, and its id in the log and in the list
     let started = a.app.start_agent(&writer.id).unwrap();
     assert_eq!(started.cwd, dream_command_lib::app_supervisor::canonical_folder(&project).unwrap());
-    assert_eq!(started.events[0].kind, EventKind::SessionStarted { backend: "claude".into(), cwd: started.cwd.clone(), agent_id: Some(writer.id.clone()), model: Some("claude-opus-5-5".into()) });
+    assert_eq!(started.events[0].kind, EventKind::SessionStarted { backend: "claude".into(), cwd: started.cwd.clone(), agent_id: Some(writer.id.clone()), model: Some("Claude-Opus-5-5[1m]/x:y".into()) });
     let listed = a.app.list().unwrap().into_iter().find(|s| s.session_id == started.session_id).unwrap();
-    assert_eq!((listed.agent_id.as_deref(), listed.model.as_deref()), (Some(writer.id.as_str()), Some("claude-opus-5-5")));
-    assert_eq!(model_in(&start_args(&a.work, 1)).as_deref(), Some("claude-opus-5-5"), "the CLI was started on the agent's model");
+    assert_eq!((listed.agent_id.as_deref(), listed.model.as_deref()), (Some(writer.id.as_str()), Some("Claude-Opus-5-5[1m]/x:y")));
+    assert_eq!(model_in(&start_args(&a.work, 1)).as_deref(), Some("Claude-Opus-5-5[1m]/x:y"), "the CLI was started on the agent's model");
 
     // an agent with no model: the CLI is given none; a plain start of a session is no agent
     let second = a.app.start_agent(&plain.id).unwrap();
@@ -599,8 +599,20 @@ fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_un
     assert_eq!(a.app.start_agent(&writer.id).unwrap_err().code, "too_many_sessions");
     assert_eq!(a.app.list().unwrap().len(), before);
 
-    // a provider the app cannot start is refused, with the one it can, and nothing was started for it
+    // the longest name a model may be, with every kind of mark in it, is the agent's model as it is: in the file, at the start, in the list and in the log
     a.app.end(&second.session_id).unwrap();
+    let longest = format!("{}abcdefgh", "a.b_c:d[1m]/".repeat(10));
+    let long = a.app.create_agent(&project, "long", "claude", Some(&longest), "").unwrap();
+    assert_eq!(long.model.as_deref(), Some(longest.as_str()), "as made");
+    assert_eq!(a.app.list_agents(&project).unwrap().iter().find(|x| x.id == long.id).unwrap().model.as_deref(), Some(longest.as_str()), "as listed");
+    let third = a.app.start_agent(&long.id).unwrap();
+    assert!(matches!(&third.events[0].kind, EventKind::SessionStarted { model: Some(m), .. } if *m == longest), "in the log");
+    assert_eq!(model_in(&start_args(&a.work, 3)).as_deref(), Some(longest.as_str()), "on the command line");
+    assert_eq!(a.app.list().unwrap().into_iter().find(|s| s.session_id == third.session_id).unwrap().model.as_deref(), Some(longest.as_str()), "in the session list");
+    a.app.end(&third.session_id).unwrap();
+    let before = a.app.list().unwrap().len();
+
+    // a provider the app cannot start is refused, with the one it can, and nothing was started for it
     let refused = a.app.start_agent(&codex.id).unwrap_err();
     assert_eq!(refused.code, "provider_unavailable");
     assert!(refused.message.contains("codex") && refused.message.contains("claude"), "{}", refused.message);
@@ -645,7 +657,7 @@ fn an_agents_folder_that_is_gone_is_refused_and_the_agents_are_there_after_the_a
 fn an_agents_model_that_someone_edited_in_the_file_into_something_that_is_not_a_name_is_refused_at_the_start_and_starts_nothing() {
     let a = app(false);
     let project = a.work.to_string_lossy().to_string();
-    let agent = a.app.create_agent(&project, "edited", "claude", Some("claude-opus-5-5"), "").unwrap();
+    let agent = a.app.create_agent(&project, "edited", "claude", Some("Claude-Opus-5-5[1m]/x:y"), "").unwrap();
     let before = a.app.list().unwrap().len();
     for bad in ["--dangerously-skip-permissions", "two words", "a&b", "a\"b", "a\nb", "", "-x", &"m".repeat(129)] {
         {
@@ -659,10 +671,10 @@ fn an_agents_model_that_someone_edited_in_the_file_into_something_that_is_not_a_
     // the name that was there before is a name: put it back and the agent starts on it
     {
         let c = rusqlite::Connection::open(a.dir.path().join("agents").join("agents.db")).unwrap();
-        c.execute("UPDATE agents SET model = 'claude-opus-5-5' WHERE id = ?1", rusqlite::params![agent.id]).unwrap();
+        c.execute("UPDATE agents SET model = 'Claude-Opus-5-5[1m]/x:y' WHERE id = ?1", rusqlite::params![agent.id]).unwrap();
     }
     a.app.start_agent(&agent.id).unwrap();
-    assert_eq!(model_in(&start_args(&a.work, 1)).as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(model_in(&start_args(&a.work, 1)).as_deref(), Some("Claude-Opus-5-5[1m]/x:y"));
 }
 
 #[test]

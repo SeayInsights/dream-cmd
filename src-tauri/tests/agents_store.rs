@@ -336,9 +336,12 @@ fn a_model_with_marks_capitals_or_the_longest_length_is_kept_and_read_back_exact
     let changes = |model: Option<String>| AgentChanges { name: target.name.clone(), backend: target.backend.clone(), model, role: target.role.clone() };
     let updated = store.update(&target.id, &changes(Some(models[3].clone()))).unwrap();
     assert_eq!(updated.model.as_deref(), Some(models[3].as_str()));
+    let capitals = store.update(&target.id, &changes(Some(models[2].clone()))).unwrap();
+    assert_eq!(capitals.model.as_deref(), Some(models[2].as_str()), "capitals are kept by an edit");
+    assert_eq!(store.get(&target.id).unwrap().unwrap().model.as_deref(), Some(models[2].as_str()), "and read back");
     for bad in ["--dangerous", "two words", "a&b", "", &"m".repeat(129)] {
         assert!(matches!(store.update(&target.id, &changes(Some(bad.to_string()))), Err(AgentError::Invalid(_))), "{bad:?}");
-        assert_eq!(store.get(&target.id).unwrap().unwrap().model.as_deref(), Some(models[3].as_str()), "{bad:?} changed nothing");
+        assert_eq!(store.get(&target.id).unwrap().unwrap().model.as_deref(), Some(models[2].as_str()), "{bad:?} changed nothing");
     }
 }
 

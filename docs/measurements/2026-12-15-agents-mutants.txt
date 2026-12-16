@@ -67,4 +67,11 @@ KILLED store: a model is stored lower case   [--test agents_store a_model_with_m
 KILLED store: a model is cut when it is edited   [--test agents_store a_model_with_marks]
 KILLED store: a model is read back without its brackets   [--test agents_store a_model_with_marks]
 KILLED store: an edit to a model is not checked   [--test agents_store a_model_with_marks]
-TOTAL 69: 69 killed, 0 not
+KILLED app: an agent's model loses its brackets on the way to a session   [--test app_supervisor a_session_started_as_an_agent]
+KILLED app: an agent's model is lower cased on the way to a session   [--test app_supervisor a_session_started_as_an_agent]
+KILLED app: an agent is made with a model cut at 64 bytes   [--test app_supervisor a_session_started_as_an_agent]
+KILLED router: a model loses its brackets on a start   [--test supervisor_core a_router_starts]
+KILLED router: a model is lower cased on a start   [--test supervisor_core a_router_starts]
+KILLED engine: the model of the session list is lower cased   [--test app_supervisor a_session_started_as_an_agent]
+KILLED store: an edit lower-cases the model   [--test agents_store a_model_with_marks]
+TOTAL 76: 76 killed, 0 not
