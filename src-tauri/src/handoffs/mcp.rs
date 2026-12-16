@@ -1,0 +1,84 @@
+//! The part of the Model Context Protocol the hand-off tools need (ADR 0022): JSON-RPC 2.0 over HTTP POST, one request and
+//! one JSON answer. Pure: text in, text out; the server (`server.rs`) does the HTTP and knows who is calling.
+//!
+//! What the CLI sent in the 2026-12-16 run of the real Claude CLI (2.1.331) is what is served: `initialize`,
+//! `notifications/initialized`, `tools/list` and `tools/call`; `server/discover` and anything else get "method not found",
+//! which the CLI went on from.
+
+use serde_json::{json, Value};
+
+use super::tools::{HandoffTools, TOOLS};
+
+/// The server's name, and so the prefix of every tool as the CLI names it: `mcp__dream-command__send_task`.
+pub const SERVER_NAME: &str = "dream-command";
+/// The longest request body served. A task is at most 16 KiB and a reply 64 KiB; JSON escaping can make them several times longer.
+pub const MAX_BODY: usize = 512 * 1024;
+/// The protocol versions this server says it speaks, newest first. A client that asks for another is told the newest.
+const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// What the server sends back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    /// A JSON-RPC response, as text.
+    Json(String),
+    /// A notification, or a response from the client: accepted, nothing to say (HTTP 202).
+    Accepted,
+}
+
+fn error(id: Value, code: i64, message: &str) -> Answer {
+    Answer::Json(json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}).to_string())
+}
+
+fn result(id: Value, result: Value) -> Answer {
+    Answer::Json(json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string())
+}
+
+/// One request of the agent `caller`, as text.
+pub fn handle(tools: &HandoffTools, caller: &str, body: &str) -> Answer {
+    if body.len() > MAX_BODY {
+        return error(Value::Null, -32600, "the request is too large");
+    }
+    let Ok(message) = serde_json::from_str::<Value>(body) else {
+        return error(Value::Null, -32700, "the request is not JSON");
+    };
+    let Value::Object(message) = message else {
+        // a batch, or a bare value: the protocol version this server speaks has no batches
+        return error(Value::Null, -32600, "one request at a time, as an object");
+    };
+    if message.get("jsonrpc") != Some(&json!("2.0")) {
+        return error(message.get("id").cloned().unwrap_or(Value::Null), -32600, "a JSON-RPC 2.0 request");
+    }
+    let method = message.get("method").and_then(Value::as_str);
+    let id = message.get("id").cloned();
+    let (Some(method), Some(id)) = (method, id) else {
+        // a notification (no id) or a response to something this server never asked
+        return Answer::Accepted;
+    };
+    match method {
+        "initialize" => {
+            let asked = message.get("params").and_then(|p| p.get("protocolVersion")).and_then(Value::as_str);
+            let version = VERSIONS.iter().find(|v| Some(**v) == asked).unwrap_or(&VERSIONS[0]);
+            result(id, json!({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION")}}))
+        }
+        "ping" => result(id, json!({})),
+        "tools/list" => {
+            let list: Vec<Value> = TOOLS
+                .iter()
+                .map(|t| json!({"name": t.name, "description": t.description, "inputSchema": serde_json::from_str::<Value>(t.schema).expect("a tool's schema is JSON")}))
+                .collect();
+            result(id, json!({"tools": list}))
+        }
+        "tools/call" => {
+            let params = message.get("params").cloned().unwrap_or(Value::Null);
+            let Some(name) = params.get("name").and_then(Value::as_str) else {
+                return error(id, -32602, "tools/call needs the name of a tool");
+            };
+            if !TOOLS.iter().any(|t| t.name == name) {
+                return error(id, -32602, &format!("there is no tool {name:?}"));
+            }
+            let output = tools.call(caller, name, params.get("arguments").cloned().unwrap_or(Value::Null));
+            result(id, json!({"content": [{"type": "text", "text": output.text}], "isError": output.is_error}))
+        }
+        other => error(id, -32601, &format!("method not found: {other}")),
+    }
+}

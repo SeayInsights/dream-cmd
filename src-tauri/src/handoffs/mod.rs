@@ -18,6 +18,9 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use crate::agents::Agent;
 
+pub mod mcp;
+pub mod tools;
+
 /// The layout of the file, kept in SQLite's `user_version`.
 const LAYOUT_VERSION: i64 = 1;
 /// What marks the file as this one, kept in SQLite's `application_id` ("DCHH").
