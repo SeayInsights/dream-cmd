@@ -235,3 +235,101 @@ fn the_file_itself_refuses_an_orchestrator_that_does_not_exist() {
     let attempt = other.execute("UPDATE agents SET orchestrator_id = 'ghost' WHERE id = ?1", [&agent.id]);
     assert!(attempt.is_err(), "a link to nothing is refused by the file");
 }
+
+#[test]
+fn an_edit_keeps_who_an_agent_answers_to_and_who_answers_to_it_and_is_refused_what_a_new_agent_is_refused() {
+    let dir = Dir::new();
+    let mut store = AgentStore::open(&file(&dir)).unwrap();
+    let lead = made(&mut store, PROJECT, "lead");
+    let mid = made(&mut store, PROJECT, "mid");
+    let worker = made(&mut store, PROJECT, "worker");
+    store.set_orchestrator(&mid.id, Some(&lead.id)).unwrap();
+    store.set_orchestrator(&worker.id, Some(&mid.id)).unwrap();
+
+    // an edit of the middle agent does not touch the link above it or the one below it
+    let edited = store.update(&mid.id, &AgentChanges { name: "middle".into(), backend: "codex".into(), model: Some("gpt-5".into()), role: "reviews".into() }).unwrap();
+    assert_eq!(edited.orchestrator_id.as_deref(), Some(lead.id.as_str()), "it still answers to the lead");
+    assert_eq!(store.get(&worker.id).unwrap().unwrap().orchestrator_id.as_deref(), Some(mid.id.as_str()), "the worker still answers to it");
+    assert_eq!(store.get(&mid.id).unwrap(), Some(edited));
+
+    // an edit is refused what a new agent is refused, and changes nothing
+    let before = store.list(PROJECT).unwrap();
+    for (name, backend, model, role) in [
+        ("", "claude", None, ""),
+        ("bad\nname", "claude", None, ""),
+        ("zero\u{200B}width", "claude", None, ""),
+        ("a", "Claude", None, ""),
+        ("a", "claude", Some("--dangerous"), ""),
+        ("a", "claude", Some("two words"), ""),
+        ("a", "claude", None, "bell\u{7}"),
+    ] {
+        let attempt = store.update(&mid.id, &AgentChanges { name: name.into(), backend: backend.into(), model: model.map(str::to_string), role: role.into() });
+        assert!(matches!(attempt, Err(AgentError::Invalid(_))), "{name:?} {backend:?} {model:?} {role:?} should be refused by an edit, got {attempt:?}");
+    }
+    assert_eq!(store.list(PROJECT).unwrap(), before, "no refused edit changed anything");
+}
+
+#[test]
+fn the_limits_of_a_name_a_role_a_backend_a_model_and_a_project_hold_at_their_edge() {
+    let dir = Dir::new();
+    let mut store = AgentStore::open(&file(&dir)).unwrap();
+    let with = |name: String, backend: String, model: Option<String>, role: String| NewAgent { project: PROJECT.to_string(), name, backend, model, role };
+    let ok = |n: &str| (n.to_string(), "claude".to_string(), None::<String>, String::new());
+
+    // a name: 128 characters is the longest (characters, not bytes)
+    let (_, b, m, r) = ok("");
+    assert!(store.create(&with("n".repeat(128), b.clone(), m.clone(), r.clone())).is_ok());
+    assert!(matches!(store.create(&with("n".repeat(129), b.clone(), m.clone(), r.clone())), Err(AgentError::Invalid(_))));
+    assert!(store.create(&with("\u{20ac}".repeat(128), b.clone(), m.clone(), r.clone())).is_ok(), "128 characters of three bytes each is a name");
+    // a role: 2000 bytes is the longest; a new line and a tab are text, another control character is not
+    assert!(store.create(&with("r1".into(), b.clone(), m.clone(), "x".repeat(2000))).is_ok());
+    assert!(matches!(store.create(&with("r2".into(), b.clone(), m.clone(), "x".repeat(2001))), Err(AgentError::Invalid(_))));
+    assert!(store.create(&with("r3".into(), b.clone(), m.clone(), "line one\n\tline two".into())).is_ok());
+    for bad in ["bell\u{7}", "nul\u{0}", "esc\u{1b}[0m"] {
+        assert!(matches!(store.create(&with("r4".into(), b.clone(), m.clone(), bad.into())), Err(AgentError::Invalid(_))), "{bad:?}");
+    }
+    // a backend: 64 bytes of lower-case letters, digits, - and _
+    assert!(store.create(&with("b1".into(), "a".repeat(64), m.clone(), String::new())).is_ok());
+    for bad in ["a".repeat(65), "has space".into(), "UPPER".into(), "dots.here".into(), "".into()] {
+        assert!(matches!(store.create(&with("b2".into(), bad.clone(), m.clone(), String::new())), Err(AgentError::Invalid(_))), "{bad:?}");
+    }
+    // a model: the letters, digits and . - _ : [ ] / the CLI is given as a name, 128 at most, nothing else
+    for good in ["claude-sonnet-5-5", "gpt-5", "a.b_c:d[1m]/x", "A1", &"m".repeat(128)] {
+        assert!(store.create(&with(format!("m-{}", good.len()), "claude".into(), Some(good.to_string()), String::new())).is_ok(), "{good:?}");
+    }
+    for bad in ["a;b", "a\"b", "a\\b", "a=b", "a$b", "a`b", "a|b", "a&b", "a<b", "a,b", "a b", "caf\u{e9}", "-x", "", &"m".repeat(129)] {
+        assert!(matches!(store.create(&with("m-bad".into(), "claude".into(), Some(bad.to_string()), String::new())), Err(AgentError::Invalid(_))), "{bad:?}");
+    }
+    // a project: a folder string with no control characters
+    for bad in ["", "C:/work\n/x", "C:/work\u{202E}/x"] {
+        let attempt = store.create(&NewAgent { project: bad.to_string(), name: "p".into(), backend: "claude".into(), model: None, role: String::new() });
+        assert!(matches!(attempt, Err(AgentError::Invalid(_))), "{bad:?}");
+    }
+}
+
+#[test]
+fn removing_an_orchestrator_names_every_agent_that_answers_to_it() {
+    let dir = Dir::new();
+    let mut store = AgentStore::open(&file(&dir)).unwrap();
+    let lead = made(&mut store, PROJECT, "lead");
+    let one = made(&mut store, PROJECT, "one");
+    let two = made(&mut store, PROJECT, "two");
+    store.set_orchestrator(&one.id, Some(&lead.id)).unwrap();
+    store.set_orchestrator(&two.id, Some(&lead.id)).unwrap();
+    let refused = store.remove(&lead.id).unwrap_err();
+    assert!(matches!(&refused, AgentError::Orchestrator(why) if why.contains("one") && why.contains("two")), "the refusal names both: {refused:?}");
+    store.set_orchestrator(&one.id, None).unwrap();
+    assert!(matches!(store.remove(&lead.id), Err(AgentError::Orchestrator(why)) if why.contains("two") && !why.contains("one")), "one is still there");
+    store.set_orchestrator(&two.id, None).unwrap();
+    store.remove(&lead.id).unwrap();
+}
+
+#[test]
+fn the_file_is_kept_in_write_ahead_mode_with_every_commit_synced_and_its_links_checked_by_the_file() {
+    let dir = Dir::new();
+    let store = AgentStore::open(&file(&dir)).unwrap();
+    assert_eq!(store.settings().unwrap(), ("wal".to_string(), 2, 1));
+    // and they hold for a file that already exists, opened again
+    drop(store);
+    assert_eq!(AgentStore::open(&file(&dir)).unwrap().settings().unwrap(), ("wal".to_string(), 2, 1));
+}

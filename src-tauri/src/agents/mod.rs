@@ -190,6 +190,16 @@ impl AgentStore {
         Ok(AgentStore { conn, next: AtomicU32::new(0) })
     }
 
+    /// The journal mode, the synchronous level and whether links between agents are checked by the file itself, as this handle
+    /// has them, so that a claim about durability can be tested: `("wal", 2, 1)` is write-ahead logging, every commit synced to disk,
+    /// and the file's own check that an orchestrator is an agent that exists.
+    pub fn settings(&self) -> Result<(String, i64, i64), AgentError> {
+        let mode: String = self.conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).map_err(sql)?;
+        let synchronous: i64 = self.conn.query_row("PRAGMA synchronous", [], |r| r.get(0)).map_err(sql)?;
+        let foreign: i64 = self.conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).map_err(sql)?;
+        Ok((mode, synchronous, foreign))
+    }
+
     fn new_id(&self) -> String {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         format!("a{nanos:x}-{}", self.next.fetch_add(1, Ordering::SeqCst))

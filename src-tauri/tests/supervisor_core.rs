@@ -676,11 +676,46 @@ fn a_router_starts_each_session_on_the_factory_its_backend_names_and_refuses_an_
         other => panic!("an unregistered backend was not refused: {other:?}"),
     }
     assert_eq!(seen.len(), 3, "no factory was asked to start the refused one");
-    assert_eq!(starts.lock().unwrap().len(), 3);
-    // with nothing registered the refusal says so
+    // a name registered twice is the later factory, and with nothing registered the refusal says so
+    let later = RouterFactory::new()
+        .with("claude", Arc::new(Named { name: "first", starts: starts.clone(), limit: None }))
+        .with("claude", Arc::new(Named { name: "second", starts: starts.clone(), limit: None }));
+    let probe = StartSpec { session_id: "later".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: false, had_messages: false, agent_id: None, model: None };
+    later.start(&probe, Arc::new(|_| {})).ok().expect("the later factory starts it");
+    assert_eq!(starts.lock().unwrap().last().map(|(n, _)| n.clone()), Some("second".to_string()), "the factory registered last for a name is the one used");
     let empty = RouterFactory::new();
+    let limits = empty.gate_limits();
+    assert_eq!(limits.len(), 1, "an empty router does not claim the gate holds everything: {limits:?}");
+    assert!(limits[0].what == "anything" && limits[0].why.contains("no backend is registered"), "{limits:?}");
     let err = empty.start(&StartSpec { session_id: "e".into(), backend: "claude".into(), cwd: "C:/work".into(), resume: false, had_messages: false, agent_id: None, model: None }, Arc::new(|_| {})).err().unwrap();
     assert!(err.contains("none"), "{err}");
+    sup.shutdown();
+}
+
+#[test]
+fn a_model_in_a_log_that_is_not_a_name_never_reaches_a_backend() {
+    let world = Arc::new(World::default());
+    let dir = Dir::new();
+    {
+        // as if the log had been written by something else: a start that names an option as its model
+        let mut log = EventLog::open(&dir.file()).unwrap();
+        log.append("odd", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: Some("a1".into()), model: Some("--dangerously-do-it".into()) }).unwrap();
+        log.append("fine", 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: Some("claude-sonnet-5-5".into()) }).unwrap();
+    }
+    let sup = Supervisor::open(&dir.file(), Arc::new(Factory(world.clone())), clock()).unwrap();
+    let lb = Loopback::new(&sup);
+    let ask = |n: u64, command: Value| serde_json::from_str::<Response>(&lb.request(&json!({"v": 1, "id": n, "command": command}).to_string())).unwrap().outcome;
+    match ask(1, json!({"type": "resume", "session_id": "odd"})) {
+        Outcome::Rejected { code, message } => {
+            assert_eq!(code, RejectCode::BackendUnavailable);
+            assert!(message.contains("not a name"), "{message}");
+        }
+        other => panic!("a resume on an option as a model was not refused: {other:?}"),
+    }
+    assert!(world.started.lock().unwrap().is_empty(), "no backend was started for it");
+    // the one with a real model is resumed on it
+    assert!(matches!(ask(2, json!({"type": "resume", "session_id": "fine"})), Outcome::Ok { .. }));
+    assert_eq!(world.started.lock().unwrap().iter().map(|s| (s.session_id.clone(), s.model.clone())).collect::<Vec<_>>(), vec![("fine".to_string(), Some("claude-sonnet-5-5".to_string()))]);
     sup.shutdown();
 }
 

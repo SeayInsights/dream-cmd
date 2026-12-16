@@ -539,6 +539,11 @@ impl Supervisor {
         let spec = {
             let inner = self.inner();
             let live = inner.live.get(session).ok_or_else(|| "no such session".to_string())?;
+            // a model comes from the start command, which is checked, and from the log, which a hand-edited file could make say anything:
+            // one that is not a name never reaches a command line
+            if live.model.as_deref().is_some_and(|m| !valid_model(m)) {
+                return Err("the model this session was started with is not a name (the log was changed by something else?), so no backend is started for it".to_string());
+            }
             StartSpec { session_id: session.to_string(), backend: live.backend_name.clone(), cwd: live.cwd.clone(), resume, had_messages: live.messages > 0, agent_id: live.agent_id.clone(), model: live.model.clone() }
         };
         let sink = self.sink_for(session, generation);

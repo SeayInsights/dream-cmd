@@ -1265,3 +1265,25 @@ fn a_session_started_on_a_model_runs_the_cli_on_it_before_the_factorys_own() {
     assert_eq!(model_of(&start_with(Some("claude-haiku-5-5"), None)), Some("claude-haiku-5-5".to_string()), "a session that names none runs on the factory's");
     assert_eq!(model_of(&start_with(None, None)), None, "neither: the CLI is given no --model and chooses its own");
 }
+
+#[test]
+fn a_session_started_on_a_model_is_resumed_on_the_same_model() {
+    let model_of = |args: &str| args.split(' ').collect::<Vec<_>>().windows(2).find(|w| w[0] == "--model").map(|w| w[1].to_string());
+    let rig = Rig::fake();
+    rig.ok(json!({"type": "start_session", "session_id": "m1", "backend": "claude", "cwd": rig.work_text(), "model": "claude-opus-5-5"}));
+    let first = rig.said("m1", "args");
+    assert!(first.contains("--session-id "), "{first}");
+    assert_eq!(model_of(&first).as_deref(), Some("claude-opus-5-5"), "{first}");
+    // a turn has been had, so the session has a conversation to resume, and the resume is of that conversation, on the same model
+    rig.ok(json!({"type": "suspend", "session_id": "m1"}));
+    rig.ok(json!({"type": "resume", "session_id": "m1"}));
+    let resumed = rig.said("m1", "args");
+    assert!(resumed.contains("--resume ") && !resumed.contains("--session-id"), "it was a resume: {resumed}");
+    assert_eq!(model_of(&resumed).as_deref(), Some("claude-opus-5-5"), "the resumed CLI runs on the model the session was started with: {resumed}");
+    // a session that named none is resumed with none
+    rig.start("plain");
+    assert_eq!(model_of(&rig.said("plain", "args")), None);
+    rig.ok(json!({"type": "suspend", "session_id": "plain"}));
+    rig.ok(json!({"type": "resume", "session_id": "plain"}));
+    assert_eq!(model_of(&rig.said("plain", "args")), None);
+}

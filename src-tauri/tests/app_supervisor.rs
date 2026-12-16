@@ -583,6 +583,13 @@ fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_un
     assert_eq!(a.app.list().unwrap().len(), before, "no session was made for the refused agent");
     // no such agent
     assert_eq!(a.app.start_agent("nobody").unwrap_err().code, "unknown_agent");
+    // a backend whose name only begins like a registered one is another backend
+    let lookalike = a.app.create_agent(&project, "lookalike", "claude-extra", None, "").unwrap();
+    assert_eq!(a.app.start_agent(&lookalike.id).unwrap_err().code, "provider_unavailable");
+    // the agents of a folder are found by the folder however it is written
+    let roundabout = format!("{}/../{}", project, a.work.file_name().unwrap().to_string_lossy());
+    assert_eq!(a.app.list_agents(&roundabout).unwrap().len(), a.app.list_agents(&project).unwrap().len());
+    assert!(a.app.list_agents(&roundabout).unwrap().len() >= 4);
 }
 
 #[test]
