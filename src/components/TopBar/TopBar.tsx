@@ -1,7 +1,7 @@
-import { Files, ListChecks, MessageSquare, Plug, ScrollText } from "lucide-react";
+import { Bot, Files, ListChecks, MessageSquare, Plug, ScrollText } from "lucide-react";
 import "./TopBar.css";
 
-export type PanelId = "files" | "sessions" | "tasks" | "audit" | "connectors";
+export type PanelId = "files" | "sessions" | "agents" | "tasks" | "audit" | "connectors";
 
 export interface TopBarProps {
   /** The panel that is open on the right, if any. */
@@ -25,6 +25,10 @@ export function TopBar({ panel, onToggle }: TopBarProps) {
         <button type="button" aria-pressed={panel === "sessions"} onClick={() => onToggle("sessions")}>
           <MessageSquare size={15} aria-hidden="true" />
           Sessions
+        </button>
+        <button type="button" aria-pressed={panel === "agents"} onClick={() => onToggle("agents")}>
+          <Bot size={15} aria-hidden="true" />
+          Agents
         </button>
         <button type="button" aria-pressed={panel === "tasks"} onClick={() => onToggle("tasks")}>
           <ListChecks size={15} aria-hidden="true" />

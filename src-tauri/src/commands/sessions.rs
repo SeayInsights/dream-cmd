@@ -83,7 +83,7 @@ impl Default for SessionsState {
 }
 
 /// Runs `work` on a thread meant for waiting, with the supervisor.
-async fn with_supervisor<T: Send + 'static>(state: &SessionsState, work: impl FnOnce(&AppSupervisor) -> Result<T, SessionError> + Send + 'static) -> Result<T, SessionError> {
+pub(crate) async fn with_supervisor<T: Send + 'static>(state: &SessionsState, work: impl FnOnce(&AppSupervisor) -> Result<T, SessionError> + Send + 'static) -> Result<T, SessionError> {
     let supervisor = state.get()?;
     tauri::async_runtime::spawn_blocking(move || work(&supervisor)).await.map_err(|e| SessionError::new("unexpected", format!("the call did not finish: {e}")))?
 }

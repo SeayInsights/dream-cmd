@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::agents::{Agent, AgentError, AgentStore, NewAgent};
+use crate::agents::{Agent, AgentChanges, AgentError, AgentStore, NewAgent};
 use crate::gate::Gate;
 use crate::supervisor::approval::ApprovalGate;
 use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, BACKEND_NAME};
@@ -184,6 +184,27 @@ impl AppSupervisor {
     pub fn list_agents(&self, project: &str) -> Result<Vec<Agent>, SessionError> {
         let project = canonical_folder(project)?;
         self.with_agents(|store| store.list(&project))
+    }
+
+    /// Changes an agent's name, backend, model and role. What it answers to is changed by `set_agent_orchestrator`.
+    pub fn update_agent(&self, id: &str, name: &str, backend: &str, model: Option<&str>, role: &str) -> Result<Agent, SessionError> {
+        let changes = AgentChanges { name: name.to_string(), backend: backend.to_string(), model: model.map(str::to_string), role: role.to_string() };
+        self.with_agents(|store| store.update(id, &changes))
+    }
+
+    /// Makes `orchestrator` the one agent `id` answers to, or none. The store refuses a cycle, an agent that answers to itself and an agent of another project.
+    pub fn set_agent_orchestrator(&self, id: &str, orchestrator: Option<&str>) -> Result<Agent, SessionError> {
+        self.with_agents(|store| store.set_orchestrator(id, orchestrator))
+    }
+
+    /// Removes an agent. Refused while other agents answer to it. Its sessions stay in the log with its id.
+    pub fn remove_agent(&self, id: &str) -> Result<(), SessionError> {
+        self.with_agents(|store| store.remove(id))
+    }
+
+    /// The backends this app can start an agent on, by name: what the panel offers as a provider.
+    pub fn agent_backends(&self) -> Vec<String> {
+        self.backends.clone()
     }
 
     fn with_agents<T>(&self, work: impl FnOnce(&mut AgentStore) -> Result<T, AgentError>) -> Result<T, SessionError> {

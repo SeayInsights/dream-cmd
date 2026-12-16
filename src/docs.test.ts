@@ -60,6 +60,7 @@ import gatePolicySrcAsIs from "../src-tauri/src/gate/policy.rs?raw";
 import gateStoreSrcAsIs from "../src-tauri/src/gate/store.rs?raw";
 import gateModSrcAsIs from "../src-tauri/src/gate/mod.rs?raw";
 import sessionsCommandsRaw from "../src-tauri/src/commands/sessions.rs?raw";
+import agentsCommandsRaw from "../src-tauri/src/commands/agents.rs?raw";
 import appSupervisorRaw from "../src-tauri/src/app_supervisor.rs?raw";
 import libRaw from "../src-tauri/src/lib.rs?raw";
 import approvalSrcAsIs from "../src-tauri/src/supervisor/approval.rs?raw";
@@ -1248,10 +1249,16 @@ describe("ADR 0021: the agents of a project", () => {
     expect(lf(routerSrcAsIs)).toContain("Some(factory) => factory.start(spec, sink),");
     expect(lf(appSupervisorRaw)).toContain("RouterFactory::new().with(BACKEND_NAME, Arc::new(ClaudeFactory::new(options)))");
     expect(adr).toContain("**The app registers Claude only.**");
-    // no Tauri command reaches an agent yet, as the record says
+    // the seven commands the Agents panel calls, as the record says; the session commands are not the agents'
     expect(lf(sessionsCommandsRaw)).not.toMatch(/pub async fn agent_/);
-    expect(lf(libRaw)).not.toMatch(/agent_(start|create|list)/);
-    expect(adr).toContain("**Nothing in the app creates an agent yet.**");
+    for (const name of ["agent_list", "agent_backends", "agent_create", "agent_update", "agent_set_orchestrator", "agent_remove", "agent_start"]) {
+      expect(lf(agentsCommandsRaw)).toContain(`pub async fn ${name}(`);
+      // in the handler list itself: the `use` line of lib.rs names them too
+      expect(lf(libRaw).slice(lf(libRaw).indexOf("generate_handler![")).split("]")[0]).toContain(`${name},`);
+      expect(adr).toContain(`\`${name}\``);
+    }
+    expect(adr).toContain("**The window reaches agents through seven commands, and the Agents panel calls each**");
+    expect(adr).toContain("**the panel was not run against the real commands in a built app.**");
   });
 
   it("says what was and was not checked, in the words that say it", () => {

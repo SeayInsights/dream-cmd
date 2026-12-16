@@ -10,10 +10,13 @@ export interface SessionSummary {
   cwd: string;
   state: SessionState;
   last_seq: number;
+  /** The stored agent the session was started as, when it was (src-tauri/src/supervisor/protocol.rs). */
+  agent_id?: string | null;
+  model?: string | null;
 }
 
 export type EventKind =
-  | { type: "session_started"; backend: string; cwd: string }
+  | { type: "session_started"; backend: string; cwd: string; agent_id?: string | null; model?: string | null }
   | { type: "message_sent"; from: string; text: string }
   | { type: "agent_text"; text: string }
   | { type: "turn_ended"; ok: boolean; reason: string | null }

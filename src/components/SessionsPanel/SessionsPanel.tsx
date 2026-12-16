@@ -9,6 +9,8 @@ export interface SessionsPanelProps {
   client?: SessionsClient;
   /** The folder open in the workspace, where a new session starts. Empty: none is open. */
   folder: string;
+  /** A session the caller started (as an agent) and wants shown: its chat is selected and its log read. Asking again for the same session selects it again. */
+  show?: { sessionId: string; ask: number } | null;
 }
 
 const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
@@ -20,7 +22,7 @@ const words = (error: unknown) => (error instanceof SessionCallError ? `${error.
  * for an approval shows the tool and two buttons, Allow and Deny, for that one request (work order 8aeb4465); a refused allow leaves
  * the request waiting, and the refusal says why. There is no "allow always" here: a rule that outlives the request is the agent panel's.
  */
-export function SessionsPanel({ client = tauriSessionsClient, folder }: SessionsPanelProps) {
+export function SessionsPanel({ client = tauriSessionsClient, folder, show = null }: SessionsPanelProps) {
   const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   // kept apart from the list's: a list that was read well does not mean the feed works
@@ -131,6 +133,15 @@ export function SessionsPanel({ client = tauriSessionsClient, folder }: Sessions
     setActionError(null);
     if (!loaded.current.has(sessionId)) load(sessionId);
   };
+
+  // the caller started a session of its own (an agent's): choose it, read its log, and list it
+  useEffect(() => {
+    if (show === null) return;
+    setSelected(show.sessionId);
+    setActionError(null);
+    if (!loaded.current.has(show.sessionId)) load(show.sessionId);
+    refresh();
+  }, [show, load, refresh]);
 
   const run = <R,>(what: string, call: () => Promise<R>, then: (result: R) => void) => {
     if (busy !== null) return;

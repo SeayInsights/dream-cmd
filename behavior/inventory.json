@@ -5,7 +5,7 @@
       "id": "shell-top-bar",
       "area": "Shell",
       "covers": ["component:TopBar"],
-      "reached": "The bar across the top of the window: its buttons Files, Sessions, Tasks, Audit, Connectors",
+      "reached": "The bar across the top of the window: its buttons Files, Sessions, Agents, Tasks, Audit, Connectors",
       "fixture": null,
       "evidence": ["screenshot", "text", "a11y"],
       "risk": "low",
@@ -152,6 +152,25 @@
       "reached": "Sessions button; start an agent session, send it a message, answer an approval, interrupt, end and resume it",
       "fixture": "agent-backend",
       "evidence": ["screenshot", "text", "calls"],
+      "risk": "high",
+      "scenario": null
+    },
+    {
+      "id": "agents-panel",
+      "area": "Agents",
+      "covers": [
+        "command:agent_list",
+        "command:agent_backends",
+        "command:agent_create",
+        "command:agent_update",
+        "command:agent_set_orchestrator",
+        "command:agent_remove",
+        "command:agent_start",
+        "component:AgentsPanel"
+      ],
+      "reached": "Agents button; make an agent with a provider, model and role, change it, set the agent it answers to, remove it, and press Chat to start a session as it",
+      "fixture": "agent-backend",
+      "evidence": ["screenshot", "text", "a11y", "calls"],
       "risk": "high",
       "scenario": null
     }

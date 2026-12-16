@@ -6,6 +6,7 @@ pub mod process_tree;
 pub mod pty;
 pub mod supervisor;
 
+use commands::agents::{agent_backends, agent_create, agent_list, agent_remove, agent_set_orchestrator, agent_start, agent_update};
 use commands::audit_log::{audit_log_read, audit_log_repair};
 use commands::fs::{fs_list, fs_read, fs_write};
 use commands::git::{git_diff, git_review_changes, git_review_diff, git_status, git_worktrees};
@@ -93,6 +94,13 @@ pub fn run() {
             session_resume,
             session_replay,
             session_watch,
+            agent_list,
+            agent_backends,
+            agent_create,
+            agent_update,
+            agent_set_orchestrator,
+            agent_remove,
+            agent_start,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
