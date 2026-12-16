@@ -35,11 +35,57 @@ describe("the README says what the harness trusts", () => {
   it("says which of the developer's environment the commit is given, and what it is not", () => {
     expect(trust).toMatch(/environment/i);
     expect(trust).toMatch(/token|secret|password|credential/i);
-    expect(trust).toMatch(/still (reach|read|use|have)|can still|files|ssh|credential (store|manager)/i);
+    // the limit itself, said whole: what the commit can still read once its secrets are left out
+    expect(trust).toMatch(/can still read your files/i);
+    expect(trust).toMatch(/ssh keys/i);
+    expect(trust).toMatch(/credential store/i);
+  });
+
+  it("names every variable the harness leaves out, the ones the code drops and no others", () => {
+    const code = read("./lib/app.ts");
+    const names = /const SECRET_NAME = \/\((.*?)\)\/i;/.exec(code)?.[1]?.split("|") ?? [];
+    const prefixes = /const SECRET_PREFIX = \/\^\((.*?)\)\/i;/.exec(code)?.[1]?.split("|") ?? [];
+    expect(names.length).toBeGreaterThanOrEqual(8);
+    expect(prefixes.length).toBeGreaterThanOrEqual(5);
+    // a pattern with an optional underscore (API_?KEY) is written in the README with the underscore
+    const written = (word: string) => word.replace("_?", "_");
+    for (const word of names.filter((n) => n !== "AUTH_SOCK")) expect(trust, word).toContain(written(word));
+    expect(trust).toContain("SSH_AUTH_SOCK");
+    for (const prefix of prefixes) expect(trust, prefix).toContain("`" + prefix + "`");
   });
 
   it("says to use a machine or account without credentials for a ref that is not yours", () => {
     expect(trust).toMatch(/throwaway|virtual machine|VM|account without/i);
+  });
+});
+
+describe("the README says what the harness does not cover", () => {
+  const limits = section(readme, /does not cover/i);
+
+  it("has the section, and it is not empty", () => {
+    expect(limits.length).toBeGreaterThan(1000);
+  });
+
+  it("says the debugging port has no password and that it answers on this machine only", () => {
+    expect(limits).toMatch(/debugging port has no password/i);
+    expect(limits).toContain("127.0.0.1");
+  });
+
+  it("says an interrupted run is not cleaned up", () => {
+    expect(limits).toMatch(/interrupted run is not cleaned up/i);
+    expect(limits).toMatch(/Ctrl-C/);
+  });
+
+  it("says the app is ended by pid and that the start time is not checked again just before", () => {
+    expect(limits).toContain("taskkill /T /F");
+    expect(limits).toMatch(/start time[^.]*not checked again/i);
+  });
+
+  it("says what is deleted by name, and warns not to point --target-dir at src-tauri\\target", () => {
+    expect(limits).toMatch(/delete (it )?by name/i);
+    expect(limits).toContain("behavior-work");
+    expect(limits).toContain("--target-dir");
+    expect(limits).toContain("src-tauri\\target");
   });
 });
 

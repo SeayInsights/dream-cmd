@@ -18,8 +18,10 @@ const ok = (name: string, passed = true): CheckResult => ({ scenario: "files", n
 
 const options = (runs: number): RunOptions => ({ exe: "a.exe", out: "OUT", identifier: BEHAVIOR_IDENTIFIER, port: 9222, scenarios: ["files"], sha: "abc", keepWork: false, runs });
 
-function harness(results: Array<Partial<RunResult> & { run: Run }>, memory: Record<string, number> = {}) {
+function harness(results: Array<Partial<RunResult> & { run: Run }>, memory: Record<string, number> = {}, rejectRun = 0) {
   const started: RunOptions[] = [];
+  let inFlight = 0;
+  let peak = 0;
   const written = new Map<string, string>();
   const made: string[] = [];
   const log: string[] = [];
@@ -27,6 +29,12 @@ function harness(results: Array<Partial<RunResult> & { run: Run }>, memory: Reco
   const deps: StabilityDeps = {
     async runBuild(o) {
       started.push(o);
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      // a run takes time, so two started together would be seen to overlap
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      inFlight -= 1;
+      if (rejectRun === started.length) throw new Error(`run ${rejectRun} blew up`);
       const r = results[Math.min(i++, results.length - 1)]!;
       return { run: r.run, failed: r.failed ?? [], leftover: r.leftover ?? [] };
     },
@@ -40,9 +48,11 @@ function harness(results: Array<Partial<RunResult> & { run: Run }>, memory: Reco
     writeText: (path, text) => void written.set(path.replace(/\\/g, "/"), text),
     log: (line) => void log.push(line)
   };
-  return { deps, started, written, made, log };
+  return { deps, started, written, made, log, peak: () => peak };
 }
 const stable = () => run([entry("files", "tree", "aa")], [ok("opens")]);
+const written = (h: { written: Map<string, string> }, name = "stability.json") => [...h.written.entries()].find(([path]) => path.replace(/\\/g, "/").endsWith(`/${name}`));
+const reportOf = (h: { written: Map<string, string> }) => JSON.parse(written(h)![1]) as Record<string, unknown> & { memory: Array<{ at: string; runs: number; minMiB: number; medianMiB: number; maxMiB: number }> };
 
 describe("runStability", () => {
   it("runs the build the number of times asked, each into its own numbered folder, one run at a time", async () => {
@@ -153,5 +163,84 @@ describe("runStability", () => {
     await runStability(options(4), h.deps);
     const report = JSON.parse([...h.written.entries()].find(([p]) => p.endsWith("/stability.json"))![1]) as { memory: Array<{ medianMiB: number }> };
     expect(report.memory[0]!.medianMiB).toBe(130);
+  });
+});
+
+describe("runStability, what each part of the answer is made from", () => {
+  const odd = () => run([entry("files", "tree", "ZZ")], [ok("opens")]);
+
+  it("runs the builds one at a time", async () => {
+    const h = harness([{ run: stable() }]);
+    await runStability(options(5), h.deps);
+    expect(h.peak()).toBe(1);
+  });
+
+  it("writes stability.json in the output folder itself, not in the first run's folder", async () => {
+    const h = harness([{ run: stable() }]);
+    await runStability(options(2), h.deps);
+    const path = written(h)![0].replace(/\\/g, "/");
+    expect(path.endsWith("/OUT/stability.json")).toBe(true);
+    expect(path.includes("/run-01/")).toBe(false);
+  });
+
+  it("does not hide a run that failed: the command fails with that run's error and writes nothing", async () => {
+    const h = harness([{ run: stable() }], {}, 2);
+    await expect(runStability(options(3), h.deps)).rejects.toThrow("run 2 blew up");
+    expect(written(h)).toBeUndefined();
+    expect(h.started).toHaveLength(2);
+  });
+
+  it("gives the flake rate as unstable items over items compared, not over runs", async () => {
+    const h = harness([{ run: stable() }, { run: odd() }, { run: stable() }]);
+    await runStability(options(3), h.deps);
+    // 3 runs; 2 items (one piece of evidence, one check); 1 unstable
+    expect(reportOf(h)).toMatchObject({ runs: 3, items: 2 });
+    expect(reportOf(h).flakeRate).toBeCloseTo(1 / 2);
+  });
+
+  it("does not count a check that failed in every run as unstable in the flake rate", async () => {
+    const failing = (sha: string) => run([entry("files", "tree", sha)], [ok("opens", false)]);
+    const h = harness([{ run: failing("aa") }, { run: failing("ZZ") }, { run: failing("aa") }]);
+    await runStability(options(3), h.deps);
+    expect(reportOf(h)).toMatchObject({ items: 2, unstable: [expect.anything()], failing: ["files: opens"] });
+    expect(reportOf(h).flakeRate).toBeCloseTo(1 / 2);
+  });
+
+  it("exits 1 for a single process left behind in a single run", async () => {
+    const h = harness([{ run: stable(), leftover: [] }, { run: stable(), leftover: [4242] }]);
+    expect((await runStability(options(2), h.deps)).exitCode).toBe(1);
+    expect(reportOf(h).processesLeftBehind).toBe(1);
+  });
+
+  it("describes the build and the scenarios by the first run", async () => {
+    const first = run([entry("files", "tree", "aa")], [ok("opens")], ["files"]);
+    first.build = { sha: "first-sha", identifier: BEHAVIOR_IDENTIFIER };
+    const last = run([entry("files", "tree", "aa")], [ok("opens")], ["files", "audit"]);
+    last.build = { sha: "last-sha", identifier: BEHAVIOR_IDENTIFIER };
+    const h = harness([{ run: first }, { run: last }]);
+    await runStability(options(2), h.deps);
+    expect(reportOf(h).build).toEqual({ sha: "first-sha", identifier: BEHAVIOR_IDENTIFIER });
+    expect(reportOf(h).scenarios).toEqual(["files"]);
+  });
+
+  it("counts pieces of evidence, not checks, in each run's line", async () => {
+    const three = run([entry("files", "a", "1"), entry("files", "b", "2"), entry("files", "c", "3")], [ok("opens")]);
+    const h = harness([{ run: three }]);
+    await runStability(options(1), h.deps);
+    expect(h.log[0]).toBe("run 1/1: 3 pieces of evidence, 0 checks failed, 0 processes left");
+  });
+
+  it("takes the median of numbers, not of their spelling: 9, 10 and 100 have the median 10", async () => {
+    const mem = () => run([entry("files", "end-memory", "m", "memory")], [ok("opens")]);
+    const h = harness([{ run: mem() }], { "run-01/files/end-memory.json": 9 * MIB, "run-02/files/end-memory.json": 100 * MIB, "run-03/files/end-memory.json": 10 * MIB });
+    await runStability(options(3), h.deps);
+    expect(reportOf(h).memory).toEqual([{ at: "files/end-memory", runs: 3, minMiB: 9, medianMiB: 10, maxMiB: 100 }]);
+  });
+
+  it("keeps one decimal of memory: 170.4, 180.4 and 190.4 are not rounded to whole numbers", async () => {
+    const mem = () => run([entry("files", "end-memory", "m", "memory")], [ok("opens")]);
+    const h = harness([{ run: mem() }], { "run-01/files/end-memory.json": 170.4 * MIB, "run-02/files/end-memory.json": 190.4 * MIB, "run-03/files/end-memory.json": 180.4 * MIB });
+    await runStability(options(3), h.deps);
+    expect(reportOf(h).memory).toEqual([{ at: "files/end-memory", runs: 3, minMiB: 170.4, medianMiB: 180.4, maxMiB: 190.4 }]);
   });
 });

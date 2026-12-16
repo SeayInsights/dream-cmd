@@ -92,10 +92,16 @@ export function sh(command: string, args: string[], cwd: string, env?: NodeJS.Pr
   return result.stdout.trim();
 }
 
-export function realDeps(args: PairArgs): PairDeps {
+/** The commands and the runner the pair really uses; a test passes stand-ins to see what they are asked to do. */
+export interface PairIo {
+  sh: typeof sh;
+  runBuild: typeof runBuild;
+}
+
+export function realDeps(args: PairArgs, io: PairIo = { sh, runBuild }): PairDeps {
   const harnessConfig = join(HERE, "tauri.behavior.conf.json");
   return {
-    revParse: (repo, ref) => sh("git", ["rev-parse", "--verify", `${ref}^{commit}`], repo),
+    revParse: (repo, ref) => io.sh("git", ["rev-parse", "--verify", `${ref}^{commit}`], repo),
     freeBytes: (path) => {
       mkdirSync(path, { recursive: true });
       const s = statfsSync(path);
@@ -103,11 +109,11 @@ export function realDeps(args: PairArgs): PairDeps {
     },
     exists: existsSync,
     removeDir: (path) => rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }),
-    git: (gitArgs, cwd) => void sh("git", gitArgs, cwd),
-    install: (dir) => void sh("npm", ["ci"], dir),
+    git: (gitArgs, cwd) => void io.sh("git", gitArgs, cwd),
+    install: (dir) => void io.sh("npm", ["ci"], dir),
     // The config comes from this checkout, not the worktree: a commit that predates the harness can still be built
     // under the harness's own identifier.
-    build: (dir, targetDir) => void sh("npx", ["tauri", "build", "--no-bundle", "--config", `"${harnessConfig}"`], dir, { CARGO_TARGET_DIR: targetDir }),
+    build: (dir, targetDir) => void io.sh("npx", ["tauri", "build", "--no-bundle", "--config", `"${harnessConfig}"`], dir, { CARGO_TARGET_DIR: targetDir }),
     // The shared folder keeps the last build's exe. A build that exits 0 without relinking would leave it, and it would be
     // copied out as this commit's: so it is deleted before each build, and a build that made none is an error.
     clearBuild: (targetDir) => rmSync(join(targetDir, "release", "dream-command.exe"), { force: true }),
@@ -117,7 +123,7 @@ export function realDeps(args: PairArgs): PairDeps {
       copyFileSync(exe, to);
     },
     run: async (exe, out, sha) => {
-      await runBuild({ exe, out, identifier: "com.twinrootsllc.dreamcommand.behavior", port: args.port, scenarios: args.scenarios, sha, keepWork: false, runs: 1 });
+      await io.runBuild({ exe, out, identifier: "com.twinrootsllc.dreamcommand.behavior", port: args.port, scenarios: args.scenarios, sha, keepWork: false, runs: 1 });
     }
   };
 }

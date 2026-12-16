@@ -3,6 +3,7 @@
 // inventory can name exists. The last describe drives the real app once; it runs only when BEHAVIOR_EXE names a build
 // made for the harness (see behavior/README.md), and is skipped, not passed, otherwise.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -172,6 +173,15 @@ describe("the guard that keeps a run away from a real profile", () => {
     }
   });
 
+  it("holds the pattern at both ends: nothing may come before the first segment, and the first segment may not be empty", () => {
+    // a pattern with no start anchor would accept a path that merely ends the right way; one that lets the first segment be
+    // empty would accept a name that starts with a dot
+    for (const bad of ["../com.x.behavior", "a/b.c.behavior", "..\\com.x.behavior", "x y.z.behavior", " com.x.behavior", "Com.x.behavior", ".x.behavior", ".com.x.behavior", "com..behavior", "com.x.behavior\n"]) {
+      expect(() => guardIdentifier(bad), JSON.stringify(bad)).toThrow("does not end in .behavior");
+    }
+    for (const good of ["com.x.behavior", "a1.b-2.c3.behavior"]) expect(() => guardIdentifier(good), good).not.toThrow();
+  });
+
   it("names the two folders an identifier owns", () => {
     const dirs = dataDirsFor(BEHAVIOR_IDENTIFIER, { APPDATA: "C:\\R", LOCALAPPDATA: "C:\\L" });
     expect(dirs).toEqual({ appData: join("C:\\R", BEHAVIOR_IDENTIFIER), local: join("C:\\L", BEHAVIOR_IDENTIFIER) });
@@ -238,6 +248,47 @@ describe("the guard that checks the build itself, not just the name it is run un
     writeFileSync(join(scratch, "made.exe"), made);
     expect(() => guardExe(join(scratch, "made.exe"), BEHAVIOR_IDENTIFIER)).not.toThrow();
     expect(() => guardExe(join(scratch, "absent.exe"), BEHAVIOR_IDENTIFIER)).toThrow(/no such executable/);
+  });
+
+  /** Something that answers on a port the way the app's debugging port does, so a run that probes it is told it is busy. */
+  async function answeringPort(): Promise<{ port: number; server: Server }> {
+    const server = createServer((_req, res) => res.end("{}"));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    return { port: (server.address() as { port: number }).port, server };
+  }
+
+  it("refuses a normal build before it asks about the port: on a busy port the answer is still about the build", async () => {
+    const { port, server } = await answeringPort();
+    try {
+      writeFileSync(join(scratch, "normal.exe"), normal);
+      const refused = runBuild({ exe: join(scratch, "normal.exe"), out: join(scratch, "out"), identifier: BEHAVIOR_IDENTIFIER, port, scenarios: ["files"], sha: null, keepWork: false, runs: 1 });
+      await expect(refused).rejects.toThrow(/does not carry the identifier/);
+      await expect(refused).rejects.not.toThrow(/already answers on port/);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("checks the build for the identifier the run was given, not for the harness's own", async () => {
+    const { port, server } = await answeringPort();
+    try {
+      // a build made for the harness, run under another identifier that also ends in .behavior: it does not carry that one
+      writeFileSync(join(scratch, "made.exe"), made);
+      const refused = runBuild({ exe: join(scratch, "made.exe"), out: join(scratch, "out"), identifier: "com.example.other.behavior", port, scenarios: ["files"], sha: null, keepWork: false, runs: 1 });
+      await expect(refused).rejects.toThrow(/does not carry the identifier com\.example\.other\.behavior/);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("goes on to the port once the build is right: on a busy port a harness build is told so", async () => {
+    const { port, server } = await answeringPort();
+    try {
+      writeFileSync(join(scratch, "made.exe"), made);
+      await expect(runBuild({ exe: join(scratch, "made.exe"), out: join(scratch, "out"), identifier: BEHAVIOR_IDENTIFIER, port, scenarios: ["files"], sha: null, keepWork: false, runs: 1 })).rejects.toThrow(/already answers on port/);
+    } finally {
+      server.close();
+    }
   });
 
   it("stops a run on a normal build before it deletes anything, opens a window or touches the port", async () => {

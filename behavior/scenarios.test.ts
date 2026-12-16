@@ -1,7 +1,9 @@
-// The three scenario bodies, run against a scripted stand-in for the page. The stand-in answers only what each scenario
-// reads, from the files the scenario itself writes (the audit log is judged with the real hash function), so a scenario
-// that wrote the wrong fixture would fail here. Each check is then shown to be able to fail: an app that behaves
-// differently makes that one check, and only that one, go red. The real app runs them in the BEHAVIOR_EXE test.
+// The three scenario bodies, run against a scripted stand-in for the page. The stand-in is a small state machine: it shows
+// what the app would show only after the steps that make it show it (a folder typed and Open pressed before there is a
+// tree, Refresh pressed before the audit page re-reads the log, the editor focused before typing goes into it), and it
+// judges the audit log from the files the scenario itself writes, with the real hash function. So a scenario that skips a
+// step or writes the wrong fixture fails here, and each check is shown to be able to fail: an app that behaves differently
+// makes that one check, and only that one, go red. The real app runs them in the BEHAVIOR_EXE test.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,20 +35,28 @@ interface Seen {
   fresh: number;
 }
 
-/** What the app answers to an expression, or undefined to fall through to the next rule. */
+/** What the app answers to an expression, or undefined to fall through (anything a scenario waits for is simply there). */
 type Answer = (expression: string, seen: Seen) => unknown;
+interface App {
+  evaluate: Answer;
+  /** What a protocol command does in the app; by default typed text is taken in. */
+  send?: (method: string, params: unknown, seen: Seen) => void;
+}
 
-async function play(scenario: Scenario, answer: Answer, calls: RawCall[]): Promise<Seen> {
+async function play(scenario: Scenario, app: App | Answer, calls: RawCall[]): Promise<Seen> {
+  const the: App = typeof app === "function" ? { evaluate: app } : app;
   const seen: Seen = { checks: [], captures: [], dataDirs: [], memory: [], clicks: [], inserted: [], fresh: 0 };
   const cdp: Cdp = {
     async send(method, params) {
-      if (method === "Input.insertText") seen.inserted.push(String((params as { text: string }).text));
+      if (the.send) the.send(method, params, seen);
+      else if (method === "Input.insertText") seen.inserted.push(String((params as { text: string }).text));
       return undefined as never;
     },
     async evaluate(expression) {
+      // a scenario that never made a fresh page is talking to a page that has not been loaded
+      if (seen.fresh === 0) throw new Error("the page was never made fresh");
       if (expression.includes("el.click()")) seen.clicks.push(expression);
-      const found = answer(expression, seen);
-      // anything the scenario waits for (`until`) is there at once; only what it reads has to be answered
+      const found = the.evaluate(expression, seen);
       return (found === undefined ? true : found) as never;
     },
     on: () => () => undefined,
@@ -89,30 +99,63 @@ const failed = (seen: Seen) => seen.checks.filter((c) => !c.ok).map((c) => c.nam
 const everyKind = ["screenshot", "text", "a11y", "console", "calls"];
 const call = (command: string, mention = ""): RawCall => ({ command, ok: true, args: { path: mention } });
 const panelText = (expression: string, selector: string) => expression.includes(`document.querySelector(${JSON.stringify(selector)}) || {}`) && expression.includes("innerText");
+const isClick = (expression: string, needle: string) => expression.includes("el.click()") && expression.includes(needle);
 
 // ---- files -------------------------------------------------------------------------------------------------------
 describe("the files scenario", () => {
   const EDIT = "// edited by the behavior harness\n";
   const project = () => join(scratch, "work", "files-project", "src", "App.tsx");
-  /** An app that lists the project, shows the file as it is on disk, and writes what is typed to disk. */
-  function app(over: { bar?: string; tree?: string[]; shown?: (disk: string) => string; save?: boolean; panel?: string } = {}): Answer {
+  const TYPED = (e: string) => e.includes('aria-label=\\"Folder\\"') && e.includes("Object.getOwnPropertyDescriptor");
+
+  /**
+   * An app that lists the project once a folder was typed and Open pressed, expands a folder when it is clicked, opens a
+   * file when it is clicked, takes typed text only into a focused editor, and writes it in front of the file on Save.
+   */
+  function app(over: { bar?: string; tree?: string[]; shown?: (disk: string) => string; save?: boolean; panel?: string; overwrite?: boolean } = {}): App {
+    let typed = false;
+    let opened = false;
+    let expanded = false;
+    let fileOpen = false;
+    let focused = false;
     let saved = false;
-    return (expression, seen) => {
-      if (expression.includes(".top-bar button") && expression.includes(".map(")) return over.bar ?? "Files,Sessions,Tasks,Audit,Connectors";
-      if (expression.includes('getAttribute("data-name"))') && expression.includes(".map(")) return over.tree ?? ["README.md", "package.json", "src"];
-      if (expression.trim() === 'document.querySelector(".cm-content").innerText') {
-        const disk = readFileSync(project(), "utf8");
-        return (over.shown ?? ((d) => d))(disk);
+    return {
+      evaluate(expression, seen) {
+        if (TYPED(expression)) typed = true;
+        if (isClick(expression, '=== "Open"')) opened = typed;
+        if (isClick(expression, '=== "src"')) {
+          if (!opened) throw new Error("nothing to click: src");
+          expanded = true;
+        }
+        if (isClick(expression, '=== "App.tsx"')) {
+          if (!expanded) throw new Error("nothing to click: App.tsx");
+          fileOpen = true;
+        }
+        if (expression.includes('.cm-content").focus()')) {
+          if (!fileOpen) throw new Error("no editor to focus");
+          focused = true;
+        }
+        if (expression.includes(".top-bar button") && expression.includes(".map(")) return over.bar ?? "Files,Sessions,Tasks,Audit,Connectors";
+        if (expression.includes('getAttribute("data-name"))') && expression.includes(".map(")) return opened ? (over.tree ?? ["README.md", "package.json", "src"]) : [];
+        if (expression.trim() === 'document.querySelector(".cm-content").innerText') return fileOpen ? (over.shown ?? ((d) => d))(readFileSync(project(), "utf8")) : "";
+        if (panelText(expression, ".workspace-panel")) return over.panel ?? "Files\nsrc";
+        if (isClick(expression, '"Save"') && !saved) {
+          // pressing Save writes what was typed in front of the file, or over it for an app that gets that wrong
+          if (over.overwrite) writeFileSync(project(), seen.inserted.join(""));
+          else if (seen.inserted.length > 0 && over.save !== false) writeFileSync(project(), seen.inserted.join("") + readFileSync(project(), "utf8"));
+          saved = true;
+        }
+        return undefined;
+      },
+      send(method, params, seen) {
+        if (method === "Input.insertText" && focused) seen.inserted.push(String((params as { text: string }).text));
       }
-      if (panelText(expression, ".workspace-panel")) return over.panel ?? "Files\nsrc";
-      if (expression.includes("el.click()") && expression.includes('"Save"') && seen.inserted.length > 0 && over.save !== false && !saved) {
-        // pressing Save writes what was typed in front of the file
-        writeFileSync(project(), seen.inserted.join("") + readFileSync(project(), "utf8"));
-        saved = true;
-      }
-      return undefined;
     };
   }
+  /** The same app, except that it never hears about the expressions `skips` says it never receives. */
+  const without = (skips: (e: string) => boolean, over: Parameters<typeof app>[0] = {}): App => {
+    const inner = app(over);
+    return { ...inner, evaluate: (e, s) => (skips(e) ? undefined : inner.evaluate(e, s)) };
+  };
   const calls = [call("fs_list", "project"), call("fs_read", "src/App.tsx"), call("fs_write", "src/App.tsx")];
 
   it("passes all eight of its checks against an app that behaves as it expects, and records the five pictures of it in order", async () => {
@@ -156,11 +199,7 @@ describe("the files scenario", () => {
   });
 
   it("fails the disk check when the app wrote the edit over the file instead of in front of it", async () => {
-    const overwrite: Answer = (expression, seen) => {
-      if (expression.includes("el.click()") && expression.includes('"Save"')) writeFileSync(project(), seen.inserted.join(""));
-      return app({ save: false })(expression, seen);
-    };
-    expect(failed(await play(files, overwrite, calls))).toEqual(["the file on disk now has the edit and everything it had before"]);
+    expect(failed(await play(files, app({ overwrite: true }), calls))).toEqual(["the file on disk now has the edit and everything it had before"]);
   });
 
   it("fails each call check when the page did not make that call, or was not answered", async () => {
@@ -174,25 +213,70 @@ describe("the files scenario", () => {
   it("fails the last check when the panel still says there are unsaved changes", async () => {
     expect(failed(await play(files, app({ panel: "Unsaved changes" }), calls))).toEqual(["the panel no longer says there are unsaved changes"]);
   });
+
+  // The steps a person takes. Without one of them the app shows nothing to check, so the scenario cannot pass.
+  it("does not pass when the folder is never typed: Open then has nothing to open and src is not there to click", async () => {
+    await expect(play(files, without(TYPED), calls)).rejects.toThrow("nothing to click: src");
+  });
+
+  it("does not pass when Open is never pressed: there is no tree to click in", async () => {
+    await expect(play(files, without((e) => isClick(e, '=== "Open"')), calls)).rejects.toThrow("nothing to click: src");
+  });
+
+  it("cannot reach a file inside src without expanding src", async () => {
+    await expect(play(files, without((e) => isClick(e, '=== "src"')), calls)).rejects.toThrow("nothing to click: App.tsx");
+  });
+
+  it("does not pass when the file is never opened: the editor shows nothing", async () => {
+    // the editor cannot be focused either, so the scenario stops at the first thing it needs from it
+    const seen = await play(files, { ...without((e) => isClick(e, '=== "App.tsx"')), send: () => undefined }, calls).catch((error: Error) => error);
+    expect(seen instanceof Error ? seen.message : failed(seen)).toEqual(expect.stringContaining("no editor to focus"));
+  });
+
+  it("does not pass when the editor is never focused: what is typed goes nowhere and nothing is saved", async () => {
+    expect(failed(await play(files, without((e) => e.includes('.cm-content").focus()')), calls))).toContain("the file on disk now has the edit and everything it had before");
+  });
+
+  it("does not pass when Save is never pressed", async () => {
+    expect(failed(await play(files, without((e) => isClick(e, '"Save"')), calls))).toContain("the file on disk now has the edit and everything it had before");
+  });
+
+  it("needs a fresh page before it asks the page anything", async () => {
+    // the stand-in page refuses to answer before freshPage was called; a scenario that skips it stops at its first question
+    const scenario: Scenario = { ...files, run: (ctx) => files.run({ ...ctx, freshPage: async () => undefined }) };
+    await expect(play(scenario, app(), calls)).rejects.toThrow("the page was never made fresh");
+  });
 });
 
 // ---- changes -----------------------------------------------------------------------------------------------------
 describe("the changes scenario", () => {
   const root = () => join(scratch, "work", "changes-project");
-  /** An app whose git panel shows a clean repository until a file is added from outside, then the list, then a diff. */
-  function app(over: { clean?: string; listed?: string; diff?: string } = {}): Answer {
-    return (expression, seen) => {
-      if (panelText(expression, ".git-panel")) {
+  const TAB = (e: string) => isClick(e, "'[role=tab]'") && e.includes('"Changes"');
+
+  /**
+   * An app whose git panel is there once the Changes tab was clicked, shows a clean repository until a file is added from
+   * outside, then the list, then the list and a diff once a file was clicked. `...Later` is what the panel says on every
+   * read after the first one of that stage, so a check can be told apart from the wait that comes before it.
+   */
+  function app(over: { clean?: string; listedLater?: string; diffLater?: string } = {}): App {
+    let changesTab = false;
+    let listReads = 0;
+    let diffReads = 0;
+    return {
+      evaluate(expression, seen) {
+        if (TAB(expression)) changesTab = true;
+        if (!panelText(expression, ".git-panel")) return undefined;
+        if (!changesTab) return "";
         if (!existsSync(join(root(), "notes.txt"))) return over.clean ?? "main\nNo changes";
-        const diffOpen = seen.clicks.some((c) => c.includes("button.git-file"));
-        return diffOpen ? (over.diff ?? "main\nREADME.md\nnotes.txt\n+Edited from outside the app.") : (over.listed ?? "main\nREADME.md\nnotes.txt");
+        const full = "main\nREADME.md\nnotes.txt";
+        if (seen.clicks.some((c) => c.includes("button.git-file"))) return ++diffReads === 1 ? `${full}\n+Edited from outside the app.` : (over.diffLater ?? `${full}\n+Edited from outside the app.`);
+        return ++listReads === 1 ? full : (over.listedLater ?? full);
       }
-      return undefined;
     };
   }
   const calls = [call("git_status"), call("git_watch"), call("git_diff")];
 
-  it("passes all seven of its checks against an app that behaves as it expects, and records four pictures in order", async () => {
+  it("passes all seven of its checks against an app that behaves as it expects, and records three pictures in order", async () => {
     const seen = await play(changes, app(), calls);
     expect(seen.checks).toHaveLength(7);
     expect(failed(seen)).toEqual([]);
@@ -218,18 +302,52 @@ describe("the changes scenario", () => {
     expect(failed(await play(changes, app({ clean: "No changes\ndev" }), calls))).toEqual(["the branch is main"]);
   });
 
-  it("fails each call check when the page did not make the call", async () => {
+  it("fails the list check when the list lacks the new file, or lacks the modified file, or lacks both", async () => {
+    const name = "the list shows the modified file and the new file without anything being pressed";
+    expect(failed(await play(changes, app({ listedLater: "main\nREADME.md" }), calls))).toEqual([name]);
+    expect(failed(await play(changes, app({ listedLater: "main\nnotes.txt" }), calls))).toEqual([name]);
+    expect(failed(await play(changes, app({ listedLater: "main" }), calls))).toEqual([name]);
+  });
+
+  it("fails the diff check when, once the wait is over, the diff does not show the added line", async () => {
+    expect(failed(await play(changes, app({ diffLater: "main\nREADME.md\nnotes.txt\n+something else" }), calls))).toEqual(["the diff shows the added line"]);
+  });
+
+  it("fails each call check when the page did not make the call, and when it was not answered", async () => {
     expect(failed(await play(changes, app(), [call("git_watch"), call("git_diff")]))).toEqual(["the page asked for the status with git_status and was answered"]);
     expect(failed(await play(changes, app(), [call("git_status"), call("git_diff")]))).toEqual(["the page started a watcher with git_watch"]);
     expect(failed(await play(changes, app(), [call("git_status"), call("git_watch")]))).toEqual(["the page asked for the diff with git_diff and was answered"]);
+    expect(failed(await play(changes, app(), [{ command: "git_status", ok: false }, call("git_watch"), call("git_diff")]))).toEqual(["the page asked for the status with git_status and was answered"]);
+    expect(failed(await play(changes, app(), [call("git_status"), { command: "git_watch", ok: false }, call("git_diff")]))).toEqual(["the page started a watcher with git_watch"]);
+    expect(failed(await play(changes, app(), [call("git_status"), call("git_watch"), { command: "git_diff", ok: false }]))).toEqual(["the page asked for the diff with git_diff and was answered"]);
+  });
+
+  it("does not pass when the Changes tab is never clicked: the panel is not there to read", async () => {
+    const inner = app();
+    const skipTab: App = { evaluate: (e, s) => (TAB(e) ? undefined : inner.evaluate(e, s)) };
+    // the clean check fails, and the wait for the list would never end: the scenario is stopped at the wait, as it would be
+    const outcome = await Promise.race([
+      play(changes, skipTab, calls).then((s) => failed(s)),
+      new Promise<string[]>((resolve) => setTimeout(() => resolve(["stopped at the wait for the list"]), 1500))
+    ]);
+    expect(outcome.length).toBeGreaterThan(0);
+  });
+
+  it("needs a fresh page before it asks the page anything", async () => {
+    const scenario: Scenario = { ...changes, run: (ctx) => changes.run({ ...ctx, freshPage: async () => undefined }) };
+    await expect(play(scenario, app(), calls)).rejects.toThrow("the page was never made fresh");
   });
 });
 
 // ---- audit -------------------------------------------------------------------------------------------------------
 describe("the audit scenario", () => {
   const logPath = () => join(scratch, "appdata", "audit", "audit.jsonl");
+  interface Verdict {
+    lines: number;
+    brokenAt: number | null;
+  }
   /** Reads the log the scenario wrote and says what an app that checks the chain would say about it. */
-  function verdict(): { lines: number; brokenAt: number | null } | null {
+  function verdict(): Verdict | null {
     if (!existsSync(logPath())) return null;
     const lines = readFileSync(logPath(), "utf8").split("\n").filter(Boolean);
     let prev = AUDIT_GENESIS;
@@ -240,18 +358,49 @@ describe("the audit scenario", () => {
     }
     return { lines: lines.length, brokenAt: null };
   }
-  function app(over: { alwaysVerified?: boolean; role?: (broken: boolean) => string; rows?: (n: number) => number; summary?: (n: number) => string; empty?: string } = {}): Answer {
-    return (expression) => {
-      const v = verdict();
-      const broken = v !== null && v.brokenAt !== null && !over.alwaysVerified;
-      if (expression.includes('[aria-label="Chain check"]') && expression.includes("textContent")) {
-        return v === null ? "" : broken ? `Chain broken at line ${v.brokenAt}: the record before it is missing` : `Chain verified: all ${v.lines} records are in order`;
+
+  interface Over {
+    alwaysVerified?: boolean;
+    role?: (broken: boolean) => string;
+    rows?: (n: number) => number;
+    summary?: (n: number) => string;
+    empty?: string;
+    emptyChain?: string;
+    wholeChain?: (n: number) => string;
+    brokenChain?: (line: number) => string;
+    brokenPanel?: (line: number) => string;
+  }
+  /**
+   * An app whose audit page is there once the Audit button was pressed, and shows what the log held when the page was
+   * opened or Refresh was last pressed.
+   */
+  function app(over: Over = {}): App {
+    let open = false;
+    let shown: Verdict | null = null;
+    return {
+      evaluate(expression) {
+        if (isClick(expression, '=== "Audit"')) {
+          open = true;
+          shown = verdict();
+        }
+        if (isClick(expression, '=== "Refresh"') && open) shown = verdict();
+        const broken = shown !== null && shown.brokenAt !== null && !over.alwaysVerified;
+        const n = shown?.lines ?? 0;
+        if (expression.includes('[aria-label="Chain check"]') && expression.includes("textContent")) {
+          if (!open) return "";
+          if (shown === null) return over.emptyChain ?? "";
+          return broken ? (over.brokenChain ?? ((line) => `Chain broken at line ${line}: the record before it is missing`))(shown.brokenAt!) : (over.wholeChain ?? ((count) => `Chain verified: all ${count} records are in order`))(n);
+        }
+        if (expression.includes('getAttribute("role")')) return open ? (over.role ?? ((b) => (b ? "alert" : "status")))(broken) : "";
+        if (expression.includes(".al-table tbody tr")) return open ? (over.rows ?? ((count) => count))(n) : 0;
+        if (expression.includes('[aria-label="Summary"]')) return open ? (over.summary ?? ((count) => `${count} records, newest first.`))(n) : "";
+        if (panelText(expression, ".audit-panel")) {
+          if (!open) return "";
+          if (shown === null) return over.empty ?? "No audit records yet";
+          return broken ? (over.brokenPanel ?? ((line) => `Chain broken at line ${line}`))(shown.brokenAt!) : `Chain verified: all ${n} records are in order`;
+        }
+        return undefined;
       }
-      if (expression.includes('getAttribute("role")')) return (over.role ?? ((b) => (b ? "alert" : "status")))(broken);
-      if (expression.includes(".al-table tbody tr")) return (over.rows ?? ((n) => n))(v?.lines ?? 0);
-      if (expression.includes('[aria-label="Summary"]')) return (over.summary ?? ((n) => `${n} records, newest first.`))(v?.lines ?? 0);
-      if (panelText(expression, ".audit-panel")) return v === null ? (over.empty ?? "No audit records yet") : broken ? `Chain broken at line ${v.brokenAt}` : `Chain verified: all ${v.lines} records are in order`;
-      return undefined;
     };
   }
   const calls = [{ command: "audit_log_read", ok: true } as RawCall];
@@ -270,14 +419,38 @@ describe("the audit scenario", () => {
     expect(verdict()).toEqual({ lines: 11, brokenAt: 5 });
   });
 
-  it("fails the no-log check when the page does not say there are no records", async () => {
-    expect(failed(await play(audit, app({ empty: "Nothing to show" }), calls))).toEqual(["with no log the page says there are no records"]);
+  it("fails the no-log check when the page does not say there are no records, whatever else it says", async () => {
+    const name = "with no log the page says there are no records";
+    expect(failed(await play(audit, app({ empty: "Nothing to show" }), calls))).toEqual([name]);
+    // the words must be the page's own: "No audit" alone is not "No audit records yet"
+    expect(failed(await play(audit, app({ empty: "No audit log found" }), calls))).toEqual([name]);
+  });
+
+  it("fails the not-verified check when the page says the chain is verified although there is no log", async () => {
+    expect(failed(await play(audit, app({ emptyChain: "Chain verified: all 0 records are in order" }), calls))).toEqual(["with no log the page does not say the chain is verified"]);
+  });
+
+  it("fails the whole-log check unless the page says the chain is verified and all 12 records are in order", async () => {
+    const name = "a whole log of 12 records is verified, and says all 12 are in order";
+    expect(failed(await play(audit, app({ wholeChain: (n) => `Chain verified: all ${n - 1} records are in order` }), calls))).toEqual([name]);
+    expect(failed(await play(audit, app({ wholeChain: () => "verified" }), calls))).toEqual([name]);
+    expect(failed(await play(audit, app({ wholeChain: () => "" }), calls))).toEqual([name]);
   });
 
   it("fails the broken-chain checks when an app cannot see a record that was deleted from the middle", async () => {
     const seen = failed(await play(audit, app({ alwaysVerified: true }), calls));
     expect(seen).toContain("a record deleted from the middle breaks the chain at the line after it");
     expect(seen).toContain("the break is an alert");
+  });
+
+  it("fails the broken-chain check when the page names another line, or only says it is broken", async () => {
+    const name = "a record deleted from the middle breaks the chain at the line after it";
+    expect(failed(await play(audit, app({ brokenChain: (line) => `Chain broken at line ${line + 1}` }), calls))).toEqual([name]);
+    expect(failed(await play(audit, app({ brokenChain: () => "the chain is broken" }), calls))).toEqual([name]);
+  });
+
+  it("fails the last check when the page still says 'Chain verified' once the chain is broken", async () => {
+    expect(failed(await play(audit, app({ brokenPanel: (line) => `Chain broken at line ${line}. Chain verified before it.` }), calls))).toEqual(["the page does not say 'Chain verified' anywhere once it is broken"]);
   });
 
   it("fails the verdict-role checks when the verdict is the wrong kind of message", async () => {
@@ -292,5 +465,23 @@ describe("the audit scenario", () => {
   it("fails the call check when the page did not read the log through audit_log_read", async () => {
     expect(failed(await play(audit, app(), [{ command: "audit_log_read", ok: false } as RawCall]))).toEqual(["the page read the log with audit_log_read and was answered"]);
     expect(failed(await play(audit, app(), []))).toEqual(["the page read the log with audit_log_read and was answered"]);
+  });
+
+  // The steps a person takes. Without one of them the page shows nothing new, so the scenario cannot pass.
+  it("does not pass when the Audit page is never opened", async () => {
+    const inner = app();
+    const skip: App = { evaluate: (e, s) => (isClick(e, '=== "Audit"') ? undefined : inner.evaluate(e, s)) };
+    expect(failed(await play(audit, skip, calls)).length).toBeGreaterThan(0);
+  });
+
+  it("does not pass when Refresh is never pressed: the page keeps showing the log it first read", async () => {
+    const inner = app();
+    const skip: App = { evaluate: (e, s) => (isClick(e, '=== "Refresh"') ? undefined : inner.evaluate(e, s)) };
+    expect(failed(await play(audit, skip, calls))).toContain("a whole log of 12 records is verified, and says all 12 are in order");
+  });
+
+  it("needs a fresh page before it asks the page anything", async () => {
+    const scenario: Scenario = { ...audit, run: (ctx) => audit.run({ ...ctx, freshPage: async () => undefined }) };
+    await expect(play(scenario, app(), calls)).rejects.toThrow("the page was never made fresh");
   });
 });
