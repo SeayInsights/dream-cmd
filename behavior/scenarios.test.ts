@@ -306,6 +306,7 @@ describe("the changes scenario", () => {
     expect(seen.checks).toHaveLength(7);
     expect(failed(seen)).toEqual([]);
     expect(seen.captures.map((c) => [c.label, c.scope])).toEqual([["clean", ".workspace-panel"], ["dirty", ".workspace-panel"], ["diff", ".workspace-panel"]]);
+    expect(seen.captures.every((c) => JSON.stringify(c.kinds) === JSON.stringify(everyKind))).toBe(true);
     expect(seen.dataDirs).toEqual(["end"]);
     expect(seen.memory).toEqual(["end"]);
   });
@@ -459,6 +460,7 @@ describe("the audit scenario", () => {
     expect(seen.checks).toHaveLength(10);
     expect(failed(seen)).toEqual([]);
     expect(seen.captures.map((c) => [c.label, c.scope])).toEqual([["no-log", ".audit-panel"], ["whole", ".audit-panel"], ["broken", ".audit-panel"]]);
+    expect(seen.captures.every((c) => JSON.stringify(c.kinds) === JSON.stringify(everyKind))).toBe(true);
     expect(seen.dataDirs).toEqual(["end"]);
     expect(seen.memory).toEqual(["end"]);
   });

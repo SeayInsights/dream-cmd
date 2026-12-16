@@ -386,9 +386,14 @@ describe("what the commit under test is given of the developer's environment", (
   });
 
   it("does not change the environment it was given", () => {
-    const before = { ...env };
-    childEnvironment(env);
-    expect(env).toEqual(before);
+    // a fresh object each time: the one shared above may already have been through another test
+    const given = Object.fromEntries([...secrets, ...ordinary].map((k) => [k, `value of ${k}`]));
+    const before = { ...given };
+    childEnvironment(given);
+    expect(given).toEqual(before);
+    // and one that cannot be changed at all, so a function that tried would throw
+    expect(() => childEnvironment(Object.freeze({ ...before }))).not.toThrow();
+    expect(() => commandEnvironment({ A: "1" }, Object.freeze({ ...before }))).not.toThrow();
   });
 
   it("gives the build its own variables on top of the cleaned environment, and a build variable wins", () => {

@@ -68,6 +68,19 @@ describe("the README says what the harness trusts", () => {
     for (const prefix of prefixes) expect(trust, prefix).toContain("`" + prefix + "`");
   });
 
+  it("names no variable the code does not drop: the README's list and the code's patterns are the same set", () => {
+    const code = read("./lib/app.ts");
+    const names = (/const SECRET_NAME = \/\((.*?)\)\/i;/.exec(code)?.[1]?.split("|") ?? []).map((n) => n.replace("_?", "_"));
+    const prefixes = /const SECRET_PREFIX = \/\^\((.*?)\)\/i;/.exec(code)?.[1]?.split("|") ?? [];
+    const claim = /name holds (.+?), `SSH_AUTH_SOCK`, and the (.+?) prefixes/.exec(flat(trust));
+    expect(claim, "the README sentence that lists what is dropped").not.toBeNull();
+    const readmeNames = claim![1]!.split(/, | or /).map((n) => n.trim());
+    const readmePrefixes = [...claim![2]!.matchAll(/`([A-Z_]+)`/g)].map((m) => m[1]!);
+    // SSH_AUTH_SOCK is written out in the README and as AUTH_SOCK in the pattern
+    expect([...readmeNames, "AUTH_SOCK"].sort()).toEqual([...names].sort());
+    expect([...readmePrefixes].sort()).toEqual([...prefixes].sort());
+  });
+
   it("says to use a machine or account without credentials for a ref that is not yours", () => {
     expect(trust).toMatch(/throwaway|virtual machine|VM|account without/i);
   });
