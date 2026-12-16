@@ -741,18 +741,32 @@ fn a_model_in_a_log_that_is_not_a_name_never_reaches_a_backend() {
 
 /// What is and is not a model's name, the one table both ways in are held to: a start command, and a log the supervisor reads when a session is resumed.
 fn models() -> (Vec<String>, Vec<String>) {
-    let good = ["claude-sonnet-5-5", "a.b_c:d[1m]/x", "A1", "x", &"m".repeat(101), &"m".repeat(127), &"m".repeat(128)].map(str::to_string).to_vec();
-    let bad = ["", "two words", "--dangerous", "-x", "a&b", "a\"b", "a;b", "a\\b", "a$b", "caf\u{e9}", "a\nb", "a\tb", &"m".repeat(129), &format!("-{}", "m".repeat(127))].map(str::to_string).to_vec();
+    let mut good: Vec<String> = ["claude-sonnet-5-5", "a.b_c:d[1m]/x", "A1", "x", "a-b", &"m".repeat(101), &"m".repeat(127), &"m".repeat(128)].map(str::to_string).to_vec();
+    // each punctuation mark a name may have, as its first byte; and 128 bytes of every kind of character at once
+    good.extend([".x", "_x", ":x", "[x", "]x", "/x"].map(str::to_string));
+    good.push(format!("{}abcdefgh", "a.b_c:d[1m]/".repeat(10)));
+    assert_eq!(good.last().unwrap().len(), 128);
+    let mut bad: Vec<String> = ["", "two words", "--dangerous", "-x", "a;b", "a\\b", "a$b", "caf\u{e9}", &"m".repeat(129), &format!("-{}", "m".repeat(127))].map(str::to_string).to_vec();
+    // every byte value that is not a letter, a digit or one of . - _ : [ ] / , in the middle of a name (as a character: 128 and up are not ASCII)
+    for b in 0u32..=255 {
+        let c = char::from_u32(b).unwrap();
+        if !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '[' | ']' | '/')) {
+            bad.push(format!("a{c}b"));
+        }
+    }
     (good, bad)
 }
 
 #[test]
 fn a_model_is_a_name_the_same_way_in_a_start_as_in_a_log_that_is_resumed() {
     let (good, bad) = models();
-    // a start command
+    // a start command, with and without an agent: a model of a stored agent is checked the way any other is
     let rig = Rig::new();
     for (i, model) in good.iter().chain(bad.iter()).enumerate() {
-        let command = json!({"type": "start_session", "session_id": format!("s{i}"), "backend": "claude", "cwd": "C:/work", "model": model});
+        let mut command = json!({"type": "start_session", "session_id": format!("s{i}"), "backend": if i % 3 == 0 { "codex" } else { "claude" }, "cwd": "C:/work", "model": model});
+        if i % 2 == 1 {
+            command["agent_id"] = json!("agent-1");
+        }
         if i < good.len() {
             let events = rig.ok(command);
             assert!(matches!(&events[0].kind, EventKind::SessionStarted { model: Some(m), .. } if m == model), "{model:?} is a name at a start");
@@ -769,7 +783,7 @@ fn a_model_is_a_name_the_same_way_in_a_start_as_in_a_log_that_is_resumed() {
     {
         let mut log = EventLog::open(&dir.file()).unwrap();
         for (i, model) in good.iter().chain(bad.iter()).enumerate() {
-            log.append(&format!("l{i}"), 1, &EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: Some(model.clone()) }).unwrap();
+            log.append(&format!("l{i}"), 1, &EventKind::SessionStarted { backend: if i % 3 == 0 { "codex" } else { "claude" }.into(), cwd: "C:/work".into(), agent_id: None, model: Some(model.clone()) }).unwrap();
         }
     }
     let sup = Supervisor::open(&dir.file(), Arc::new(Factory(world.clone())), clock()).unwrap();

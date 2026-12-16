@@ -50,4 +50,10 @@ KILLED engine: a model of a log is refused when it is long   [--test supervisor_
 KILLED engine: a model of a start is refused when it is long   [--test supervisor_core a_model_is_a_name_the_same_way]
 KILLED engine: a model of a log is only refused for a dash or a length   [--test supervisor_core a_model_is_a_name_the_same_way]
 KILLED engine: an empty model of a log is let through   [--test supervisor_core a_model_is_a_name_the_same_way]
-TOTAL 52: 52 killed, 0 not
+KILLED engine: a model of a start is not checked when an agent is named   [--test supervisor_core a_model_is_a_name_the_same_way]
+KILLED engine: a model of a log is not checked for a backend that is not claude   [--test supervisor_core a_model_is_a_name_the_same_way]
+KILLED model: more punctuation is a name   [--test supervisor_core a_model_is_a_name_the_same_way]
+KILLED model: a name may not begin with a mark   [--test supervisor_core a_model_is_a_name_the_same_way]
+KILLED model: a long name with a slash is refused   [--test supervisor_core a_model_is_a_name_the_same_way]
+KILLED app: an agent's edited model is not checked when it is started   [--test app_supervisor an_agents_model_that_someone_edited]
+TOTAL 58: 58 killed, 0 not

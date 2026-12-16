@@ -1260,7 +1260,7 @@ describe("ADR 0021: the agents of a project", () => {
       "**The orchestrator does nothing yet.**",
       "**One gate profile still applies to every session**",
       "Removing an agent leaves the `agent_id` in the log of the sessions it ran",
-      "**Fifty-two hand breakages** of the new code",
+      "**Fifty-eight hand breakages** of the new code",
       "the first version of the race test did not catch that one",
       "The first version of the agents store accepted the session log as its own file",
     ]) {
@@ -1268,9 +1268,9 @@ describe("ADR 0021: the agents of a project", () => {
     }
     // the record of the breakages is the one the script writes, and every row of it was caught
     const record = lf(agentsMutantsRawAsIs).trim().split("\n");
-    expect(record[record.length - 1]).toBe("TOTAL 52: 52 killed, 0 not");
-    expect(record.filter((l) => l.startsWith("KILLED ")).length).toBe(52);
-    expect((lf(agentsMutantScriptRawAsIs).match(/^ \('/gm) ?? []).length).toBe(52);
+    expect(record[record.length - 1]).toBe("TOTAL 58: 58 killed, 0 not");
+    expect(record.filter((l) => l.startsWith("KILLED ")).length).toBe(58);
+    expect((lf(agentsMutantScriptRawAsIs).match(/^ \('/gm) ?? []).length).toBe(58);
   });
 
   it("is named by ADR 0017 where the contract gained the two fields", () => {

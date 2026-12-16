@@ -642,6 +642,30 @@ fn an_agents_folder_that_is_gone_is_refused_and_the_agents_are_there_after_the_a
 }
 
 #[test]
+fn an_agents_model_that_someone_edited_in_the_file_into_something_that_is_not_a_name_is_refused_at_the_start_and_starts_nothing() {
+    let a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let agent = a.app.create_agent(&project, "edited", "claude", Some("claude-opus-5-5"), "").unwrap();
+    let before = a.app.list().unwrap().len();
+    for bad in ["--dangerously-skip-permissions", "two words", "a&b", "a\"b", "a\nb", "", "-x", &"m".repeat(129)] {
+        {
+            let c = rusqlite::Connection::open(a.dir.path().join("agents").join("agents.db")).unwrap();
+            c.execute("UPDATE agents SET model = ?1 WHERE id = ?2", rusqlite::params![bad, agent.id]).unwrap();
+        }
+        assert_eq!(a.app.start_agent(&agent.id).unwrap_err().code, "malformed_request", "{bad:?} is not a name");
+        assert_eq!(a.app.list().unwrap().len(), before, "no session was made for {bad:?}");
+    }
+    assert!(!a.work.join(".fake-claude").join("starts.log").exists(), "the stand-in claude was never started");
+    // the name that was there before is a name: put it back and the agent starts on it
+    {
+        let c = rusqlite::Connection::open(a.dir.path().join("agents").join("agents.db")).unwrap();
+        c.execute("UPDATE agents SET model = 'claude-opus-5-5' WHERE id = ?1", rusqlite::params![agent.id]).unwrap();
+    }
+    a.app.start_agent(&agent.id).unwrap();
+    assert_eq!(model_in(&start_args(&a.work, 1)).as_deref(), Some("claude-opus-5-5"));
+}
+
+#[test]
 fn an_agents_file_that_cannot_be_used_does_not_stop_the_sessions_and_each_agent_call_says_why() {
     let dir = Dir::new();
     let folder = dir.path().join("agents");
