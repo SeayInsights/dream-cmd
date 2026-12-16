@@ -12,6 +12,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statfsSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { childEnvironment } from "./lib/app.ts";
 import { compareBuilds, exitCodeFor, renderReport, type Rect } from "./lib/compare.ts";
 import type { Run } from "./lib/evidence.ts";
 import { runPair, type PairDeps } from "./lib/pair.ts";
@@ -60,6 +61,8 @@ export function parsePairArgs(argv: string[], cwd = process.cwd()): PairArgs {
     if (!Number.isFinite(n) || n < 0) throw new Error(`--${name} must be a number of at least 0`);
     return n;
   };
+  const port = Number(values.get("port") ?? 9222);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("--port must be a whole number from 1 to 65535");
   const chosen = (values.get("scenarios") ?? scenarioIds.join(",")).split(",").map((s) => s.trim()).filter(Boolean);
   for (const id of chosen) if (!(scenarioIds as readonly string[]).includes(id)) throw new Error(`no scenario "${id}"; the scenarios are ${scenarioIds.join(", ")}`);
   const workRoot = resolve(values.get("work-root") ?? join(tmpdir(), "behavior-pair"));
@@ -74,20 +77,31 @@ export function parsePairArgs(argv: string[], cwd = process.cwd()): PairArgs {
     scenarios: chosen as ScenarioId[],
     masks: values.get("masks") ?? null,
     maxDiffPixels: number("max-diff-pixels", 0),
-    port: number("port", 9222)
+    port
   };
 }
 
-function sh(command: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv): string {
-  const result = spawnSync(command, args, { cwd, env: env ? { ...process.env, ...env } : process.env, encoding: "utf8", shell: process.platform === "win32" && command !== "git", maxBuffer: 64 * 1024 * 1024 });
+/** What a command is run with: this environment without its credentials (the commit under test is built here), plus `extra`. */
+export function commandEnvironment(extra: Record<string, string | undefined> = {}, base: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
+  return { ...childEnvironment(base), ...extra };
+}
+
+export function sh(command: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv, run: typeof spawnSync = spawnSync): string {
+  const result = run(command, args, { cwd, env: commandEnvironment(env), encoding: "utf8", shell: process.platform === "win32" && command !== "git", maxBuffer: 64 * 1024 * 1024 });
   if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} exited ${result.status}: ${(result.stderr || result.stdout || "").trim().split("\n").slice(-6).join("\n")}`);
   return result.stdout.trim();
 }
 
-export function realDeps(args: PairArgs): PairDeps {
+/** The commands and the runner the pair really uses; a test passes stand-ins to see what they are asked to do. */
+export interface PairIo {
+  sh: typeof sh;
+  runBuild: typeof runBuild;
+}
+
+export function realDeps(args: PairArgs, io: PairIo = { sh, runBuild }): PairDeps {
   const harnessConfig = join(HERE, "tauri.behavior.conf.json");
   return {
-    revParse: (repo, ref) => sh("git", ["rev-parse", "--verify", `${ref}^{commit}`], repo),
+    revParse: (repo, ref) => io.sh("git", ["rev-parse", "--verify", `${ref}^{commit}`], repo),
     freeBytes: (path) => {
       mkdirSync(path, { recursive: true });
       const s = statfsSync(path);
@@ -95,11 +109,11 @@ export function realDeps(args: PairArgs): PairDeps {
     },
     exists: existsSync,
     removeDir: (path) => rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }),
-    git: (gitArgs, cwd) => void sh("git", gitArgs, cwd),
-    install: (dir) => void sh("npm", ["ci"], dir),
+    git: (gitArgs, cwd) => void io.sh("git", gitArgs, cwd),
+    install: (dir) => void io.sh("npm", ["ci"], dir),
     // The config comes from this checkout, not the worktree: a commit that predates the harness can still be built
     // under the harness's own identifier.
-    build: (dir, targetDir) => void sh("npx", ["tauri", "build", "--no-bundle", "--config", `"${harnessConfig}"`], dir, { CARGO_TARGET_DIR: targetDir }),
+    build: (dir, targetDir) => void io.sh("npx", ["tauri", "build", "--no-bundle", "--config", `"${harnessConfig}"`], dir, { CARGO_TARGET_DIR: targetDir }),
     // The shared folder keeps the last build's exe. A build that exits 0 without relinking would leave it, and it would be
     // copied out as this commit's: so it is deleted before each build, and a build that made none is an error.
     clearBuild: (targetDir) => rmSync(join(targetDir, "release", "dream-command.exe"), { force: true }),
@@ -109,7 +123,7 @@ export function realDeps(args: PairArgs): PairDeps {
       copyFileSync(exe, to);
     },
     run: async (exe, out, sha) => {
-      await runBuild({ exe, out, identifier: "com.twinrootsllc.dreamcommand.behavior", port: args.port, scenarios: args.scenarios, sha, keepWork: false, runs: 1 });
+      await io.runBuild({ exe, out, identifier: "com.twinrootsllc.dreamcommand.behavior", port: args.port, scenarios: args.scenarios, sha, keepWork: false, runs: 1 });
     }
   };
 }

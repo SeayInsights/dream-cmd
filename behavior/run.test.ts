@@ -3,11 +3,12 @@
 // inventory can name exists. The last describe drives the real app once; it runs only when BEHAVIOR_EXE names a build
 // made for the harness (see behavior/README.md), and is skipped, not passed, otherwise.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ProcessInfo } from "../src/tools/memoryMeasure.ts";
-import { BEHAVIOR_IDENTIFIER, cleanData, dataDirsFor, guardIdentifier, leftoverCheck, ownTree, processesStartedWith, stillAlive, watchedProcesses, webViewArguments } from "./lib/app.ts";
+import { BEHAVIOR_IDENTIFIER, cleanData, dataDirsFor, exeCarriesIdentifier, guardExe, guardIdentifier, leftoverCheck, ownTree, processesStartedWith, stillAlive, watchedProcesses, webViewArguments } from "./lib/app.ts";
 import { createRecorder, stableDigest, type EvidenceEntry, type Run } from "./lib/evidence.ts";
 import { INSTRUMENT_SCRIPT, VOLATILE_MASKS, compactAxTree, listDir, normalizeCalls, pathMasks } from "./lib/page.ts";
 import { loadInventory, summarize } from "./inventory.ts";
@@ -172,6 +173,15 @@ describe("the guard that keeps a run away from a real profile", () => {
     }
   });
 
+  it("holds the pattern at both ends: nothing may come before the first segment, and the first segment may not be empty", () => {
+    // a pattern with no start anchor would accept a path that merely ends the right way; one that lets the first segment be
+    // empty would accept a name that starts with a dot
+    for (const bad of ["../com.x.behavior", "a/b.c.behavior", "..\\com.x.behavior", "x y.z.behavior", " com.x.behavior", "Com.x.behavior", ".x.behavior", ".com.x.behavior", "com..behavior", "com.x.behavior\n"]) {
+      expect(() => guardIdentifier(bad), JSON.stringify(bad)).toThrow("does not end in .behavior");
+    }
+    for (const good of ["com.x.behavior", "a1.b-2.c3.behavior"]) expect(() => guardIdentifier(good), good).not.toThrow();
+  });
+
   it("names the two folders an identifier owns", () => {
     const dirs = dataDirsFor(BEHAVIOR_IDENTIFIER, { APPDATA: "C:\\R", LOCALAPPDATA: "C:\\L" });
     expect(dirs).toEqual({ appData: join("C:\\R", BEHAVIOR_IDENTIFIER), local: join("C:\\L", BEHAVIOR_IDENTIFIER) });
@@ -199,6 +209,118 @@ describe("the guard that keeps a run away from a real profile", () => {
     writeFileSync(join(roaming, "com.twinrootsllc.dreamcommand", "keep.txt"), "x");
     expect(() => cleanData("com.twinrootsllc.dreamcommand", { APPDATA: roaming, LOCALAPPDATA: roaming })).toThrow("does not end in .behavior");
     expect(existsSync(join(roaming, "com.twinrootsllc.dreamcommand", "keep.txt"))).toBe(true);
+  });
+});
+
+describe("the guard that checks the build itself, not just the name it is run under", () => {
+  // What a real normal build carries (read from a debug build of this repo, 2026-12-15): the prefix, the way the app names
+  // its bundle, and no ".behavior" after it. A build made for the harness carries the whole identifier.
+  const normal = Buffer.concat([Buffer.from("MZ junk"), Buffer.from("com.twinrootsllc.dreamcommandmainindex.htmldefault-src"), Buffer.from("more junk")]);
+  const made = Buffer.concat([Buffer.from("MZ junk"), Buffer.from(`${BEHAVIOR_IDENTIFIER}index.htmldefault-src`), Buffer.from("more junk")]);
+
+  it("finds the harness identifier in a build made for the harness, and not in a normal build that only shares its prefix", () => {
+    writeFileSync(join(scratch, "made.exe"), made);
+    writeFileSync(join(scratch, "normal.exe"), normal);
+    expect(exeCarriesIdentifier(join(scratch, "made.exe"), BEHAVIOR_IDENTIFIER)).toBe(true);
+    expect(exeCarriesIdentifier(join(scratch, "normal.exe"), BEHAVIOR_IDENTIFIER)).toBe(false);
+  });
+
+  it("finds the identifier at the very start and the very end of the file", () => {
+    writeFileSync(join(scratch, "start.exe"), Buffer.from(BEHAVIOR_IDENTIFIER));
+    writeFileSync(join(scratch, "end.exe"), Buffer.concat([Buffer.alloc(100_000, 1), Buffer.from(BEHAVIOR_IDENTIFIER)]));
+    expect(exeCarriesIdentifier(join(scratch, "start.exe"), BEHAVIOR_IDENTIFIER)).toBe(true);
+    expect(exeCarriesIdentifier(join(scratch, "end.exe"), BEHAVIOR_IDENTIFIER)).toBe(true);
+  });
+
+  it("says no for a file that is empty or one byte short of the identifier", () => {
+    writeFileSync(join(scratch, "empty.exe"), Buffer.alloc(0));
+    writeFileSync(join(scratch, "short.exe"), Buffer.from(BEHAVIOR_IDENTIFIER.slice(0, -1)));
+    expect(exeCarriesIdentifier(join(scratch, "empty.exe"), BEHAVIOR_IDENTIFIER)).toBe(false);
+    expect(exeCarriesIdentifier(join(scratch, "short.exe"), BEHAVIOR_IDENTIFIER)).toBe(false);
+  });
+
+  it("refuses a build that does not carry the identifier, and says which identifier it looked for and how to make a build", () => {
+    writeFileSync(join(scratch, "normal.exe"), normal);
+    expect(() => guardExe(join(scratch, "normal.exe"), BEHAVIOR_IDENTIFIER)).toThrow(/does not carry the identifier com\.twinrootsllc\.dreamcommand\.behavior.*behavior:build/s);
+  });
+
+  it("judges the build by its bytes and not by its name: a normal build in a file named for the identifier is refused", () => {
+    mkdirSync(join(scratch, BEHAVIOR_IDENTIFIER), { recursive: true });
+    const named = join(scratch, BEHAVIOR_IDENTIFIER, `${BEHAVIOR_IDENTIFIER}.exe`);
+    writeFileSync(named, normal);
+    expect(named).toContain(BEHAVIOR_IDENTIFIER);
+    expect(exeCarriesIdentifier(named, BEHAVIOR_IDENTIFIER)).toBe(false);
+    expect(() => guardExe(named, BEHAVIOR_IDENTIFIER)).toThrow(/does not carry the identifier/);
+  });
+
+  it("accepts a build that carries it, and says when there is no such file", () => {
+    writeFileSync(join(scratch, "made.exe"), made);
+    expect(() => guardExe(join(scratch, "made.exe"), BEHAVIOR_IDENTIFIER)).not.toThrow();
+    expect(() => guardExe(join(scratch, "absent.exe"), BEHAVIOR_IDENTIFIER)).toThrow(/no such executable/);
+  });
+
+  /** Something that answers on a port the way the app's debugging port does, so a run that probes it is told it is busy. */
+  async function answeringPort(): Promise<{ port: number; server: Server }> {
+    const server = createServer((_req, res) => res.end("{}"));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    return { port: (server.address() as { port: number }).port, server };
+  }
+
+  it("refuses a normal build before it asks about the port: on a busy port the answer is still about the build", async () => {
+    const { port, server } = await answeringPort();
+    try {
+      writeFileSync(join(scratch, "normal.exe"), normal);
+      const refused = runBuild({ exe: join(scratch, "normal.exe"), out: join(scratch, "out"), identifier: BEHAVIOR_IDENTIFIER, port, scenarios: ["files"], sha: null, keepWork: false, runs: 1 });
+      await expect(refused).rejects.toThrow(/does not carry the identifier/);
+      await expect(refused).rejects.not.toThrow(/already answers on port/);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("checks the build for the identifier the run was given, not for the harness's own", async () => {
+    const { port, server } = await answeringPort();
+    try {
+      // a build made for the harness, run under another identifier that also ends in .behavior: it does not carry that one
+      writeFileSync(join(scratch, "made.exe"), made);
+      const refused = runBuild({ exe: join(scratch, "made.exe"), out: join(scratch, "out"), identifier: "com.example.other.behavior", port, scenarios: ["files"], sha: null, keepWork: false, runs: 1 });
+      await expect(refused).rejects.toThrow(/does not carry the identifier com\.example\.other\.behavior/);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("goes on to the port once the build is right: on a busy port a harness build is told so", async () => {
+    const { port, server } = await answeringPort();
+    try {
+      writeFileSync(join(scratch, "made.exe"), made);
+      await expect(runBuild({ exe: join(scratch, "made.exe"), out: join(scratch, "out"), identifier: BEHAVIOR_IDENTIFIER, port, scenarios: ["files"], sha: null, keepWork: false, runs: 1 })).rejects.toThrow(/already answers on port/);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("stops a run on a normal build before it deletes anything, opens a window or touches the port", async () => {
+    const roaming = join(scratch, "R");
+    const local = join(scratch, "L");
+    for (const root of [roaming, local]) {
+      mkdirSync(join(root, BEHAVIOR_IDENTIFIER), { recursive: true });
+      writeFileSync(join(root, BEHAVIOR_IDENTIFIER, "keep.txt"), "x");
+    }
+    writeFileSync(join(scratch, "normal.exe"), normal);
+    const saved = { APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA };
+    process.env.APPDATA = roaming;
+    process.env.LOCALAPPDATA = local;
+    try {
+      // port 1 would be refused or busy if it were ever asked; the build is refused first
+      await expect(runBuild({ exe: join(scratch, "normal.exe"), out: join(scratch, "out"), identifier: BEHAVIOR_IDENTIFIER, port: 1, scenarios: ["files"], sha: null, keepWork: false, runs: 1 })).rejects.toThrow(/does not carry the identifier/);
+    } finally {
+      process.env.APPDATA = saved.APPDATA;
+      process.env.LOCALAPPDATA = saved.LOCALAPPDATA;
+    }
+    expect(existsSync(join(roaming, BEHAVIOR_IDENTIFIER, "keep.txt"))).toBe(true);
+    expect(existsSync(join(local, BEHAVIOR_IDENTIFIER, "keep.txt"))).toBe(true);
+    expect(existsSync(join(scratch, "out"))).toBe(false);
   });
 });
 

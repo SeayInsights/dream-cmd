@@ -6,3 +6,5 @@ dist/
 coverage/
 *.tsbuildinfo
 vite-dev.*.log
+behavior/run-output
+__pycache__/

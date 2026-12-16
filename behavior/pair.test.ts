@@ -1,9 +1,13 @@
 // The pair script's rules, tested with every outside effect replaced by a recording stand-in: it refuses to start low on
 // disk, builds both commits against one shared Cargo target folder and keeps each build's exe, and leaves no worktree
 // behind whether the pair worked or not.
-import { describe, expect, it } from "vitest";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runPair, type PairDeps, type PairOptions } from "./lib/pair.ts";
-import { parsePairArgs } from "./pair.ts";
+import { BEHAVIOR_IDENTIFIER, childEnvironment, launchEnvironment, startApp, webViewArguments } from "./lib/app.ts";
+import { commandEnvironment, parsePairArgs, realDeps, sh } from "./pair.ts";
 
 const GB = 1024 ** 3;
 
@@ -369,3 +373,251 @@ describe("parsePairArgs", () => {
   });
 });
 
+describe("what the commit under test is given of the developer's environment", () => {
+  // The names are the ones present on this machine on 2026-12-15 or the ones every CI and cloud tool uses.
+  const secrets = ["GITHUB_TOKEN", "GH_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN", "CARGO_REGISTRY_TOKEN", "CLAUDE_CODE_MESSAGING_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AZURE_CLIENT_SECRET", "GOOGLE_APPLICATION_CREDENTIALS", "MY_SERVICE_PASSWORD", "DB_PASSWD", "SIGNING_PRIVATE_KEY", "SSH_AUTH_SOCK", "github_token", "AWS_REGION", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_ENTRYPOINT", "AZURE_TENANT_ID", "OPENAI_ORG_ID", "Aws_Profile", "STRIPE_API_KEY", "STRIPEAPIKEY", "GCP_ACCESS_KEY", "GCPACCESSKEY", "SIGNINGPRIVATEKEY", "signing_privatekey"];
+  const ordinary = ["PATH", "Path", "SystemRoot", "ComSpec", "TEMP", "TMP", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "ProgramFiles(x86)", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR", "KEYBOARD_LAYOUT", "TERM_PROGRAM", "OneDriveConsumer", "CAWS_HOME", "MYAWS_X", "NOTANTHROPIC_X"];
+  const env = Object.fromEntries([...secrets, ...ordinary].map((k) => [k, `value of ${k}`]));
+
+  it("drops every variable that carries a credential and keeps the ones a build needs", () => {
+    const kept = childEnvironment(env);
+    for (const name of secrets) expect(kept, name).not.toHaveProperty(name);
+    for (const name of ordinary) expect(kept[name], name).toBe(`value of ${name}`);
+  });
+
+  it("does not change the environment it was given", () => {
+    // a fresh object each time: the one shared above may already have been through another test
+    const given = Object.fromEntries([...secrets, ...ordinary].map((k) => [k, `value of ${k}`]));
+    const before = { ...given };
+    childEnvironment(given);
+    expect(given).toEqual(before);
+    // and one that cannot be changed at all, so a function that tried would throw
+    expect(() => childEnvironment(Object.freeze({ ...before }))).not.toThrow();
+    expect(() => commandEnvironment({ A: "1" }, Object.freeze({ ...before }))).not.toThrow();
+  });
+
+  it("gives the build its own variables on top of the cleaned environment, and a build variable wins", () => {
+    const run = commandEnvironment({ CARGO_TARGET_DIR: "T:/target", PATH: "mine" }, env);
+    expect(run.CARGO_TARGET_DIR).toBe("T:/target");
+    expect(run.PATH).toBe("mine");
+    expect(run.USERPROFILE).toBe("value of USERPROFILE");
+    for (const name of secrets) expect(run, name).not.toHaveProperty(name);
+  });
+
+  it("starts the app with the debugging port and the cleaned environment, and nothing else added", () => {
+    const launch = launchEnvironment(9333, env);
+    expect(launch.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toBe(webViewArguments(9333));
+    expect(launch.USERPROFILE).toBe("value of USERPROFILE");
+    for (const name of secrets) expect(launch, name).not.toHaveProperty(name);
+    expect(Object.keys(launch).length).toBe(Object.keys(childEnvironment(env)).length + 1);
+  });
+});
+
+describe("the commands and the app really are started with the cleaned environment", () => {
+  const withSecret = (name: string, value: string, body: () => void) => {
+    const had = process.env[name];
+    process.env[name] = value;
+    try {
+      body();
+    } finally {
+      if (had === undefined) delete process.env[name];
+      else process.env[name] = had;
+    }
+  };
+
+  it("runs a build command with this environment minus its credentials, and the variables the build asks for", () => {
+    withSecret("BEHAVIOR_TEST_API_TOKEN", "do-not-pass", () => {
+      let seen: NodeJS.ProcessEnv | undefined;
+      const out = sh("npm", ["ci"], "W:/wt", { CARGO_TARGET_DIR: "T:/t" }, ((_c: string, _a: string[], options: { env?: NodeJS.ProcessEnv }) => {
+        seen = options.env;
+        return { status: 0, stdout: " done \n", stderr: "" };
+      }) as never);
+      expect(out).toBe("done");
+      expect(seen).toBeDefined();
+      expect(seen).not.toHaveProperty("BEHAVIOR_TEST_API_TOKEN");
+      expect(seen!.CARGO_TARGET_DIR).toBe("T:/t");
+      expect(Object.keys(seen!).length).toBeGreaterThan(3);
+    });
+  });
+
+  it("cleans the environment of a command that was given no variables of its own, git included", () => {
+    withSecret("BEHAVIOR_TEST_SECRET_VALUE", "do-not-pass", () => {
+      let seen: NodeJS.ProcessEnv | undefined;
+      sh("git", ["rev-parse", "HEAD"], "R:/repo", undefined, ((_c: string, _a: string[], options: { env?: NodeJS.ProcessEnv }) => {
+        seen = options.env;
+        return { status: 0, stdout: "abc\n", stderr: "" };
+      }) as never);
+      expect(seen).not.toHaveProperty("BEHAVIOR_TEST_SECRET_VALUE");
+    });
+  });
+
+  it("hands the runner the command, the arguments and the folder it was given, and the environment", () => {
+    let seen: { command: string; args: string[]; cwd?: string } | undefined;
+    sh("npm", ["ci", "--ignore-scripts"], "W:/wt", undefined, ((command: string, args: string[], options: { cwd?: string }) => {
+      seen = { command, args, cwd: options.cwd };
+      return { status: 0, stdout: "", stderr: "" };
+    }) as never);
+    expect(seen).toEqual({ command: "npm", args: ["ci", "--ignore-scripts"], cwd: "W:/wt" });
+  });
+
+  it("really runs the command it is given, in the folder it is given, when no runner is passed", () => {
+    const dir = mkdtempSync(join(tmpdir(), "behavior-sh-test-"));
+    try {
+      sh("git", ["init", "-q"], dir);
+      const top = sh("git", ["rev-parse", "--show-toplevel"], dir);
+      expect(top.replace(/\\/g, "/").toLowerCase()).toBe(dir.replace(/\\/g, "/").toLowerCase());
+      expect(sh("git", ["--version"], dir)).toMatch(/^git version /);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("still says what a failed command printed, last lines only", () => {
+    const failing = (() => ({ status: 3, stdout: "", stderr: Array.from({ length: 10 }, (_, i) => `line ${i}`).join("\n") })) as never;
+    expect(() => sh("npm", ["ci"], "W:/wt", undefined, failing)).toThrow(/npm ci exited 3: line 4\nline 5\nline 6\nline 7\nline 8\nline 9$/);
+  });
+
+  it("starts the app with the debugging port it was given, whatever the developer has set for the webview's arguments", () => {
+    const launch = launchEnvironment(9333, { PATH: "p", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=1 --user-data-dir=C:/real" });
+    expect(launch.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toBe(webViewArguments(9333));
+    expect(launch.PATH).toBe("p");
+  });
+
+  it("starts the app with the debugging port and without the credentials", () => {
+    let seen: NodeJS.ProcessEnv | undefined;
+    let started: { exe: string; args: string[] } | undefined;
+    const fake = ((exe: string, args: string[], options: { env?: NodeJS.ProcessEnv }) => {
+      seen = options.env;
+      started = { exe, args };
+      return { pid: 4242 };
+    }) as never;
+    const app = startApp({ exe: "a.exe", port: 9333 }, fake, { PATH: "p", GITHUB_TOKEN: "x", ANTHROPIC_API_KEY: "y" });
+    expect(app.pid).toBe(4242);
+    expect(started).toEqual({ exe: "a.exe", args: [] });
+    expect(seen).toEqual({ PATH: "p", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: webViewArguments(9333) });
+  });
+
+  it("says so when the app could not be started", () => {
+    expect(() => startApp({ exe: "a.exe", port: 9333 }, (() => ({ pid: undefined })) as never, {})).toThrow("could not start a.exe");
+  });
+});
+
+describe("the port the pair is given", () => {
+  const base = ["--base", "a", "--candidate", "b", "--out", "o"];
+  it("is a whole number from 1 to 65535, as it is for a single run", () => {
+    for (const bad of ["0", "-1", "65536", "92.5", "nine"]) expect(() => parsePairArgs([...base, "--port", bad]), bad).toThrow(/--port must be a whole number from 1 to 65535/);
+    expect(parsePairArgs([...base, "--port", "1"]).port).toBe(1);
+    expect(parsePairArgs([...base, "--port", "65535"]).port).toBe(65535);
+    expect(parsePairArgs(base).port).toBe(9222);
+  });
+
+  it("is not read from the front of a longer string: 9222abc is refused, not taken for 9222", () => {
+    for (const bad of ["9222abc", "12px", ""]) expect(() => parsePairArgs([...base, "--port", bad]), JSON.stringify(bad)).toThrow(/--port must be a whole number from 1 to 65535/);
+  });
+});
+
+describe("what the pair really does, with its commands and its runner replaced", () => {
+  let scratch = "";
+  beforeEach(() => {
+    scratch = mkdtempSync(join(tmpdir(), "behavior-pair-wiring-"));
+  });
+  afterEach(() => {
+    rmSync(scratch, { recursive: true, force: true });
+  });
+
+  const args = parsePairArgs(["--base", "a", "--candidate", "b", "--out", "o", "--port", "9333", "--scenarios", "files,audit"], "R:/repo");
+  function wired() {
+    const shCalls: Array<{ command: string; args: string[]; cwd: string; env?: Record<string, string | undefined> }> = [];
+    const runs: unknown[] = [];
+    const io = {
+      sh: (command: string, a: string[], cwd: string, env?: Record<string, string | undefined>) => {
+        shCalls.push({ command, args: a, cwd, env });
+        return "abc123";
+      },
+      runBuild: async (o: unknown) => {
+        runs.push(o);
+        return { run: {}, failed: [], leftover: [] };
+      }
+    };
+    return { deps: realDeps(args, io as never), shCalls, runs };
+  }
+
+  it("waits for the run to finish before it says it is done, and passes on its failure", async () => {
+    const finished: string[] = [];
+    const slow = {
+      sh: () => "abc",
+      runBuild: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        finished.push("run");
+        return { run: {}, failed: [], leftover: [] };
+      }
+    };
+    await realDeps(args, slow as never).run("a.exe", "O", "abc");
+    expect(finished).toEqual(["run"]);
+    const failing = { sh: () => "abc", runBuild: async () => { await new Promise((resolve) => setTimeout(resolve, 5)); throw new Error("the run blew up"); } };
+    await expect(realDeps(args, failing as never).run("a.exe", "O", "abc")).rejects.toThrow("the run blew up");
+  });
+
+  it("asks git for the commit a ref names, in the repo it was given", () => {
+    const w = wired();
+    expect(w.deps.revParse("R:/repo", "main")).toBe("abc123");
+    expect(w.shCalls).toEqual([{ command: "git", args: ["rev-parse", "--verify", "main^{commit}"], cwd: "R:/repo", env: undefined }]);
+  });
+
+  it("runs git, npm ci and the build where it is told to", () => {
+    const w = wired();
+    w.deps.git(["worktree", "add", "W:/wt", "abc"], "R:/repo");
+    w.deps.install("W:/wt");
+    expect(w.shCalls.map((c) => [c.command, c.args, c.cwd])).toEqual([
+      ["git", ["worktree", "add", "W:/wt", "abc"], "R:/repo"],
+      ["npm", ["ci"], "W:/wt"]
+    ]);
+  });
+
+  it("builds with the harness's own config from this checkout, into the shared target folder, without bundling", () => {
+    const w = wired();
+    w.deps.build("W:/wt", "T:/target");
+    const call = w.shCalls[0]!;
+    expect(call.command).toBe("npx");
+    expect(call.args.slice(0, 4)).toEqual(["tauri", "build", "--no-bundle", "--config"]);
+    expect(call.args[4]).toBe(`"${join(import.meta.dirname, "tauri.behavior.conf.json")}"`);
+    expect(call.cwd).toBe("W:/wt");
+    expect(call.env).toEqual({ CARGO_TARGET_DIR: "T:/target" });
+  });
+
+  it("runs a build through the runner under the harness identifier, with the port, the scenarios and the commit it was given", async () => {
+    const w = wired();
+    await w.deps.run("C:/x/base.exe", "O:/out/base", "abc123");
+    expect(w.runs).toEqual([{ exe: "C:/x/base.exe", out: "O:/out/base", identifier: BEHAVIOR_IDENTIFIER, port: 9333, scenarios: ["files", "audit"], sha: "abc123", keepWork: false, runs: 1 }]);
+  });
+
+  it("deletes the exe an earlier build left in the shared folder, and nothing else, and does not mind there being none", () => {
+    const w = wired();
+    mkdirSync(join(scratch, "release"), { recursive: true });
+    writeFileSync(join(scratch, "release", "dream-command.exe"), "old");
+    writeFileSync(join(scratch, "release", "other.txt"), "keep");
+    w.deps.clearBuild!(scratch);
+    expect(existsSync(join(scratch, "release", "dream-command.exe"))).toBe(false);
+    expect(readFileSync(join(scratch, "release", "other.txt"), "utf8")).toBe("keep");
+    expect(() => w.deps.clearBuild!(scratch)).not.toThrow();
+  });
+
+  it("copies the build's exe out of the shared folder, and says so when the build made none", () => {
+    const w = wired();
+    mkdirSync(join(scratch, "release"), { recursive: true });
+    expect(() => w.deps.copyBuild(scratch, join(scratch, "base.exe"))).toThrow(/the build made no .*dream-command\.exe/);
+    writeFileSync(join(scratch, "release", "dream-command.exe"), "the build");
+    w.deps.copyBuild(scratch, join(scratch, "base.exe"));
+    expect(readFileSync(join(scratch, "base.exe"), "utf8")).toBe("the build");
+  });
+
+  it("measures free space in a folder it creates, and removes a folder with what is in it", () => {
+    const w = wired();
+    expect(w.deps.freeBytes(join(scratch, "made", "here"))).toBeGreaterThan(0);
+    expect(existsSync(join(scratch, "made", "here"))).toBe(true);
+    writeFileSync(join(scratch, "made", "here", "f.txt"), "x");
+    expect(w.deps.exists(join(scratch, "made"))).toBe(true);
+    w.deps.removeDir(join(scratch, "made"));
+    expect(w.deps.exists(join(scratch, "made"))).toBe(false);
+  });
+});
