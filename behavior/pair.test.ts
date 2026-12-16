@@ -505,6 +505,10 @@ describe("the port the pair is given", () => {
     expect(parsePairArgs([...base, "--port", "65535"]).port).toBe(65535);
     expect(parsePairArgs(base).port).toBe(9222);
   });
+
+  it("is not read from the front of a longer string: 9222abc is refused, not taken for 9222", () => {
+    for (const bad of ["9222abc", "12px", ""]) expect(() => parsePairArgs([...base, "--port", bad]), JSON.stringify(bad)).toThrow(/--port must be a whole number from 1 to 65535/);
+  });
 });
 
 describe("what the pair really does, with its commands and its runner replaced", () => {
@@ -532,6 +536,22 @@ describe("what the pair really does, with its commands and its runner replaced",
     };
     return { deps: realDeps(args, io as never), shCalls, runs };
   }
+
+  it("waits for the run to finish before it says it is done, and passes on its failure", async () => {
+    const finished: string[] = [];
+    const slow = {
+      sh: () => "abc",
+      runBuild: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        finished.push("run");
+        return { run: {}, failed: [], leftover: [] };
+      }
+    };
+    await realDeps(args, slow as never).run("a.exe", "O", "abc");
+    expect(finished).toEqual(["run"]);
+    const failing = { sh: () => "abc", runBuild: async () => { await new Promise((resolve) => setTimeout(resolve, 5)); throw new Error("the run blew up"); } };
+    await expect(realDeps(args, failing as never).run("a.exe", "O", "abc")).rejects.toThrow("the run blew up");
+  });
 
   it("asks git for the commit a ref names, in the repo it was given", () => {
     const w = wired();

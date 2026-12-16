@@ -221,6 +221,16 @@ describe("the files scenario", () => {
     expect(failed(await play(files, app(), [call("fs_list"), call("fs_read", "src/App.tsx"), { command: "fs_write", ok: false, args: { path: "src/App.tsx" } }]))).toEqual(["the page wrote it with fs_write and was answered"]);
   });
 
+  it("does not count a call that was never answered (no ok yet) as answered", async () => {
+    expect(failed(await play(files, app(), [{ command: "fs_list" }, call("fs_read", "src/App.tsx"), call("fs_write", "src/App.tsx")]))).toEqual(["the page asked for the folder with fs_list and was answered"]);
+    expect(failed(await play(files, app(), [call("fs_list"), { command: "fs_read", args: { path: "src/App.tsx" } }, call("fs_write", "src/App.tsx")]))).toEqual(["the page read the file with fs_read and was answered"]);
+    expect(failed(await play(files, app(), [call("fs_list"), call("fs_read", "src/App.tsx"), { command: "fs_write", args: { path: "src/App.tsx" } }]))).toEqual(["the page wrote it with fs_write and was answered"]);
+  });
+
+  it("fails the editor check when the editor shows the file without its last line", async () => {
+    expect(failed(await play(files, app({ shown: (d) => d.replace(/\}\s*$/, "") }), calls))).toEqual(["the editor shows the file as it is on disk"]);
+  });
+
   it("fails the last check when the panel still says there are unsaved changes", async () => {
     expect(failed(await play(files, app({ panel: "Unsaved changes" }), calls))).toEqual(["the panel no longer says there are unsaved changes"]);
   });
@@ -313,8 +323,15 @@ describe("the changes scenario", () => {
     expect(failed(await play(changes, app({ clean: "main\nREADME.md" }), calls))).toEqual(["a clean repository says there are no changes"]);
   });
 
-  it("fails the branch check when the branch is not main", async () => {
+  it("fails the branch check when the branch is not main, master and maintenance included", async () => {
     expect(failed(await play(changes, app({ clean: "No changes\ndev" }), calls))).toEqual(["the branch is main"]);
+    expect(failed(await play(changes, app({ clean: "No changes\nmaster" }), calls))).toEqual(["the branch is main"]);
+  });
+
+  it("does not count a call that was never answered (no ok yet) as answered", async () => {
+    expect(failed(await play(changes, app(), [{ command: "git_status" }, call("git_watch"), call("git_diff")]))).toEqual(["the page asked for the status with git_status and was answered"]);
+    expect(failed(await play(changes, app(), [call("git_status"), { command: "git_watch" }, call("git_diff")]))).toEqual(["the page started a watcher with git_watch"]);
+    expect(failed(await play(changes, app(), [call("git_status"), call("git_watch"), { command: "git_diff" }]))).toEqual(["the page asked for the diff with git_diff and was answered"]);
   });
 
   it("fails the list check when the list lacks the new file, or lacks the modified file, or lacks both", async () => {
@@ -492,6 +509,14 @@ describe("the audit scenario", () => {
   it("fails the row and summary checks when the page lists the wrong number of records", async () => {
     expect(failed(await play(audit, app({ rows: (n) => n - 1 }), calls))).toEqual(["all 12 records are listed"]);
     expect(failed(await play(audit, app({ summary: (n) => `${n} records.` }), calls))).toEqual(["the summary says 12 records, newest first"]);
+  });
+
+  it("fails the verdict checks when the verdict has no role at all", async () => {
+    expect(failed(await play(audit, app({ role: () => "" }), calls))).toEqual(["the verdict is a status and not an alert", "the break is an alert"]);
+  });
+
+  it("does not count audit_log_read as answered when it has no ok yet", async () => {
+    expect(failed(await play(audit, app(), [{ command: "audit_log_read" }]))).toEqual(["the page read the log with audit_log_read and was answered"]);
   });
 
   it("fails the call check when the page did not read the log through audit_log_read", async () => {

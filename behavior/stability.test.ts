@@ -262,3 +262,26 @@ describe("runStability, the figures in its totals line and in its rounding", () 
     expect(reportOf(h).memory).toEqual([{ at: "files/end-memory", runs: 3, minMiB: 170.4, medianMiB: 180.5, maxMiB: 190.4 }]);
   });
 });
+
+describe("runStability, the line it prints for each run and what it hands each run", () => {
+  it("says for each run its own pieces of evidence (memory readings included), failed checks and processes left", async () => {
+    const mem = () => run([entry("files", "tree", "aa"), entry("files", "end-memory", "m", "memory"), entry("audit", "end-memory", "m", "memory")], [ok("opens")]);
+    const h = harness([{ run: mem(), leftover: [11] }, { run: mem(), failed: [ok("x", false), ok("y", false)], leftover: [12, 13] }], {
+      "run-01/files/end-memory.json": 100 * MIB, "run-02/files/end-memory.json": 100 * MIB, "run-01/audit/end-memory.json": 100 * MIB, "run-02/audit/end-memory.json": 100 * MIB
+    });
+    await runStability(options(2), h.deps);
+    expect(h.log[0]).toBe("run 1/2: 3 pieces of evidence, 0 checks failed, 1 processes left");
+    expect(h.log[1]).toBe("run 2/2: 3 pieces of evidence, 2 checks failed, 2 processes left");
+  });
+
+  it("starts each run with the sha, identifier, scenarios and keep-work setting it was given, and only its own folder and a single run changed", async () => {
+    const h = harness([{ run: stable() }]);
+    const given: RunOptions = { exe: "b.exe", out: "OUT", identifier: BEHAVIOR_IDENTIFIER, port: 9444, scenarios: ["files", "audit"], sha: "deadbeef", keepWork: false, runs: 2 };
+    await runStability(given, h.deps);
+    expect(h.started).toHaveLength(2);
+    for (const started of h.started) expect(started).toMatchObject({ exe: "b.exe", identifier: BEHAVIOR_IDENTIFIER, port: 9444, scenarios: ["files", "audit"], sha: "deadbeef", keepWork: false, runs: 1 });
+    const kept = harness([{ run: stable() }]);
+    await runStability({ ...given, keepWork: true }, kept.deps);
+    expect(kept.started.every((s) => s.keepWork === true)).toBe(true);
+  });
+});

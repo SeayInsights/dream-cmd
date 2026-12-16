@@ -117,6 +117,16 @@ describe("the README says what the harness does not cover", () => {
   });
 });
 
+describe("the README says when the guard runs and which test drives the real app", () => {
+  it("says the guard runs before anything is deleted, started or asked of the port", () => {
+    expect(flat(readme)).toContain("before anything is deleted, started or asked of the port");
+  });
+
+  it("names the test file the real-app run is made with, and the variable that names the exe", () => {
+    expect(flat(readme)).toMatch(/\$env:BEHAVIOR_EXE = "[^"]+"; npx vitest run behavior\/run\.test\.ts/);
+  });
+});
+
 describe("the README says what a run deletes and how the real-app test is run", () => {
   it("names the temporary work folder each run empties", () => {
     expect(readme).toMatch(/behavior-work/);
