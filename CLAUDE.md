@@ -9,9 +9,10 @@ Decisions live in `docs/adr/` (read the ADR before changing what it covers). REA
 - `npm run typecheck` — TS for the app, node scripts and `behavior/`.
 - `cargo test --manifest-path src-tauri/Cargo.toml` — Rust tests. This is the executable check for Rust work.
 - `npm run tauri:dev` — the real app. `npm run dev` — browser UI on fixtures only (proves layout, not wiring).
-- `npm test` — **does not start here.** On 2026-12-17 all 76 test files failed at load with
-  `TypeError: Cannot read properties of undefined (reading 'config')`. So a UI change is not proven by it.
-  Do not report UI tests as passing; either fix the runner (its own work order) or prove the change in the app.
+- `npm test` — run it from **PowerShell**. From the Git Bash tool on 2026-12-17 all 76 test files failed at load with
+  `TypeError: Cannot read properties of undefined (reading 'config')`; the same suite loads and passes in PowerShell.
+  A load failure like that is an environment problem, not a result: do not report it as tests failing or passing.
+  Passing UI tests still do not prove a UI change works in the window; run it in the app (below).
 
 ## Layout
 
