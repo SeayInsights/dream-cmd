@@ -104,4 +104,11 @@ KILLED delivery: a failed turn is ignored   [--test handoffs_delivery a_turn_tha
 KILLED delivery: a broken session is ignored   [--test handoffs_delivery a_session_that_breaks_or_ends]
 KILLED delivery: stop does not stop   [--test handoffs_delivery delivery_ends_when_stopped]
 KILLED delivery: an ended session is ignored   [--test handoffs_delivery a_session_that_breaks_or_ends]
-TOTAL 106: 106 killed, 0 not
+KILLED delivery: a task answered while it waited is put to the agent   [--test handoffs_delivery a_task_answered_while_it_waited]
+KILLED app: delivery is never attached   [--test handoffs_app a_task_reaches]
+KILLED app: the sessions are not given the tools   [--test handoffs_app a_task_reaches]
+KILLED app: shutdown leaves the server running   [--test handoffs_app shutting_down]
+KILLED app: a nudge says it is from the owner   [--test handoffs_app a_task_reaches]
+KILLED app: an ended session is taken for the agent's session   [--test handoffs_app a_task_reaches]
+KILLED app: the window's list is of every project   [--test handoffs_app the_window_reads]
+TOTAL 113: 113 killed, 0 not

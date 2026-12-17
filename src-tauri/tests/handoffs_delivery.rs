@@ -276,6 +276,22 @@ fn a_running_target_waits_for_its_turn_to_end_and_the_tasks_that_waited_go_in_on
 }
 
 #[test]
+fn a_task_answered_while_it_waited_is_not_put_to_the_agent_afterwards() {
+    let r = rig();
+    let w = r.host.give(&r.writer.id, SessionState::Running);
+    let a = r.send(&r.boss, "writer", "first");
+    quiet();
+    assert_eq!(r.status(&a), Status::Sent);
+    // the writer answers a hand-off that is still `sent` (it was read with the tool before the nudge was said), and then its turn ends
+    let (said, is_error) = r.call(&r.writer, "reply", json!({"id": a, "text": "already done"}));
+    assert!(!is_error, "{said}");
+    r.host.set(&w, SessionState::Idle);
+    quiet();
+    assert!(r.host.sent().is_empty(), "nothing is said to the writer about a hand-off that was answered: {:?}", r.host.sent());
+    assert_eq!(r.status(&a), Status::Replied);
+}
+
+#[test]
 fn an_answer_nudges_the_sender_and_a_sender_with_no_session_is_not_started_for_it() {
     let r = rig();
     r.host.give(&r.writer.id, SessionState::Idle);

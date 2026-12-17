@@ -132,6 +132,13 @@ B = [
  ('delivery: a failure is told to the target', 'src-tauri/src/handoffs/delivery.rs', 'kind: Kind::Failed, to: h.sender_id.clone(), tries: 0', 'kind: Kind::Failed, to: h.target_id.clone(), tries: 0', '--test handoffs_delivery a_target_that_cannot_be_started'),
  ('delivery: an answer is told to the target', 'src-tauri/src/handoffs/delivery.rs', 'self.push(handoff, Kind::Replied, &handoff.sender_id);', 'self.push(handoff, Kind::Replied, &handoff.target_id);', '--test handoffs_delivery an_answer_nudges_the_sender'),
  ('delivery: stop does not stop', 'src-tauri/src/handoffs/delivery.rs', 'self.stop.store(true, Ordering::SeqCst);', 'let _ = &self.stop;', '--test handoffs_delivery delivery_ends_when_stopped'),
+ ('delivery: a task answered while it waited is put to the agent', 'src-tauri/src/handoffs/delivery.rs', 'if nudge.kind == Kind::Task && !h.status.is_open() {', 'if false {', '--test handoffs_delivery a_task_answered_while_it_waited'),
+ ('app: delivery is never attached', 'src-tauri/src/app_supervisor.rs', 'h.delivery.attach(Arc::downgrade(&host), self.supervisor.subscribe());', 'let _ = (&h, &host);', '--test handoffs_app a_task_reaches'),
+ ('app: the sessions are not given the tools', 'src-tauri/src/app_supervisor.rs', 'claude = claude.with_tool_access(h.access.clone());', 'let _ = h;', '--test handoffs_app a_task_reaches'),
+ ('app: shutdown leaves the server running', 'src-tauri/src/app_supervisor.rs', 'h.server.lock().unwrap_or_else(|e| e.into_inner()).stop();', 'let _ = h;', '--test handoffs_app shutting_down'),
+ ('app: a nudge says it is from the owner', 'src-tauri/src/app_supervisor.rs', 'from: FROM.to_string()', 'from: OWNER.to_string()', '--test handoffs_app a_task_reaches'),
+ ("app: an ended session is taken for the agent's session", 'src-tauri/src/app_supervisor.rs', 's.agent_id.as_deref() == Some(agent) && s.state != SessionState::Ended', 's.agent_id.as_deref() == Some(agent)', '--test handoffs_app a_task_reaches'),
+ ("app: the window's list is of every project", 'src-tauri/src/app_supervisor.rs', 'self.with_handoffs(|store| store.list(&project))', 'self.with_handoffs(|store| store.list(""))', '--test handoffs_app the_window_reads'),
 ]
 
 result_file = sys.argv[1]

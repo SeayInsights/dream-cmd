@@ -179,6 +179,10 @@ impl Worker {
     /// The sentence that names a hand-off to the agent it is for. Never the task or the reply.
     fn sentence(&self, nudge: &Nudge) -> Option<String> {
         let h = self.lock().get(&nudge.handoff).ok().flatten()?;
+        // a task that was answered or failed while it waited (the target answers a hand-off still `sent`) is not put to the agent
+        if nudge.kind == Kind::Task && !h.status.is_open() {
+            return None;
+        }
         Some(match nudge.kind {
             Kind::Task => format!(
                 "Hand-off {id} from {from:?} is waiting for you. Call read_handoff with the id \"{id}\" to read it, do it, and answer with reply and the same id.",

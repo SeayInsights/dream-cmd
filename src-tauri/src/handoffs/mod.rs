@@ -21,6 +21,7 @@ use crate::agents::Agent;
 pub mod access;
 pub mod delivery;
 pub mod mcp;
+pub mod roster;
 pub mod server;
 pub mod tools;
 
