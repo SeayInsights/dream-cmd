@@ -28,13 +28,22 @@ struct App {
     writer: Agent,
 }
 
-fn app() -> App {
-    let dir = Dir::new();
-    let work = dir.path().join("work");
-    std::fs::create_dir(&work).unwrap();
+fn open(dir: &Dir) -> Arc<AppSupervisor> {
     let options = ClaudeOptions { program: fake_claude(), approvals: Approvals::Refuse, ..ClaudeOptions::default() };
-    let app = Arc::new(AppSupervisor::open(dir.path(), options, Arc::new(Gate::new(dir.path()))).unwrap());
-    app.attach_delivery();
+    Arc::new(AppSupervisor::open(dir.path(), options, Arc::new(Gate::new(dir.path()))).unwrap())
+}
+
+fn app() -> App {
+    let a = unattached(Dir::new());
+    a.app.attach_delivery();
+    a
+}
+
+/// An app whose delivery was not attached by the test: the way it is attached is the app's own (`SessionsState::install`).
+fn unattached(dir: Dir) -> App {
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let app = open(&dir);
     let folder = work.to_string_lossy().to_string();
     let boss = app.create_agent(&folder, "boss", "claude", None, "").unwrap();
     let writer = app.create_agent(&folder, "writer", "claude", None, "").unwrap();
@@ -74,7 +83,8 @@ impl App {
     /// The address the CLI was told to call, as it was started with it.
     fn url(&self) -> String {
         let starts = std::fs::read_to_string(self.work.join(".fake-claude").join("starts.log")).unwrap();
-        let from = starts.find("http://127.0.0.1:").expect("a start with the MCP configuration");
+        // the last start: a restarted app has a port of its own
+        let from = starts.rfind("http://127.0.0.1:").expect("a start with the MCP configuration");
         starts[from..].split('"').next().unwrap().to_string()
     }
 
@@ -226,7 +236,9 @@ fn shutting_down_stops_the_server_and_delivery() {
     let url = a.url();
     let host = url.trim_start_matches("http://").trim_end_matches("/mcp").to_string();
     assert!(TcpStream::connect(&host).is_ok());
+    assert!(a.app.delivering());
     a.app.shutdown();
+    assert!(!a.app.delivering(), "delivery ended with the shutdown");
     let addr: std::net::SocketAddr = host.parse().unwrap();
     assert!(TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_err(), "nothing listens after the shutdown");
 }
@@ -282,4 +294,74 @@ fn the_read_commands_do_the_work_with_what_the_window_sends() {
     // with no supervisor, each says why
     let none = dream_command_lib::commands::sessions::SessionsState::new();
     assert_eq!(tauri::async_runtime::block_on(list_in(&none, a.folder())).unwrap_err().code, "log_unavailable");
+}
+
+#[test]
+fn delivery_is_attached_by_the_way_the_app_installs_its_supervisor_and_not_only_by_a_test() {
+    // `SessionsState::install` is what `start` calls in the shipped app: a task sent in an app installed that way is delivered
+    let a = unattached(Dir::new());
+    assert!(!a.app.delivering(), "nothing attached it yet");
+    let state = dream_command_lib::commands::sessions::SessionsState::new();
+    state.install(Ok(a.app.clone()));
+    assert!(a.app.delivering());
+    let boss = a.start(&a.boss);
+    let token = a.token(&boss);
+    let (is_error, said) = a.tool(&token, "send_task", json!({"agent": "writer", "text": "install it"}));
+    assert!(!is_error, "{said}");
+    wait_until("the writer to have a session and be told", LIMIT, || a.session_of(&a.writer).is_some_and(|s| a.log(&s).contains("waiting for you")));
+    state.stop();
+    assert!(!a.app.delivering(), "stopping the state ends delivery");
+}
+
+#[test]
+fn a_session_left_suspended_by_the_last_run_is_resumed_for_a_task_and_no_other_session_is_made() {
+    let a = app();
+    let writer = a.start(&a.writer);
+    a.app.shutdown();
+    assert!(!a.app.delivering());
+    // the app starts again over the same files: the agent's session is suspended
+    let App { app, work, _dir, boss, writer: writer_agent } = a;
+    drop(app);
+    let again = App { app: open(&_dir), work, _dir, boss, writer: writer_agent };
+    again.app.attach_delivery();
+    assert_eq!(again.app.list().unwrap().iter().find(|s| s.session_id == writer).unwrap().state, dream_command_lib::supervisor::protocol::SessionState::Suspended);
+    let boss = again.start(&again.boss);
+    let token = again.token(&boss);
+    let (is_error, said) = again.tool(&token, "send_task", json!({"agent": "writer", "text": "after the restart"}));
+    assert!(!is_error, "{said}");
+    wait_until("the suspended session to be resumed and told", LIMIT, || again.log(&writer).contains("waiting for you"));
+    let sessions: Vec<_> = again.app.list().unwrap().into_iter().filter(|s| s.agent_id.as_deref() == Some(again.writer.id.as_str())).collect();
+    assert_eq!(sessions.len(), 1, "the agent's own session was resumed, not another made: {sessions:?}");
+    assert_ne!(sessions[0].state, dream_command_lib::supervisor::protocol::SessionState::Suspended);
+}
+
+#[test]
+fn the_production_roster_finds_an_agent_by_its_whole_name_and_lists_only_those_that_answer_to_the_caller() {
+    let a = app();
+    let boss = a.start(&a.boss);
+    let token = a.token(&boss);
+    a.app.create_agent(&a.folder(), "writer-two", "claude", None, "").unwrap(); // not under the boss
+    let (is_error, said) = a.tool(&token, "send_task", json!({"agent": "writ", "text": "by a prefix"}));
+    assert!(is_error, "a part of a name is not a name: {said}");
+    assert!(said.contains("\"writer\"") && !said.contains("writer-two"), "only the agents that answer to the caller are offered: {said}");
+    let (is_error, said) = a.tool(&token, "send_task", json!({"agent": "writer-two", "text": "not mine"}));
+    assert!(is_error && said.contains("does not answer to"), "{said}");
+    assert!(a.handoffs().is_empty());
+}
+
+#[test]
+fn an_app_whose_hand_off_files_cannot_be_made_still_runs_and_its_agents_start_without_the_tools() {
+    let dir = Dir::new();
+    std::fs::create_dir_all(dir.path().join("work")).unwrap();
+    // a file where the hand-offs folder should be
+    std::fs::write(dir.path().join("handoffs"), "not a folder").unwrap();
+    let a = unattached(dir);
+    a.app.attach_delivery();
+    assert!(!a.app.delivering());
+    assert_eq!(a.app.handoffs(&a.folder()).unwrap_err().code, "handoffs_unavailable");
+    let boss = a.start(&a.boss);
+    let said = a.turn(&boss, &format!("envraw {TOKEN_ENV}"));
+    assert!(said.contains("is not set"), "no token without the tools: {said}");
+    let starts = std::fs::read_to_string(a.work.join(".fake-claude").join("starts.log")).unwrap();
+    assert!(!starts.contains("--mcp-config"), "{starts}");
 }

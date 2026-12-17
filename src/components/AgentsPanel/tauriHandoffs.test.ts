@@ -54,5 +54,10 @@ describe("tauriHandoffsClient", () => {
     invoke.mockRejectedValueOnce("the call was refused");
     const error = await tauriHandoffsClient.list("p").catch((e) => e);
     expect(error).toMatchObject({ code: "unexpected", message: "the call was refused" });
+    // an Error keeps its message, and an object that has a code and no message is not a refusal of the store's
+    invoke.mockRejectedValueOnce(new Error("the bridge fell over"));
+    expect(await tauriHandoffsClient.read("x").catch((e) => e)).toMatchObject({ code: "unexpected", message: "the bridge fell over" });
+    invoke.mockRejectedValueOnce({ code: "x" });
+    expect(await tauriHandoffsClient.read("x").catch((e) => e)).toMatchObject({ code: "unexpected" });
   });
 });

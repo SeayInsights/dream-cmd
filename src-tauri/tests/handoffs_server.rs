@@ -312,3 +312,76 @@ fn connections_over_the_cap_are_closed_unanswered_at_once_and_the_ones_within_it
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(post(&rig, Some(&token), "", r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).0, 200);
 }
+
+#[test]
+fn the_time_limit_is_for_the_whole_request_so_a_connection_that_trickles_is_cut_and_does_not_hold_its_place() {
+    let rig = rig_with_timeout(Duration::from_millis(300));
+    let token = rig.tokens.mint("s-boss", &rig.boss.id).unwrap();
+    let mut slow = TcpStream::connect(rig.server.addr()).unwrap();
+    slow.set_read_timeout(Some(Duration::from_secs(6))).unwrap();
+    let port = rig.server.port();
+    slow.write_all(format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Slow: ").as_bytes()).unwrap();
+    // one byte every 100 ms, for as long as the connection lets it: a limit that restarts on every byte never cuts it
+    let mut writer = slow.try_clone().unwrap();
+    let trickle = std::thread::spawn(move || {
+        for _ in 0..60 {
+            std::thread::sleep(Duration::from_millis(100));
+            if writer.write_all(b"a").is_err() {
+                return;
+            }
+        }
+    });
+    let started = Instant::now();
+    let mut out = Vec::new();
+    let _ = slow.read_to_end(&mut out);
+    let took = started.elapsed();
+    assert!(String::from_utf8_lossy(&out).starts_with("HTTP/1.1 408"), "a request that takes longer than the limit is answered 408: {:?}", String::from_utf8_lossy(&out));
+    assert!(took < Duration::from_millis(2500), "cut at the limit (300 ms), not when it stopped sending: {took:?}");
+    let _ = trickle.join();
+    // and the server answers a real request at once
+    let r = call(&rig, &token, "check_replies", json!({}));
+    assert_eq!(r["isError"], json!(false));
+}
+
+#[test]
+fn a_request_with_no_known_token_is_refused_by_its_head_before_its_body_is_waited_for() {
+    let rig = rig_with_timeout(Duration::from_secs(5));
+    let started = Instant::now();
+    let raw = format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer nobody\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n", rig.server.port());
+    let (code, head, _) = exchange(&rig, raw.as_bytes());
+    assert_eq!(code, 401, "{head}");
+    assert!(started.elapsed() < Duration::from_secs(2), "answered without waiting for the 100 bytes of body: {:?}", started.elapsed());
+}
+
+#[test]
+fn a_call_without_arguments_is_a_call_with_none_and_bytes_past_the_length_are_not_part_of_the_body() {
+    let rig = rig();
+    let token = rig.tokens.mint("s-boss", &rig.boss.id).unwrap();
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "check_replies"}}).to_string();
+    let (code, _, text) = post(&rig, Some(&token), "", &body);
+    assert_eq!(code, 200, "{text}");
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["result"]["isError"], json!(false), "{text}");
+    // more bytes than Content-Length says, in the same write: the body is the length that was said
+    let with_tail = format!("{body}GARBAGE-AFTER-THE-BODY");
+    let raw = format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{with_tail}", rig.server.port(), body.len());
+    let (code, _, text) = exchange(&rig, raw.as_bytes());
+    assert_eq!(code, 200, "{text}");
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["result"]["isError"], json!(false), "the body that was read is the whole call and nothing after it: {text}");
+}
+
+#[test]
+fn tokens_are_random_each_one_different_from_the_next_and_from_those_of_another_store() {
+    let (a, b) = (Tokens::new(), Tokens::new());
+    let mut seen = std::collections::HashSet::new();
+    for n in 0..50 {
+        for tokens in [&a, &b] {
+            let t = tokens.mint(&format!("s{n}"), "agent").unwrap();
+            assert!(seen.insert(t.clone()), "a token was made twice: {t}");
+            assert_eq!(t.len(), 64);
+        }
+    }
+    // neither a count nor the time: the bytes of two tokens do not share a prefix beyond chance
+    let first = a.mint("p1", "agent").unwrap();
+    let second = b.mint("p1", "agent").unwrap();
+    assert_ne!(&first[..8], &second[..8]);
+}

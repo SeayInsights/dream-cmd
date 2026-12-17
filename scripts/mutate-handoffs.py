@@ -2,7 +2,7 @@
 
 Breaks the hand-off store one way at a time; the test named for each must fail; the file is put back. A row whose
 old text is not found exactly once is reported, never skipped.
-usage: python scripts/mutate-agents.py <result file> [part of a name ...]   (it edits sources one at a time and restores them; do not use the tree meanwhile)
+usage: python scripts/mutate-handoffs.py <result file> [part of a name ...]   (it edits sources one at a time and restores them; do not use the tree meanwhile)
 """
 import os
 import subprocess
@@ -88,7 +88,7 @@ B = [
  ('server: a body that never comes is answered as served', 'src-tauri/src/handoffs/server.rs', 'Ok(0) | Err(_) => return Reply::new(408, "Request Timeout"),', 'Ok(0) | Err(_) => return Reply::new(200, "OK"),', '--test handoffs_server a_malformed_or_oversized_request'),
  ('server: the listener is on every address', 'src-tauri/src/handoffs/server.rs', 'TcpListener::bind((Ipv4Addr::LOCALHOST, 0))', 'TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0))', '--test handoffs_server it_serves_the_loopback_address_only'),
  ('server: the connections have no cap', 'src-tauri/src/handoffs/server.rs', 'if live.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {', 'if live.fetch_add(1, Ordering::SeqCst) >= usize::MAX {', '--test handoffs_server connections_over_the_cap'),
- ('server: a connection has no timeout', 'src-tauri/src/handoffs/server.rs', 'stream.set_read_timeout(Some(timeout))?;', 'stream.set_read_timeout(None)?;', '--test handoffs_server a_connection_that_says_nothing'),
+ ('server: a connection has no timeout', 'src-tauri/src/handoffs/server.rs', '!left.is_zero() && stream.set_read_timeout(Some(left)).is_ok()', '!left.is_zero() && stream.set_read_timeout(None).is_ok()', '--test handoffs_server a_connection_that_says_nothing'),
  ('server: a new token does not retire the old one', 'src-tauri/src/handoffs/server.rs', 'map.retain(|_, g| g.session_id != session_id);\n        map.insert', 'map.insert', '--test handoffs_server a_token_is_one_session_s'),
  ('server: a session ending keeps its token', 'src-tauri/src/handoffs/server.rs', 'self.by_hash.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, g| g.session_id != session_id);', 'let _ = session_id;', '--test handoffs_server a_token_is_one_session_s'),
  ('server: the token is printed with the registry', 'src-tauri/src/handoffs/server.rs', 'write!(f, "Tokens({} held)", self.len())', 'write!(f, "Tokens({} held: {:?})", self.len(), self.by_hash.lock().unwrap().keys().next())', '--test handoffs_server a_token_is_one_session_s'),
@@ -119,7 +119,6 @@ B = [
  ('delivery: an agent with no session is not started', 'src-tauri/src/handoffs/delivery.rs', 'if mine {\n                        match host.start(&agent) {', 'if false {\n                        match host.start(&agent) {', '--test handoffs_delivery a_target_with_no_session'),
  ('delivery: a session is started for a reply', 'src-tauri/src/handoffs/delivery.rs', 'if mine {\n                        match host.start(&agent) {', 'if true {\n                        match host.start(&agent) {', '--test handoffs_delivery an_answer_nudges_the_sender'),
  ('delivery: a start that fails is not a failure', 'src-tauri/src/handoffs/delivery.rs', 'self.give_up(&agent, &format!("the agent\'s session could not be started: {why}"));', 'let _ = why;', '--test handoffs_delivery a_target_that_cannot_be_started'),
- ('delivery: a hand-off is not marked delivered', 'src-tauri/src/handoffs/delivery.rs', 'for n in mine.iter().filter(|n| n.kind == Kind::Task) {\n            let _ = self.lock().mark_delivered(&n.handoff);\n        }', '', '--test handoffs_delivery an_idle_target_is_nudged'),
  ('delivery: events are not read before saying', 'src-tauri/src/handoffs/delivery.rs', 'self.drain_events(host);\n                    self.say(host, &agent, &session);', 'self.say(host, &agent, &session);', '--test handoffs_delivery the_end_of_an_earlier_turn'),
  ('delivery: the end of a turn is ignored', 'src-tauri/src/handoffs/delivery.rs', 'EventKind::TurnEnded { ok: true, .. } => "the agent ended its turn without answering".to_string(),', 'EventKind::TurnEnded { ok: true, .. } => return,', '--test handoffs_delivery a_turn_that_ends_with_the_hand_off_unanswered'),
  ('delivery: a failed turn is ignored', 'src-tauri/src/handoffs/delivery.rs', 'EventKind::TurnEnded { ok: false, reason } => format!("the agent\'s turn failed without an answer ({})", reason.as_deref().unwrap_or("no reason given")),', 'EventKind::TurnEnded { ok: false, .. } => return,', '--test handoffs_delivery a_turn_that_ends_with_the_hand_off_unanswered'),
@@ -144,6 +143,25 @@ B = [
  ('delivery: a delivered hand-off found at the start is left open', 'src-tauri/src/handoffs/delivery.rs', 'Status::Delivered => self.fail(&h.id, "the app was closed before the agent answered"),', 'Status::Delivered => {}', '--test handoffs_delivery what_the_last_run_left_open'),
  ('delivery: a hand-off queued twice is said twice', 'src-tauri/src/handoffs/delivery.rs', 'let new = !seen.contains(&key);', 'let new = true;', '--test handoffs_delivery a_hand_off_queued_twice'),
  ('store: the start finds the ended ones too', 'src-tauri/src/handoffs/mod.rs', 'FROM handoffs WHERE status IN (\'sent\', \'delivered\') ORDER BY rowid")).map_err(sql)?;\n        let rows = statement.query_map([], row_handoff)', 'FROM handoffs ORDER BY rowid")).map_err(sql)?;\n        let rows = statement.query_map([], row_handoff)', '--test handoffs_store what_is_open_is_listed'),
+ ('delivery: a hand-off is not marked delivered', 'src-tauri/src/handoffs/delivery.rs', 'for n in mine.iter().filter(|n| n.kind == Kind::Task) {\n                    let _ = self.lock().mark_delivered(&n.handoff);\n                }', '', '--test handoffs_delivery an_idle_target_is_nudged'),
+ ('delivery: a hand-off is delivered although the session refused the message', 'src-tauri/src/handoffs/delivery.rs', 'Ok(()) => {\n                for n in mine', '_ => {\n                for n in mine', '--test handoffs_delivery a_hand_off_is_not_delivered_while_the_session_refuses'),
+ ('delivery: a reason is not clipped', 'src-tauri/src/handoffs/delivery.rs', 'self.lock().fail(id, &clip(reason, MAX_REASON))', 'self.lock().fail(id, reason)', '--test handoffs_delivery a_reason_longer_than_the_store_takes'),
+ ('delivery: a reason is cut in the middle of a character', 'src-tauri/src/handoffs/delivery.rs', 'while !text.is_char_boundary(end) {\n        end -= 1;\n    }', '', '--test handoffs_delivery a_reason_longer_than_the_store_takes'),
+ ('delivery: the failed nudge carries the reason', 'src-tauri/src/handoffs/delivery.rs', 'to see why.",\n                id = h.id,\n                to = self.name_of(&h.target_id)\n            ),', 'to see why: {why}.",\n                id = h.id,\n                to = self.name_of(&h.target_id),\n                why = h.failure.as_deref().unwrap_or("none")\n            ),', '--test handoffs_delivery a_target_that_cannot_be_started'),
+ ('delivery: a resume that fails is not a failure', 'src-tauri/src/handoffs/delivery.rs', 'self.give_up(&agent, &format!("the agent\'s session could not be resumed: {why}"));', 'let _ = why;', '--test handoffs_delivery a_session_that_cannot_be_resumed'),
+ ('delivery: three tries', 'src-tauri/src/handoffs/delivery.rs', 'const MAX_SEND_TRIES: u32 = 5;', 'const MAX_SEND_TRIES: u32 = 3;', '--test handoffs_delivery a_message_the_session_refuses'),
+ ('delivery: fifty tries', 'src-tauri/src/handoffs/delivery.rs', 'const MAX_SEND_TRIES: u32 = 5;', 'const MAX_SEND_TRIES: u32 = 50;', '--test handoffs_delivery a_message_the_session_refuses'),
+ ('app: delivering is true whenever there are hand-offs', 'src-tauri/src/app_supervisor.rs', 'self.handoffs.as_ref().is_ok_and(|h| h.delivery.running())', 'self.handoffs.is_ok()', '--test handoffs_app delivery_is_attached_by_the_way'),
+ ('app: shutdown does not stop delivery', 'src-tauri/src/app_supervisor.rs', '            h.delivery.stop();', '            let _ = h;', '--test handoffs_app shutting_down'),
+ ('app: the state does not attach delivery', 'src-tauri/src/commands/sessions.rs', 'supervisor.attach_delivery();', 'let _ = supervisor;', '--test handoffs_app delivery_is_attached_by_the_way'),
+ ('app: a suspended session is not resumed for a task', 'src-tauri/src/app_supervisor.rs', 'AppSupervisor::resume(self, session).map(|_| ()).map_err(|e| e.to_string())', 'Ok(())', '--test handoffs_app a_session_left_suspended'),
+ ('roster: every agent of the project is a subordinate', 'src-tauri/src/handoffs/roster.rs', '.filter(|a| a.orchestrator_id.as_deref() == Some(id))', '.filter(|_| true)', '--test handoffs_app the_production_roster'),
+ ('roster: a part of a name is a name', 'src-tauri/src/handoffs/roster.rs', '.find(|a| a.name == name)', '.find(|a| a.name.starts_with(name))', '--test handoffs_app the_production_roster'),
+ ('tools: a call without arguments is refused', 'src-tauri/src/handoffs/tools.rs', 'let arguments = if arguments.is_null() { serde_json::json!({}) } else { arguments };', '', '--test handoffs_server a_call_without_arguments'),
+ ('server: the time limit starts again at every read', 'src-tauri/src/handoffs/server.rs', 'let left = deadline.saturating_duration_since(Instant::now());', 'let left = Duration::from_secs(5);', '--test handoffs_server the_time_limit_is_for_the_whole_request'),
+ ('server: bytes past the length are part of the body', 'src-tauri/src/handoffs/server.rs', 'body.truncate(length);', 'let _ = length;', '--test handoffs_server a_call_without_arguments'),
+ ('server: tokens are all one value', 'src-tauri/src/handoffs/server.rs', 'getrandom::fill(&mut bytes).map_err(|e| format!("no random bytes for a token: {e}"))?;', 'bytes = [7u8; 32];', '--test handoffs_server tokens_are_random'),
+ ('app: the hand-off files that cannot be made stop the app', 'src-tauri/src/app_supervisor.rs', 'Ok(agents) => open_handoffs(app_data_dir, agents),', 'Ok(agents) => Ok(open_handoffs(app_data_dir, agents)?),', '--test handoffs_app an_app_whose_hand_off_files'),
 ]
 
 result_file = sys.argv[1]

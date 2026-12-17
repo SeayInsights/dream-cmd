@@ -11,7 +11,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
@@ -202,8 +202,15 @@ fn write_reply(stream: &mut TcpStream, r: &Reply) -> io::Result<()> {
     stream.flush()
 }
 
+/// Lets the next read wait only for the time that is left of the whole request, so that a connection that sends a byte at a time
+/// is cut at the limit and does not keep its place for as long as it keeps sending. False when no time is left.
+fn arm(stream: &TcpStream, deadline: Instant) -> bool {
+    let left = deadline.saturating_duration_since(Instant::now());
+    !left.is_zero() && stream.set_read_timeout(Some(left)).is_ok()
+}
+
 /// Reads up to the blank line that ends the headers, and returns them and whatever of the body came with them.
-fn read_head(stream: &mut TcpStream) -> Result<(String, Vec<u8>), Reply> {
+fn read_head(stream: &mut TcpStream, deadline: Instant) -> Result<(String, Vec<u8>), Reply> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 2048];
     loop {
@@ -215,6 +222,9 @@ fn read_head(stream: &mut TcpStream) -> Result<(String, Vec<u8>), Reply> {
         if buf.len() > MAX_HEADERS {
             return Err(Reply::new(431, "Request Header Fields Too Large"));
         }
+        if !arm(stream, deadline) {
+            return Err(Reply::new(408, "Request Timeout"));
+        }
         match stream.read(&mut chunk) {
             Ok(0) => return Err(Reply::new(400, "Bad Request")),
             Ok(n) => buf.extend_from_slice(&chunk[..n]),
@@ -224,14 +234,15 @@ fn read_head(stream: &mut TcpStream) -> Result<(String, Vec<u8>), Reply> {
 }
 
 fn serve(mut stream: TcpStream, addr: SocketAddr, tools: &HandoffTools, tokens: &Tokens, timeout: Duration) -> io::Result<()> {
-    stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))?;
-    let reply = respond(&mut stream, addr, tools, tokens);
+    // the limit is for the whole request, head and body together
+    let deadline = Instant::now() + timeout;
+    let reply = respond(&mut stream, addr, tools, tokens, deadline);
     write_reply(&mut stream, &reply)
 }
 
-fn respond(stream: &mut TcpStream, addr: SocketAddr, tools: &HandoffTools, tokens: &Tokens) -> Reply {
-    let (head, mut body) = match read_head(stream) {
+fn respond(stream: &mut TcpStream, addr: SocketAddr, tools: &HandoffTools, tokens: &Tokens, deadline: Instant) -> Reply {
+    let (head, mut body) = match read_head(stream, deadline) {
         Ok(h) => h,
         Err(r) => return r,
     };
@@ -280,6 +291,9 @@ fn respond(stream: &mut TcpStream, addr: SocketAddr, tools: &HandoffTools, token
     }
     while body.len() < length {
         let mut chunk = vec![0u8; (length - body.len()).min(16 * 1024)];
+        if !arm(stream, deadline) {
+            return Reply::new(408, "Request Timeout");
+        }
         match stream.read(&mut chunk) {
             Ok(0) | Err(_) => return Reply::new(408, "Request Timeout"),
             Ok(n) => body.extend_from_slice(&chunk[..n]),

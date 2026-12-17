@@ -22,8 +22,21 @@ export class FakeHandoffsClient implements HandoffsClient {
     this.failures.set(call, new SessionCallError(code, message));
   }
 
-  private enter(call: Call, what: string) {
+  /** The next call of this kind answers with what the store holds when it arrives, and waits until the returned function is called. */
+  holdNext(call: Call): () => void {
+    let release = () => {};
+    this.holds.set(call, new Promise<void>((resolve) => (release = resolve)));
+    return release;
+  }
+  private holds = new Map<Call, Promise<void>>();
+
+  private async enter(call: Call, what: string) {
     this.calls.push(`${call} ${what}`);
+    const gate = this.holds.get(call);
+    if (gate) {
+      this.holds.delete(call);
+      await gate;
+    }
     const failure = this.failures.get(call);
     if (failure) {
       this.failures.delete(call);
@@ -32,14 +45,17 @@ export class FakeHandoffsClient implements HandoffsClient {
   }
 
   async list(project: string) {
-    this.enter("list", project);
-    return this.handoffs.filter((h) => h.project === project).map((h) => ({ ...h }));
+    // what the store holds when the call arrives: a held call answers with that, not with what changed while it waited
+    const held = this.handoffs.filter((h) => h.project === project).map((h) => ({ ...h }));
+    await this.enter("list", project);
+    return held;
   }
 
   async read(id: string) {
-    this.enter("read", id);
     const found = this.handoffs.find((h) => h.id === id);
-    if (!found) throw new SessionCallError("unknown_handoff", `there is no hand-off ${JSON.stringify(id)}`);
-    return { ...found };
+    const held = found ? { ...found } : undefined;
+    await this.enter("read", id);
+    if (!held) throw new SessionCallError("unknown_handoff", `there is no hand-off ${JSON.stringify(id)}`);
+    return held;
   }
 }

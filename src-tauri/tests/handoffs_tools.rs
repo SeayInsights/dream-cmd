@@ -173,7 +173,7 @@ fn a_task_goes_to_an_agent_and_the_answer_comes_back_with_each_end_told_who_wrot
         store.mark_delivered(&id).unwrap();
     }
     let (said, is_error) = call(&w, &w.writer, "reply", json!({"id": id, "text": "parser written; 14 tests pass"}));
-    assert!(!is_error && said.contains("\"boss\" has been told"), "{said}");
+    assert!(!is_error && said.contains("is recorded") && said.contains("goes to \"boss\" when its session can take one") && !said.contains("has been told"), "{said}");
     assert_eq!(w.told.0.lock().unwrap().last().unwrap(), &("replied".to_string(), id.clone(), Status::Replied));
     let (twice, is_error) = call(&w, &w.writer, "reply", json!({"id": id, "text": "again"}));
     assert!(is_error && twice.contains("replied"), "{twice}");

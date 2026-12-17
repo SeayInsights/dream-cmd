@@ -691,4 +691,138 @@ describe("AgentsPanel hand-offs", () => {
     expect(screen.queryByRole("group", { name: "Hand-off in full" })).toBeNull();
     expect(handoffRows()[0].textContent).toContain("task of two");
   });
+
+  it("names an agent by its id, and not as gone, while the agents have not been read or could not be", async () => {
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    client.failNext("list", "agents_unavailable", "the agents file could not be used");
+    handoffs.seed({ sender_id: "agent-1", target_id: "agent-2", task: "t" });
+    render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\work"} onOpenChat={() => {}} />);
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("agent-1 → agent-2");
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+  });
+
+  it("shows the first line that has something in it, and not an empty one", async () => {
+    await openWith((_, h, ids) => void h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "\n  \nthe real first line\nsecond" }));
+    expect(handoffRows()[0].textContent).toContain("the real first line");
+    expect(screen.getByRole("button", { name: "Show hand-off: the real first line" })).toBeTruthy();
+  });
+
+  it("does not let an older read of the hand-offs replace a newer one, or one of another folder replace this folder's", async () => {
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    const a = client.seed({ name: "a1" }, "C:\\one");
+    const b = client.seed({ name: "b1" }, "C:\\two");
+    handoffs.seed({ sender_id: a.id, target_id: a.id, task: "task of one" }, "C:\\one");
+    handoffs.seed({ sender_id: b.id, target_id: b.id, task: "task of two" }, "C:\\two");
+    const release = handoffs.holdNext("list");
+    const view = render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\one"} onOpenChat={() => {}} />);
+    await settle();
+    view.rerender(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\two"} onOpenChat={() => {}} />);
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("task of two");
+    release(); // the read of the first folder arrives last
+    await settle();
+    expect(screen.queryByText("task of one")).toBeNull();
+    expect(handoffRows()[0].textContent).toContain("task of two");
+    // and in one folder: a slow read that began first does not replace the one that began after it
+    const releaseOld = handoffs.holdNext("list");
+    press("Refresh hand-offs");
+    await settle();
+    handoffs.seed({ sender_id: b.id, target_id: b.id, task: "newer task" }, "C:\\two");
+    press("Refresh hand-offs");
+    await settle();
+    expect(handoffRows().map((r) => r.textContent)).toEqual([expect.stringContaining("newer task"), expect.stringContaining("task of two")]);
+    releaseOld();
+    await settle();
+    expect(handoffRows()).toHaveLength(2);
+  });
+
+  it("does not show a hand-off that was read for one that is no longer open, and drops the open one when the folder changes", async () => {
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    const a = client.seed({ name: "a1" }, "C:\\one");
+    handoffs.seed({ sender_id: a.id, target_id: a.id, task: "first" }, "C:\\one");
+    handoffs.seed({ sender_id: a.id, target_id: a.id, task: "second" }, "C:\\one");
+    const view = render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\one"} onOpenChat={() => {}} />);
+    await settle();
+    const release = handoffs.holdNext("read");
+    press("Show hand-off: first");
+    await settle();
+    press("Hide hand-off: first");
+    press("Show hand-off: second");
+    await settle();
+    release(); // the read of "first" arrives after "second" was opened
+    await settle();
+    expect(screen.getByRole("group", { name: "Hand-off in full" }).textContent).toBe("Tasksecond");
+    view.rerender(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\two"} onOpenChat={() => {}} />);
+    await settle();
+    view.rerender(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\one"} onOpenChat={() => {}} />);
+    await settle();
+    expect(screen.queryByRole("group", { name: "Hand-off in full" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Show hand-off: second" }) as HTMLButtonElement).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("takes the error off the screen when the next read works", async () => {
+    const { handoffs } = await openWith((_, h, ids) => {
+      h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "one" });
+      h.failNext("list", "handoffs_unavailable", "locked");
+    });
+    expect(screen.getByRole("alert").textContent).toContain("locked");
+    press("Refresh hand-offs");
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(handoffRows()).toHaveLength(1);
+    expect(handoffs.calls.filter((c) => c.startsWith("list"))).toHaveLength(2);
+  });
+
+  it("reads again every five seconds and not sooner, only for the folder that is open, and stops when the panel is closed", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const client = new FakeAgentsClient();
+      const handoffs = new FakeHandoffsClient();
+      client.seed({ name: "a1" }, "C:\\one");
+      client.seed({ name: "b1" }, "C:\\two");
+      const lists = () => handoffs.calls.filter((c) => c.startsWith("list")).length;
+      const view = render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\one"} onOpenChat={() => {}} />);
+      await settle();
+      expect(lists()).toBe(1);
+      await act(async () => void vi.advanceTimersByTime(4900));
+      expect(lists()).toBe(1);
+      await act(async () => void vi.advanceTimersByTime(100));
+      expect(lists()).toBe(2);
+      view.rerender(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\two"} onOpenChat={() => {}} />);
+      await settle();
+      const before = lists();
+      await act(async () => void vi.advanceTimersByTime(5000));
+      // one timer: the folder's own, not one of the folder that was left as well
+      expect(lists()).toBe(before + 1);
+      expect(handoffs.calls.at(-1)).toBe("list C:\\two");
+      view.unmount();
+      const after = lists();
+      await act(async () => void vi.advanceTimersByTime(20000));
+      expect(lists()).toBe(after);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows nothing of the folder that was left while the other folder's hand-offs are being read", async () => {
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    const a = client.seed({ name: "a1" }, "C:\\one");
+    handoffs.seed({ sender_id: a.id, target_id: a.id, task: "task of one" }, "C:\\one");
+    const view = render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\one"} onOpenChat={() => {}} />);
+    await settle();
+    expect(handoffRows()).toHaveLength(1);
+    const release = handoffs.holdNext("list");
+    view.rerender(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\two"} onOpenChat={() => {}} />);
+    await settle();
+    expect(screen.queryByText("task of one")).toBeNull();
+    expect(screen.getByText("Reading the hand-offs…")).toBeTruthy();
+    release();
+    await settle();
+    expect(screen.getByText("No hand-off in this project yet.")).toBeTruthy();
+  });
 });

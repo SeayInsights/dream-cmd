@@ -185,6 +185,11 @@ impl AppSupervisor {
         }
     }
 
+    /// Whether hand-offs are being delivered: the thread that does it is running. False when there are no hand-offs, before `attach_delivery` and after `shutdown`.
+    pub fn delivering(&self) -> bool {
+        self.handoffs.as_ref().is_ok_and(|h| h.delivery.running())
+    }
+
     /// The hand-offs of the project in `project`, newest first: what the window shows. Read only; the window cannot send, answer or fail one.
     pub fn handoffs(&self, project: &str) -> Result<Vec<Handoff>, SessionError> {
         let project = canonical_folder(project)?;

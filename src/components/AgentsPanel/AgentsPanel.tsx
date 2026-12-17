@@ -181,7 +181,9 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     };
   }, [client]);
 
-  const agentName = (id: string) => agents?.find((a) => a.id === id)?.name ?? "an agent that is no longer there";
+  // Only an agents list that was read and lacks the id says the agent is gone; with no list (not read yet, or it failed) the id is all there is.
+  const agentName = (id: string) => (agents === null ? id : (agents.find((a) => a.id === id)?.name ?? "an agent that is no longer there"));
+  const firstLine = (task: string) => task.split("\n").find((line) => line.trim() !== "") ?? "";
   const nameOf = (id: string | null) => (id === null ? null : (agents?.find((a) => a.id === id)?.name ?? "an agent that is no longer there"));
   const canStart = (agent: Agent) => backends === null || backends.includes(agent.backend);
 
@@ -366,8 +368,8 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
                     </strong>
                     <span className="ap-status">{STATUS_WORDS[h.status]}</span>
                   </div>
-                  <p className="ap-task">{h.task.split("\n")[0]}</p>
-                  <button type="button" onClick={() => toggle(h.id)} aria-expanded={opened === h.id} aria-label={`${opened === h.id ? "Hide" : "Show"} hand-off: ${h.task.split("\n")[0]}`}>
+                  <p className="ap-task">{firstLine(h.task)}</p>
+                  <button type="button" onClick={() => toggle(h.id)} aria-expanded={opened === h.id} aria-label={`${opened === h.id ? "Hide" : "Show"} hand-off: ${firstLine(h.task)}`}>
                     {opened === h.id ? "Hide" : "Show"}
                   </button>
                   {opened === h.id ? (

@@ -41,7 +41,10 @@ struct Fake {
     started: Vec<String>,
     resumed: Vec<String>,
     start_error: Option<String>,
+    resume_error: Option<String>,
     send_failures: u32,
+    /// Every try to say something, the ones the session refused too.
+    attempts: u32,
     next: u32,
     /// The next time the host is asked for this agent's session, a turn has just ended: the event goes in, and the session reads idle.
     arm: Option<(Sender<Event>, String)>,
@@ -102,6 +105,9 @@ impl DeliveryHost for FakeHost {
     fn resume(&self, session: &str) -> Result<(), String> {
         let mut f = self.0.lock().unwrap();
         f.resumed.push(session.to_string());
+        if let Some(why) = f.resume_error.clone() {
+            return Err(why);
+        }
         for s in f.sessions.iter_mut().filter(|s| s.0 == session) {
             s.2 = SessionState::Idle;
         }
@@ -109,6 +115,7 @@ impl DeliveryHost for FakeHost {
     }
     fn send(&self, session: &str, text: &str) -> Result<(), String> {
         let mut f = self.0.lock().unwrap();
+        f.attempts += 1;
         if f.send_failures > 0 {
             f.send_failures -= 1;
             return Err("the session is not idle".to_string());
@@ -249,7 +256,8 @@ fn a_target_that_cannot_be_started_fails_the_hand_off_with_the_reason_and_the_se
     wait_until("the sender to be told", Duration::from_secs(10), || !r.host.sent().is_empty());
     let (to, text) = r.host.sent().remove(0);
     assert_eq!(to, boss_session);
-    assert!(text.contains(&id) && text.contains("failed") && text.contains("codex cannot be started yet") && text.contains("\"writer\""), "{text}");
+    assert!(text.contains(&id) && text.contains("failed") && text.contains("read_handoff") && text.contains("\"writer\""), "{text}");
+    assert!(!text.contains("codex cannot be started yet"), "the reason is read with the tool, labelled, and is not in the nudge: {text}");
     assert!(r.host.0.lock().unwrap().started.is_empty());
 }
 
@@ -411,6 +419,7 @@ fn a_message_the_session_refuses_is_tried_again_a_few_times_and_then_the_hand_of
     r.wait_status(&a, Status::Delivered);
     wait_until("the message to go in", Duration::from_secs(10), || !r.host.sent().is_empty());
     assert_eq!(r.host.sent().len(), 1, "two refusals, then it went");
+    assert_eq!(r.host.0.lock().unwrap().attempts, 3, "tried until it went, and not again");
 
     let r = rig();
     r.host.give(&r.writer.id, SessionState::Idle);
@@ -419,6 +428,7 @@ fn a_message_the_session_refuses_is_tried_again_a_few_times_and_then_the_hand_of
     r.wait_status(&b, Status::Failed);
     assert!(r.handoff(&b).failure.unwrap().contains("would not take the message"));
     assert!(r.host.sent().is_empty());
+    assert_eq!(r.host.0.lock().unwrap().attempts, 5, "the number of tries is the one the record says");
 }
 
 #[test]
@@ -520,4 +530,47 @@ fn a_hand_off_queued_twice_is_said_once() {
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!(sent[0].1.matches(&id).count(), 2, "the sentence names the id twice (once to name it, once to read it), and there is one sentence: {}", sent[0].1);
     assert_eq!(sent[0].1.lines().count(), 1);
+}
+
+#[test]
+fn a_hand_off_is_not_delivered_while_the_session_refuses_the_message_and_is_not_failed_for_a_turn_that_never_began() {
+    let r = rig();
+    let w = r.host.give(&r.writer.id, SessionState::Idle);
+    r.host.0.lock().unwrap().send_failures = 3;
+    let a = r.send(&r.boss, "writer", "one");
+    wait_until("a refused try", Duration::from_secs(10), || r.host.0.lock().unwrap().attempts >= 1);
+    assert_eq!(r.status(&a), Status::Sent, "the agent was told nothing: it is not delivered");
+    // a turn of that session ends meanwhile (the agent was never told of this hand-off): it is not the end of a turn that began with it
+    r.event(&w, EventKind::TurnEnded { ok: true, reason: None });
+    r.wait_status(&a, Status::Delivered);
+    assert!(r.handoff(&a).failure.is_none(), "{:?}", r.handoff(&a));
+    assert_eq!(r.host.sent().len(), 1);
+}
+
+#[test]
+fn a_reason_longer_than_the_store_takes_is_clipped_and_the_hand_off_still_fails() {
+    let r = rig();
+    r.host.give(&r.boss.id, SessionState::Idle);
+    let w = r.host.give(&r.writer.id, SessionState::Idle);
+    let a = r.send(&r.boss, "writer", "one");
+    r.wait_status(&a, Status::Delivered);
+    // the Claude backend gives a failed turn up to 1000 bytes of reason; the sentence that wraps it is longer than the store takes
+    r.event(&w, EventKind::TurnEnded { ok: false, reason: Some("é".repeat(500)) });
+    r.wait_status(&a, Status::Failed);
+    let failure = r.handoff(&a).failure.unwrap();
+    assert!(failure.len() <= 1000 && failure.starts_with("the agent's turn failed without an answer ("), "{} bytes: {failure}", failure.len());
+    wait_until("the sender to be told", Duration::from_secs(10), || r.host.sent().iter().any(|(_, text)| text.contains(&a) && text.contains("failed")));
+}
+
+#[test]
+fn a_session_that_cannot_be_resumed_fails_the_hand_off_once_and_is_not_tried_every_tick() {
+    let r = rig();
+    r.host.give(&r.boss.id, SessionState::Idle);
+    r.host.give(&r.writer.id, SessionState::Suspended);
+    r.host.0.lock().unwrap().resume_error = Some("the history is gone".to_string());
+    let a = r.send(&r.boss, "writer", "one");
+    r.wait_status(&a, Status::Failed);
+    quiet();
+    assert!(r.handoff(&a).failure.unwrap().contains("could not be resumed") && r.handoff(&a).failure.unwrap().contains("the history is gone"));
+    assert_eq!(r.host.0.lock().unwrap().resumed.len(), 1, "one try");
 }

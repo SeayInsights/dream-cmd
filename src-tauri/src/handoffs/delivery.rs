@@ -15,7 +15,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use super::tools::{Notifier, Roster};
-use super::{Handoff, HandoffStore, Status};
+use super::{Handoff, HandoffStore, Status, MAX_REASON};
 use crate::supervisor::protocol::{Event, EventKind, SessionState};
 
 /// Who a nudge says it is from, in the session's log.
@@ -82,6 +82,11 @@ impl Delivery {
         *self.thread.lock().unwrap_or_else(|e| e.into_inner()) = spawned.ok();
     }
 
+    /// Whether the thread is there and has not ended.
+    pub fn running(&self) -> bool {
+        self.thread.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|t| !t.is_finished())
+    }
+
     /// Ends the thread, and returns when it has ended.
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
@@ -99,6 +104,18 @@ impl Notifier for Delivery {
     fn handoff_replied(&self, handoff: &Handoff) {
         self.push(handoff, Kind::Replied, &handoff.sender_id);
     }
+}
+
+/// `text` cut to at most `max` bytes, on a character boundary.
+fn clip(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_string()
 }
 
 struct Worker {
@@ -163,7 +180,9 @@ impl Worker {
 
     /// A hand-off that cannot be done: it fails with the reason, and its sender is told.
     fn fail(&self, id: &str, reason: &str) {
-        let failed = self.lock().fail(id, reason);
+        // a reason longer than the store takes (a failed turn's own text, clipped by the CLI side to 1000 bytes, and then wrapped in
+        // a sentence) is clipped here: a hand-off must not stay open because its reason was refused
+        let failed = self.lock().fail(id, &clip(reason, MAX_REASON));
         if let Ok(h) = failed {
             let _ = self.requeue.send(Nudge { handoff: h.id.clone(), kind: Kind::Failed, to: h.sender_id.clone(), tries: 0 });
         }
@@ -205,10 +224,9 @@ impl Worker {
             ),
             Kind::Replied => format!("Hand-off {id} to {to:?} was answered. Call read_handoff with the id \"{id}\" to read the reply.", id = h.id, to = self.name_of(&h.target_id)),
             Kind::Failed => format!(
-                "Hand-off {id} to {to:?} failed: {why}. Call read_handoff with the id \"{id}\" to see it.",
+                "Hand-off {id} to {to:?} failed. Call read_handoff with the id \"{id}\" to see why.",
                 id = h.id,
-                to = self.name_of(&h.target_id),
-                why = h.failure.as_deref().unwrap_or("no reason was given")
+                to = self.name_of(&h.target_id)
             ),
         })
     }
@@ -272,19 +290,24 @@ impl Worker {
         if lines.is_empty() {
             return;
         }
-        // delivered before it is said: a target that is quick may answer before this thread has written anything down, and a reply
-        // to a hand-off still `sent` is allowed; the note that follows it is then refused, and changes nothing
-        for n in mine.iter().filter(|n| n.kind == Kind::Task) {
-            let _ = self.lock().mark_delivered(&n.handoff);
-        }
-        if let Err(why) = host.send(session, &lines.join("\n")) {
-            for n in mine.drain(..) {
-                if n.tries + 1 >= MAX_SEND_TRIES {
-                    if n.kind == Kind::Task {
-                        self.fail(&n.handoff, &format!("the agent's session would not take the message ({why})"));
+        match host.send(session, &lines.join("\n")) {
+            // Delivered means the session took the message, so it is written down only now. A target that is quick may answer before
+            // this thread has written it: a reply to a hand-off still `sent` is allowed, and the note that follows is then refused and
+            // changes nothing. An event that ends the turn is read by this thread after this returns, so it cannot come first.
+            Ok(()) => {
+                for n in mine.iter().filter(|n| n.kind == Kind::Task) {
+                    let _ = self.lock().mark_delivered(&n.handoff);
+                }
+            }
+            Err(why) => {
+                for n in mine.drain(..) {
+                    if n.tries + 1 >= MAX_SEND_TRIES {
+                        if n.kind == Kind::Task {
+                            self.fail(&n.handoff, &format!("the agent's session would not take the message ({why})"));
+                        }
+                    } else {
+                        self.pending.push(Nudge { tries: n.tries + 1, ..n });
                     }
-                } else {
-                    self.pending.push(Nudge { tries: n.tries + 1, ..n });
                 }
             }
         }
