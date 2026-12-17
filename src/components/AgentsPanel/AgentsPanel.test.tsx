@@ -703,6 +703,22 @@ describe("AgentsPanel hand-offs", () => {
     expect(screen.queryByText(/no longer there/)).toBeNull();
   });
 
+  it("does not call an agent gone because the list could not be read again after a save, and names the ones it did read", async () => {
+    const { client, handoffs, boss } = await openWith(() => {});
+    press("New agent");
+    field("Name", "newbie");
+    client.failNext("list", "agents_unavailable", "the file is locked");
+    press("Add agent");
+    await settle();
+    const newbie = client.agents.find((a) => a.name === "newbie")!;
+    handoffs.seed({ sender_id: boss.id, target_id: newbie.id, task: "do it" });
+    press("Refresh hand-offs");
+    await settle();
+    // the held list was read before newbie existed: it cannot say newbie is gone, so the id is all there is; boss it still names
+    expect(handoffRows()[0].textContent).toContain(`boss → ${newbie.id}`);
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+  });
+
   it("shows the first line that has something in it, and not an empty one", async () => {
     await openWith((_, h, ids) => void h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "\n  \nthe real first line\nsecond" }));
     expect(handoffRows()[0].textContent).toContain("the real first line");

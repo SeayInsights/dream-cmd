@@ -1155,3 +1155,26 @@ fn the_app_offers_the_backends_it_can_start_and_edits_orders_and_removes_agents_
     let again = open_in(a.dir.path(), false).unwrap();
     assert_eq!(again.list_agents(&project).unwrap().iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["lead"]);
 }
+
+#[test]
+fn the_delivery_host_of_the_app_fails_a_start_or_a_resume_the_supervisor_refuses_and_gives_the_id_of_a_session_that_works() {
+    use dream_command_lib::handoffs::delivery::DeliveryHost;
+    let a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "").unwrap();
+    let host: &dyn DeliveryHost = &a.app;
+
+    // a start the supervisor refuses is an error in its words, and not an empty session id that a delivery would then talk to
+    let refused = host.start("no-such-agent").unwrap_err();
+    assert!(!refused.is_empty(), "a refused start says why");
+    assert!(a.app.list().unwrap().is_empty(), "the refused start made no session");
+
+    // a start that works gives the id of a session the supervisor lists, as that agent's
+    let id = host.start(&writer.id).unwrap();
+    assert!(!id.is_empty());
+    let listed = a.app.list().unwrap().into_iter().find(|s| s.session_id == id).expect("the id is a session the app lists");
+    assert_eq!(listed.agent_id.as_deref(), Some(writer.id.as_str()));
+
+    // a resume of a session that is not there is an error, and not a resume that the delivery then believes
+    assert!(host.resume("no-such-session").is_err(), "resuming a session that does not exist fails");
+}
