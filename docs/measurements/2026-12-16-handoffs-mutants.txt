@@ -39,6 +39,10 @@ KILLED mcp: the server name changes   [--test handoffs_tools the_server_answers]
 KILLED tools: the sender is a model argument   [--test handoffs_tools who_is_calling_is_the_session]
 KILLED tools: check_replies takes arguments   [--test handoffs_tools who_is_calling_is_the_session]
 KILLED tools: a caller that is no agent is served   [--test handoffs_tools who_is_calling_is_the_session]
+KILLED tools: a failed hand-off is read without its reason   [--test handoffs_tools a_failed_hand_off_is_read]
+KILLED tools: a failure reason is read without its label   [--test handoffs_tools a_failed_hand_off_is_read]
+KILLED tools: the sender is told the target has been told   [--test handoffs_tools a_task_goes_to_an_agent]
+KILLED server: a body is not covered by the time limit   [--test handoffs_server the_time_limit_covers_the_body_too]
 KILLED tools: the notifier is not told of a send   [--test handoffs_tools a_task_goes_to_an_agent]
 KILLED tools: the notifier is not told of a reply   [--test handoffs_tools a_task_goes_to_an_agent]
 KILLED tools: the notifier is told of a refused reply   [--test handoffs_tools a_task_goes_to_an_agent]
@@ -134,4 +138,4 @@ KILLED server: the time limit starts again at every read   [--test handoffs_serv
 KILLED server: bytes past the length are part of the body   [--test handoffs_server a_call_without_arguments]
 KILLED server: tokens are all one value   [--test handoffs_server tokens_are_random]
 KILLED app: the hand-off files that cannot be made stop the app   [--test handoffs_app an_app_whose_hand_off_files]
-TOTAL 136: 136 killed, 0 not
+TOTAL 140: 140 killed, 0 not

@@ -764,6 +764,44 @@ describe("AgentsPanel hand-offs", () => {
     expect((screen.getByRole("button", { name: "Show hand-off: second" }) as HTMLButtonElement).getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("does not let a slow read of the open hand-off replace the one a newer refresh brought", async () => {
+    const { handoffs } = await openWith((_, h, ids) => {
+      h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "task v1" });
+    });
+    press("Show hand-off: task v1");
+    await settle();
+    expect(screen.getByRole("group", { name: "Hand-off in full" }).textContent).toContain("task v1");
+    const releaseOld = handoffs.holdNext("read"); // the read of the next refresh, which waits
+    press("Refresh hand-offs");
+    await settle();
+    handoffs.handoffs[0].task = "task v2";
+    press("Refresh hand-offs"); // a newer refresh reads the changed hand-off
+    await settle();
+    expect(screen.getByRole("group", { name: "Hand-off in full" }).textContent).toContain("task v2");
+    releaseOld(); // the old read, which saw v1, arrives last
+    await settle();
+    const shown = screen.getByRole("group", { name: "Hand-off in full" }).textContent ?? "";
+    expect(shown).toContain("task v2");
+    expect(shown).not.toContain("task v1");
+  });
+
+  it("does not show the failure of a slow read that a newer read has already answered", async () => {
+    const { handoffs } = await openWith((_, h, ids) => {
+      h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "one" });
+    });
+    const releaseOld = handoffs.holdNext("list");
+    press("Refresh hand-offs");
+    await settle();
+    press("Refresh hand-offs"); // a newer read, which works
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    handoffs.failNext("list", "handoffs_unavailable", "locked");
+    releaseOld(); // the old read fails after the newer one worked
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(handoffRows()).toHaveLength(1);
+  });
+
   it("takes the error off the screen when the next read works", async () => {
     const { handoffs } = await openWith((_, h, ids) => {
       h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "one" });

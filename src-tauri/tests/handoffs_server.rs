@@ -344,6 +344,35 @@ fn the_time_limit_is_for_the_whole_request_so_a_connection_that_trickles_is_cut_
 }
 
 #[test]
+fn the_time_limit_covers_the_body_too_so_a_body_that_trickles_is_cut() {
+    let rig = rig_with_timeout(Duration::from_millis(300));
+    let token = rig.tokens.mint("s-boss", &rig.boss.id).unwrap();
+    let mut slow = TcpStream::connect(rig.server.addr()).unwrap();
+    slow.set_read_timeout(Some(Duration::from_secs(8))).unwrap();
+    // a complete, authorised head that promises a body, which then comes one byte every 100 ms
+    let head = format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n", rig.server.port());
+    slow.write_all(head.as_bytes()).unwrap();
+    let mut writer = slow.try_clone().unwrap();
+    let trickle = std::thread::spawn(move || {
+        for _ in 0..100 {
+            std::thread::sleep(Duration::from_millis(100));
+            if writer.write_all(b" ").is_err() {
+                return;
+            }
+        }
+    });
+    let started = Instant::now();
+    let mut out = Vec::new();
+    let _ = slow.read_to_end(&mut out);
+    let took = started.elapsed();
+    assert!(String::from_utf8_lossy(&out).starts_with("HTTP/1.1 408"), "a body that takes longer than the limit is answered 408: {:?}", String::from_utf8_lossy(&out));
+    assert!(took < Duration::from_millis(2500), "cut at the limit (300 ms), not when the body was complete (10 s): {took:?}");
+    let _ = trickle.join();
+    let r = call(&rig, &token, "check_replies", json!({}));
+    assert_eq!(r["isError"], json!(false));
+}
+
+#[test]
 fn a_request_with_no_known_token_is_refused_by_its_head_before_its_body_is_waited_for() {
     let rig = rig_with_timeout(Duration::from_secs(5));
     let started = Instant::now();

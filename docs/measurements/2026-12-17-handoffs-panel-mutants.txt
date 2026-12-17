@@ -1,4 +1,6 @@
 KILLED panel: an older read replaces a newer one   [src/components/AgentsPanel]
+KILLED panel: an older read of the open hand-off replaces a newer one   [src/components/AgentsPanel]
+KILLED panel: the failure of an older read is shown after a newer one worked   [src/components/AgentsPanel]
 KILLED panel: polling goes on after the panel is closed   [src/components/AgentsPanel]
 KILLED panel: polling is every two seconds   [src/components/AgentsPanel]
 KILLED panel: polling is every ten seconds   [src/components/AgentsPanel]
@@ -11,4 +13,4 @@ KILLED panel: Show does not read the hand-off   [src/components/AgentsPanel]
 KILLED panel: Refresh does not read   [src/components/AgentsPanel]
 KILLED panel: a reply is shown as markup   [src/components/AgentsPanel]
 KILLED panel: a status is shown by the raw word   [src/components/AgentsPanel]
-TOTAL 13: 13 killed, 0 not
+TOTAL 15: 15 killed, 0 not

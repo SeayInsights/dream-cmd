@@ -32,6 +32,8 @@ def vitest():
 
 B = [
  ("panel: an older read replaces a newer one", "const current = () => alive.current && mine === handoffRound.current && folderRef.current === project;", "const current = () => alive.current && folderRef.current === project;"),
+ ("panel: an older read of the open hand-off replaces a newer one", "if (current() && openedRef.current === shown) setDetail({ id: shown, handoff, error: null });", "if (alive.current && openedRef.current === shown) setDetail({ id: shown, handoff, error: null });"),
+ ("panel: the failure of an older read is shown after a newer one worked", "if (current()) setHandoffError(`The hand-offs could not be read: ${words(error)}`);", "if (alive.current) setHandoffError(`The hand-offs could not be read: ${words(error)}`);"),
  ("panel: polling goes on after the panel is closed", "return () => clearInterval(timer);", "return () => {};"),
  ("panel: polling is every two seconds", "const HANDOFF_POLL_MS = 5000;", "const HANDOFF_POLL_MS = 2000;"),
  ("panel: polling is every ten seconds", "const HANDOFF_POLL_MS = 5000;", "const HANDOFF_POLL_MS = 10000;"),
