@@ -1,4 +1,4 @@
-"""scripts/mutate-handoffs.py (work order b11768fb, ADR 0022): breakages of the hand-off store.
+"""scripts/mutate-handoffs.py (work order b11768fb, ADR 0022): breakages of the hand-off store and of the app's delivery host.
 
 Breaks the hand-off store one way at a time; the test named for each must fail; the file is put back. A row whose
 old text is not found exactly once is reported, never skipped.
@@ -166,6 +166,19 @@ B = [
  ('server: bytes past the length are part of the body', 'src-tauri/src/handoffs/server.rs', 'body.truncate(length);', 'let _ = length;', '--test handoffs_server a_call_without_arguments'),
  ('server: tokens are all one value', 'src-tauri/src/handoffs/server.rs', 'getrandom::fill(&mut bytes).map_err(|e| format!("no random bytes for a token: {e}"))?;', 'bytes = [7u8; 32];', '--test handoffs_server tokens_are_random'),
  ('app: the hand-off files that cannot be made stop the app', 'src-tauri/src/app_supervisor.rs', 'Ok(agents) => open_handoffs(app_data_dir, agents),', 'Ok(agents) => Ok(open_handoffs(app_data_dir, agents)?),', '--test handoffs_app an_app_whose_hand_off_files'),
+ ('host: session_of: oldest live session instead of the newest (drop .rev())', 'src-tauri/src/app_supervisor.rs', 'sessions.into_iter().rev().find(|s| s.agent_id.as_deref() == Some(agent)', 'sessions.into_iter().find(|s| s.agent_id.as_deref() == Some(agent)', '--test app_supervisor the_delivery_host_of_the_app'),
+ ('host: session_of: an ended session counts as live', 'src-tauri/src/app_supervisor.rs', '&& s.state != SessionState::Ended).map(|s| (s.session_id, s.state))', '&& true).map(|s| (s.session_id, s.state))', '--test handoffs_app --test handoffs_delivery --test handoffs_tools --test handoffs_server --test handoffs_launch'),
+ ("host: session_of: any agent's session", 'src-tauri/src/app_supervisor.rs', 's.agent_id.as_deref() == Some(agent) && s.state', 's.agent_id.is_some() && s.state', '--test app_supervisor the_delivery_host_of_the_app'),
+ ('host: agent_of: first session instead of the one asked for', 'src-tauri/src/app_supervisor.rs', 'self.list().ok()?.into_iter().find(|s| s.session_id == session).and_then(|s| s.agent_id)', 'self.list().ok()?.into_iter().next().and_then(|s| s.agent_id)', '--test app_supervisor the_delivery_host_of_the_app'),
+ ('host: start: an Err becomes an empty session id', 'src-tauri/src/app_supervisor.rs', 'self.start_agent(agent).map(|s| s.session_id).map_err(|e| e.to_string())', 'self.start_agent(agent).map(|s| s.session_id).map_err(|e| e.to_string()).or_else(|_| Ok(String::new()))', '--test app_supervisor the_delivery_host_of_the_app'),
+ ("host: start: the id is not the session's", 'src-tauri/src/app_supervisor.rs', 'self.start_agent(agent).map(|s| s.session_id)', 'self.start_agent(agent).map(|_s| String::from("x"))', '--test app_supervisor the_delivery_host_of_the_app'),
+ ('host: start: the error has no words', 'src-tauri/src/app_supervisor.rs', 'self.start_agent(agent).map(|s| s.session_id).map_err(|e| e.to_string())', 'self.start_agent(agent).map(|s| s.session_id).map_err(|_| String::new())', '--test app_supervisor the_delivery_host_of_the_app'),
+ ('host: resume: an Err becomes Ok', 'src-tauri/src/app_supervisor.rs', 'AppSupervisor::resume(self, session).map(|_| ()).map_err(|e| e.to_string())', 'AppSupervisor::resume(self, session).map(|_| ()).map_err(|e| e.to_string()).or(Ok(()))', '--test app_supervisor the_delivery_host_of_the_app'),
+ ('host: resume: the error has no words', 'src-tauri/src/app_supervisor.rs', 'AppSupervisor::resume(self, session).map(|_| ()).map_err(|e| e.to_string())', 'AppSupervisor::resume(self, session).map(|_| ()).map_err(|_| String::new())', '--test app_supervisor the_delivery_host_of_the_app'),
+ ('host: send: an Err becomes Ok', 'src-tauri/src/app_supervisor.rs', 'text: text.to_string() }).map(|_| ()).map_err(|e| e.to_string())', 'text: text.to_string() }).map(|_| ()).map_err(|e| e.to_string()).or(Ok(()))', '--test app_supervisor the_delivery_host_of_the_app'),
+ ('host: send: the error has no words', 'src-tauri/src/app_supervisor.rs', 'text: text.to_string() }).map(|_| ()).map_err(|e| e.to_string())', 'text: text.to_string() }).map(|_| ()).map_err(|_| String::new())', '--test app_supervisor the_delivery_host_of_the_app'),
+ ('host: send: sent as someone other than FROM', 'src-tauri/src/app_supervisor.rs', 'from: FROM.to_string(), text: text.to_string()', 'from: String::from("someone"), text: text.to_string()', '--test handoffs_app --test handoffs_delivery --test handoffs_tools --test handoffs_server --test handoffs_launch'),
+ ('host: send: the text is dropped', 'src-tauri/src/app_supervisor.rs', 'from: FROM.to_string(), text: text.to_string()', 'from: FROM.to_string(), text: String::new()', '--test app_supervisor the_delivery_host_of_the_app'),
 ]
 
 result_file = sys.argv[1]

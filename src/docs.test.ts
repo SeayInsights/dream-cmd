@@ -39,6 +39,7 @@ import adr23Raw from "../docs/adr/0023-connections-and-the-tool-gateway.md?raw";
 import handoffDeliveryRaw from "../src-tauri/src/handoffs/delivery.rs?raw";
 import handoffMutantsRaw from "../docs/measurements/2026-12-16-handoffs-mutants.txt?raw";
 import handoffPanelMutantsRaw from "../docs/measurements/2026-12-17-handoffs-panel-mutants.txt?raw";
+import handoffHostMutantsRaw from "../docs/measurements/2026-12-17-handoffs-host-mutants.txt?raw";
 import agentsSrcAsIs from "../src-tauri/src/agents/mod.rs?raw";
 import agentsTestsRawAsIs from "../src-tauri/tests/agents_store.rs?raw";
 import routerSrcAsIs from "../src-tauri/src/supervisor/router.rs?raw";
@@ -1326,7 +1327,7 @@ describe("ADR 0022: hand-offs between agents", () => {
       "a task that was answered or failed while it waited is not put to the agent",
       "**No real Claude was started by the app with the tools**",
       "**The panel was not run in a built app**",
-      "The panel's tests were broken the same way, 15 breakages, all caught (`scripts/mutate-handoffs-panel.py`, record `docs/measurements/2026-12-17-handoffs-panel-mutants.txt`); three guards in its reads (the folder, the alive and the open-id checks) are equivalent breakages, because the round counter already drops a stale read, and are not counted.",
+      "The panel's tests were broken the same way, 22 breakages, all caught (`scripts/mutate-handoffs-panel.py`, record `docs/measurements/2026-12-17-handoffs-panel-mutants.txt`); three guards in its reads (the folder, the alive and the open-id checks) are equivalent breakages, because the round counter already drops a stale read, and are not counted.",
     ]) {
       expect(adr, part).toContain(part);
     }
@@ -1340,7 +1341,9 @@ describe("ADR 0022: hand-offs between agents", () => {
     expect(total, "the record ends with its total, and none survived").not.toBeNull();
     expect(total![1]).toBe(total![2]);
     expect(adr).toContain(`**Hand breakages: ${total![1]}**`);
-    expect(lf(handoffPanelMutantsRaw)).toMatch(/^TOTAL 15: 15 killed, 0 not$/m);
+    expect(lf(handoffPanelMutantsRaw)).toMatch(/^TOTAL 22: 22 killed, 0 not$/m);
+    expect(lf(handoffHostMutantsRaw)).toMatch(/^TOTAL 13: 13 killed, 0 not$/m);
+    expect(adr).toContain("was broken the same way, 13 breakages, all caught (rows `host:` of `scripts/mutate-handoffs.py`");
     expect(lf(handoffMutantsRaw).split("\n").filter((l) => l.startsWith("KILLED ")).length).toBe(Number(total![1]));
   });
 });
