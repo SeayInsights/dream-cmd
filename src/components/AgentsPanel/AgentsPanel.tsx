@@ -198,6 +198,10 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     const project = folderRef.current;
     setBusy(what);
     setActionError(null);
+    // an action writes before the read that follows it starts, so for that time the list held is older than the store: it is not
+    // current from here, and a read that was already on its way answers for before the write and is dropped
+    round.current += 1;
+    setAgentsCurrent(false);
     try {
       await work();
     } catch (error) {

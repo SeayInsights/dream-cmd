@@ -756,6 +756,73 @@ describe("AgentsPanel hand-offs", () => {
     expect(screen.queryByText(/no longer there/)).toBeNull();
   });
 
+  it("does not call a new agent gone while a save is still writing, before the read of the agents has started", async () => {
+    const { client, handoffs, boss } = await openWith(() => {});
+    press("New agent");
+    field("Name", "newbie");
+    field("Answers to", boss.id);
+    const release = client.holdNext("setOrchestrator");
+    press("Add agent");
+    await settle();
+    // the store holds newbie, the list held was read before it, and no read has started yet
+    const newbie = client.agents.find((a) => a.name === "newbie")!;
+    handoffs.seed({ sender_id: boss.id, target_id: newbie.id, task: "do it" });
+    press("Refresh hand-offs");
+    await settle();
+    expect(handoffRows()[0].textContent).toContain(`boss → ${newbie.id}`);
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+    release();
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("boss → newbie");
+  });
+
+  it("does not trust a read of the agents that was already on its way when a save started", async () => {
+    const { client, handoffs, boss } = await openWith(() => {});
+    // a first save is done and the read after it has not come back; a second save starts in that time
+    press("New agent");
+    field("Name", "first");
+    const releaseRead = client.holdNext("list");
+    press("Add agent");
+    await settle();
+    press("New agent");
+    field("Name", "newbie");
+    field("Answers to", boss.id);
+    const releaseSave = client.holdNext("setOrchestrator");
+    press("Add agent");
+    await settle();
+    const newbie = client.agents.find((a) => a.name === "newbie")!;
+    handoffs.seed({ sender_id: boss.id, target_id: newbie.id, task: "do it" });
+    // that read was asked before newbie existed; its answer comes back while the second save is still writing
+    releaseRead();
+    await settle();
+    press("Refresh hand-offs");
+    await settle();
+    expect(handoffRows()[0].textContent).toContain(`boss → ${newbie.id}`);
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+    releaseSave();
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("boss → newbie");
+  });
+
+  it("names an agent by its id, and not as gone, while the agents of a folder just opened are being read", async () => {
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    client.seed({ name: "one" }, "C:\\one");
+    const two = client.seed({ name: "two" }, "C:\\two");
+    handoffs.seed({ sender_id: two.id, target_id: "agent-x", task: "t" }, "C:\\two");
+    const view = render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\one"} onOpenChat={() => {}} />);
+    await settle();
+    const release = client.holdNext("list");
+    view.rerender(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\two"} onOpenChat={() => {}} />);
+    await settle();
+    // the first folder's list was current; the second folder's agents have not been read, so nothing is known about the ids
+    expect(handoffRows()[0].textContent).toContain(`${two.id} → agent-x`);
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+    release();
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("two → an agent that is no longer there");
+  });
+
   it("says an agent is gone again once a read of the agents works after one that failed", async () => {
     const { client, handoffs, boss } = await openWith(() => {});
     handoffs.seed({ sender_id: boss.id, target_id: "agent-that-was-never-made", task: "t" });
