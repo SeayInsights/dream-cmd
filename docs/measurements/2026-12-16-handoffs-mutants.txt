@@ -111,4 +111,9 @@ KILLED app: shutdown leaves the server running   [--test handoffs_app shutting_d
 KILLED app: a nudge says it is from the owner   [--test handoffs_app a_task_reaches]
 KILLED app: an ended session is taken for the agent's session   [--test handoffs_app a_task_reaches]
 KILLED app: the window's list is of every project   [--test handoffs_app the_window_reads]
-TOTAL 113: 113 killed, 0 not
+KILLED delivery: the start does not look for what the last run left   [--test handoffs_delivery what_the_last_run_left_open]
+KILLED delivery: a task found at the start is not put to its agent   [--test handoffs_delivery what_the_last_run_left_open]
+KILLED delivery: a delivered hand-off found at the start is left open   [--test handoffs_delivery what_the_last_run_left_open]
+KILLED delivery: a hand-off queued twice is said twice   [--test handoffs_delivery a_hand_off_queued_twice]
+KILLED store: the start finds the ended ones too   [--test handoffs_store what_is_open_is_listed]
+TOTAL 118: 118 killed, 0 not

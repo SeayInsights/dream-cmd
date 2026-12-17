@@ -196,3 +196,84 @@
 .agents-slot[hidden] {
   display: none;
 }
+
+/* The hand-offs the agents give each other (ADR 0022): read only. The status is said in words, and the colour only repeats it. */
+.ap-handoffs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #2b3034;
+}
+
+.ap-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #a8b4ad;
+}
+
+.ap-handoff {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 10px;
+  background: #101113;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+}
+
+.ap-handoff .ap-agent-head {
+  align-self: stretch;
+}
+
+.ap-status {
+  color: #a8b4ad;
+  font-size: 12px;
+}
+
+.ap-handoff-replied .ap-status {
+  color: #95f5d0;
+}
+
+.ap-handoff-failed .ap-status {
+  color: #ffc0ca;
+}
+
+.ap-task {
+  align-self: stretch;
+  margin: 0;
+  color: #a8b4ad;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ap-detail {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ap-detail h4 {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #8d9a93;
+}
+
+.ap-text {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 6px 8px;
+  background: #141618;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

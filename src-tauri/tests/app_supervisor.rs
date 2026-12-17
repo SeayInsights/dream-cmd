@@ -518,7 +518,7 @@ fn code_of(path: &str) -> String {
 fn the_webview_has_no_way_to_send_supervisor_text_or_to_allow_always() {
     // ADR 0019: a command that wrapped the supervisor's text entry point would let a script in the webview grant "allow always"
     // with the scope of the user. This reads the code, not the behaviour: it is a guard against adding the way, not a proof.
-    for path in ["src/lib.rs", "src/commands/sessions.rs", "src/commands/agents.rs", "src/app_supervisor.rs"] {
+    for path in ["src/lib.rs", "src/commands/sessions.rs", "src/commands/agents.rs", "src/commands/handoffs.rs", "src/app_supervisor.rs"] {
         let code = code_of(path);
         for word in ["handle_json", "AllowAlways", "allow_always", "AlwaysScope", "Loopback"] {
             assert!(!code.contains(word), "{path} mentions {word}");

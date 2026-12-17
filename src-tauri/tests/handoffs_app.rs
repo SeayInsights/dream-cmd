@@ -230,3 +230,56 @@ fn shutting_down_stops_the_server_and_delivery() {
     let addr: std::net::SocketAddr = host.parse().unwrap();
     assert!(TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_err(), "nothing listens after the shutdown");
 }
+
+fn code_of(path: &str) -> String {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
+    text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn the_window_has_two_read_commands_each_one_call_and_each_registered() {
+    // The window reads the hand-offs and cannot send, answer or fail one. This reads the code: a guard against adding the way, not a proof.
+    let commands = code_of("src/commands/handoffs.rs");
+    let handlers: Vec<&str> = commands.lines().filter_map(|l| l.trim().strip_prefix("pub async fn ")).filter_map(|l| l.split('(').next()).filter(|n| n.starts_with("handoff_")).collect();
+    assert_eq!(handlers, ["handoff_list", "handoff_read"]);
+    let lib = code_of("src/lib.rs");
+    let list = &lib[lib.find("generate_handler![").expect("lib.rs has a handler list")..];
+    let list = &list[..list.find(']').unwrap()];
+    for name in &handlers {
+        assert!(list.contains(&format!("{name},")), "{name} is not in the handler list of lib.rs");
+    }
+    for (name, call) in [("handoff_list", "list_in(&state, project).await"), ("handoff_read", "read_in(&state, id).await")] {
+        let at = commands.find(&format!("pub async fn {name}(")).unwrap();
+        let body = &commands[at..];
+        let body = &body[body.find('{').unwrap()..body.find("\n}").unwrap()];
+        assert_eq!(body.trim_matches(|c: char| c == '{' || c.is_whitespace()), call, "{name} must be that one call");
+    }
+    // the functions behind them only read the store
+    let app = code_of("src/app_supervisor.rs");
+    let at = app.find("pub fn handoffs(").unwrap();
+    let reading = &app[at..at + 900];
+    for word in ["send(", "reply(", "fail(", "mark_delivered(", "read_as("] {
+        assert!(!reading.contains(word), "the window's reads call {word}");
+    }
+}
+
+#[test]
+fn the_read_commands_do_the_work_with_what_the_window_sends() {
+    use dream_command_lib::commands::handoffs::{list_in, read_in};
+    let a = app();
+    let boss = a.start(&a.boss);
+    let token = a.token(&boss);
+    let (is_error, _) = a.tool(&token, "send_task", json!({"agent": "writer", "text": "write the parser"}));
+    assert!(!is_error);
+    let state = dream_command_lib::commands::sessions::SessionsState::new();
+    state.install(Ok(a.app.clone()));
+    let listed = tauri::async_runtime::block_on(list_in(&state, a.folder())).unwrap();
+    assert_eq!(listed.len(), 1);
+    let read = tauri::async_runtime::block_on(read_in(&state, listed[0].id.clone())).unwrap();
+    assert_eq!((read.task.as_str(), read.sender_id.as_str()), ("write the parser", a.boss.id.as_str()));
+    assert_eq!(tauri::async_runtime::block_on(read_in(&state, "nothing".to_string())).unwrap_err().code, "unknown_handoff");
+    // with no supervisor, each says why
+    let none = dream_command_lib::commands::sessions::SessionsState::new();
+    assert_eq!(tauri::async_runtime::block_on(list_in(&none, a.folder())).unwrap_err().code, "log_unavailable");
+}

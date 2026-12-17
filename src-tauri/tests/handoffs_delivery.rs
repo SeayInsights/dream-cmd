@@ -456,3 +456,68 @@ fn delivery_ends_when_stopped_or_when_the_supervisor_is_gone() {
     });
     assert!(ended.recv_timeout(Duration::from_secs(5)).is_ok(), "stop returns once the thread has seen the host gone");
 }
+
+#[test]
+fn what_the_last_run_left_open_is_picked_up_at_the_start_a_task_is_put_to_its_agent_and_a_delivered_one_fails() {
+    let dir = Dir::new();
+    let mut agents = AgentStore::open(&dir.path().join("agents.db")).unwrap();
+    let mut make = |name: &str, boss: Option<&Agent>| {
+        let a = agents.create(&NewAgent { project: "C:/work/app".to_string(), name: name.to_string(), backend: "claude".to_string(), model: None, role: String::new() }).unwrap();
+        match boss {
+            Some(b) => agents.set_orchestrator(&a.id, Some(&b.id)).unwrap(),
+            None => a,
+        }
+    };
+    let boss = make("boss", None);
+    let writer = make("writer", Some(&boss));
+    let tester = make("tester", Some(&boss));
+    let path = dir.path().join("handoffs.db");
+    let (waiting, with_agent, answered) = {
+        let mut store = HandoffStore::open(&path).unwrap();
+        let waiting = store.send(&boss, &writer, "waiting for its agent").unwrap().id;
+        let with_agent = store.send(&boss, &tester, "was with its agent").unwrap().id;
+        store.mark_delivered(&with_agent).unwrap();
+        let answered = store.send(&boss, &tester, "answered").unwrap().id;
+        store.mark_delivered(&answered).unwrap();
+        store.reply(&answered, &tester.id, "done").unwrap();
+        (waiting, with_agent, answered)
+    };
+    // the app starts again: its sessions are gone, and delivery is attached to a supervisor that has the agents' sessions suspended or none
+    let roster: Arc<dyn Roster> = Arc::new(AgentsRoster(Mutex::new(agents)));
+    let store = Arc::new(Mutex::new(HandoffStore::open(&path).unwrap()));
+    let delivery = Delivery::new(store, roster);
+    let host = Arc::new(FakeHost::default());
+    let boss_session = host.give(&boss.id, SessionState::Idle);
+    host.give(&writer.id, SessionState::Idle);
+    let (_events, rx) = channel();
+    let weak: std::sync::Weak<dyn DeliveryHost> = Arc::downgrade(&(host.clone() as Arc<dyn DeliveryHost>));
+    delivery.attach(weak, rx);
+    let status = |id: &str| HandoffStore::open(&path).unwrap().get(id).unwrap().unwrap();
+    wait_until("the waiting task to be put to its agent", Duration::from_secs(10), || status(&waiting).status == Status::Delivered);
+    assert!(host.sent().iter().any(|(_, text)| text.contains(&waiting)));
+    wait_until("the delivered one to fail", Duration::from_secs(10), || status(&with_agent).status == Status::Failed);
+    assert!(status(&with_agent).failure.unwrap().contains("the app was closed before the agent answered"));
+    assert_eq!(status(&answered).status, Status::Replied, "one that was answered is left as it is");
+    wait_until("the sender to be told", Duration::from_secs(10), || host.sent().iter().any(|(s, text)| *s == boss_session && text.contains(&with_agent) && text.contains("failed")));
+    delivery.stop();
+}
+
+#[test]
+fn a_hand_off_queued_twice_is_said_once() {
+    // a task found at the start that a call had also queued is one sentence in the message, not two
+    let r = rig();
+    r.host.give(&r.writer.id, SessionState::Running);
+    let id = r.send(&r.boss, "writer", "once");
+    // the same hand-off queued again through the notifier, as a start that finds it open would
+    let h = r.handoff(&id);
+    dream_command_lib::handoffs::tools::Notifier::handoff_sent(&*r.delivery, &h);
+    quiet();
+    let w = r.host.session_of_for_test(&r.writer.id);
+    r.host.set(&w, SessionState::Idle);
+    r.wait_status(&id, Status::Delivered);
+    quiet();
+    let sent = r.host.sent();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].1.matches(&id).count(), 2, "the sentence names the id twice (once to name it, once to read it), and there is one sentence: {}", sent[0].1);
+    assert_eq!(sent[0].1.lines().count(), 1);
+}

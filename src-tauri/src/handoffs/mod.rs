@@ -354,6 +354,13 @@ impl HandoffStore {
         rows.collect::<Result<Vec<_>, _>>().map_err(sql)
     }
 
+    /// Every open hand-off of every project, oldest first: what a start of the app finds that the last run left unfinished.
+    pub fn open_all(&self) -> Result<Vec<Handoff>, HandoffError> {
+        let mut statement = self.conn.prepare(&format!("SELECT {COLUMNS} FROM handoffs WHERE status IN ('sent', 'delivered') ORDER BY rowid")).map_err(sql)?;
+        let rows = statement.query_map([], row_handoff).map_err(sql)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(sql)
+    }
+
     /// The open hand-offs of a target, oldest first: what its session still owes an answer to.
     pub fn open_for(&self, target: &str) -> Result<Vec<Handoff>, HandoffError> {
         let mut statement = self.conn.prepare(&format!("SELECT {COLUMNS} FROM handoffs WHERE target_id = ?1 AND status IN ('sent', 'delivered') ORDER BY rowid")).map_err(sql)?;

@@ -139,6 +139,11 @@ B = [
  ('app: a nudge says it is from the owner', 'src-tauri/src/app_supervisor.rs', 'from: FROM.to_string()', 'from: OWNER.to_string()', '--test handoffs_app a_task_reaches'),
  ("app: an ended session is taken for the agent's session", 'src-tauri/src/app_supervisor.rs', 's.agent_id.as_deref() == Some(agent) && s.state != SessionState::Ended', 's.agent_id.as_deref() == Some(agent)', '--test handoffs_app a_task_reaches'),
  ("app: the window's list is of every project", 'src-tauri/src/app_supervisor.rs', 'self.with_handoffs(|store| store.list(&project))', 'self.with_handoffs(|store| store.list(""))', '--test handoffs_app the_window_reads'),
+ ('delivery: the start does not look for what the last run left', 'src-tauri/src/handoffs/delivery.rs', 'self.resume_unfinished();\n        while', 'while', '--test handoffs_delivery what_the_last_run_left_open'),
+ ('delivery: a task found at the start is not put to its agent', 'src-tauri/src/handoffs/delivery.rs', 'Status::Sent => self.pending.push(Nudge { handoff: h.id, kind: Kind::Task, to: h.target_id, tries: 0 }),', 'Status::Sent => {}', '--test handoffs_delivery what_the_last_run_left_open'),
+ ('delivery: a delivered hand-off found at the start is left open', 'src-tauri/src/handoffs/delivery.rs', 'Status::Delivered => self.fail(&h.id, "the app was closed before the agent answered"),', 'Status::Delivered => {}', '--test handoffs_delivery what_the_last_run_left_open'),
+ ('delivery: a hand-off queued twice is said twice', 'src-tauri/src/handoffs/delivery.rs', 'let new = !seen.contains(&key);', 'let new = true;', '--test handoffs_delivery a_hand_off_queued_twice'),
+ ('store: the start finds the ended ones too', 'src-tauri/src/handoffs/mod.rs', 'FROM handoffs WHERE status IN (\'sent\', \'delivered\') ORDER BY rowid")).map_err(sql)?;\n        let rows = statement.query_map([], row_handoff)', 'FROM handoffs ORDER BY rowid")).map_err(sql)?;\n        let rows = statement.query_map([], row_handoff)', '--test handoffs_store what_is_open_is_listed'),
 ]
 
 result_file = sys.argv[1]

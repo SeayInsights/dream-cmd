@@ -166,9 +166,11 @@
         "command:agent_set_orchestrator",
         "command:agent_remove",
         "command:agent_start",
+        "command:handoff_list",
+        "command:handoff_read",
         "component:AgentsPanel"
       ],
-      "reached": "Agents button; make an agent with a provider, model and role, change it, set the agent it answers to, remove it, and press Chat to start a session as it",
+      "reached": "Agents button; make an agent with a provider, model and role, change it, set the agent it answers to, remove it, press Chat to start a session as it, and read the hand-offs between the project's agents (Refresh, Show and Hide)",
       "fixture": "agent-backend",
       "evidence": ["screenshot", "text", "a11y", "calls"],
       "risk": "high",

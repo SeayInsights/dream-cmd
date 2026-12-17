@@ -36,6 +36,8 @@ import adr20Raw from "../docs/adr/0020-codex-backend-over-app-server.md?raw";
 import adr21Raw from "../docs/adr/0021-agents-per-project.md?raw";
 import adr22Raw from "../docs/adr/0022-handoffs-between-agents.md?raw";
 import adr23Raw from "../docs/adr/0023-connections-and-the-tool-gateway.md?raw";
+import handoffDeliveryRaw from "../src-tauri/src/handoffs/delivery.rs?raw";
+import handoffMutantsRaw from "../docs/measurements/2026-12-16-handoffs-mutants.txt?raw";
 import agentsSrcAsIs from "../src-tauri/src/agents/mod.rs?raw";
 import agentsTestsRawAsIs from "../src-tauri/tests/agents_store.rs?raw";
 import routerSrcAsIs from "../src-tauri/src/supervisor/router.rs?raw";
@@ -1251,8 +1253,8 @@ describe("ADR 0021: the agents of a project", () => {
     expect(agents).toContain("TransactionBehavior::Immediate");
     // the router, and the one backend the app registers
     expect(lf(routerSrcAsIs)).toContain("Some(factory) => factory.start(spec, sink),");
+    expect(lf(appSupervisorRaw)).toContain("let mut claude = ClaudeFactory::new(options).with_instructions(match &agents {");
     expect(lf(appSupervisorRaw)).toContain("RouterFactory::new().with(BACKEND_NAME, Arc::new(claude))");
-    expect(lf(appSupervisorRaw)).toContain("let claude = ClaudeFactory::new(options).with_instructions(match &agents {");
     expect(adr).toContain("**The app registers Claude only.**");
     // the seven commands the Agents panel calls, as the record says; the session commands are not the agents'
     expect(lf(sessionsCommandsRaw)).not.toMatch(/pub async fn agent_/);
@@ -1316,8 +1318,28 @@ describe("ADR 0022: hand-offs between agents", () => {
     }
   });
 
-  it("does not claim a hand-off tool exists before one is built", () => {
-    expect(adr).not.toMatch(/\bwas built\b|\bhas been built\b/);
+  it("says what was built and how it was checked, in words the code and the record bear out", () => {
+    for (const part of [
+      "**at its start delivery reads every open hand-off: a `sent` one is put to its agent, and a `delivered` one fails with \"the app was closed before the agent answered\"**",
+      "a message the session refuses is tried again up to five times and then the hand-off fails",
+      "a task that was answered or failed while it waited is not put to the agent",
+      "**No real Claude was started by the app with the tools**",
+      "**The panel was not run in a built app**",
+      "The breakages are of the Rust only; the panel's tests were not mutated.",
+    ]) {
+      expect(adr, part).toContain(part);
+    }
+    const delivery = lf(handoffDeliveryRaw);
+    expect(delivery).toContain("the app was closed before the agent answered");
+    expect(delivery).toContain("const MAX_SEND_TRIES: u32 = 5;");
+    expect(delivery).toContain("const TICK: Duration = Duration::from_millis(100);");
+    expect(delivery).toContain("if nudge.kind == Kind::Task && !h.status.is_open() {");
+    // the number of breakages the record says is the number the record of the decision says, and none got through
+    const total = /^TOTAL (\d+): (\d+) killed, 0 not$/m.exec(lf(handoffMutantsRaw));
+    expect(total, "the record ends with its total, and none survived").not.toBeNull();
+    expect(total![1]).toBe(total![2]);
+    expect(adr).toContain(`**Hand breakages: ${total![1]}**`);
+    expect(lf(handoffMutantsRaw).split("\n").filter((l) => l.startsWith("KILLED ")).length).toBe(Number(total![1]));
   });
 });
 

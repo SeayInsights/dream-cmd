@@ -10,6 +10,7 @@ pub mod supervisor;
 
 use commands::agents::{agent_backends, agent_create, agent_list, agent_remove, agent_set_orchestrator, agent_start, agent_update};
 use commands::audit_log::{audit_log_read, audit_log_repair};
+use commands::handoffs::{handoff_list, handoff_read};
 use commands::connections::{
     connection_add, connection_allow, connection_disallow, connection_list, connection_refresh, connection_remove, connection_secret_exists, connection_secret_remove, connection_secret_set,
     connection_set_strict, connection_strict, connection_tools, ConnectionsState,
@@ -110,6 +111,8 @@ pub fn run() {
             agent_set_orchestrator,
             agent_remove,
             agent_start,
+            handoff_list,
+            handoff_read,
             connection_list,
             connection_add,
             connection_remove,

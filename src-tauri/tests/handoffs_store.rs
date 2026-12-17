@@ -378,3 +378,23 @@ fn handles_sending_at_the_same_instant_never_make_the_same_id() {
     sorted.dedup();
     assert_eq!(sorted.len(), 64, "every hand-off has an id of its own");
 }
+
+#[test]
+fn what_is_open_is_listed_across_projects_oldest_first_and_only_what_is_open() {
+    let dir = Dir::new();
+    let mut agents = AgentStore::open(&dir.path().join("agents.db")).unwrap();
+    let boss = agent(&mut agents, PROJECT, "boss", None);
+    let writer = agent(&mut agents, PROJECT, "writer", Some(&boss));
+    let other_boss = agent(&mut agents, "C:/work/other", "boss", None);
+    let other_writer = agent(&mut agents, "C:/work/other", "writer", Some(&other_boss));
+    let mut store = HandoffStore::open(&file(&dir)).unwrap();
+    let sent = store.send(&boss, &writer, "one").unwrap();
+    let delivered = store.send(&other_boss, &other_writer, "two").unwrap();
+    store.mark_delivered(&delivered.id).unwrap();
+    let replied = store.send(&boss, &writer, "three").unwrap();
+    store.reply(&replied.id, &writer.id, "done").unwrap();
+    let failed = store.send(&boss, &writer, "four").unwrap();
+    store.fail(&failed.id, "no").unwrap();
+    let open = store.open_all().unwrap();
+    assert_eq!(open.iter().map(|h| h.id.clone()).collect::<Vec<_>>(), vec![sent.id, delivered.id], "the open ones of both projects, oldest first");
+}

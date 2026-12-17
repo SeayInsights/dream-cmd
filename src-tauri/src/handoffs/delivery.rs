@@ -114,6 +114,7 @@ struct Worker {
 
 impl Worker {
     fn run(mut self, stop: &AtomicBool) {
+        self.resume_unfinished();
         while !stop.load(Ordering::SeqCst) {
             let Some(host) = self.host.upgrade() else { return };
             match self.inbox.recv_timeout(TICK) {
@@ -126,6 +127,19 @@ impl Worker {
             }
             self.drain_events(&*host);
             self.deliver(&*host);
+        }
+    }
+
+    /// What the last run of the app left open. A task that was only written is put to its agent now. One that was delivered had a
+    /// session that is gone with the app, and no answer will come: it fails, with that reason, and its sender is told.
+    fn resume_unfinished(&mut self) {
+        let open = self.lock().open_all().unwrap_or_default();
+        for h in open {
+            match h.status {
+                Status::Sent => self.pending.push(Nudge { handoff: h.id, kind: Kind::Task, to: h.target_id, tries: 0 }),
+                Status::Delivered => self.fail(&h.id, "the app was closed before the agent answered"),
+                _ => {}
+            }
         }
     }
 
@@ -245,6 +259,14 @@ impl Worker {
     fn say(&mut self, host: &dyn DeliveryHost, agent: &str, session: &str) {
         let (mut mine, others): (Vec<Nudge>, Vec<Nudge>) = std::mem::take(&mut self.pending).into_iter().partition(|n| n.to == agent);
         self.pending = others;
+        // one sentence for one hand-off, however many times it was queued (a hand-off found at the start that was also queued by a call)
+        let mut seen: Vec<(String, Kind)> = Vec::new();
+        mine.retain(|n| {
+            let key = (n.handoff.clone(), n.kind);
+            let new = !seen.contains(&key);
+            seen.push(key);
+            new
+        });
         let lines: Vec<String> = mine.iter().filter_map(|n| self.sentence(n)).collect();
         // what was written down is the order the agent reads them in: the oldest first
         if lines.is_empty() {
