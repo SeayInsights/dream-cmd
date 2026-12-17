@@ -719,6 +719,77 @@ describe("AgentsPanel hand-offs", () => {
     expect(screen.queryByText(/no longer there/)).toBeNull();
   });
 
+  it("names an agent by its id, and not as gone, while the agents are still being read for the first time", async () => {
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    const boss = client.seed({ name: "boss" });
+    const writer = client.seed({ name: "writer" });
+    handoffs.seed({ sender_id: boss.id, target_id: writer.id, task: "t" });
+    const release = client.holdNext("list");
+    render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\work"} onOpenChat={() => {}} />);
+    await settle();
+    expect(screen.getByText("Reading the agents…")).toBeTruthy();
+    expect(handoffRows()[0].textContent).toContain(`${boss.id} → ${writer.id}`);
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+    release();
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("boss → writer");
+  });
+
+  it("does not call a new agent gone while the list is being read again after the save, and names it once the read is back", async () => {
+    const { client, handoffs, boss } = await openWith(() => {});
+    press("New agent");
+    field("Name", "newbie");
+    const release = client.holdNext("list");
+    press("Add agent");
+    await settle();
+    const newbie = client.agents.find((a) => a.name === "newbie")!;
+    handoffs.seed({ sender_id: boss.id, target_id: newbie.id, task: "do it" });
+    press("Refresh hand-offs");
+    await settle();
+    // the list held was read before the save and the read that replaces it has not come back
+    expect(handoffRows()[0].textContent).toContain(`boss → ${newbie.id}`);
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+    release();
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("boss → newbie");
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+  });
+
+  it("says an agent is gone again once a read of the agents works after one that failed", async () => {
+    const { client, handoffs, boss } = await openWith(() => {});
+    handoffs.seed({ sender_id: boss.id, target_id: "agent-that-was-never-made", task: "t" });
+    press("New agent");
+    field("Name", "second");
+    client.failNext("list", "agents_unavailable", "the file is locked");
+    press("Add agent");
+    await settle();
+    press("Refresh hand-offs");
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("boss → agent-that-was-never-made");
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+    // the next read works: the list can be trusted again, and it lacks that id
+    press("New agent");
+    field("Name", "third");
+    press("Add agent");
+    await settle();
+    press("Refresh hand-offs");
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("boss → an agent that is no longer there");
+  });
+
+  it("says who an agent answers to as gone while the list is current, and by its id once the list held may be older than the file", async () => {
+    const { client } = await open((c) => void c.seed({ name: "writer", orchestrator_id: "ghost-id" }));
+    expect(rows()[0].textContent).toContain("Answers to an agent that is no longer there");
+    press("New agent");
+    field("Name", "extra");
+    client.failNext("list", "agents_unavailable", "the file is locked");
+    press("Add agent");
+    await settle();
+    expect(rows()[0].textContent).toContain("Answers to ghost-id");
+    expect(rows()[0].textContent).not.toContain("no longer there");
+  });
+
   it("shows the first line that has something in it, and not an empty one", async () => {
     await openWith((_, h, ids) => void h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "\n  \nthe real first line\nsecond" }));
     expect(handoffRows()[0].textContent).toContain("the real first line");

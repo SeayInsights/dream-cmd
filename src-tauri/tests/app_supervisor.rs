@@ -1176,5 +1176,37 @@ fn the_delivery_host_of_the_app_fails_a_start_or_a_resume_the_supervisor_refuses
     assert_eq!(listed.agent_id.as_deref(), Some(writer.id.as_str()));
 
     // a resume of a session that is not there is an error, and not a resume that the delivery then believes
-    assert!(host.resume("no-such-session").is_err(), "resuming a session that does not exist fails");
+    let resume_error = host.resume("no-such-session").unwrap_err();
+    assert!(!resume_error.is_empty(), "resuming a session that does not exist fails, and says why");
+}
+
+#[test]
+fn the_delivery_host_of_the_app_fails_a_send_to_a_session_that_is_not_there_and_finds_the_newest_live_session_of_an_agent() {
+    use dream_command_lib::handoffs::delivery::DeliveryHost;
+    let a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "").unwrap();
+    let other = a.app.create_agent(&project, "other", "claude", None, "").unwrap();
+    let host: &dyn DeliveryHost = &a.app;
+
+    // a send the supervisor refuses is an error, and not a message the delivery then counts as said
+    let send_error = host.send("no-such-session", "hello").unwrap_err();
+    assert!(!send_error.is_empty(), "a send to a session that does not exist fails, and says why");
+
+    // a send to a session that is there works
+    let first = host.start(&writer.id).unwrap();
+    assert!(host.send(&first, "hello").is_ok(), "a send to a live session is accepted");
+
+    // an agent with two live sessions is found by the newest, and another agent's session is not taken for it
+    let second = host.start(&writer.id).unwrap();
+    assert_ne!(first, second);
+    let found = host.session_of(&writer.id).expect("the agent has live sessions");
+    assert_eq!(found.0, second, "the newest live session is the one a hand-off is put to");
+    assert!(host.session_of(&other.id).is_none(), "an agent with no session has none");
+    assert!(host.session_of("no-such-agent").is_none());
+
+    // the agent of a session is the one it was started as, and a session that is not there has none
+    assert_eq!(host.agent_of(&first).as_deref(), Some(writer.id.as_str()));
+    assert_eq!(host.agent_of(&second).as_deref(), Some(writer.id.as_str()));
+    assert!(host.agent_of("no-such-session").is_none());
 }

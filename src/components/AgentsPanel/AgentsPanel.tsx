@@ -50,8 +50,9 @@ const blank = (backend: string): Draft => ({ id: null, name: "", backend, model:
  */
 export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClient = tauriHandoffsClient, folder, onOpenChat }: AgentsPanelProps) {
   const [agents, setAgents] = useState<Agent[] | null>(null);
-  // true when the latest read of the agents failed: the list held is older than the file, so it cannot say an agent is gone
-  const [agentsStale, setAgentsStale] = useState(false);
+  // true only while the list held is what the latest read of the agents returned and no newer read has started. Not read yet, a read on its way
+  // (after a save, say) or a read that failed all leave it false: the list held then may be older than the file and cannot say an agent is gone.
+  const [agentsCurrent, setAgentsCurrent] = useState(false);
   const [backends, setBackends] = useState<string[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -117,20 +118,19 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     const project = folderRef.current;
     if (project === "") {
       setAgents(null);
-      setAgentsStale(false);
       setLoadError(null);
       return Promise.resolve();
     }
+    setAgentsCurrent(false);
     return client.list(project).then(
       (list) => {
         if (!alive.current || mine !== round.current || folderRef.current !== project) return;
         setAgents(list);
-        setAgentsStale(false);
+        setAgentsCurrent(true);
         setLoadError(null);
       },
       (error) => {
         if (!alive.current || mine !== round.current || folderRef.current !== project) return;
-        setAgentsStale(true);
         setLoadError(words(error));
       }
     );
@@ -146,7 +146,6 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   // another project's agents are not this one's: nothing of the earlier folder stays on screen
   useEffect(() => {
     setAgents(null);
-    setAgentsStale(false);
     setDraft(null);
     setConfirming(null);
     setActionError(null);
@@ -187,9 +186,8 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     };
   }, [client]);
 
-  // Only an agents list that was read, and whose latest read did not fail, says an agent is gone; with no list (not read yet, or it failed)
-  // or one the latest read failed to renew, an id the list lacks is all there is: the agent may have been made after the list was read.
-  const lacking = (id: string) => (agents === null || agentsStale ? id : "an agent that is no longer there");
+  // Only a list that is current says an agent is gone; otherwise an id the list lacks is all there is: the agent may have been made after the list was read.
+  const lacking = (id: string) => (agentsCurrent ? "an agent that is no longer there" : id);
   const agentName = (id: string) => agents?.find((a) => a.id === id)?.name ?? lacking(id);
   const firstLine = (task: string) => task.split("\n").find((line) => line.trim() !== "") ?? "";
   const nameOf = (id: string | null) => (id === null ? null : (agents?.find((a) => a.id === id)?.name ?? lacking(id)));
