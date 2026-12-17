@@ -335,3 +335,39 @@ fn the_file_is_marked_synced_and_a_file_that_is_not_ours_is_refused_and_left_as_
     assert!(AgentStore::open(&path).is_err(), "the agents store refuses the hand-offs file");
     assert_eq!(std::fs::read(&path).unwrap(), before, "the hand-offs file is left byte for byte by the other two");
 }
+
+#[test]
+fn handles_sending_at_the_same_instant_never_make_the_same_id() {
+    // eight handles, each with a boss and a target of its own project (so no project's room is the limit), eight rounds with every
+    // writer let go at once: 64 hand-offs, none refused, and no two with one id (a count kept by each handle did make the same id
+    // for two handles in the same tick of the clock)
+    let dir = Dir::new();
+    let mut agents = AgentStore::open(&dir.path().join("agents.db")).unwrap();
+    let pairs: Vec<(Agent, Agent)> = (0..8)
+        .map(|i| {
+            let project = format!("C:/work/app-{i}");
+            let boss = agent(&mut agents, &project, "boss", None);
+            let worker = agent(&mut agents, &project, "worker", Some(&boss));
+            (boss, worker)
+        })
+        .collect();
+    drop(HandoffStore::open(&file(&dir)).unwrap());
+    let barrier = Arc::new(Barrier::new(8));
+    let mut threads = Vec::new();
+    for (boss, target) in pairs {
+        let (path, barrier) = (file(&dir), barrier.clone());
+        threads.push(std::thread::spawn(move || {
+            let mut store = HandoffStore::open(&path).unwrap();
+            (0..8).map(|round| {
+                barrier.wait();
+                store.send(&boss, &target, &format!("round {round}")).map(|h| h.id)
+            }).collect::<Vec<_>>()
+        }));
+    }
+    let ids: Vec<String> = threads.into_iter().flat_map(|t| t.join().unwrap()).map(|r| r.expect("no writer is refused: each target has room for eight and each project for thirty-two")).collect();
+    assert_eq!(ids.len(), 64);
+    let mut sorted = ids.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), 64, "every hand-off has an id of its own");
+}

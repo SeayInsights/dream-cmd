@@ -803,11 +803,11 @@ describe("ADR 0019", () => {
   it("holds the built-in profiles to the source, and the tools it places to the names the source matches", () => {
     const reviewer = policy.slice(policy.indexOf("pub fn reviewer()"), policy.indexOf("pub fn builder()"));
     const builder = policy.slice(policy.indexOf("pub fn builder()"), policy.indexOf("pub fn custom_default()"));
-    expect(reviewer).toContain("[(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow)],\n        Deny,");
-    expect(adr).toContain("Reviewer: read files and agent tools allow; run commands and Dream Studio ask; edit files, network, git commit and git push deny; a tool it does not know deny.");
-    expect(builder).toContain("[(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow)],\n        Ask,");
-    expect(adr).toContain("Builder: read files, edit files and agent tools allow; run commands, network, git commit and Dream Studio ask; git push deny; a tool it does not know ask.");
-    expect(policy).toContain("(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask)],\n        Ask,");
+    expect(reviewer).toContain("[(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow)],\n        Deny,");
+    expect(adr).toContain("Reviewer: read files, agent tools and hand-offs allow; run commands and Dream Studio ask; edit files, network, git commit and git push deny; a tool it does not know deny.");
+    expect(builder).toContain("[(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow)],\n        Ask,");
+    expect(adr).toContain("Builder: read files, edit files, agent tools and hand-offs allow; run commands, network, git commit and Dream Studio ask; git push deny; a tool it does not know ask.");
+    expect(policy).toContain("(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask), (Handoffs, Ask)],\n        Ask,");
     expect(adr).toContain("With no file the Reviewer applies and there are no rules");
     expect(store).toContain("profile: ProfileName::Reviewer, custom: custom_default(), rules: Vec::new()");
     expect(adr).toContain("These defaults are the author's proposal, not a decision recorded elsewhere.");
@@ -825,6 +825,8 @@ describe("ADR 0019", () => {
       expect(adr, left).toContain(left);
     }
     expect(policy).toContain('tool.starts_with("mcp__dream-studio__") || tool.starts_with("mcp__dream_studio__")');
+    expect(policy).toContain('tool.starts_with("mcp__dream-command__") => Capability::Handoffs');
+    expect(adr).toContain("tools whose names begin `mcp__dream-command__` are the hand-off tools Dream Command hosts for an agent's session, the capability `handoffs` (ADR 0022)");
     expect(adr).toContain("`mcp__dream-studio__` or `mcp__dream_studio__`");
   });
 

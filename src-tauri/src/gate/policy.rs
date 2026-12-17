@@ -55,9 +55,12 @@ pub enum Capability {
     /// A profile built in memory that lists nothing for it denies it (`ProfileSpec::policy`); a profile read from a file that lists
     /// nothing for it is given an ask (`capabilities_as_stored`), which is what a fresh Custom profile says.
     AgentTools,
+    /// The tools Dream Command hosts for an agent's session, for handing work to the agents that answer to it (ADR 0022): any tool
+    /// whose name begins `mcp__dream-command__`. A profile read from a file that lists nothing for it is given an ask.
+    Handoffs,
 }
 
-pub const CAPABILITIES: [Capability; 8] = [
+pub const CAPABILITIES: [Capability; 9] = [
     Capability::ReadFiles,
     Capability::EditFiles,
     Capability::RunCommands,
@@ -66,6 +69,7 @@ pub const CAPABILITIES: [Capability; 8] = [
     Capability::GitPush,
     Capability::DreamStudio,
     Capability::AgentTools,
+    Capability::Handoffs,
 ];
 
 impl Capability {
@@ -79,6 +83,7 @@ impl Capability {
             Capability::GitPush => "git_push",
             Capability::DreamStudio => "dream_studio",
             Capability::AgentTools => "agent_tools",
+            Capability::Handoffs => "handoffs",
         }
     }
 }
@@ -97,6 +102,7 @@ pub fn capability_of(tool: &str) -> Option<Capability> {
         // `EnterWorktree`, `SendMessage`, `Workflow` and every connector tool.
         "Task" | "Agent" | "Skill" | "ToolSearch" | "TodoWrite" | "TaskCreate" | "TaskUpdate" | "TaskList" | "TaskGet" | "TaskOutput" | "TaskStop" => Capability::AgentTools,
         _ if tool.starts_with("mcp__dream-studio__") || tool.starts_with("mcp__dream_studio__") => Capability::DreamStudio,
+        _ if tool.starts_with("mcp__dream-command__") => Capability::Handoffs,
         _ => return None,
     })
 }
@@ -112,7 +118,7 @@ pub struct ProfileSpec {
 
 /// Reads a stored profile's capabilities. A profile written before `agent_tools` existed has no entry for it, and a capability a
 /// profile does not list is a deny, so it would have kept denying the CLI's own working tools with nothing to say why. That entry
-/// alone is read as an ask, which is what a fresh Custom profile says; an entry the owner wrote is never replaced, and every other
+/// alone (and `handoffs`, ADR 0022) is read as an ask, which is what a fresh Custom profile says; an entry the owner wrote is never replaced, and every other
 /// capability a profile does not list is still a deny. There is no rules-file version for this: a bump would make every stored file
 /// unusable.
 fn capabilities_as_stored<'de, D>(deserializer: D) -> Result<BTreeMap<Capability, Decision>, D::Error>
@@ -121,6 +127,7 @@ where
 {
     let mut capabilities = BTreeMap::<Capability, Decision>::deserialize(deserializer)?;
     capabilities.entry(Capability::AgentTools).or_insert(Decision::Ask);
+    capabilities.entry(Capability::Handoffs).or_insert(Decision::Ask);
     Ok(capabilities)
 }
 
@@ -130,7 +137,7 @@ impl ProfileSpec {
         self.capabilities.get(&capability).copied().unwrap_or(Decision::Deny)
     }
 
-    fn of(entries: [(Capability, Decision); 8], unknown_tools: Decision) -> ProfileSpec {
+    fn of(entries: [(Capability, Decision); 9], unknown_tools: Decision) -> ProfileSpec {
         ProfileSpec { capabilities: entries.into_iter().collect(), unknown_tools }
     }
 }
@@ -159,7 +166,7 @@ pub fn reviewer() -> ProfileSpec {
     use Capability::*;
     use Decision::*;
     ProfileSpec::of(
-        [(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow)],
+        [(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow)],
         Deny,
     )
 }
@@ -170,7 +177,7 @@ pub fn builder() -> ProfileSpec {
     use Capability::*;
     use Decision::*;
     ProfileSpec::of(
-        [(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow)],
+        [(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow)],
         Ask,
     )
 }
@@ -180,7 +187,7 @@ pub fn custom_default() -> ProfileSpec {
     use Capability::*;
     use Decision::*;
     ProfileSpec::of(
-        [(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask)],
+        [(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask), (Handoffs, Ask)],
         Ask,
     )
 }

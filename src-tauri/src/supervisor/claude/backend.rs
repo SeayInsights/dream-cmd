@@ -805,6 +805,7 @@ mod pump_tests {
             approvals: Mutex::new(Approvals::default()),
             next_request: AtomicU64::new(0),
             to_pump: Mutex::new(tx),
+            release: Mutex::new(None),
         });
         let mut batcher = TextBatcher::new();
         let t0 = Instant::now();

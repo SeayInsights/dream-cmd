@@ -130,7 +130,6 @@ pub struct Handoff {
 
 pub struct HandoffStore {
     conn: Connection,
-    next: AtomicU32,
 }
 
 const COLUMNS: &str = "id, project, sender_id, target_id, task, status, reply, failure, created_ms, updated_ms";
@@ -226,7 +225,7 @@ impl HandoffStore {
         }
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(())).map_err(sql)?;
         conn.execute_batch("PRAGMA synchronous = FULL").map_err(sql)?;
-        Ok(HandoffStore { conn, next: AtomicU32::new(0) })
+        Ok(HandoffStore { conn })
     }
 
     /// The journal mode and the synchronous level of this handle, so that a claim about durability can be tested:
@@ -237,9 +236,13 @@ impl HandoffStore {
         Ok((mode, synchronous))
     }
 
+    /// An id no other hand-off has had: the time in nanoseconds, the process and a count that every handle of this process shares, so
+    /// that two handles to the file opened by two threads at the same instant cannot make the same one (a count of each handle's own
+    /// did, in a test of sixteen writers).
     fn new_id(&self) -> String {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        format!("h{nanos:x}-{}", self.next.fetch_add(1, Ordering::SeqCst))
+        format!("h{nanos:x}-{:x}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst))
     }
 
     /// Writes a task from `sender` to `target`. The sender must be the orchestrator of the target, in the same project; the

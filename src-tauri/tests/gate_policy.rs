@@ -77,7 +77,7 @@ fn every_capability_has_a_name_and_every_built_in_profile_says_something_about_e
         }
     }
     let words: Vec<&str> = CAPABILITIES.iter().map(|c| c.word()).collect();
-    assert_eq!(words, ["read_files", "edit_files", "run_commands", "network", "git_commit", "git_push", "dream_studio", "agent_tools"]);
+    assert_eq!(words, ["read_files", "edit_files", "run_commands", "network", "git_commit", "git_push", "dream_studio", "agent_tools", "handoffs"]);
 }
 
 // ---- the profile is the envelope ----------------------------------------------------------------------------------
@@ -86,15 +86,15 @@ fn every_capability_has_a_name_and_every_built_in_profile_says_something_about_e
 fn each_built_in_profile_is_exactly_what_adr_0019_says() {
     use Capability::*;
     use Decision::*;
-    let table = |entries: [(Capability, Decision); 8]| entries.into_iter().collect::<std::collections::BTreeMap<_, _>>();
+    let table = |entries: [(Capability, Decision); 9]| entries.into_iter().collect::<std::collections::BTreeMap<_, _>>();
     let r = reviewer();
-    assert_eq!(r.capabilities, table([(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow)]));
+    assert_eq!(r.capabilities, table([(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow)]));
     assert_eq!(r.unknown_tools, Deny);
     let b = builder();
-    assert_eq!(b.capabilities, table([(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow)]));
+    assert_eq!(b.capabilities, table([(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow)]));
     assert_eq!(b.unknown_tools, Ask);
     let c = custom_default();
-    assert_eq!(c.capabilities, table([(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask)]));
+    assert_eq!(c.capabilities, table([(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask), (Handoffs, Ask)]));
     assert_eq!(c.unknown_tools, Ask);
 }
 
@@ -389,7 +389,7 @@ fn rules_are_written_and_read_back_exactly_and_the_file_is_in_the_app_data_gate_
         profile: ProfileName::Custom,
         // an agent_tools entry is part of what is written: a file read back fills in that one entry when it is missing (a file from before
         // the capability), so a profile kept without it would not read back as it was
-        custom: ProfileSpec { capabilities: [(Capability::ReadFiles, Decision::Allow), (Capability::GitPush, Decision::Deny), (Capability::AgentTools, Decision::Deny)].into_iter().collect(), unknown_tools: Decision::Ask },
+        custom: ProfileSpec { capabilities: [(Capability::ReadFiles, Decision::Allow), (Capability::GitPush, Decision::Deny), (Capability::AgentTools, Decision::Deny), (Capability::Handoffs, Decision::Deny)].into_iter().collect(), unknown_tools: Decision::Ask },
         rules: vec![
             rule("a", tool("Bash"), Decision::Allow, Scope::Project("C:/work/app".into())),
             rule("b", Target::Capability(Capability::Network), Decision::Deny, Scope::User),
@@ -650,4 +650,59 @@ fn a_profile_stored_before_agent_tools_existed_reads_them_as_ask_and_a_rule_work
     let asking = [rule("ask-agents", Target::Capability(Capability::AgentTools), Decision::Ask, Scope::User)];
     assert_eq!(verdict(ProfileName::Reviewer, &reviewer(), &asking, "Skill").0, Decision::Ask);
     assert_eq!(verdict(ProfileName::Reviewer, &reviewer(), &asking, "Read").0, Decision::Allow, "and only for that capability");
+}
+
+// ---- the hand-off tools (ADR 0022) ----------------------------------------------------------------------------------
+
+const HANDOFF_TOOLS: [&str; 4] = ["mcp__dream-command__send_task", "mcp__dream-command__read_handoff", "mcp__dream-command__reply", "mcp__dream-command__check_replies"];
+
+#[test]
+fn the_hand_off_tools_are_a_capability_of_their_own_placed_by_the_servers_name_and_near_names_are_not() {
+    for name in HANDOFF_TOOLS {
+        assert_eq!(capability_of(name), Some(Capability::Handoffs), "{name}");
+    }
+    // any tool of that server, and only that server: the prefix is the whole of `mcp__dream-command__`
+    assert_eq!(capability_of("mcp__dream-command__anything_else"), Some(Capability::Handoffs));
+    for near in ["mcp__dream_command__send_task", "mcp__dream-commandx__send_task", "mcp__dream-command_send_task", "MCP__DREAM-COMMAND__send_task", "mcp__dream-command", "dream-command__send_task", "mcp__claude_ai_dream-command__send_task"] {
+        assert_eq!(capability_of(near), None, "{near}");
+    }
+    // the other Dream-named servers keep their own capability
+    assert_eq!(capability_of("mcp__dream-studio__get_project_state"), Some(Capability::DreamStudio));
+    assert_eq!(serde_json::to_string(&Capability::Handoffs).unwrap(), "\"handoffs\"");
+}
+
+#[test]
+fn the_reviewer_and_the_builder_allow_a_hand_off_and_a_fresh_custom_profile_asks_and_a_rule_can_tighten_it() {
+    for name in HANDOFF_TOOLS {
+        assert_eq!(verdict(ProfileName::Reviewer, &reviewer(), &[], name), (Decision::Allow, Why::Profile { profile: ProfileName::Reviewer, capability: Some(Capability::Handoffs) }), "{name}");
+        assert_eq!(verdict(ProfileName::Builder, &builder(), &[], name).0, Decision::Allow, "{name}");
+        assert_eq!(verdict(ProfileName::Custom, &custom_default(), &[], name).0, Decision::Ask, "{name}");
+    }
+    let deny = [rule("no-handoffs", Target::Capability(Capability::Handoffs), Decision::Deny, Scope::User)];
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &deny, HANDOFF_TOOLS[0]).0, Decision::Deny);
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &deny, "Read").0, Decision::Allow, "and only for that capability");
+    let one = [rule("no-send", tool(HANDOFF_TOOLS[0]), Decision::Deny, Scope::User)];
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &one, HANDOFF_TOOLS[0]).0, Decision::Deny, "a rule can name one tool");
+    assert_eq!(verdict(ProfileName::Builder, &builder(), &one, HANDOFF_TOOLS[2]).0, Decision::Allow);
+    let ask = [rule("ask-handoffs", Target::Capability(Capability::Handoffs), Decision::Ask, Scope::User)];
+    assert_eq!(verdict(ProfileName::Reviewer, &reviewer(), &ask, HANDOFF_TOOLS[1]).0, Decision::Ask);
+}
+
+#[test]
+fn a_profile_stored_before_hand_offs_existed_reads_them_as_ask_and_an_entry_the_owner_wrote_is_kept() {
+    // the profile of the file the app wrote before this capability: eight entries, the last of them agent_tools
+    let old: ProfileSpec = serde_json::from_str(
+        r#"{"capabilities":{"read_files":"allow","edit_files":"allow","run_commands":"ask","network":"ask","git_commit":"ask","git_push":"deny","dream_studio":"ask","agent_tools":"allow"},"unknown_tools":"ask"}"#,
+    )
+    .expect("the stored profile is still read");
+    assert_eq!(old.policy(Capability::Handoffs), Decision::Ask, "never an allow, and not a silent deny of a tool the session was just given");
+    assert_eq!(old.policy(Capability::AgentTools), Decision::Allow, "what is listed is kept");
+    assert_eq!(verdict(ProfileName::Custom, &old, &[], HANDOFF_TOOLS[0]).0, Decision::Ask);
+    for (word, expected) in [("allow", Decision::Allow), ("ask", Decision::Ask), ("deny", Decision::Deny)] {
+        let text = format!(r#"{{"capabilities":{{"handoffs":"{word}"}},"unknown_tools":"ask"}}"#);
+        let written: ProfileSpec = serde_json::from_str(&text).unwrap();
+        assert_eq!(written.policy(Capability::Handoffs), expected, "a handoffs entry of {word} is kept");
+    }
+    let sparse: ProfileSpec = serde_json::from_str(r#"{"capabilities":{"read_files":"allow"},"unknown_tools":"ask"}"#).unwrap();
+    assert_eq!(sparse.policy(Capability::EditFiles), Decision::Deny, "every other capability a profile does not list is still a deny");
 }
