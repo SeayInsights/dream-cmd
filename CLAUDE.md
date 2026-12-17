@@ -47,6 +47,23 @@ criteria, independent review (cap 3 rounds), all close gates.
    Wording, docs and ADR-phrasing findings never reopen a work order.
 4. Mark the tasks done in one batch at the end, not one command per task.
 
+## Proof budget
+
+Proof must stay smaller than the feature it proves. Set the budget and the stopping point before building.
+
+- Budget: light track, tests are a small fraction of the product code; hard track, about 1:1 at most. Going past it
+  means stop and ask whether the extra proof covers a risk that is real.
+- Prove behaviors, not code paths: list the 3 to 5 things that hurt if wrong, one test each.
+- Put the stopping point in the acceptance criteria (for example "these 4 behaviors pass and the panel runs in the
+  app"). When they hold, close, however much more could be proven.
+- Breakage/mutation runs are for decision logic only (code that decides allow or deny), sampled to the mutations
+  that matter, never for panels or wiring. No new proof script per work order; build a tool once or not at all.
+- Match proof to risk: UI is proven by running it, Rust logic by a unit test, gate and trust code by test plus
+  independent review.
+- Keep a test only if it would have caught a bug that actually happened.
+- A review finding needs a failing case. Without one it is a follow-up work order, and wording, docs and
+  ADR-phrasing findings never get a test.
+
 ## Keeping it lean
 
 - One or two commits per work order when merging; no commits whose message is a working note.
