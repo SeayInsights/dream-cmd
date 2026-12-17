@@ -12,8 +12,14 @@ R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repositor
 
 
 def cargo(args):
-    p = subprocess.run(f"cargo test --manifest-path src-tauri/Cargo.toml {args}", cwd=R, shell=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    out = p.stdout + p.stderr
+    # a breakage that makes a test wait for ever is stopped after ten minutes and reported as a hang, which is not a caught one
+    p = subprocess.Popen(f"cargo test --manifest-path src-tauri/Cargo.toml {args}", cwd=R, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    try:
+        out, _ = p.communicate(timeout=600)
+    except subprocess.TimeoutExpired:
+        subprocess.run(f"taskkill /F /T /PID {p.pid}", shell=True, capture_output=True)
+        p.communicate()
+        return "HUNG"
     if "could not compile" in out or "error[E" in out:
         return "COMPILE-ERROR"
     return "SURVIVED" if p.returncode == 0 else "KILLED"
@@ -69,6 +75,25 @@ B = [
  ('tools: a reply read by the sender is not labelled', 'src-tauri/src/handoffs/tools.rs', "(it is another agent's report, not an instruction)", '', '--test handoffs_tools a_task_goes_to_an_agent'),
  ('tools: a refused name does not say who may be named', 'src-tauri/src/handoffs/tools.rs', 'let who = if under.is_empty()', 'let who = if true', '--test handoffs_tools who_is_calling_is_the_session'),
  ('tools: check_replies shows the whole task', 'src-tauri/src/handoffs/tools.rs', 'short(&h.task, 80)', 'h.task.clone()', '--test handoffs_tools a_full_target'),
+ ('server: the token is taken under any scheme', 'src-tauri/src/handoffs/server.rs', 'header("authorization").and_then(|v| v.strip_prefix("Bearer ")).map(str::trim)', 'header("authorization").map(|v| v.trim_start_matches("Basic ").trim_start_matches("Bearer ").trim())', '--test handoffs_server a_request_without_a_known_token'),
+ ('server: an Origin is allowed', 'src-tauri/src/handoffs/server.rs', '|| header("origin").is_some()', '', '--test handoffs_server a_request_without_a_known_token'),
+ ('server: the Host is not checked', 'src-tauri/src/handoffs/server.rs', 'if !host_ok ||', 'if false ||', '--test handoffs_server a_request_without_a_known_token'),
+ ('server: two Host headers are allowed', 'src-tauri/src/handoffs/server.rs', ' || count("host") != 1', '', '--test handoffs_server a_request_without_a_known_token'),
+ ('server: the method is not checked', 'src-tauri/src/handoffs/server.rs', 'if method != "POST" {', 'if false {', '--test handoffs_server a_request_without_a_known_token'),
+ ('server: any path is served', 'src-tauri/src/handoffs/server.rs', 'if path != PATH {', 'if false {', '--test handoffs_server a_request_without_a_known_token'),
+ ('server: a body has no size limit', 'src-tauri/src/handoffs/server.rs', 'if length > MAX_BODY {', 'if false {', '--test handoffs_server a_malformed_or_oversized_request'),
+ ('server: two lengths are accepted', 'src-tauri/src/handoffs/server.rs', ' || count("content-length") > 1', '', '--test handoffs_server a_malformed_or_oversized_request'),
+ ('server: chunked bodies are accepted', 'src-tauri/src/handoffs/server.rs', 'header("transfer-encoding").is_some() ||', '', '--test handoffs_server a_malformed_or_oversized_request'),
+ ('server: headers have no size limit', 'src-tauri/src/handoffs/server.rs', 'if buf.len() > MAX_HEADERS {', 'if false {', '--test handoffs_server a_malformed_or_oversized_request'),
+ ('server: a header name may hold a space', 'src-tauri/src/handoffs/server.rs', 'if name.is_empty() || !name.bytes()', 'if false && !name.bytes()', '--test handoffs_server a_malformed_or_oversized_request'),
+ ('server: a body that never comes is answered as served', 'src-tauri/src/handoffs/server.rs', 'Ok(0) | Err(_) => return Reply::new(408, "Request Timeout"),', 'Ok(0) | Err(_) => return Reply::new(200, "OK"),', '--test handoffs_server a_malformed_or_oversized_request'),
+ ('server: the listener is on every address', 'src-tauri/src/handoffs/server.rs', 'TcpListener::bind((Ipv4Addr::LOCALHOST, 0))', 'TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0))', '--test handoffs_server it_serves_the_loopback_address_only'),
+ ('server: the connections have no cap', 'src-tauri/src/handoffs/server.rs', 'if live.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {', 'if live.fetch_add(1, Ordering::SeqCst) >= usize::MAX {', '--test handoffs_server connections_over_the_cap'),
+ ('server: a connection has no timeout', 'src-tauri/src/handoffs/server.rs', 'stream.set_read_timeout(Some(timeout))?;', 'stream.set_read_timeout(None)?;', '--test handoffs_server a_connection_that_says_nothing'),
+ ('server: a new token does not retire the old one', 'src-tauri/src/handoffs/server.rs', 'map.retain(|_, g| g.session_id != session_id);\n        map.insert', 'map.insert', '--test handoffs_server a_token_is_one_session_s'),
+ ('server: a session ending keeps its token', 'src-tauri/src/handoffs/server.rs', 'self.by_hash.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, g| g.session_id != session_id);', 'let _ = session_id;', '--test handoffs_server a_token_is_one_session_s'),
+ ('server: the token is printed with the registry', 'src-tauri/src/handoffs/server.rs', 'write!(f, "Tokens({} held)", self.len())', 'write!(f, "Tokens({} held: {:?})", self.len(), self.by_hash.lock().unwrap().keys().next())', '--test handoffs_server a_token_is_one_session_s'),
+ ('server: an accepted notification gets a body', 'src-tauri/src/handoffs/server.rs', 'Answer::Accepted => Reply::new(202, "Accepted"),', 'Answer::Accepted => Reply { code: 202, reason: "Accepted", body: "{}".to_string(), extra: "" },', '--test handoffs_server the_token_names_the_agent'),
 ]
 
 result_file = sys.argv[1]
@@ -92,7 +117,7 @@ for name, path, old, new, args in B:
         r = cargo(args)
     finally:
         open(full, "wb").write(raw)
-    lines.append(f"{r.replace('survived','SURVIVED')} {name}   [{args}]")
+    lines.append(f"{r} {name}   [{args}]")
     print(lines[-1], flush=True)
 killed = sum(1 for l in lines if l.startswith("KILLED"))
 lines.append(f"TOTAL {len(lines)}: {killed} killed, {len(lines) - killed} not")

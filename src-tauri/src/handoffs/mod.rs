@@ -19,6 +19,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use crate::agents::Agent;
 
 pub mod mcp;
+pub mod server;
 pub mod tools;
 
 /// The layout of the file, kept in SQLite's `user_version`.
