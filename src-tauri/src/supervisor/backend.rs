@@ -73,6 +73,30 @@ pub struct GateLimit {
     pub why: &'static str,
 }
 
+/// What a session's CLI is given to reach the tools Dream Command hosts for it (ADR 0022): an MCP configuration that holds a
+/// placeholder for the token and never the token, the variables the token travels in, and what to do when the session's process
+/// is stopped (the token is revoked).
+pub struct ToolAccess {
+    /// The JSON the CLI's `--mcp-config` takes.
+    pub mcp_config: String,
+    /// Variables added to the session's environment: the token.
+    pub env: Vec<(String, String)>,
+    /// Called once when the process is stopped.
+    pub release: Box<dyn Fn() + Send + Sync>,
+}
+
+impl std::fmt::Debug for ToolAccess {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // the values are the token: only the names are shown
+        write!(f, "ToolAccess {{ mcp_config: {:?}, env: {:?} }}", self.mcp_config, self.env.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>())
+    }
+}
+
+/// Says what tools a session gets. `None`: the session has none of Dream Command's own (it is not an agent).
+pub trait ToolAccessProvider: Send + Sync {
+    fn access_for(&self, spec: &StartSpec) -> Option<ToolAccess>;
+}
+
 pub trait BackendFactory: Send + Sync {
     /// Start a process for a session. An error is why it could not.
     fn start(&self, spec: &StartSpec, sink: BackendSink) -> Result<Arc<dyn SessionBackend>, String>;

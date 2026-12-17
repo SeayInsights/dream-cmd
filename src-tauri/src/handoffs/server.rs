@@ -68,6 +68,12 @@ impl Tokens {
         self.by_hash.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, g| g.session_id != session_id);
     }
 
+    /// This token stops working, whichever session it was for. A process that ends revokes the token it was given, and not its
+    /// session's: a session that has started again has a token of its own by then, which this must not take away.
+    pub fn revoke_token(&self, token: &str) {
+        self.by_hash.lock().unwrap_or_else(|e| e.into_inner()).remove(&hash(token));
+    }
+
     /// The agent a token was minted for.
     pub fn agent_for(&self, token: &str) -> Option<String> {
         self.by_hash.lock().unwrap_or_else(|e| e.into_inner()).get(&hash(token)).map(|g| g.agent_id.clone())

@@ -26,7 +26,7 @@ use super::batch::TextBatcher;
 use super::launch::{arguments, is_trusted, scrub_environment, session_uuid, ClaudeOptions, Mode, Settings};
 use super::stream::{classify, clip, clip_end, drop_partial_start, plain, Frame, Incoming, LineFramer, MAX_LINE_BYTES};
 use crate::process_tree::ProcessTree;
-use crate::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec};
+use crate::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec, ToolAccess, ToolAccessProvider};
 
 /// The name a session gives to ask for this backend.
 pub const BACKEND_NAME: &str = "claude";
@@ -56,16 +56,24 @@ pub type InstructionsOf = Arc<dyn Fn(&str) -> Result<Option<String>, String> + S
 pub struct ClaudeFactory {
     options: ClaudeOptions,
     instructions: Option<InstructionsOf>,
+    /// The tools Dream Command hosts for a session that is an agent (ADR 0022), if the app offers any.
+    tools: Option<Arc<dyn ToolAccessProvider>>,
 }
 
 impl ClaudeFactory {
     pub fn new(options: ClaudeOptions) -> ClaudeFactory {
-        ClaudeFactory { options, instructions: None }
+        ClaudeFactory { options, instructions: None, tools: None }
     }
 
     /// A session that is an agent's is given the agent's instructions: this says where to read them.
     pub fn with_instructions(mut self, of: InstructionsOf) -> ClaudeFactory {
         self.instructions = Some(of);
+        self
+    }
+
+    /// The same factory, giving a session that is an agent the tools `provider` offers.
+    pub fn with_tool_access(mut self, provider: Arc<dyn ToolAccessProvider>) -> ClaudeFactory {
+        self.tools = Some(provider);
         self
     }
 }
@@ -131,10 +139,21 @@ impl BackendFactory for ClaudeFactory {
         } else {
             Mode::New
         };
-        let mut command = self.command(&uuid, mode, &spec.cwd, &environment.kept, spec.model.as_deref(), instructions.as_deref(), spec.agent_id.is_some());
+        // only a session that is an agent is offered the tools; the question whether a session can be resumed is asked without them
+        let access = if spec.agent_id.is_some() { self.tools.as_ref().and_then(|p| p.access_for(spec)) } else { None };
+        let mut command = self.command(&uuid, mode, &spec.cwd, &environment.kept, spec.model.as_deref(), instructions.as_deref(), spec.agent_id.is_some(), access.as_ref());
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         ProcessTree::prepare(&mut command);
-        let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;
+        let release = access.map(|a| a.release);
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(e) => {
+                if let Some(release) = &release {
+                    release();
+                }
+                return Err(self.spawn_error(&e));
+            }
+        };
         let tree = ProcessTree::adopt(&child);
         let stdin = child.stdin.take().ok_or("the process has no input")?;
         let stdout = child.stdout.take().ok_or("the process has no output")?;
@@ -149,6 +168,7 @@ impl BackendFactory for ClaudeFactory {
             approvals: Mutex::new(Approvals::default()),
             next_request: AtomicU64::new(1),
             to_pump: Mutex::new(to_pump.clone()),
+            release: Mutex::new(release),
         });
         let tail = Arc::new(Mutex::new(Vec::<u8>::new()));
         let tail_done = Arc::new(AtomicBool::new(false));
@@ -174,7 +194,8 @@ impl ClaudeFactory {
     /// `model` is the model the session was started on (an agent's, ADR 0021); it takes the place of the factory's own model for this
     /// start. `None`: the factory's model, which is none unless the app named one. `instructions` are the agent's, for this start only.
     /// `agent`: the session is an agent's, so a resume of it is told not to reuse the system prompt the CLI recorded (`reread_instructions`).
-    fn command(&self, uuid: &str, mode: Mode, cwd: &str, env: &[(std::ffi::OsString, std::ffi::OsString)], model: Option<&str>, instructions: Option<&str>, agent: bool) -> Command {
+    /// `access`: the tools Dream Command hosts for this session, if it is an agent's and the app offers any.
+    fn command(&self, uuid: &str, mode: Mode, cwd: &str, env: &[(std::ffi::OsString, std::ffi::OsString)], model: Option<&str>, instructions: Option<&str>, agent: bool, access: Option<&ToolAccess>) -> Command {
         let mut command = Command::new(&self.options.program);
         let mut options = self.options.clone();
         if let Some(model) = model {
@@ -187,6 +208,11 @@ impl ClaudeFactory {
         let trusted = is_trusted(&self.options, std::path::Path::new(cwd));
         command.args(arguments(&options, uuid, mode, trusted)).current_dir(cwd).env_clear();
         command.envs(env.iter().map(|(k, v)| (k, v)));
+        if let Some(access) = access {
+            // the configuration names the token by its variable; the token itself is in the environment and on no command line
+            command.args(["--mcp-config", access.mcp_config.as_str()]);
+            command.envs(access.env.iter().map(|(k, v)| (k, v)));
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -210,7 +236,7 @@ impl ClaudeFactory {
     /// is ended and the readers are given a moment, not waited for.
     fn session_exists(&self, uuid: &str, cwd: &str, env: &[(std::ffi::OsString, std::ffi::OsString)]) -> Result<bool, String> {
         // the question is whether the conversation exists; the model does not decide that
-        let mut command = self.command(uuid, Mode::Resume, cwd, env, None, None, false);
+        let mut command = self.command(uuid, Mode::Resume, cwd, env, None, None, false, None);
         command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         ProcessTree::prepare(&mut command);
         let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;
@@ -373,6 +399,8 @@ struct Shared {
     next_request: AtomicU64,
     /// To tell the thread that speaks for the process that something it waits for has happened.
     to_pump: Mutex<Sender<Msg>>,
+    /// What to do once when the process is stopped: the session's token for Dream Command's tools is revoked (ADR 0022).
+    release: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 impl Shared {
@@ -457,6 +485,10 @@ impl SessionBackend for ClaudeBackend {
         self.shared.kill();
         // no more writes; the writer thread ends and closes the process's input
         lock(&self.shared.writer).take();
+        // the token of this process stops working with it
+        if let Some(release) = lock(&self.shared.release).take() {
+            release();
+        }
     }
 }
 

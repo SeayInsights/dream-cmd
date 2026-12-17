@@ -18,6 +18,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use crate::agents::Agent;
 
+pub mod access;
 pub mod mcp;
 pub mod server;
 pub mod tools;

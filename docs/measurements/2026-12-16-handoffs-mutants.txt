@@ -66,4 +66,14 @@ KILLED server: a session ending keeps its token   [--test handoffs_server a_toke
 KILLED server: the token is printed with the registry   [--test handoffs_server a_token_is_one_session_s]
 KILLED server: an accepted notification gets a body   [--test handoffs_server the_token_names_the_agent]
 KILLED server: the listener is on every address   [--test handoffs_server it_serves_the_loopback_address_only]
-TOTAL 68: 68 killed, 0 not
+KILLED launch: the configuration is not passed   [--test handoffs_launch an_agent_session_is_started]
+KILLED launch: the token is not in the environment   [--test handoffs_launch an_agent_session_is_started]
+KILLED launch: the token is not revoked when the process stops   [--test handoffs_launch the_token_stops_working]
+KILLED launch: a session that is no agent is offered the tools   [--test handoffs_launch the_claude_backend_offers]
+KILLED access: the token names another agent   [--test handoffs_launch an_agent_session_is_started]
+KILLED access: releasing does not revoke   [--test handoffs_launch the_token_stops_working]
+KILLED access: the token is in the configuration   [--test handoffs_launch the_configuration_names_one_http_server]
+KILLED launch: a spawn that fails keeps the token   [--test handoffs_launch a_process_that_cannot_be_started]
+KILLED access: a session that is no agent gets a token   [--test handoffs_launch the_provider_gives_a_token_only_to_an_agent]
+KILLED access: releasing revokes the session's token by its name, which a restart has taken   [--test handoffs_launch the_provider_gives_a_token_only_to_an_agent]
+TOTAL 78: 78 killed, 0 not
