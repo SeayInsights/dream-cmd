@@ -110,8 +110,7 @@ fn the_status_moves_one_way_and_a_reply_is_given_once_and_only_by_the_target() {
     let mut store = HandoffStore::open(&file(&dir)).unwrap();
     let h = store.send(&t.boss, &t.writer, "write the parser").unwrap();
 
-    // not yet delivered: nobody can answer it, and it cannot be delivered twice
-    assert!(matches!(store.reply(&h.id, &t.writer.id, "done"), Err(HandoffError::WrongState(_))));
+    // it cannot be delivered twice
     let delivered = store.mark_delivered(&h.id).unwrap();
     assert_eq!(delivered.status, Status::Delivered);
     assert!(delivered.updated_ms >= h.updated_ms);
@@ -131,6 +130,14 @@ fn the_status_moves_one_way_and_a_reply_is_given_once_and_only_by_the_target() {
     assert!(matches!(store.fail(&h.id, "too late"), Err(HandoffError::WrongState(_))));
     assert!(matches!(store.mark_delivered(&h.id), Err(HandoffError::WrongState(_))));
     assert_eq!(store.get(&h.id).unwrap().unwrap().reply.as_deref(), Some("parser written, 14 tests"));
+
+    // a target that answers before the supervisor has written down that it was nudged answers a hand-off that is still `sent`; the
+    // late note that it was delivered is then refused and changes nothing
+    let early = store.send(&t.boss, &t.tester, "run the suite").unwrap();
+    assert_eq!(early.status, Status::Sent);
+    assert_eq!(store.reply(&early.id, &t.tester.id, "all green").unwrap().status, Status::Replied);
+    assert!(matches!(store.mark_delivered(&early.id), Err(HandoffError::WrongState(_))));
+    assert_eq!(store.get(&early.id).unwrap().unwrap().status, Status::Replied);
 
     // a failure keeps its reason, ends the hand-off, and can be made from sent or delivered; an answer to a failed one is refused
     let a = store.send(&t.boss, &t.writer, "one").unwrap();

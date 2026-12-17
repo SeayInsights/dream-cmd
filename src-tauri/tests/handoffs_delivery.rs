@@ -1,0 +1,442 @@
+// Delivery of hand-offs (ADR 0022): what happens after a task or a reply is committed. A scripted stand-in for the supervisor
+// says which sessions exist and in what state, takes the messages, and is told when turns end; the stores are real files and the
+// tools are the real tools, so a task goes in through `send_task` and an answer through `reply`.
+
+mod support;
+
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use dream_command_lib::agents::{Agent, AgentStore, NewAgent};
+use dream_command_lib::handoffs::delivery::{Delivery, DeliveryHost, FROM};
+use dream_command_lib::handoffs::mcp::{self, Answer};
+use dream_command_lib::handoffs::tools::{HandoffTools, Roster};
+use dream_command_lib::handoffs::{HandoffStore, Status};
+use dream_command_lib::supervisor::protocol::{Event, EventKind, SessionState};
+use serde_json::{json, Value};
+use support::{wait_until, Dir};
+
+struct AgentsRoster(Mutex<AgentStore>);
+
+impl Roster for AgentsRoster {
+    fn get(&self, id: &str) -> Option<Agent> {
+        self.0.lock().unwrap().get(id).unwrap()
+    }
+    fn by_name(&self, project: &str, name: &str) -> Option<Agent> {
+        self.0.lock().unwrap().list(project).unwrap().into_iter().find(|a| a.name == name)
+    }
+    fn subordinates(&self, id: &str) -> Vec<Agent> {
+        let store = self.0.lock().unwrap();
+        let Some(me) = store.get(id).unwrap() else { return vec![] };
+        store.list(&me.project).unwrap().into_iter().filter(|a| a.orchestrator_id.as_deref() == Some(id)).collect()
+    }
+}
+
+#[derive(Default)]
+struct Fake {
+    /// (session, agent, state)
+    sessions: Vec<(String, String, SessionState)>,
+    sent: Vec<(String, String)>,
+    started: Vec<String>,
+    resumed: Vec<String>,
+    start_error: Option<String>,
+    send_failures: u32,
+    next: u32,
+    /// The next time the host is asked for this agent's session, a turn has just ended: the event goes in, and the session reads idle.
+    arm: Option<(Sender<Event>, String)>,
+}
+
+#[derive(Default)]
+struct FakeHost(Mutex<Fake>);
+
+impl FakeHost {
+    fn give(&self, agent: &str, state: SessionState) -> String {
+        let mut f = self.0.lock().unwrap();
+        f.next += 1;
+        let id = format!("s{}", f.next);
+        f.sessions.push((id.clone(), agent.to_string(), state));
+        id
+    }
+    fn set(&self, session: &str, state: SessionState) {
+        for s in self.0.lock().unwrap().sessions.iter_mut().filter(|s| s.0 == session) {
+            s.2 = state;
+        }
+    }
+    fn sent(&self) -> Vec<(String, String)> {
+        self.0.lock().unwrap().sent.clone()
+    }
+    fn session_of_for_test(&self, agent: &str) -> String {
+        self.session_of(agent).expect("the agent has a session").0
+    }
+}
+
+impl DeliveryHost for FakeHost {
+    fn session_of(&self, agent: &str) -> Option<(String, SessionState)> {
+        let mut f = self.0.lock().unwrap();
+        if f.arm.as_ref().is_some_and(|(_, a)| a == agent) {
+            let (tx, _) = f.arm.take().unwrap();
+            let session = f.sessions.iter().find(|s| s.1 == agent && s.2 != SessionState::Ended).map(|s| s.0.clone()).unwrap();
+            for s in f.sessions.iter_mut().filter(|s| s.0 == session) {
+                s.2 = SessionState::Idle;
+            }
+            tx.send(Event { v: 1, session_id: session, seq: 9_999, at_ms: 0, kind: EventKind::TurnEnded { ok: true, reason: None } }).unwrap();
+        }
+        drop(f);
+        self.0.lock().unwrap().sessions.iter().find(|s| s.1 == agent && s.2 != SessionState::Ended).map(|s| (s.0.clone(), s.2))
+    }
+    fn agent_of(&self, session: &str) -> Option<String> {
+        self.0.lock().unwrap().sessions.iter().find(|s| s.0 == session).map(|s| s.1.clone())
+    }
+    fn start(&self, agent: &str) -> Result<String, String> {
+        let mut f = self.0.lock().unwrap();
+        if let Some(why) = f.start_error.clone() {
+            return Err(why);
+        }
+        f.next += 1;
+        let id = format!("s{}", f.next);
+        f.sessions.push((id.clone(), agent.to_string(), SessionState::Idle));
+        f.started.push(agent.to_string());
+        Ok(id)
+    }
+    fn resume(&self, session: &str) -> Result<(), String> {
+        let mut f = self.0.lock().unwrap();
+        f.resumed.push(session.to_string());
+        for s in f.sessions.iter_mut().filter(|s| s.0 == session) {
+            s.2 = SessionState::Idle;
+        }
+        Ok(())
+    }
+    fn send(&self, session: &str, text: &str) -> Result<(), String> {
+        let mut f = self.0.lock().unwrap();
+        if f.send_failures > 0 {
+            f.send_failures -= 1;
+            return Err("the session is not idle".to_string());
+        }
+        f.sent.push((session.to_string(), text.to_string()));
+        // a session that takes a message is running until its turn ends
+        for s in f.sessions.iter_mut().filter(|s| s.0 == session) {
+            s.2 = SessionState::Running;
+        }
+        Ok(())
+    }
+}
+
+struct Rig {
+    dir: Dir,
+    host: Arc<FakeHost>,
+    delivery: Arc<Delivery>,
+    tools: HandoffTools,
+    events: Sender<Event>,
+    boss: Agent,
+    writer: Agent,
+    tester: Agent,
+    seq: Mutex<u64>,
+}
+
+fn rig() -> Rig {
+    let dir = Dir::new();
+    let mut agents = AgentStore::open(&dir.path().join("agents.db")).unwrap();
+    let mut make = |name: &str, boss: Option<&Agent>| {
+        let a = agents.create(&NewAgent { project: "C:/work/app".to_string(), name: name.to_string(), backend: "claude".to_string(), model: None, role: String::new() }).unwrap();
+        match boss {
+            Some(b) => agents.set_orchestrator(&a.id, Some(&b.id)).unwrap(),
+            None => a,
+        }
+    };
+    let boss = make("boss", None);
+    let writer = make("writer", Some(&boss));
+    let tester = make("tester", Some(&boss));
+    let roster: Arc<dyn Roster> = Arc::new(AgentsRoster(Mutex::new(agents)));
+    let store = Arc::new(Mutex::new(HandoffStore::open(&dir.path().join("handoffs.db")).unwrap()));
+    let delivery = Delivery::new(store.clone(), roster.clone());
+    let tools = HandoffTools::new(store, roster, delivery.clone());
+    let host = Arc::new(FakeHost::default());
+    let (events, rx) = channel();
+    let weak: std::sync::Weak<dyn DeliveryHost> = Arc::downgrade(&(host.clone() as Arc<dyn DeliveryHost>));
+    delivery.attach(weak, rx);
+    Rig { dir, host, delivery, tools, events, boss, writer, tester, seq: Mutex::new(0) }
+}
+
+impl Rig {
+    fn call(&self, caller: &Agent, tool: &str, args: Value) -> (String, bool) {
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}).to_string();
+        let Answer::Json(text) = mcp::handle(&self.tools, &caller.id, &body) else { panic!("answered") };
+        let v: Value = serde_json::from_str(&text).unwrap();
+        (v["result"]["content"][0]["text"].as_str().unwrap().to_string(), v["result"]["isError"].as_bool().unwrap())
+    }
+
+    /// `send_task`, and the id of the hand-off it made.
+    fn send(&self, from: &Agent, to: &str, text: &str) -> String {
+        let (said, is_error) = self.call(from, "send_task", json!({"agent": to, "text": text}));
+        assert!(!is_error, "{said}");
+        said.split_whitespace().nth(1).unwrap().to_string()
+    }
+
+    fn send_from_store(&self, from: &Agent, to: &str, text: &str) -> String {
+        self.send(from, to, text)
+    }
+
+    fn status(&self, id: &str) -> Status {
+        HandoffStore::open(&self.dir.path().join("handoffs.db")).unwrap().get(id).unwrap().unwrap().status
+    }
+
+    fn handoff(&self, id: &str) -> dream_command_lib::handoffs::Handoff {
+        HandoffStore::open(&self.dir.path().join("handoffs.db")).unwrap().get(id).unwrap().unwrap()
+    }
+
+    fn event(&self, session: &str, kind: EventKind) {
+        let mut seq = self.seq.lock().unwrap();
+        *seq += 1;
+        self.events.send(Event { v: 1, session_id: session.to_string(), seq: *seq, at_ms: 0, kind }).unwrap();
+    }
+
+    fn turn_ends(&self, session: &str) {
+        self.host.set(session, SessionState::Idle);
+        self.event(session, EventKind::TurnEnded { ok: true, reason: None });
+    }
+
+    fn wait_status(&self, id: &str, want: Status) {
+        wait_until(&format!("hand-off {id} to be {want:?}"), Duration::from_secs(10), || self.status(id) == want);
+    }
+}
+
+fn quiet() {
+    // long enough for several passes of the thread (it runs about every 100 ms)
+    std::thread::sleep(Duration::from_millis(600));
+}
+
+#[test]
+fn an_idle_target_is_nudged_with_a_sentence_that_names_the_hand_off_and_never_holds_the_task() {
+    let r = rig();
+    let s = r.host.give(&r.writer.id, SessionState::Idle);
+    let id = r.send(&r.boss, "writer", "SECRET-TASK-TEXT: rewrite the parser");
+    r.wait_status(&id, Status::Delivered);
+    let sent = r.host.sent();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].0, s);
+    assert!(sent[0].1.contains(&id) && sent[0].1.contains("\"boss\"") && sent[0].1.contains("read_handoff") && sent[0].1.contains("reply"), "{}", sent[0].1);
+    assert!(!sent[0].1.contains("SECRET-TASK-TEXT") && !sent[0].1.contains("parser"), "the task is not put in the target's input: {}", sent[0].1);
+    assert_eq!(FROM, "dream-command");
+    assert!(r.host.0.lock().unwrap().started.is_empty(), "a session that was there is not started again");
+}
+
+#[test]
+fn a_target_with_no_session_is_started_and_a_suspended_one_is_resumed_before_the_nudge() {
+    let r = rig();
+    let id = r.send(&r.boss, "writer", "write it");
+    r.wait_status(&id, Status::Delivered);
+    assert_eq!(r.host.0.lock().unwrap().started, vec![r.writer.id.clone()], "started once, as the agent");
+    assert_eq!(r.host.sent().len(), 1);
+
+    let s = r.host.give(&r.tester.id, SessionState::Suspended);
+    let id2 = r.send(&r.boss, "tester", "test it");
+    r.wait_status(&id2, Status::Delivered);
+    assert_eq!(r.host.0.lock().unwrap().resumed, vec![s.clone()]);
+    assert!(r.host.sent().iter().any(|(session, text)| *session == s && text.contains(&id2)));
+    assert!(!r.host.0.lock().unwrap().started.contains(&r.tester.id), "a suspended session is resumed, not replaced");
+}
+
+#[test]
+fn a_target_that_cannot_be_started_fails_the_hand_off_with_the_reason_and_the_sender_is_told() {
+    let r = rig();
+    r.host.0.lock().unwrap().start_error = Some("provider_unavailable: codex cannot be started yet".to_string());
+    let boss_session = r.host.give(&r.boss.id, SessionState::Idle);
+    let id = r.send(&r.boss, "writer", "write it");
+    r.wait_status(&id, Status::Failed);
+    let h = r.handoff(&id);
+    assert!(h.failure.as_deref().unwrap().contains("could not be started") && h.failure.as_deref().unwrap().contains("codex cannot be started yet"), "{h:?}");
+    wait_until("the sender to be told", Duration::from_secs(10), || !r.host.sent().is_empty());
+    let (to, text) = r.host.sent().remove(0);
+    assert_eq!(to, boss_session);
+    assert!(text.contains(&id) && text.contains("failed") && text.contains("codex cannot be started yet") && text.contains("\"writer\""), "{text}");
+    assert!(r.host.0.lock().unwrap().started.is_empty());
+}
+
+#[test]
+fn a_running_target_waits_for_its_turn_to_end_and_the_tasks_that_waited_go_in_one_message() {
+    let r = rig();
+    let s = r.host.give(&r.writer.id, SessionState::Running);
+    let a = r.send(&r.boss, "writer", "first");
+    let b = r.send(&r.boss, "writer", "second");
+    quiet();
+    assert!(r.host.sent().is_empty(), "nothing is said to a session that is mid-turn");
+    assert_eq!((r.status(&a), r.status(&b)), (Status::Sent, Status::Sent));
+    r.host.set(&s, SessionState::WaitingApproval);
+    quiet();
+    assert!(r.host.sent().is_empty(), "nor to one that waits for the owner's answer");
+
+    r.host.set(&s, SessionState::Idle);
+    r.wait_status(&a, Status::Delivered);
+    r.wait_status(&b, Status::Delivered);
+    let sent = r.host.sent();
+    assert_eq!(sent.len(), 1, "one message for both: {sent:?}");
+    assert!(sent[0].1.contains(&a) && sent[0].1.contains(&b));
+    assert!(sent[0].1.find(&a).unwrap() < sent[0].1.find(&b).unwrap(), "the oldest first");
+}
+
+#[test]
+fn an_answer_nudges_the_sender_and_a_sender_with_no_session_is_not_started_for_it() {
+    let r = rig();
+    r.host.give(&r.writer.id, SessionState::Idle);
+    let boss_session = r.host.give(&r.boss.id, SessionState::Idle);
+    let id = r.send(&r.boss, "writer", "write it");
+    r.wait_status(&id, Status::Delivered);
+    r.turn_ends(&boss_session); // the boss's own turn (the one that sent the task) ends; the writer is still working
+    let (said, is_error) = r.call(&r.writer, "reply", json!({"id": id, "text": "done, 14 tests"}));
+    assert!(!is_error, "{said}");
+    wait_until("the boss to be nudged", Duration::from_secs(10), || r.host.sent().iter().any(|(s, _)| *s == boss_session));
+    let (_, text) = r.host.sent().into_iter().find(|(s, _)| *s == boss_session).unwrap();
+    assert!(text.contains(&id) && text.contains("answered") && text.contains("\"writer\"") && !text.contains("14 tests"), "the answer is read with a tool, not pasted: {text}");
+
+    // the boss's session ends: an answer to another task is in the store, and no session is started to say so
+    r.host.set(&boss_session, SessionState::Ended);
+    let writer_session = r.host.session_of_for_test(&r.writer.id);
+    r.host.set(&writer_session, SessionState::Idle);
+    let id2 = r.send_from_store(&r.boss, "writer", "again");
+    r.wait_status(&id2, Status::Delivered);
+    r.call(&r.writer, "reply", json!({"id": id2, "text": "done again"}));
+    quiet();
+    assert_eq!(r.status(&id2), Status::Replied);
+    assert!(!r.host.0.lock().unwrap().started.contains(&r.boss.id), "no session is started for a reply");
+}
+
+#[test]
+fn a_turn_that_ends_with_the_hand_off_unanswered_fails_it_and_one_that_was_answered_is_left_alone() {
+    let r = rig();
+    let boss_session = r.host.give(&r.boss.id, SessionState::Idle);
+    let w = r.host.give(&r.writer.id, SessionState::Idle);
+    let t = r.host.give(&r.tester.id, SessionState::Idle);
+    let a = r.send(&r.boss, "writer", "write it");
+    let b = r.send(&r.boss, "tester", "test it");
+    r.wait_status(&a, Status::Delivered);
+    r.wait_status(&b, Status::Delivered);
+    // the tester answers; then both turns end
+    let (_, is_error) = r.call(&r.tester, "reply", json!({"id": b, "text": "green"}));
+    assert!(!is_error);
+    wait_until("the boss to be told of the answer", Duration::from_secs(10), || r.host.sent().iter().any(|(s, text)| *s == boss_session && text.contains(&b)));
+    r.turn_ends(&boss_session); // the boss's turn that read the answer ends, so it can be told the next thing
+    r.turn_ends(&w);
+    r.turn_ends(&t);
+    r.wait_status(&a, Status::Failed);
+    assert_eq!(r.status(&b), Status::Replied, "an answered hand-off is not failed by the end of the turn");
+    assert!(r.handoff(&a).failure.unwrap().contains("ended its turn without answering"));
+    wait_until("the boss to be told of the failure", Duration::from_secs(10), || r.host.sent().iter().any(|(s, text)| *s == boss_session && text.contains(&a) && text.contains("failed")));
+
+    // a failed turn says so, and the reason is the session's
+    let c = r.send(&r.boss, "writer", "again");
+    r.wait_status(&c, Status::Delivered);
+    r.host.set(&w, SessionState::Idle);
+    r.event(&w, EventKind::TurnEnded { ok: false, reason: Some("the model refused".to_string()) });
+    r.wait_status(&c, Status::Failed);
+    assert!(r.handoff(&c).failure.unwrap().contains("the model refused"));
+}
+
+#[test]
+fn a_session_that_breaks_or_ends_fails_what_was_delivered_to_it_and_not_what_is_still_waiting() {
+    let r = rig();
+    let w = r.host.give(&r.writer.id, SessionState::Idle);
+    let a = r.send(&r.boss, "writer", "one");
+    r.wait_status(&a, Status::Delivered);
+    r.event(&w, EventKind::BackendFailed { reason: "the process died".to_string() });
+    r.wait_status(&a, Status::Failed);
+    assert!(r.handoff(&a).failure.unwrap().contains("the process died"));
+
+    // one that is still `sent` (its target is mid-turn) survives the session ending: it is delivered when the agent has a session again
+    r.host.set(&w, SessionState::Running);
+    let b = r.send(&r.boss, "writer", "two");
+    quiet();
+    assert_eq!(r.status(&b), Status::Sent);
+    r.host.set(&w, SessionState::Ended);
+    r.event(&w, EventKind::SessionEnded { reason: "ended by the owner".to_string() });
+    r.wait_status(&b, Status::Delivered);
+    assert_eq!(r.host.0.lock().unwrap().started, vec![r.writer.id.clone()], "the agent got a new session, which took the message");
+
+    // a session of an agent that is no one's, or events of a session nobody knows, change nothing
+    r.event("s-unknown", EventKind::TurnEnded { ok: true, reason: None });
+    quiet();
+    assert_eq!(r.status(&b), Status::Delivered);
+
+    // and the new session ending before it answers fails what was delivered to it
+    let w2 = r.host.session_of_for_test(&r.writer.id);
+    r.host.set(&w2, SessionState::Ended);
+    r.event(&w2, EventKind::SessionEnded { reason: "the owner closed it".to_string() });
+    r.wait_status(&b, Status::Failed);
+    assert!(r.handoff(&b).failure.unwrap().contains("the owner closed it"));
+}
+
+#[test]
+fn the_end_of_an_earlier_turn_is_not_taken_for_the_end_of_the_turn_a_nudge_begins() {
+    let r = rig();
+    r.host.give(&r.writer.id, SessionState::Idle);
+    let a = r.send(&r.boss, "writer", "first");
+    r.wait_status(&a, Status::Delivered); // the writer is now mid-turn
+    let b = r.send(&r.boss, "writer", "second");
+    quiet();
+    assert_eq!(r.status(&b), Status::Sent, "the writer is mid-turn: the second waits");
+    // The first turn ends at the moment the writer is looked at: the event is in the queue when the session reads as idle. It
+    // fails the first hand-off, and must not be taken for the end of the turn the second begins.
+    r.host.0.lock().unwrap().arm = Some((r.events.clone(), r.writer.id.clone()));
+    r.wait_status(&a, Status::Failed);
+    r.wait_status(&b, Status::Delivered);
+    quiet();
+    assert_eq!(r.status(&b), Status::Delivered, "the second hand-off is still waiting for its turn to end");
+    let w = r.host.session_of_for_test(&r.writer.id);
+    r.turn_ends(&w);
+    r.wait_status(&b, Status::Failed);
+}
+
+#[test]
+fn a_message_the_session_refuses_is_tried_again_a_few_times_and_then_the_hand_off_fails() {
+    let r = rig();
+    r.host.give(&r.writer.id, SessionState::Idle);
+    r.host.0.lock().unwrap().send_failures = 2;
+    let a = r.send(&r.boss, "writer", "one");
+    r.wait_status(&a, Status::Delivered);
+    wait_until("the message to go in", Duration::from_secs(10), || !r.host.sent().is_empty());
+    assert_eq!(r.host.sent().len(), 1, "two refusals, then it went");
+
+    let r = rig();
+    r.host.give(&r.writer.id, SessionState::Idle);
+    r.host.0.lock().unwrap().send_failures = 100;
+    let b = r.send(&r.boss, "writer", "two");
+    r.wait_status(&b, Status::Failed);
+    assert!(r.handoff(&b).failure.unwrap().contains("would not take the message"));
+    assert!(r.host.sent().is_empty());
+}
+
+#[test]
+fn delivery_ends_when_stopped_or_when_the_supervisor_is_gone() {
+    let r = rig();
+    let (done, ended) = channel();
+    let d = r.delivery.clone();
+    std::thread::spawn(move || {
+        d.stop();
+        let _ = done.send(());
+    });
+    assert!(ended.recv_timeout(Duration::from_secs(5)).is_ok(), "stop returns, and the thread has ended");
+    let _ = r.host.give(&r.writer.id, SessionState::Idle);
+    let id = r.send(&r.boss, "writer", "after the stop");
+    quiet();
+    assert_eq!(r.status(&id), Status::Sent, "a stopped delivery does nothing more");
+    r.delivery.stop();
+
+    // the host dropped: the thread ends by itself
+    let dir = Dir::new();
+    let mut agents = AgentStore::open(&dir.path().join("agents.db")).unwrap();
+    let _ = agents.create(&NewAgent { project: "C:/p".to_string(), name: "a".to_string(), backend: "claude".to_string(), model: None, role: String::new() }).unwrap();
+    let roster: Arc<dyn Roster> = Arc::new(AgentsRoster(Mutex::new(agents)));
+    let store = Arc::new(Mutex::new(HandoffStore::open(&dir.path().join("handoffs.db")).unwrap()));
+    let delivery = Delivery::new(store, roster);
+    let host = Arc::new(FakeHost::default());
+    let (_tx, rx) = channel();
+    let weak: std::sync::Weak<dyn DeliveryHost> = Arc::downgrade(&(host.clone() as Arc<dyn DeliveryHost>));
+    delivery.attach(weak, rx);
+    drop(host);
+    let (done, ended) = channel();
+    std::thread::spawn(move || {
+        delivery.stop();
+        let _ = done.send(());
+    });
+    assert!(ended.recv_timeout(Duration::from_secs(5)).is_ok(), "stop returns once the thread has seen the host gone");
+}

@@ -19,6 +19,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use crate::agents::Agent;
 
 pub mod access;
+pub mod delivery;
 pub mod mcp;
 pub mod server;
 pub mod tools;
@@ -284,13 +285,14 @@ impl HandoffStore {
         self.transition(id, "UPDATE handoffs SET status = 'delivered', updated_ms = ?2 WHERE id = ?1 AND status = 'sent'", rusqlite::params![id, now_ms()], "delivered", "sent")
     }
 
-    /// The target answers. Only the target may, only to a hand-off that was delivered, and only once.
+    /// The target answers. Only the target may, only to a hand-off that is still open, and only once. A hand-off that is still `sent`
+    /// can be answered: the target can have read and answered it before the supervisor has written down that the nudge was taken.
     pub fn reply(&mut self, id: &str, by_agent: &str, text: &str) -> Result<Handoff, HandoffError> {
         check_text("reply", text, MAX_REPLY)?;
         let tx = Transaction::new(&mut self.conn, TransactionBehavior::Immediate).map_err(sql)?;
         let current = load(&tx, id)?.filter(|h| h.target_id == by_agent).ok_or_else(|| HandoffError::NotFound(id.to_string()))?;
-        if current.status != Status::Delivered {
-            return Err(HandoffError::WrongState(format!("hand-off {id} is {}: only a delivered hand-off can be answered, and once", current.status.as_str())));
+        if !current.status.is_open() {
+            return Err(HandoffError::WrongState(format!("hand-off {id} is {}: it has ended, and an answer is given once", current.status.as_str())));
         }
         tx.execute("UPDATE handoffs SET status = 'replied', reply = ?2, updated_ms = ?3 WHERE id = ?1", rusqlite::params![id, text, now_ms()]).map_err(sql)?;
         let updated = load(&tx, id)?.ok_or_else(|| HandoffError::NotFound(id.to_string()))?;

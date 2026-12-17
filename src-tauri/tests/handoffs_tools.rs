@@ -166,9 +166,7 @@ fn a_task_goes_to_an_agent_and_the_answer_comes_back_with_each_end_told_who_wrot
     let (waiting, _) = call(&w, &w.boss, "check_replies", json!({}));
     assert!(waiting.contains(&id) && waiting.contains("\"writer\"") && waiting.contains("write the parser"), "{waiting}");
 
-    // an answer needs the hand-off to be delivered (the supervisor does that); then the target answers once
-    let (early, is_error) = call(&w, &w.writer, "reply", json!({"id": id, "text": "done"}));
-    assert!(is_error && early.contains("sent"), "{early}");
+    // the supervisor writes down that the target was nudged, and then the target answers once
     // (delivery is the supervisor's: stand in for it through the same file)
     {
         let mut store = HandoffStore::open(&w._dir.path().join("handoffs.db")).unwrap();
