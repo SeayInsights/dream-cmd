@@ -608,6 +608,31 @@ fn longest_ascii_instructions() -> String {
     text
 }
 
+/// Every kind of character an instruction may hold, so that a text changed on its way (an escape, a dropped character, a stripped mark)
+/// is seen: it starts with a byte order mark and ends with a backslash, and has backslashes, quotes, shell and cmd characters,
+/// variable-looking words, emoji (one joined by a zero-width joiner), a no-break space, a zero-width space, a tab, new lines, lone dashes
+/// and non-Latin text.
+fn every_character_instructions() -> String {
+    let parts = [
+        "\u{feff}first line after a byte order mark",
+        "C:\\Users\\x\\file.txt \\n \\\" \\\\",
+        "\"double\" 'single' `tick`",
+        "& | < > ^ ! % $ ( ) ; { } [ ] * ? ~ #",
+        "%PATH% $HOME ${x} $(y) %%",
+        "\u{1F600} \u{1F9D1}\u{200D}\u{1F4BB}",
+        "a\u{a0}b c\u{200b}d",
+        "\u{e9} \u{20ac} \u{4e2d}\u{6587} \u{627}\u{644}\u{639}\u{631}\u{628}\u{64a}\u{629}",
+        "-",
+        "--",
+        "- x",
+        "tab\there",
+        "ends with a backslash \\",
+    ];
+    let text = parts.join("\n");
+    assert!(text.len() < 8000);
+    text
+}
+
 fn instructions_in(args: &str) -> Option<String> {
     args.split(" --").find_map(|part| part.strip_prefix("append-system-prompt=")).map(str::to_string)
 }
@@ -643,7 +668,6 @@ fn an_agents_instructions_are_given_to_the_cli_when_its_session_starts_and_when_
 fn an_agents_instructions_reach_the_cli_whole_and_as_one_argument_however_they_are_written() {
     let mut a = app(false);
     let project = a.work.to_string_lossy().to_string();
-    let awkward = awkward_instructions;
     let given = |argv: &[String]| argv.iter().filter(|x| x.starts_with("--append-system-prompt")).cloned().collect::<Vec<_>>();
     let first = longest_ascii_instructions();
     let writer = a.app.create_agent(&project, "writer", "claude", None, &first).unwrap();
@@ -651,7 +675,8 @@ fn an_agents_instructions_reach_the_cli_whole_and_as_one_argument_however_they_a
     assert_eq!(given(&argv_of(&a.work, 1)), vec![format!("--append-system-prompt={first}")], "a start gives the CLI the whole text as one argument");
     // the owner edits it, the app is opened again, and the session resumes: the start that continues the conversation (start 3, the
     // probe being 2) is given the whole of the new text, as one argument
-    a.app.update_agent(&writer.id, "writer", "claude", None, &awkward("two")).unwrap();
+    let second = every_character_instructions();
+    a.app.update_agent(&writer.id, "writer", "claude", None, &second).unwrap();
     let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
     a.app.shutdown();
     wait_gone(pid);
@@ -659,7 +684,9 @@ fn an_agents_instructions_reach_the_cli_whole_and_as_one_argument_however_they_a
     a.app.resume(&started.session_id).unwrap();
     let resumed = argv_of(&a.work, 3);
     assert!(resumed.iter().any(|x| x == "--resume"), "{resumed:?}");
-    assert_eq!(given(&resumed), vec![format!("--append-system-prompt={}", awkward("two"))], "a resume gives the CLI the whole of what is written now");
+    assert_eq!(given(&resumed), vec![format!("--append-system-prompt={second}")], "a resume gives the CLI the whole of what is written now");
+    let at = resumed.iter().position(|x| x == "--resume").unwrap();
+    assert!(!resumed[at + 1].starts_with("--"), "the session id stays next to --resume: {resumed:?}");
 }
 
 #[test]
@@ -688,11 +715,31 @@ fn a_resumed_agents_session_is_told_not_to_reuse_the_recorded_prompt_also_when_i
     let resumed = argv_of(&a.work, 4);
     assert!(resumed.iter().any(|x| x == "--resume"), "{resumed:?}");
     assert!(snapshot_off(&resumed), "the resume is told not to reuse the recorded prompt, so that clearing them reaches the conversation: {resumed:?}");
+    let at = resumed.iter().position(|x| x == "--resume").unwrap();
+    assert!(!resumed[at + 1].starts_with("--"), "the flag is not put between --resume and the session id: {resumed:?}");
     assert!(!resumed.iter().any(|x| x.starts_with("--append-system-prompt")), "nothing is written any more: {resumed:?}");
     a.app.resume(&plain).unwrap();
     let plain_resumed = argv_of(&a.work, 6);
     assert!(plain_resumed.iter().any(|x| x == "--resume"), "{plain_resumed:?}");
     assert!(!snapshot_off(&plain_resumed), "a session that is no agent's is resumed as it was: {plain_resumed:?}");
+}
+
+#[test]
+fn an_edit_made_while_the_app_stays_open_reaches_the_next_start_of_the_agent() {
+    let a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let lead = a.app.create_agent(&project, "lead", "claude", None, "plans the work").unwrap();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "first words").unwrap();
+    // the writer answers to the lead: an agent that answers to another, and the one others answer to, are given their instructions too
+    a.app.set_agent_orchestrator(&writer.id, Some(&lead.id)).unwrap();
+    a.app.start_agent(&writer.id).unwrap();
+    a.app.update_agent(&writer.id, "writer", "claude", None, "second words").unwrap();
+    a.app.start_agent(&writer.id).unwrap();
+    a.app.start_agent(&lead.id).unwrap();
+    let given = |nth: usize| argv_of(&a.work, nth).into_iter().filter(|x| x.starts_with("--append-system-prompt")).collect::<Vec<_>>();
+    assert_eq!(given(1), vec!["--append-system-prompt=first words".to_string()], "an agent that answers to another is given its instructions");
+    assert_eq!(given(2), vec!["--append-system-prompt=second words".to_string()], "the reader is not kept from the first read");
+    assert_eq!(given(3), vec!["--append-system-prompt=plans the work".to_string()], "the agent that others answer to is given its instructions");
 }
 
 #[test]
@@ -958,6 +1005,13 @@ fn the_agent_commands_do_the_work_with_what_the_window_sends_and_hand_back_what_
     assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == long.id).unwrap().role, awkward_instructions("edited"), "what the list holds after an edit");
     let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, ascii.clone())).unwrap();
     assert_eq!(long.role, ascii, "what update gives back for the text with no multi-byte character");
+    let every = every_character_instructions();
+    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, every.clone())).unwrap();
+    assert_eq!(long.role, every, "what update gives back for a text with every kind of character");
+    assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == long.id).unwrap().role, every, "what the list holds");
+    let made = block_on(create_in(&state, project.clone(), "made".into(), "claude".into(), None, every.clone())).unwrap();
+    assert_eq!(made.role, every, "what create gives back for a text with every kind of character");
+    block_on(remove_in(&state, made.id.clone())).unwrap();
     block_on(remove_in(&state, long.id.clone())).unwrap();
     // an edit changes the agent named, with every field, and the backend is the one sent (a codex agent stays codex)
     let edited = block_on(update_in(&state, worker.id.clone(), "builder".into(), "claude".into(), Some("claude-sonnet-5-5[1m]".into()), "builds it".into())).unwrap();

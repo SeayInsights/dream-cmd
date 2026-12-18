@@ -1235,20 +1235,49 @@ fn a_value_that_is_not_text_reaches_the_process_whole() {
 }
 
 #[test]
-fn a_session_of_an_agent_is_not_started_by_a_factory_that_cannot_read_instructions() {
+fn a_session_of_an_agent_is_not_started_or_resumed_by_a_factory_that_cannot_read_instructions() {
+    for resume in [false, true] {
+        let dir = Dir::new();
+        let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(|_| {});
+        let options = ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() };
+        let spec = StartSpec { session_id: "a1".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume, had_messages: resume, agent_id: Some("an-agent".to_string()), model: None };
+        let refused = match ClaudeFactory::new(options).start(&spec, sink) {
+            Ok(backend) => {
+                backend.stop();
+                panic!("resume={resume}: an agent's session was started by a factory that could not tell it what its owner wrote");
+            }
+            Err(why) => why,
+        };
+        assert!(refused.contains("no way to read the instructions of an agent"), "resume={resume}: {refused}");
+        assert!(!dir.path().join(".fake-claude").join("starts.log").exists(), "resume={resume}: the CLI was started");
+    }
+}
+
+#[test]
+fn an_agents_session_resumed_with_no_history_is_started_as_a_new_one_with_its_instructions() {
     let dir = Dir::new();
     let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(|_| {});
     let options = ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() };
-    let spec = StartSpec { session_id: "a1".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume: false, had_messages: false, agent_id: Some("an-agent".to_string()), model: None };
-    let refused = match ClaudeFactory::new(options).start(&spec, sink) {
-        Ok(backend) => {
-            backend.stop();
-            panic!("an agent's session was started by a factory that could not tell it what its owner wrote");
+    let reader: dream_command_lib::supervisor::claude::InstructionsOf = Arc::new(|_: &str| Ok(Some("never touch the tests".to_string())));
+    let spec = StartSpec { session_id: "n1".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume: true, had_messages: false, agent_id: Some("an-agent".to_string()), model: None };
+    let backend = ClaudeFactory::new(options).with_instructions(reader).start(&spec, sink).unwrap_or_else(|e| panic!("did not start: {e}"));
+    // the stand-in writes each start's arguments as a list once it runs: the question whether the conversation exists, then the new session
+    let path = dir.path().join(".fake-claude").join("starts-argv.log");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let starts: Vec<Vec<String>> = loop {
+        let starts: Vec<Vec<String>> = std::fs::read_to_string(&path).unwrap_or_default().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        if starts.len() >= 2 {
+            break starts;
         }
-        Err(why) => why,
+        assert!(std::time::Instant::now() < deadline, "the stand-in never wrote down two starts: {starts:?}");
+        std::thread::sleep(Duration::from_millis(20));
     };
-    assert!(refused.contains("no way to read the instructions of an agent"), "{refused}");
-    assert!(!dir.path().join(".fake-claude").join("starts.log").exists(), "the CLI was started");
+    backend.stop();
+    assert!(starts[0].iter().any(|a| a == "--resume"), "the first start asks whether the conversation exists: {:?}", starts[0]);
+    let started = &starts[1];
+    assert!(started.iter().any(|a| a == "--session-id") && !started.iter().any(|a| a == "--resume"), "{started:?}");
+    assert!(started.iter().any(|a| a == "--append-system-prompt=never touch the tests"), "a session with no history is started with its instructions: {started:?}");
+    assert!(!started.iter().any(|a| a == "--system-prompt-snapshot"), "a new conversation records the prompt it is given: {started:?}");
 }
 
 #[test]

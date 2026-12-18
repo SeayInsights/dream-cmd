@@ -300,6 +300,31 @@ fn longest_ascii_instructions() -> String {
     text
 }
 
+/// Every kind of character an instruction may hold, so that a text changed on its way (an escape, a dropped character, a stripped mark)
+/// is seen: it starts with a byte order mark and ends with a backslash, and has backslashes, quotes, shell and cmd characters,
+/// variable-looking words, emoji (one joined by a zero-width joiner), a no-break space, a zero-width space, a tab, new lines, lone dashes
+/// and non-Latin text.
+fn every_character_instructions() -> String {
+    let parts = [
+        "\u{feff}first line after a byte order mark",
+        "C:\\Users\\x\\file.txt \\n \\\" \\\\",
+        "\"double\" 'single' `tick`",
+        "& | < > ^ ! % $ ( ) ; { } [ ] * ? ~ #",
+        "%PATH% $HOME ${x} $(y) %%",
+        "\u{1F600} \u{1F9D1}\u{200D}\u{1F4BB}",
+        "a\u{a0}b c\u{200b}d",
+        "\u{e9} \u{20ac} \u{4e2d}\u{6587} \u{627}\u{644}\u{639}\u{631}\u{628}\u{64a}\u{629}",
+        "-",
+        "--",
+        "- x",
+        "tab\there",
+        "ends with a backslash \\",
+    ];
+    let text = parts.join("\n");
+    assert!(text.len() < 8000);
+    text
+}
+
 #[test]
 fn a_role_is_kept_as_written_when_it_is_long_over_several_lines_and_has_blanks_at_its_ends() {
     let dir = Dir::new();
@@ -318,6 +343,12 @@ fn a_role_is_kept_as_written_when_it_is_long_over_several_lines_and_has_blanks_a
     assert_eq!((again.role == ascii, store.get(&made.id).unwrap().unwrap().role == ascii, store.list(PROJECT).unwrap()[0].role == ascii), (true, true, true));
     let other = store.create(&NewAgent { role: ascii.clone(), ..new(PROJECT, "other", "claude", None) }).unwrap();
     assert_eq!((other.role == ascii, store.get(&other.id).unwrap().unwrap().role == ascii), (true, true));
+    // and every kind of character: a byte order mark, backslashes, emoji, a no-break and a zero-width space, shell characters
+    let every = every_character_instructions();
+    let third = store.create(&NewAgent { role: every.clone(), ..new(PROJECT, "third", "claude", None) }).unwrap();
+    assert_eq!((third.role == every, store.get(&third.id).unwrap().unwrap().role == every), (true, true), "create");
+    let changed = store.update(&other.id, &AgentChanges { name: "other".into(), backend: "claude".into(), model: None, role: every.clone() }).unwrap();
+    assert_eq!((changed.role == every, store.get(&other.id).unwrap().unwrap().role == every, store.list(PROJECT).unwrap().iter().filter(|a| a.role == every).count()), (true, true, 2), "update");
 }
 
 #[test]

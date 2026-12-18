@@ -146,16 +146,45 @@ fn ascii_8000() -> String {
     text
 }
 
+/// Every kind of character an instruction may hold, so that a text changed on its way (an escape, a dropped character, a stripped mark)
+/// is seen: it starts with a byte order mark and ends with a backslash, and has backslashes, quotes, shell and cmd characters,
+/// variable-looking words, emoji (one joined by a zero-width joiner), a no-break space, a zero-width space, a tab, new lines, lone dashes
+/// and non-Latin text.
+fn every_character_8000() -> String {
+    let parts = [
+        "\u{feff}first line after a byte order mark",
+        "C:\\Users\\x\\file.txt \\n \\\" \\\\",
+        "\"double\" 'single' `tick`",
+        "& | < > ^ ! % $ ( ) ; { } [ ] * ? ~ #",
+        "%PATH% $HOME ${x} $(y) %%",
+        "\u{1F600} \u{1F9D1}\u{200D}\u{1F4BB}",
+        "a\u{a0}b c\u{200b}d",
+        "\u{e9} \u{20ac} \u{4e2d}\u{6587} \u{627}\u{644}\u{639}\u{631}\u{628}\u{64a}\u{629}",
+        "-",
+        "--",
+        "- x",
+        "tab\there",
+        "ends with a backslash \\",
+    ];
+    let text = parts.join("\n");
+    assert!(text.len() < 8000);
+    text
+}
+
 #[test]
 fn a_text_of_instructions_is_one_argument_and_whole_in_a_new_session_and_a_resumed_one() {
     let awkward = awkward_8000();
     let ascii = ascii_8000();
-    for text in [awkward.as_str(), ascii.as_str(), "-x", "--dangerously-skip-permissions"] {
+    let every = every_character_8000();
+    for text in [awkward.as_str(), ascii.as_str(), every.as_str(), "-x", "--dangerously-skip-permissions"] {
         for mode in [Mode::New, Mode::Resume] {
             let plain = arguments(&ClaudeOptions::default(), U, mode, true);
             let given = arguments(&ClaudeOptions { instructions: Some(text.to_string()), ..ClaudeOptions::default() }, U, mode, true);
             let wanted = format!("--append-system-prompt={text}");
             assert_eq!(given.iter().filter(|a| a.starts_with("--append-system-prompt")).collect::<Vec<_>>(), vec![&wanted], "{mode:?}: the text is one argument and arrives whole");
+            let flag = if mode == Mode::New { "--session-id" } else { "--resume" };
+            let at = given.iter().position(|a| a == flag).unwrap();
+            assert_eq!(given[at + 1], U, "{mode:?}: the session id stays next to {flag}: {given:?}");
             let mut without = given.clone();
             without.retain(|a| a != &wanted);
             assert_eq!(without, plain, "{mode:?}: nothing else changes");
@@ -172,6 +201,8 @@ fn a_resume_of_an_agents_session_is_told_not_to_reuse_the_system_prompt_it_recor
         let agent = ClaudeOptions { instructions: instructions.clone(), reread_instructions: true, ..ClaudeOptions::default() };
         let resumed = arguments(&agent, U, Mode::Resume, true);
         assert_eq!(resumed.iter().filter(|a| a.as_str() == "--system-prompt-snapshot").count(), 1, "{instructions:?}: {resumed:?}");
+        let at = resumed.iter().position(|a| a == "--resume").unwrap();
+        assert_eq!(resumed[at + 1], U, "{instructions:?}: the session id stays next to --resume, the flag is not put between them: {resumed:?}");
         assert_eq!(snapshot(&resumed), vec!["off".to_string()], "{instructions:?}: the value is off, as the next argument");
         assert!(snapshot(&arguments(&agent, U, Mode::New, true)).is_empty(), "{instructions:?}: a new conversation records the prompt it is given");
     }

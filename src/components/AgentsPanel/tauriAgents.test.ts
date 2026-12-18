@@ -7,6 +7,24 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 import { SessionCallError } from "../SessionsPanel/sessions";
 import { tauriAgentsClient } from "./tauriAgents";
 
+// every kind of character an instruction may hold, so that a text changed on its way (an escape, a dropped character, a stripped mark) is
+// seen: it starts with a byte order mark and ends with a backslash
+const EVERY = [
+  "\uFEFFfirst line after a byte order mark",
+  'C:\\Users\\x\\file.txt \\n \\" \\\\',
+  "\"double\" 'single' `tick`",
+  "& | < > ^ ! % $ ( ) ; { } [ ] * ? ~ #",
+  "%PATH% $HOME ${x} $(y) %%",
+  "\u{1F600} \u{1F9D1}\u200D\u{1F4BB}",
+  "a\u00A0b c\u200Bd",
+  "\u00E9 \u20AC \u4E2D\u6587 \u0627\u0644\u0639\u0631\u0628\u064A\u0629",
+  "-",
+  "--",
+  "- x",
+  "tab\there",
+  "ends with a backslash \\"
+].join("\n");
+
 const camel = (name: string) => name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
 
 /** The arguments each Rust command takes, as the page must name them: Tauri turns `on_event` into `onEvent`. */
@@ -55,7 +73,9 @@ describe("tauriAgentsClient", () => {
     invoke.mockResolvedValue({});
     await tauriAgentsClient.create("p", { name: "n", backend: "claude", model: null, role });
     await tauriAgentsClient.update("i", { name: "n", backend: "claude", model: null, role });
-    expect(invoke.mock.calls.map((call) => (call[1] as { role: string }).role)).toEqual([role, role]);
+    await tauriAgentsClient.create("p", { name: "n", backend: "claude", model: null, role: EVERY });
+    await tauriAgentsClient.update("i", { name: "n", backend: "claude", model: null, role: EVERY });
+    expect(invoke.mock.calls.map((call) => (call[1] as { role: string }).role)).toEqual([role, role, EVERY, EVERY]);
   });
 
   it("names every argument the way the Rust command does, so that a rename on one side is caught here", async () => {

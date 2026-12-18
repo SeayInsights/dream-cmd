@@ -26,6 +26,24 @@ const AWKWARD = ((): string => {
   return head + "a long line of text, ".repeat(400).slice(0, 8000 - head.length - tail.length) + tail;
 })();
 
+// every kind of character an instruction may hold, so that a text changed on its way (an escape, a dropped character, a stripped mark) is
+// seen: it starts with a byte order mark and ends with a backslash
+const EVERY = [
+  "\uFEFFfirst line after a byte order mark",
+  'C:\\Users\\x\\file.txt \\n \\" \\\\',
+  "\"double\" 'single' `tick`",
+  "& | < > ^ ! % $ ( ) ; { } [ ] * ? ~ #",
+  "%PATH% $HOME ${x} $(y) %%",
+  "\u{1F600} \u{1F9D1}\u200D\u{1F4BB}",
+  "a\u00A0b c\u200Bd",
+  "\u00E9 \u20AC \u4E2D\u6587 \u0627\u0644\u0639\u0631\u0628\u064A\u0629",
+  "-",
+  "--",
+  "- x",
+  "tab\there",
+  "ends with a backslash \\"
+].join("\n");
+
 describe("AgentsPanel list", () => {
   it("says there are no agents, and asks for a folder when none is open", async () => {
     await open();
@@ -143,6 +161,18 @@ describe("AgentsPanel form", () => {
     press("Add agent");
     await settle();
     expect(client.agents[0].role).toBe(AWKWARD);
+  });
+
+  it("saves every kind of character as it was typed: a byte order mark, backslashes, emoji, no-break and zero-width spaces, shell characters", async () => {
+    const { client } = await open();
+    press("New agent");
+    field("Name", "writer");
+    field("Instructions", EVERY);
+    press("Add agent");
+    await settle();
+    expect(client.agents[0].role).toBe(EVERY);
+    press("Edit writer");
+    expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe(EVERY);
   });
 
   it("opens an agent's instructions in the Edit form as they were saved and saves them whole when only the name is changed", async () => {
