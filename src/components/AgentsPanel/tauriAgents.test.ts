@@ -47,6 +47,17 @@ describe("tauriAgentsClient", () => {
     ]);
   });
 
+  it("hands the instructions to the command as they were given: the longest text, over several lines, with blanks at both ends", async () => {
+    const head = "\n  first line, spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n";
+    const tail = "\nlast line \n";
+    const role = head + "a long line of text, ".repeat(400).slice(0, 8000 - head.length - tail.length) + tail;
+    expect(role.length).toBe(8000);
+    invoke.mockResolvedValue({});
+    await tauriAgentsClient.create("p", { name: "n", backend: "claude", model: null, role });
+    await tauriAgentsClient.update("i", { name: "n", backend: "claude", model: null, role });
+    expect(invoke.mock.calls.map((call) => (call[1] as { role: string }).role)).toEqual([role, role]);
+  });
+
   it("names every argument the way the Rust command does, so that a rename on one side is caught here", async () => {
     const rust = rustArguments();
     expect(Object.keys(rust).sort()).toEqual(["agent_backends", "agent_create", "agent_list", "agent_remove", "agent_set_orchestrator", "agent_start", "agent_update"]);

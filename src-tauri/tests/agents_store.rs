@@ -276,11 +276,35 @@ fn an_edit_keeps_who_an_agent_answers_to_and_who_answers_to_it_and_is_refused_wh
     assert_eq!(store.list(PROJECT).unwrap(), before, "no refused edit changed anything");
 }
 
+/// A text of instructions as awkward as one can be and as long as one may be (8000 bytes, the limit): over several lines, blanks at both
+/// ends, a tab, a line that starts with a dash, quotes, a variable-looking word, non-ASCII. `tag` tells two such texts apart.
+fn awkward_instructions(tag: &str) -> String {
+    let head = format!("\n  {tag}: spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" 'single' %PATH% \u{e9}\u{20ac}\n");
+    let tail = "last line \n";
+    let mut fill = "a long line of text, ".repeat(400);
+    fill.truncate(8000 - head.len() - tail.len());
+    let text = format!("{head}{fill}{tail}");
+    assert_eq!(text.len(), 8000, "the text is the longest one may be");
+    text
+}
+
+/// The longest text of instructions there can be in characters as well as in bytes: 8000 ASCII characters, awkward in the same ways as
+/// `awkward_instructions` but with no multi-byte character, so that a cut at 7999 characters changes it (the other has 7997 characters).
+fn longest_ascii_instructions() -> String {
+    let head = "\n  longest: spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" 'single' %PATH% $HOME\n";
+    let tail = "last line \n";
+    let mut fill = "a long line of text, ".repeat(400);
+    fill.truncate(8000 - head.len() - tail.len());
+    let text = format!("{head}{fill}{tail}");
+    assert!(text.is_ascii() && text.len() == 8000 && text.chars().count() == 8000);
+    text
+}
+
 #[test]
 fn a_role_is_kept_as_written_when_it_is_long_over_several_lines_and_has_blanks_at_its_ends() {
     let dir = Dir::new();
     let mut store = AgentStore::open(&file(&dir)).unwrap();
-    let awkward = |tag: &str| format!("\n  {tag}: spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" %PATH% \u{e9}\u{20ac}\n{}last line \n", "a long line of text, ".repeat(300));
+    let awkward = awkward_instructions;
     let made = store.create(&NewAgent { role: awkward("made"), ..new(PROJECT, "writer", "claude", None) }).unwrap();
     assert_eq!(made.role, awkward("made"), "what create gives back");
     assert_eq!(store.get(&made.id).unwrap().unwrap().role, awkward("made"), "what get reads");
@@ -288,6 +312,12 @@ fn a_role_is_kept_as_written_when_it_is_long_over_several_lines_and_has_blanks_a
     let edited = store.update(&made.id, &AgentChanges { name: "writer".into(), backend: "claude".into(), model: None, role: awkward("edited") }).unwrap();
     assert_eq!(edited.role, awkward("edited"), "what update gives back");
     assert_eq!(store.get(&made.id).unwrap().unwrap().role, awkward("edited"), "what get reads after an edit");
+    // and the text with no multi-byte character, which is 8000 characters as well as 8000 bytes, is kept as well
+    let ascii = longest_ascii_instructions();
+    let again = store.update(&made.id, &AgentChanges { name: "writer".into(), backend: "claude".into(), model: None, role: ascii.clone() }).unwrap();
+    assert_eq!((again.role == ascii, store.get(&made.id).unwrap().unwrap().role == ascii, store.list(PROJECT).unwrap()[0].role == ascii), (true, true, true));
+    let other = store.create(&NewAgent { role: ascii.clone(), ..new(PROJECT, "other", "claude", None) }).unwrap();
+    assert_eq!((other.role == ascii, store.get(&other.id).unwrap().unwrap().role == ascii), (true, true));
 }
 
 #[test]

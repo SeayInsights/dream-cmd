@@ -1252,6 +1252,25 @@ fn a_session_of_an_agent_is_not_started_by_a_factory_that_cannot_read_instructio
 }
 
 #[test]
+fn an_agents_session_is_refused_with_the_reason_when_its_instructions_cannot_be_read_new_or_resumed() {
+    for resume in [false, true] {
+        let dir = Dir::new();
+        let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(|_| {});
+        let options = ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() };
+        let spec = StartSpec { session_id: "r1".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume, had_messages: resume, agent_id: Some("an-agent".to_string()), model: None };
+        let refused = match ClaudeFactory::new(options).with_instructions(Arc::new(|_: &str| Err("the disk is gone".to_string()))).start(&spec, sink) {
+            Ok(backend) => {
+                backend.stop();
+                panic!("resume={resume}: an agent's session was started though its instructions could not be read");
+            }
+            Err(why) => why,
+        };
+        assert!(refused.contains("could not be read") && refused.contains("the disk is gone"), "resume={resume}: {refused}");
+        assert!(!dir.path().join(".fake-claude").join("starts.log").exists(), "resume={resume}: the CLI was started");
+    }
+}
+
+#[test]
 fn a_session_started_on_a_model_runs_the_cli_on_it_before_the_factorys_own() {
     let start_with = |factory_model: Option<&str>, session_model: Option<&str>| -> String {
         let dir = Dir::new();

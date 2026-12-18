@@ -584,6 +584,30 @@ fn an_agents_session_resumed_after_the_app_was_opened_again_runs_the_cli_on_the_
     assert_eq!((listed.agent_id.as_deref(), listed.model.as_deref()), (Some(writer.id.as_str()), Some("Claude-Opus-5-5[1m]/x:y")), "still the agent's session after the reopen");
 }
 
+/// A text of instructions as awkward as one can be and as long as one may be (8000 bytes, the limit): over several lines, blanks at both
+/// ends, a tab, a line that starts with a dash, quotes, a variable-looking word, non-ASCII. `tag` tells two such texts apart.
+fn awkward_instructions(tag: &str) -> String {
+    let head = format!("\n  {tag}: spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" 'single' %PATH% \u{e9}\u{20ac}\n");
+    let tail = "last line \n";
+    let mut fill = "a long line of text, ".repeat(400);
+    fill.truncate(8000 - head.len() - tail.len());
+    let text = format!("{head}{fill}{tail}");
+    assert_eq!(text.len(), 8000, "the text is the longest one may be");
+    text
+}
+
+/// The longest text of instructions there can be in characters as well as in bytes: 8000 ASCII characters, awkward in the same ways as
+/// `awkward_instructions` but with no multi-byte character, so that a cut at 7999 characters changes it (the other has 7997 characters).
+fn longest_ascii_instructions() -> String {
+    let head = "\n  longest: spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" 'single' %PATH% $HOME\n";
+    let tail = "last line \n";
+    let mut fill = "a long line of text, ".repeat(400);
+    fill.truncate(8000 - head.len() - tail.len());
+    let text = format!("{head}{fill}{tail}");
+    assert!(text.is_ascii() && text.len() == 8000 && text.chars().count() == 8000);
+    text
+}
+
 fn instructions_in(args: &str) -> Option<String> {
     args.split(" --").find_map(|part| part.strip_prefix("append-system-prompt=")).map(str::to_string)
 }
@@ -619,12 +643,12 @@ fn an_agents_instructions_are_given_to_the_cli_when_its_session_starts_and_when_
 fn an_agents_instructions_reach_the_cli_whole_and_as_one_argument_however_they_are_written() {
     let mut a = app(false);
     let project = a.work.to_string_lossy().to_string();
-    // long, over several lines, blanks at both ends, a line that starts with a dash, quotes, and non-ASCII
-    let awkward = |tag: &str| format!("\n  {tag}: spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" 'single' %PATH% \u{e9}\u{20ac}\n{}last line \n", "a long line of text, ".repeat(300));
+    let awkward = awkward_instructions;
     let given = |argv: &[String]| argv.iter().filter(|x| x.starts_with("--append-system-prompt")).cloned().collect::<Vec<_>>();
-    let writer = a.app.create_agent(&project, "writer", "claude", None, &awkward("one")).unwrap();
+    let first = longest_ascii_instructions();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, &first).unwrap();
     let started = a.app.start_agent(&writer.id).unwrap();
-    assert_eq!(given(&argv_of(&a.work, 1)), vec![format!("--append-system-prompt={}", awkward("one"))], "a start gives the CLI the whole text as one argument");
+    assert_eq!(given(&argv_of(&a.work, 1)), vec![format!("--append-system-prompt={first}")], "a start gives the CLI the whole text as one argument");
     // the owner edits it, the app is opened again, and the session resumes: the start that continues the conversation (start 3, the
     // probe being 2) is given the whole of the new text, as one argument
     a.app.update_agent(&writer.id, "writer", "claude", None, &awkward("two")).unwrap();
@@ -642,7 +666,7 @@ fn an_agents_instructions_reach_the_cli_whole_and_as_one_argument_however_they_a
 fn a_resumed_agents_session_is_told_not_to_reuse_the_recorded_prompt_also_when_its_instructions_were_cleared() {
     let mut a = app(false);
     let project = a.work.to_string_lossy().to_string();
-    let writer = a.app.create_agent(&project, "writer", "claude", None, "never touch the tests").unwrap();
+    let writer = a.app.create_agent(&project, "writer", "claude", Some("haiku"), "never touch the tests").unwrap();
     let started = a.app.start_agent(&writer.id).unwrap();
     let snapshot_off = |argv: &[String]| argv.windows(2).any(|w| w[0] == "--system-prompt-snapshot" && w[1] == "off");
     let first = argv_of(&a.work, 1);
@@ -652,7 +676,7 @@ fn a_resumed_agents_session_is_told_not_to_reuse_the_recorded_prompt_also_when_i
     let plain_pid = pid_in(&a.say(&plain, "pid"), "pid=");
     // the owner clears the instructions, the app is opened again, and the sessions resume: the agent's (starts 3 and 4, 3 asking whether
     // the conversation exists) and the plain one (starts 5 and 6)
-    a.app.update_agent(&writer.id, "writer", "claude", None, "").unwrap();
+    a.app.update_agent(&writer.id, "writer", "claude", Some("haiku"), "").unwrap();
     let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
     a.app.shutdown();
     wait_gone(pid);
@@ -924,6 +948,17 @@ fn the_agent_commands_do_the_work_with_what_the_window_sends_and_hand_back_what_
     assert_eq!(listed.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["lead", "worker"]);
     assert!(block_on(list_in(&state, a.dir.path().to_string_lossy().to_string())).unwrap().is_empty(), "the list is the project asked for");
 
+    // the instructions arrive as written through the window's commands too: the longest text, over several lines, blanks at both ends
+    let ascii = longest_ascii_instructions();
+    let long = block_on(create_in(&state, project.clone(), "long".into(), "claude".into(), None, ascii.clone())).unwrap();
+    assert_eq!(long.role, ascii, "what create gives back");
+    assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == long.id).unwrap().role, ascii, "what the list holds");
+    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, awkward_instructions("edited"))).unwrap();
+    assert_eq!(long.role, awkward_instructions("edited"), "what update gives back");
+    assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == long.id).unwrap().role, awkward_instructions("edited"), "what the list holds after an edit");
+    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, ascii.clone())).unwrap();
+    assert_eq!(long.role, ascii, "what update gives back for the text with no multi-byte character");
+    block_on(remove_in(&state, long.id.clone())).unwrap();
     // an edit changes the agent named, with every field, and the backend is the one sent (a codex agent stays codex)
     let edited = block_on(update_in(&state, worker.id.clone(), "builder".into(), "claude".into(), Some("claude-sonnet-5-5[1m]".into()), "builds it".into())).unwrap();
     assert_eq!((edited.id.as_str(), edited.name.as_str(), edited.model.as_deref(), edited.role.as_str()), (worker.id.as_str(), "builder", Some("claude-sonnet-5-5[1m]"), "builds it"));

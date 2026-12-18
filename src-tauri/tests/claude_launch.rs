@@ -122,11 +122,35 @@ fn a_model_and_isolated_settings_are_passed_when_asked_for() {
     );
 }
 
+/// A text of instructions as awkward as one can be and as long as one may be (8000 bytes, the limit): over several lines, blanks at both
+/// ends, a tab, a line that starts with a dash, quotes, a variable-looking word, non-ASCII.
+fn awkward_8000() -> String {
+    let head = format!("\n  spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" 'single' %PATH% \u{e9}\u{20ac}\n");
+    let tail = "last line \n";
+    let mut fill = "a long line of text, ".repeat(400);
+    fill.truncate(8000 - head.len() - tail.len());
+    let text = format!("{head}{fill}{tail}");
+    assert_eq!(text.len(), 8000, "the text is the longest one may be");
+    text
+}
+
+/// The longest text of instructions there can be in characters as well as in bytes: 8000 ASCII characters, awkward in the same ways as
+/// `awkward_8000` but with no multi-byte character, so that a cut at 7999 characters changes it (the other has 7997 characters).
+fn ascii_8000() -> String {
+    let head = "\n  longest: spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" 'single' %PATH% $HOME\n";
+    let tail = "last line \n";
+    let mut fill = "a long line of text, ".repeat(400);
+    fill.truncate(8000 - head.len() - tail.len());
+    let text = format!("{head}{fill}{tail}");
+    assert!(text.is_ascii() && text.len() == 8000 && text.chars().count() == 8000);
+    text
+}
+
 #[test]
 fn a_text_of_instructions_is_one_argument_and_whole_in_a_new_session_and_a_resumed_one() {
-    // long, over several lines, blanks at both ends, a line that starts with a dash, quotes, a variable-looking word and non-ASCII
-    let awkward = format!("\n  first line, spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" 'single' %PATH% $HOME \u{e9}\u{20ac}\n{}last line \n", "a long line of text, ".repeat(300));
-    for text in [awkward.as_str(), "-x", "--dangerously-skip-permissions"] {
+    let awkward = awkward_8000();
+    let ascii = ascii_8000();
+    for text in [awkward.as_str(), ascii.as_str(), "-x", "--dangerously-skip-permissions"] {
         for mode in [Mode::New, Mode::Resume] {
             let plain = arguments(&ClaudeOptions::default(), U, mode, true);
             let given = arguments(&ClaudeOptions { instructions: Some(text.to_string()), ..ClaudeOptions::default() }, U, mode, true);

@@ -19,8 +19,12 @@ async function open(setup: (client: FakeAgentsClient) => void = () => {}, folder
   return { client, view, onOpenChat };
 }
 
-// long (past the 2000 characters an earlier limit allowed), over several lines, with blanks at both ends and a tab inside
-const AWKWARD = `\n  first line, spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n${"a long line of text, ".repeat(150)}\nlast line \n`;
+// the longest text a role may be (8000 characters, past the 2000 an earlier limit allowed), over several lines, with blanks at both ends and a tab inside
+const AWKWARD = ((): string => {
+  const head = "\n  first line, spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n";
+  const tail = "\nlast line \n";
+  return head + "a long line of text, ".repeat(400).slice(0, 8000 - head.length - tail.length) + tail;
+})();
 
 describe("AgentsPanel list", () => {
   it("says there are no agents, and asks for a folder when none is open", async () => {
@@ -131,6 +135,7 @@ describe("AgentsPanel form", () => {
   });
 
   it("saves the instructions exactly as they were typed: long, over several lines, with blanks at both ends", async () => {
+    expect(AWKWARD.length).toBe(8000);
     const { client } = await open();
     press("New agent");
     field("Name", "writer");
