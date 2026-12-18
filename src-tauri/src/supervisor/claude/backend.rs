@@ -108,7 +108,9 @@ impl BackendFactory for ClaudeFactory {
         // an agent that cannot be told what its owner wrote is not started: it would run without the constraints and nothing would say so
         let instructions = match (spec.agent_id.as_deref(), self.instructions.as_ref()) {
             (Some(id), Some(of)) => of(id).map_err(|why| format!("the instructions of this agent could not be read ({why}), so it was not started without them"))?,
-            _ => None,
+            // an agent's session with no way to read its instructions is the same case, not a plain session
+            (Some(_), None) => return Err("this factory has no way to read the instructions of an agent, so the agent was not started without them".to_string()),
+            (None, _) => None,
         };
         let uuid = session_uuid(&spec.session_id);
         // A session that was started and never given a turn has no history for the CLI to resume, and the CLI says so by

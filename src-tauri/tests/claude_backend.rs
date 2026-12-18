@@ -1235,6 +1235,23 @@ fn a_value_that_is_not_text_reaches_the_process_whole() {
 }
 
 #[test]
+fn a_session_of_an_agent_is_not_started_by_a_factory_that_cannot_read_instructions() {
+    let dir = Dir::new();
+    let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(|_| {});
+    let options = ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() };
+    let spec = StartSpec { session_id: "a1".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume: false, had_messages: false, agent_id: Some("an-agent".to_string()), model: None };
+    let refused = match ClaudeFactory::new(options).start(&spec, sink) {
+        Ok(backend) => {
+            backend.stop();
+            panic!("an agent's session was started by a factory that could not tell it what its owner wrote");
+        }
+        Err(why) => why,
+    };
+    assert!(refused.contains("no way to read the instructions of an agent"), "{refused}");
+    assert!(!dir.path().join(".fake-claude").join("starts.log").exists(), "the CLI was started");
+}
+
+#[test]
 fn a_session_started_on_a_model_runs_the_cli_on_it_before_the_factorys_own() {
     let start_with = |factory_model: Option<&str>, session_model: Option<&str>| -> String {
         let dir = Dir::new();

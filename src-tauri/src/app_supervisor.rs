@@ -26,7 +26,7 @@ use serde::Serialize;
 use crate::agents::{Agent, AgentChanges, AgentError, AgentStore, NewAgent};
 use crate::gate::Gate;
 use crate::supervisor::approval::ApprovalGate;
-use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, BACKEND_NAME};
+use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, InstructionsOf, BACKEND_NAME};
 use crate::supervisor::protocol::{Command, Event, Outcome, RejectCode, Request, SessionState, SessionSummary, PROTOCOL_VERSION};
 use crate::supervisor::router::RouterFactory;
 use crate::supervisor::{system_clock, Supervisor};
@@ -114,16 +114,22 @@ impl AppSupervisor {
         if let Err(why) = &agents {
             log::error!("agents are unavailable: {why}");
         }
-        let mut claude = ClaudeFactory::new(options);
-        if let Ok(store) = &agents {
-            // a session that is an agent's is given what the owner wrote for it, read when the session starts or resumes
-            let store = store.clone();
-            claude = claude.with_instructions(Arc::new(move |id: &str| {
-                let store = store.lock().unwrap_or_else(|e| e.into_inner());
-                let agent = store.get(id).map_err(|e| e.to_string())?;
-                Ok(agent.map(|agent| agent.role).filter(|text| !text.trim().is_empty()))
-            }));
-        }
+        // a session that is an agent's is given what the owner wrote for it, read when the session starts or resumes; when the
+        // agents file cannot be opened the reader says so, so an agent's session is refused with the reason and not run without them
+        let claude = ClaudeFactory::new(options).with_instructions(match &agents {
+            Ok(store) => {
+                let store = store.clone();
+                Arc::new(move |id: &str| {
+                    let store = store.lock().unwrap_or_else(|e| e.into_inner());
+                    let agent = store.get(id).map_err(|e| e.to_string())?;
+                    Ok(agent.map(|agent| agent.role).filter(|text| !text.trim().is_empty()))
+                }) as InstructionsOf
+            }
+            Err(why) => {
+                let why = why.to_string();
+                Arc::new(move |_: &str| Err(why.clone())) as InstructionsOf
+            }
+        });
         let router = RouterFactory::new().with(BACKEND_NAME, Arc::new(claude));
         let backends = router.backends();
         let supervisor = Supervisor::open_with_gate(&folder.join("sessions.db"), Arc::new(router), system_clock(), gate).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;

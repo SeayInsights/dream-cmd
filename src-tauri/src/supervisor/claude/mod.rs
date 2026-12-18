@@ -9,5 +9,5 @@ pub mod batch;
 pub mod launch;
 pub mod stream;
 
-pub use backend::{ClaudeBackend, ClaudeFactory, BACKEND_NAME};
+pub use backend::{ClaudeBackend, ClaudeFactory, InstructionsOf, BACKEND_NAME};
 pub use launch::{is_trusted, setting_sources, Approvals, ClaudeOptions, Settings};

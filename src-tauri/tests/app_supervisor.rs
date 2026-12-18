@@ -633,6 +633,34 @@ fn an_agent_whose_instructions_cannot_be_read_is_not_started_or_resumed_without_
 }
 
 #[test]
+fn an_agents_session_is_not_resumed_without_its_instructions_when_the_agents_file_cannot_be_opened() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "never touch the tests").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    // let go of the agents file, damage it so that it is no database, and open the app on it again
+    let elsewhere = Dir::new();
+    drop(std::mem::replace(&mut a.app, open_in(elsewhere.path(), false).unwrap()));
+    std::fs::write(a.dir.path().join("agents").join("agents.db"), vec![b'x'; 4096]).unwrap();
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    assert_eq!(a.app.list_agents(&project).unwrap_err().code, "agents_unavailable", "the damaged file is not readable");
+    let said = match a.app.resume(&started.session_id) {
+        Ok(events) => format!("{events:?}"),
+        Err(e) => e.message,
+    };
+    assert!(said.contains("instructions of this agent could not be read") && said.contains("agents_unavailable"), "the owner is told what could not be read and why: {said}");
+    std::thread::sleep(Duration::from_millis(500));
+    let starts = std::fs::read_to_string(a.work.join(".fake-claude").join("starts.log")).unwrap_or_default();
+    assert_eq!(starts.lines().count(), 1, "the CLI was started again without the instructions: {starts}");
+    // a session that is no agent's does not need the agents file, and starts
+    a.app.start(&project).unwrap();
+    assert_eq!(instructions_in(&start_args(&a.work, 2)), None);
+}
+
+#[test]
 fn a_session_of_an_agent_that_was_removed_resumes_with_no_instructions() {
     let mut a = app(false);
     let project = a.work.to_string_lossy().to_string();
