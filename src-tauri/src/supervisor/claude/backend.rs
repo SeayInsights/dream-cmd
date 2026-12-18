@@ -49,7 +49,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// What the owner wrote for the agent with this id, read when a session starts or resumes: an edit applies to the next start.
-pub type InstructionsOf = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+/// `Ok(None)`: nothing is written, or the agent is gone. `Err`: it could not be read, and the session is not started without it.
+pub type InstructionsOf = Arc<dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync>;
 
 pub struct ClaudeFactory {
     options: ClaudeOptions,
@@ -104,6 +105,11 @@ impl BackendFactory for ClaudeFactory {
         if !environment.removed.is_empty() {
             log::debug!("the Claude backend leaves out {} variables of the app's environment: {}", environment.removed.len(), environment.removed.join(", "));
         }
+        // an agent that cannot be told what its owner wrote is not started: it would run without the constraints and nothing would say so
+        let instructions = match (spec.agent_id.as_deref(), self.instructions.as_ref()) {
+            (Some(id), Some(of)) => of(id).map_err(|why| format!("the instructions of this agent could not be read ({why}), so it was not started without them"))?,
+            _ => None,
+        };
         let uuid = session_uuid(&spec.session_id);
         // A session that was started and never given a turn has no history for the CLI to resume, and the CLI says so by
         // failing: ask it first, with nothing to read. A session with no history is started as a new one; one that did have
@@ -122,7 +128,6 @@ impl BackendFactory for ClaudeFactory {
         } else {
             Mode::New
         };
-        let instructions = spec.agent_id.as_deref().and_then(|id| self.instructions.as_ref().and_then(|of| of(id)));
         let mut command = self.command(&uuid, mode, &spec.cwd, &environment.kept, spec.model.as_deref(), instructions.as_deref());
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         ProcessTree::prepare(&mut command);

@@ -127,6 +127,26 @@ describe("AgentsPanel form", () => {
     expect(screen.queryByRole("form")).toBeNull();
   });
 
+  it("keeps the provider an agent already has in its Edit form even when the app lists neither it nor offers it", async () => {
+    const { client } = await open((c) => void c.seed({ name: "scout", backend: "gemini" }));
+    press("Edit scout");
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "codex (not available yet)", "gemini (not available yet)"]);
+    expect((screen.getByLabelText("Provider") as HTMLSelectElement).value).toBe("gemini");
+    field("Instructions", "looks around");
+    press("Save");
+    await settle();
+    expect(client.agents[0]).toMatchObject({ backend: "gemini", role: "looks around" });
+  });
+
+  it("offers only the agent's own provider, not marked unavailable, while the providers could not be read", async () => {
+    await open((c) => {
+      c.seed({ name: "scout" });
+      c.failNext("backends", "agents_unavailable", "the providers could not be read");
+    });
+    press("Edit scout");
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude"]);
+  });
+
   it("lists the models of the chosen provider to pick from, keeps the box open to a typed name, and saves a picked one", async () => {
     const { client } = await open();
     press("New agent");

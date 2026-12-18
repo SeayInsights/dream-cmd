@@ -605,6 +605,52 @@ fn an_agents_instructions_are_given_to_the_cli_when_its_session_starts_and_when_
 }
 
 #[test]
+fn an_agent_whose_instructions_cannot_be_read_is_not_started_or_resumed_without_them() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "never touch the tests").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    assert_eq!(instructions_in(&start_args(&a.work, 1)).as_deref(), Some("never touch the tests"));
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    // the agents file stops answering the one question a start asks it
+    {
+        let c = rusqlite::Connection::open(a.dir.path().join("agents").join("agents.db")).unwrap();
+        c.execute_batch("ALTER TABLE agents RENAME COLUMN role TO role_gone").unwrap();
+    }
+    let outcome = a.app.resume(&started.session_id);
+    let said = match &outcome {
+        Ok(events) => format!("{events:?}"),
+        Err(e) => e.message.clone(),
+    };
+    assert!(said.contains("instructions of this agent could not be read"), "the owner is told why: {said}");
+    // and the CLI was not started on it, with a probe or without: no second start was written down
+    std::thread::sleep(Duration::from_millis(500));
+    let starts = std::fs::read_to_string(a.work.join(".fake-claude").join("starts.log")).unwrap_or_default();
+    assert_eq!(starts.lines().count(), 1, "the CLI was started again without the instructions: {starts}");
+}
+
+#[test]
+fn a_session_of_an_agent_that_was_removed_resumes_with_no_instructions() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "never touch the tests").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.remove_agent(&writer.id).unwrap();
+    a.app.resume(&started.session_id).unwrap();
+    // the probe is start 2 and the start that continues the conversation start 3: the agent is gone, so its text is too
+    let resumed = start_args(&a.work, 3);
+    assert!(resumed.contains("--resume"), "{resumed}");
+    assert_eq!(instructions_in(&resumed), None, "a removed agent's session is not given its old instructions: {resumed}");
+}
+
+#[test]
 fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_unusable_provider_is_refused() {
     let a = app_limited(2);
     let project = a.work.to_string_lossy().to_string();

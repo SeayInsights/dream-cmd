@@ -120,7 +120,8 @@ impl AppSupervisor {
             let store = store.clone();
             claude = claude.with_instructions(Arc::new(move |id: &str| {
                 let store = store.lock().unwrap_or_else(|e| e.into_inner());
-                store.get(id).ok().flatten().map(|agent| agent.role).filter(|text| !text.trim().is_empty())
+                let agent = store.get(id).map_err(|e| e.to_string())?;
+                Ok(agent.map(|agent| agent.role).filter(|text| !text.trim().is_empty()))
             }));
         }
         let router = RouterFactory::new().with(BACKEND_NAME, Arc::new(claude));
