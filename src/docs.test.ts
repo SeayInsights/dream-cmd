@@ -565,11 +565,11 @@ describe("ADR 0018", () => {
 
   it("gives the counts of tests it states, as the test files have them", () => {
     expect(count(claudeStreamTestsRaw, "#[test]")).toBe(36);
-    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(27);
+    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(28);
     expect(count(claudeBackendTestsRaw, "#[test]")).toBe(74);
     expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
-    expect(count(claudeRealTestsRaw, "#[test]")).toBe(11);
-    expect(count(claudeRealTestsRaw, "#[ignore")).toBe(11);
+    expect(count(claudeRealTestsRaw, "#[test]")).toBe(12);
+    expect(count(claudeRealTestsRaw, "#[ignore")).toBe(12);
     // a test that is counted but ignored does not run: the files whose count the ADR gives as all running have no ignore in them
     // (the ones that have are `claude_real.rs`, above, and `supervisor_core.rs`, below, which gives its count less its ignored)
     for (const [name, raw] of [["claude_stream.rs", claudeStreamTestsRaw], ["claude_launch.rs", claudeLaunchTestsRaw], ["claude_backend.rs", claudeBackendTestsRaw], ["claude_app_death.rs", claudeDeathTestsRaw], ["supervisor_protocol.rs", supervisorProtocolTestsRaw]] as const) {
@@ -602,7 +602,7 @@ describe("ADR 0018", () => {
     }
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(13);
     expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(54);
-    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (25 when this was written, 27 now: work orders e65420ef and 9cb86e49 added one each;", "`claude_backend.rs` (73 when this was written, 74 now: work order 9cb86e49 added one;", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` had 11 tests when this was written (13 now: work order 8aba9518 added one and work order 46af24d5 another) and `supervisor_core.rs` has 54", "are what `cargo test` printed for each file at the commit the review last ran, on Windows and on Linux the same but for `claude_app_death.rs`, whose two tests run on Windows only", "the five files whose tests all run where they run", "and that is a tripwire and not a proof"]) {
+    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (25 when this was written, 28 now: work order e65420ef added one and work order 9cb86e49 two;", "`claude_backend.rs` (73 when this was written, 74 now: work order 9cb86e49 added one;", "`claude_app_death.rs` (2,", "`claude_real.rs` (11 when this was written, 12 now: work order 9cb86e49 added one; ignored", "`supervisor_protocol.rs` had 11 tests when this was written (13 now: work order 8aba9518 added one and work order 46af24d5 another) and `supervisor_core.rs` has 54", "are what `cargo test` printed for each file at the commit the review last ran, on Windows and on Linux the same but for `claude_app_death.rs`, whose two tests run on Windows only", "the five files whose tests all run where they run", "and that is a tripwire and not a proof"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });

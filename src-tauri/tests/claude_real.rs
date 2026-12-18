@@ -9,9 +9,10 @@
 
 mod support;
 
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use dream_command_lib::supervisor::claude::{Approvals, ClaudeOptions, Settings};
+use dream_command_lib::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, InstructionsOf, Settings};
 use dream_command_lib::supervisor::protocol::{EventKind, SessionState};
 use serde_json::json;
 use support::{count, types, words, Rig};
@@ -147,6 +148,40 @@ fn a_real_session_is_resumed_with_its_history_and_one_with_no_history_is_started
     let turn = rig.turn_within("real-never", "Reply with exactly the one word: OK", TURN);
     assert!(words(&turn).contains("OK"), "{:?}", words(&turn));
     assert!(matches!(turn_end(&turn), EventKind::TurnEnded { ok: true, .. }));
+}
+
+#[test]
+#[ignore = "starts the real claude CLI"]
+fn a_real_agents_session_that_is_resumed_is_given_the_instructions_written_now_and_none_when_they_were_cleared() {
+    // The CLI records the system prompt once per conversation and sends the record on every resume, even when a later launch passes other
+    // text (seen with 2.1.331: a start with ALPHA and a resume with BRAVO answered ALPHA). The stand-in `claude` has no such record, which is
+    // why this test runs the real one.
+    let version = std::process::Command::new("claude").arg("--version").output().expect("these tests need the installed `claude` on the PATH");
+    assert!(version.status.success(), "`claude --version` failed");
+    eprintln!("claude {}", String::from_utf8_lossy(&version.stdout).trim());
+    let written: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(Some("The secret word is ALPHA.".to_string())));
+    let reader: InstructionsOf = {
+        let written = written.clone();
+        Arc::new(move |_: &str| Ok(written.lock().unwrap().clone()))
+    };
+    let factory = ClaudeFactory::new(options(Approvals::Refuse, Settings::Isolated)).with_instructions(reader);
+    let rig = Rig::with_factory(Arc::new(factory), None);
+    rig.ok(json!({"type": "start_session", "session_id": "real-edit", "backend": "claude", "cwd": rig.work_text(), "agent_id": "an-agent"}));
+    let ask = "What is the secret word? Reply with only that word, or with exactly NONE if you were not told one.";
+    let first = words(&rig.turn_within("real-edit", ask, TURN));
+    assert!(first.contains("ALPHA"), "a new conversation is given the instructions: {first:?}");
+    // the owner edits them
+    *written.lock().unwrap() = Some("The secret word is BRAVO.".to_string());
+    rig.ok(json!({"type": "suspend", "session_id": "real-edit"}));
+    rig.ok(json!({"type": "resume", "session_id": "real-edit"}));
+    let edited = words(&rig.turn_within("real-edit", ask, TURN));
+    assert!(edited.contains("BRAVO") && !edited.contains("ALPHA"), "the resumed conversation kept the instructions it started with: {edited:?}");
+    // the owner clears them
+    *written.lock().unwrap() = None;
+    rig.ok(json!({"type": "suspend", "session_id": "real-edit"}));
+    rig.ok(json!({"type": "resume", "session_id": "real-edit"}));
+    let cleared = words(&rig.turn_within("real-edit", ask, TURN));
+    assert!(cleared.contains("NONE") && !cleared.contains("BRAVO"), "the resumed conversation kept instructions that were cleared: {cleared:?}");
 }
 
 #[test]

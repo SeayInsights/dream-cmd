@@ -140,6 +140,30 @@ fn a_text_of_instructions_is_one_argument_and_whole_in_a_new_session_and_a_resum
 }
 
 #[test]
+fn a_resume_of_an_agents_session_is_told_not_to_reuse_the_system_prompt_it_recorded_and_nothing_else_is() {
+    // the CLI records the system prompt once per conversation and sends the record on every resume (seen with 2.1.331), so a resume that is
+    // given other instructions, or none, must say not to
+    let snapshot = |args: &[String]| args.windows(2).filter(|w| w[0] == "--system-prompt-snapshot").map(|w| w[1].clone()).collect::<Vec<_>>();
+    for instructions in [Some("write the tests first".to_string()), None] {
+        let agent = ClaudeOptions { instructions: instructions.clone(), reread_instructions: true, ..ClaudeOptions::default() };
+        let resumed = arguments(&agent, U, Mode::Resume, true);
+        assert_eq!(resumed.iter().filter(|a| a.as_str() == "--system-prompt-snapshot").count(), 1, "{instructions:?}: {resumed:?}");
+        assert_eq!(snapshot(&resumed), vec!["off".to_string()], "{instructions:?}: the value is off, as the next argument");
+        assert!(snapshot(&arguments(&agent, U, Mode::New, true)).is_empty(), "{instructions:?}: a new conversation records the prompt it is given");
+    }
+    // a session that is no agent's is left as it was, with or without instructions
+    for options in [ClaudeOptions::default(), ClaudeOptions { instructions: Some("x".to_string()), ..ClaudeOptions::default() }] {
+        assert!(snapshot(&arguments(&options, U, Mode::Resume, true)).is_empty(), "{options:?}");
+    }
+    // and the flag is all that is added
+    let plain = arguments(&ClaudeOptions::default(), U, Mode::Resume, true);
+    let mut told = arguments(&ClaudeOptions { reread_instructions: true, ..ClaudeOptions::default() }, U, Mode::Resume, true);
+    let at = told.iter().position(|a| a == "--system-prompt-snapshot").unwrap();
+    told.drain(at..at + 2);
+    assert_eq!(told, plain);
+}
+
+#[test]
 fn the_settings_a_session_reads_depend_on_whether_the_folder_is_trusted_and_a_folder_is_not_by_default() {
     // The owner's decision of 2026-11-24 (work order 96738fbb, ADR 0018): a session does not automatically read the settings
     // of a folder they have not chosen to trust. Whatever the setting, an untrusted folder's own sources are never read.

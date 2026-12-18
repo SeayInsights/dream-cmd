@@ -639,6 +639,39 @@ fn an_agents_instructions_reach_the_cli_whole_and_as_one_argument_however_they_a
 }
 
 #[test]
+fn a_resumed_agents_session_is_told_not_to_reuse_the_recorded_prompt_also_when_its_instructions_were_cleared() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "never touch the tests").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    let snapshot_off = |argv: &[String]| argv.windows(2).any(|w| w[0] == "--system-prompt-snapshot" && w[1] == "off");
+    let first = argv_of(&a.work, 1);
+    assert!(!snapshot_off(&first), "a new conversation records the prompt it is given: {first:?}");
+    // a session that is no agent's is started too (start 2), and given a turn so that it has a history to resume
+    let plain = a.app.start(&project).unwrap().session_id;
+    let plain_pid = pid_in(&a.say(&plain, "pid"), "pid=");
+    // the owner clears the instructions, the app is opened again, and the sessions resume: the agent's (starts 3 and 4, 3 asking whether
+    // the conversation exists) and the plain one (starts 5 and 6)
+    a.app.update_agent(&writer.id, "writer", "claude", None, "").unwrap();
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    wait_gone(plain_pid);
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.resume(&started.session_id).unwrap();
+    let probe = argv_of(&a.work, 3);
+    assert!(!snapshot_off(&probe), "the question whether the conversation exists is not the resume of the session: {probe:?}");
+    let resumed = argv_of(&a.work, 4);
+    assert!(resumed.iter().any(|x| x == "--resume"), "{resumed:?}");
+    assert!(snapshot_off(&resumed), "the resume is told not to reuse the recorded prompt, so that clearing them reaches the conversation: {resumed:?}");
+    assert!(!resumed.iter().any(|x| x.starts_with("--append-system-prompt")), "nothing is written any more: {resumed:?}");
+    a.app.resume(&plain).unwrap();
+    let plain_resumed = argv_of(&a.work, 6);
+    assert!(plain_resumed.iter().any(|x| x == "--resume"), "{plain_resumed:?}");
+    assert!(!snapshot_off(&plain_resumed), "a session that is no agent's is resumed as it was: {plain_resumed:?}");
+}
+
+#[test]
 fn an_agent_whose_instructions_cannot_be_read_is_not_started_or_resumed_without_them() {
     let mut a = app(false);
     let project = a.work.to_string_lossy().to_string();
