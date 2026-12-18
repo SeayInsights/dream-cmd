@@ -621,6 +621,9 @@ fn every_character_instructions() -> String {
         "%PATH% $HOME ${x} $(y) %%",
         "\u{1F600} \u{1F9D1}\u{200D}\u{1F4BB}",
         "a\u{a0}b c\u{200b}d",
+        "three blank lines follow\n\n\nthis line comes after them",
+        "line separator\u{2028}then paragraph separator\u{2029}end",
+        "decomposed accents e\u{301} a\u{308}",
         "\u{e9} \u{20ac} \u{4e2d}\u{6587} \u{627}\u{644}\u{639}\u{631}\u{628}\u{64a}\u{629}",
         "-",
         "--",
@@ -725,6 +728,25 @@ fn a_resumed_agents_session_is_told_not_to_reuse_the_recorded_prompt_also_when_i
 }
 
 #[test]
+fn a_resume_in_the_app_that_stays_open_is_given_what_is_written_now() {
+    let a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "first words").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    a.say(&started.session_id, "hi");
+    // the owner edits the agent, the CLI ends on its own (the session is suspended, not ended), and the session is resumed in the same app
+    a.app.update_agent(&writer.id, "writer", "claude", None, "second words").unwrap();
+    let _ = a.app.send(&started.session_id, "exit-clean");
+    wait_until("the session to be no longer live", LIMIT, || a.app.list().unwrap().iter().any(|s| s.session_id == started.session_id && s.state != SessionState::Idle && s.state != SessionState::Running));
+    a.app.resume(&started.session_id).unwrap();
+    // start 1 began the session, start 2 asked whether the conversation exists, start 3 continues it
+    let resumed = argv_of(&a.work, 3);
+    assert!(resumed.iter().any(|x| x == "--resume"), "{resumed:?}");
+    let given: Vec<String> = resumed.iter().filter(|x| x.starts_with("--append-system-prompt")).cloned().collect();
+    assert_eq!(given, vec!["--append-system-prompt=second words".to_string()], "a resume is given what is written now, not what the session was started with: {resumed:?}");
+}
+
+#[test]
 fn an_edit_made_while_the_app_stays_open_reaches_the_next_start_of_the_agent() {
     let a = app(false);
     let project = a.work.to_string_lossy().to_string();
@@ -740,6 +762,11 @@ fn an_edit_made_while_the_app_stays_open_reaches_the_next_start_of_the_agent() {
     assert_eq!(given(1), vec!["--append-system-prompt=first words".to_string()], "an agent that answers to another is given its instructions");
     assert_eq!(given(2), vec!["--append-system-prompt=second words".to_string()], "the reader is not kept from the first read");
     assert_eq!(given(3), vec!["--append-system-prompt=plans the work".to_string()], "the agent that others answer to is given its instructions");
+    // an agent with nothing written is given nothing, though it answers to an agent that has text
+    let quiet = a.app.create_agent(&project, "quiet", "claude", None, "").unwrap();
+    a.app.set_agent_orchestrator(&quiet.id, Some(&lead.id)).unwrap();
+    a.app.start_agent(&quiet.id).unwrap();
+    assert_eq!(given(4), Vec::<String>::new(), "an agent with nothing written is not given its orchestrator's instructions");
 }
 
 #[test]
@@ -789,7 +816,7 @@ fn an_agents_session_is_not_resumed_without_its_instructions_when_the_agents_fil
         Ok(events) => format!("{events:?}"),
         Err(e) => e.message,
     };
-    assert!(said.contains("instructions of this agent could not be read") && said.contains("agents_unavailable"), "the owner is told what could not be read and why: {said}");
+    assert!(said.contains("instructions of this agent could not be read") && said.contains("agents_unavailable") && said.contains("file is not a database"), "the owner is told what could not be read and why: {said}");
     std::thread::sleep(Duration::from_millis(500));
     let starts = std::fs::read_to_string(a.work.join(".fake-claude").join("starts.log")).unwrap_or_default();
     assert_eq!(starts.lines().count(), 1, "the CLI was started again without the instructions: {starts}");

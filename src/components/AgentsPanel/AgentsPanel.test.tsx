@@ -36,6 +36,9 @@ const EVERY = [
   "%PATH% $HOME ${x} $(y) %%",
   "\u{1F600} \u{1F9D1}\u200D\u{1F4BB}",
   "a\u00A0b c\u200Bd",
+  "three blank lines follow\n\n\nthis line comes after them",
+  "line separator\u2028then paragraph separator\u2029end",
+  "decomposed accents e\u0301 a\u0308",
   "\u00E9 \u20AC \u4E2D\u6587 \u0627\u0644\u0639\u0631\u0628\u064A\u0629",
   "-",
   "--",
@@ -173,6 +176,16 @@ describe("AgentsPanel form", () => {
     expect(client.agents[0].role).toBe(EVERY);
     press("Edit writer");
     expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe(EVERY);
+  });
+
+  it("saves a text of only blanks as it was typed", async () => {
+    const { client } = await open();
+    press("New agent");
+    field("Name", "writer");
+    field("Instructions", "  \n \t \n");
+    press("Add agent");
+    await settle();
+    expect(client.agents[0].role).toBe("  \n \t \n");
   });
 
   it("opens an agent's instructions in the Edit form as they were saved and saves them whole when only the name is changed", async () => {

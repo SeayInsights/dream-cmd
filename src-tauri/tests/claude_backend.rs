@@ -1236,20 +1236,20 @@ fn a_value_that_is_not_text_reaches_the_process_whole() {
 
 #[test]
 fn a_session_of_an_agent_is_not_started_or_resumed_by_a_factory_that_cannot_read_instructions() {
-    for resume in [false, true] {
+    for (resume, model) in [(false, None), (true, None), (false, Some("haiku")), (true, Some("haiku"))] {
         let dir = Dir::new();
         let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(|_| {});
         let options = ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() };
-        let spec = StartSpec { session_id: "a1".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume, had_messages: resume, agent_id: Some("an-agent".to_string()), model: None };
+        let spec = StartSpec { session_id: "a1".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume, had_messages: resume, agent_id: Some("an-agent".to_string()), model: model.map(str::to_string) };
         let refused = match ClaudeFactory::new(options).start(&spec, sink) {
             Ok(backend) => {
                 backend.stop();
-                panic!("resume={resume}: an agent's session was started by a factory that could not tell it what its owner wrote");
+                panic!("resume={resume} model={model:?}: an agent's session was started by a factory that could not tell it what its owner wrote");
             }
             Err(why) => why,
         };
-        assert!(refused.contains("no way to read the instructions of an agent"), "resume={resume}: {refused}");
-        assert!(!dir.path().join(".fake-claude").join("starts.log").exists(), "resume={resume}: the CLI was started");
+        assert!(refused.contains("no way to read the instructions of an agent"), "resume={resume} model={model:?}: {refused}");
+        assert!(!dir.path().join(".fake-claude").join("starts.log").exists(), "resume={resume} model={model:?}: the CLI was started");
     }
 }
 
