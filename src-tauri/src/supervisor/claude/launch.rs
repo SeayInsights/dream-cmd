@@ -64,6 +64,9 @@ pub struct ClaudeOptions {
     /// The program to start. `claude`, found on the PATH, unless a test or the owner says where it is.
     pub program: PathBuf,
     pub model: Option<String>,
+    /// What the owner wrote for the agent this session is, added to the CLI's own system prompt. `None` for a session that is no agent
+    /// or an agent with nothing written.
+    pub instructions: Option<String>,
     pub settings: Settings,
     pub approvals: Approvals,
     /// How long the CLI has to say whether a session can be resumed.
@@ -74,7 +77,7 @@ pub struct ClaudeOptions {
 
 impl Default for ClaudeOptions {
     fn default() -> ClaudeOptions {
-        ClaudeOptions { program: PathBuf::from("claude"), model: None, settings: Settings::Owner, approvals: Approvals::Refuse, probe_timeout: Duration::from_secs(30), trusted_folders: Vec::new() }
+        ClaudeOptions { program: PathBuf::from("claude"), model: None, instructions: None, settings: Settings::Owner, approvals: Approvals::Refuse, probe_timeout: Duration::from_secs(30), trusted_folders: Vec::new() }
     }
 }
 
@@ -119,6 +122,10 @@ pub fn arguments(options: &ClaudeOptions, uuid: &str, mode: Mode, trusted: bool)
     if let Some(model) = &options.model {
         args.push("--model".to_string());
         args.push(model.clone());
+    }
+    if let Some(text) = &options.instructions {
+        // one argument with the text inside it, so a text that starts with - is not read as an option
+        args.push(format!("--append-system-prompt={text}"));
     }
     args.push("--setting-sources".to_string());
     args.push(setting_sources(options.settings, trusted).to_string());

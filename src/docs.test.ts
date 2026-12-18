@@ -1247,7 +1247,8 @@ describe("ADR 0021: the agents of a project", () => {
     expect(agents).toContain("TransactionBehavior::Immediate");
     // the router, and the one backend the app registers
     expect(lf(routerSrcAsIs)).toContain("Some(factory) => factory.start(spec, sink),");
-    expect(lf(appSupervisorRaw)).toContain("RouterFactory::new().with(BACKEND_NAME, Arc::new(ClaudeFactory::new(options)))");
+    expect(lf(appSupervisorRaw)).toContain("RouterFactory::new().with(BACKEND_NAME, Arc::new(claude))");
+    expect(lf(appSupervisorRaw)).toContain("let mut claude = ClaudeFactory::new(options);");
     expect(adr).toContain("**The app registers Claude only.**");
     // the seven commands the Agents panel calls, as the record says; the session commands are not the agents'
     expect(lf(sessionsCommandsRaw)).not.toMatch(/pub async fn agent_/);

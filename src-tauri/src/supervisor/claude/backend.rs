@@ -48,13 +48,23 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// What the owner wrote for the agent with this id, read when a session starts or resumes: an edit applies to the next start.
+pub type InstructionsOf = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 pub struct ClaudeFactory {
     options: ClaudeOptions,
+    instructions: Option<InstructionsOf>,
 }
 
 impl ClaudeFactory {
     pub fn new(options: ClaudeOptions) -> ClaudeFactory {
-        ClaudeFactory { options }
+        ClaudeFactory { options, instructions: None }
+    }
+
+    /// A session that is an agent's is given the agent's instructions: this says where to read them.
+    pub fn with_instructions(mut self, of: InstructionsOf) -> ClaudeFactory {
+        self.instructions = Some(of);
+        self
     }
 }
 
@@ -112,7 +122,8 @@ impl BackendFactory for ClaudeFactory {
         } else {
             Mode::New
         };
-        let mut command = self.command(&uuid, mode, &spec.cwd, &environment.kept, spec.model.as_deref());
+        let instructions = spec.agent_id.as_deref().and_then(|id| self.instructions.as_ref().and_then(|of| of(id)));
+        let mut command = self.command(&uuid, mode, &spec.cwd, &environment.kept, spec.model.as_deref(), instructions.as_deref());
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         ProcessTree::prepare(&mut command);
         let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;
@@ -153,13 +164,14 @@ impl BackendFactory for ClaudeFactory {
 
 impl ClaudeFactory {
     /// `model` is the model the session was started on (an agent's, ADR 0021); it takes the place of the factory's own model for this
-    /// start. `None`: the factory's model, which is none unless the app named one.
-    fn command(&self, uuid: &str, mode: Mode, cwd: &str, env: &[(std::ffi::OsString, std::ffi::OsString)], model: Option<&str>) -> Command {
+    /// start. `None`: the factory's model, which is none unless the app named one. `instructions` are the agent's, for this start only.
+    fn command(&self, uuid: &str, mode: Mode, cwd: &str, env: &[(std::ffi::OsString, std::ffi::OsString)], model: Option<&str>, instructions: Option<&str>) -> Command {
         let mut command = Command::new(&self.options.program);
-        let options = match model {
-            Some(model) => ClaudeOptions { model: Some(model.to_string()), ..self.options.clone() },
-            None => self.options.clone(),
-        };
+        let mut options = self.options.clone();
+        if let Some(model) = model {
+            options.model = Some(model.to_string());
+        }
+        options.instructions = instructions.map(str::to_string);
         // one place makes the arguments for a start and for the question whether a session can be resumed, so a folder that
         // is not trusted is not read by either
         let trusted = is_trusted(&self.options, std::path::Path::new(cwd));
@@ -188,7 +200,7 @@ impl ClaudeFactory {
     /// is ended and the readers are given a moment, not waited for.
     fn session_exists(&self, uuid: &str, cwd: &str, env: &[(std::ffi::OsString, std::ffi::OsString)]) -> Result<bool, String> {
         // the question is whether the conversation exists; the model does not decide that
-        let mut command = self.command(uuid, Mode::Resume, cwd, env, None);
+        let mut command = self.command(uuid, Mode::Resume, cwd, env, None, None);
         command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         ProcessTree::prepare(&mut command);
         let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;

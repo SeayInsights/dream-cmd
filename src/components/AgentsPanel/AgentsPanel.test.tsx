@@ -116,15 +116,45 @@ describe("AgentsPanel form", () => {
   it("adds an agent with a provider from the backends that exist, a model and a role, and shows it read back", async () => {
     const { client } = await open();
     press("New agent");
-    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude"]);
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "codex (not available yet)"]);
     field("Name", "  writer ");
     field("Model", "claude-sonnet-5-5[1m]");
-    field("Role", "writes the code");
+    field("Instructions", "writes the code");
     press("Add agent");
     await settle();
     expect(client.agents).toMatchObject([{ name: "writer", backend: "claude", model: "claude-sonnet-5-5[1m]", role: "writes the code", project: "C:\\work" }]);
     expect(rows()[0].textContent).toContain("claude · claude-sonnet-5-5[1m]");
     expect(screen.queryByRole("form")).toBeNull();
+  });
+
+  it("lists the models of the chosen provider to pick from, keeps the box open to a typed name, and saves a picked one", async () => {
+    const { client } = await open();
+    press("New agent");
+    const listed = () => Array.from(document.querySelectorAll("#ap-models option")).map((o) => (o as HTMLOptionElement).value);
+    expect(listed()).toEqual(["opus", "sonnet", "haiku"]);
+    expect(screen.getByLabelText("Model").getAttribute("list")).toBe("ap-models");
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "codex" } });
+    expect(listed()).toEqual([]);
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "claude" } });
+    field("Name", "picker");
+    field("Model", "sonnet");
+    press("Add agent");
+    await settle();
+    expect(client.agents[0]).toMatchObject({ name: "picker", backend: "claude", model: "sonnet" });
+    expect(rows()[0].textContent).toContain("claude · sonnet");
+  });
+
+  it("shows the instructions of an agent in the form for editing and only the first lines in the list", async () => {
+    const long = "line one\nline two\nline three\nline four\nline five";
+    const { client } = await open((c) => void c.seed({ name: "writer", role: long }));
+    expect(rows()[0].querySelector(".ap-role")?.textContent).toBe(long);
+    press("Edit writer");
+    expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe(long);
+    expect(screen.getByLabelText("Instructions").getAttribute("rows")).toBe("7");
+    field("Instructions", `${long}\nline six`);
+    press("Save");
+    await settle();
+    expect(client.agents[0].role).toBe(`${long}\nline six`);
   });
 
   it("keeps no model when the field is empty, and cannot add without a name", async () => {
@@ -152,11 +182,11 @@ describe("AgentsPanel form", () => {
     const { client } = await open((c) => void c.seed({ name: "writer" }));
     press("New agent");
     field("Name", "writer");
-    field("Role", "second");
+    field("Instructions", "second");
     press("Add agent");
     await settle();
     expect(screen.getByRole("alert").textContent).toBe('there is already an agent named "writer" (name_taken)');
-    expect((screen.getByLabelText("Role") as HTMLTextAreaElement).value).toBe("second");
+    expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe("second");
     expect(client.agents).toHaveLength(1);
   });
 
@@ -194,7 +224,7 @@ describe("AgentsPanel form", () => {
     expect((screen.getByRole("button", { name: "Chat with reviewer" }) as HTMLButtonElement).disabled).toBe(true);
     press("Edit reviewer");
     expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "codex (not available yet)"]);
-    field("Role", "reads the diff");
+    field("Instructions", "reads the diff");
     press("Save");
     await settle();
     expect(client.agents[0]).toMatchObject({ backend: "codex", role: "reads the diff" });
@@ -282,7 +312,7 @@ describe("AgentsPanel edits that leave things as they are", () => {
     const lead = client.agents[0];
     press("Edit worker");
     expect((screen.getByLabelText("Answers to") as HTMLSelectElement).value).toBe(lead.id);
-    field("Role", "new role");
+    field("Instructions", "new role");
     press("Save");
     await settle();
     expect(client.agents[1]).toMatchObject({ role: "new role", orchestrator_id: lead.id });

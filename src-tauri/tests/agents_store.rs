@@ -288,12 +288,12 @@ fn the_limits_of_a_name_a_role_a_backend_a_model_and_a_project_hold_at_their_edg
     assert!(store.create(&with("n".repeat(128), b.clone(), m.clone(), r.clone())).is_ok());
     assert!(matches!(store.create(&with("n".repeat(129), b.clone(), m.clone(), r.clone())), Err(AgentError::Invalid(_))));
     assert!(store.create(&with("\u{20ac}".repeat(128), b.clone(), m.clone(), r.clone())).is_ok(), "128 characters of three bytes each is a name");
-    // a role: 2000 bytes is the longest; a new line and a tab are text, another control character is not
-    assert!(store.create(&with("r1".into(), b.clone(), m.clone(), "x".repeat(2000))).is_ok());
-    assert!(matches!(store.create(&with("r2".into(), b.clone(), m.clone(), "x".repeat(2001))), Err(AgentError::Invalid(_))));
+    // a role (the agent's instructions): 8000 bytes is the longest; a new line and a tab are text, another control character is not
+    assert!(store.create(&with("r1".into(), b.clone(), m.clone(), "x".repeat(8000))).is_ok());
+    assert!(matches!(store.create(&with("r2".into(), b.clone(), m.clone(), "x".repeat(8001))), Err(AgentError::Invalid(_))));
     assert!(store.create(&with("r3".into(), b.clone(), m.clone(), "line one\n\tline two".into())).is_ok());
-    assert!(store.create(&with("r5".into(), b.clone(), m.clone(), "\u{20ac}".repeat(666))).is_ok(), "666 characters of three bytes each is 1998 bytes");
-    assert!(matches!(store.create(&with("r6".into(), b.clone(), m.clone(), "\u{20ac}".repeat(1000))), Err(AgentError::Invalid(_))), "1000 characters of three bytes each is 3000 bytes, more than 2000");
+    assert!(store.create(&with("r5".into(), b.clone(), m.clone(), "\u{20ac}".repeat(2666))).is_ok(), "2666 characters of three bytes each is 7998 bytes");
+    assert!(matches!(store.create(&with("r6".into(), b.clone(), m.clone(), "\u{20ac}".repeat(2667))), Err(AgentError::Invalid(_))), "2667 characters of three bytes each is 8001 bytes, more than 8000");
     for bad in ["bell\u{7}", "nul\u{0}", "esc\u{1b}[0m", "carriage\rreturn", "form\u{c}feed"] {
         assert!(matches!(store.create(&with("r4".into(), b.clone(), m.clone(), bad.into())), Err(AgentError::Invalid(_))), "{bad:?}");
     }

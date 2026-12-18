@@ -573,6 +573,37 @@ fn an_agents_session_resumed_after_the_app_was_opened_again_runs_the_cli_on_the_
     assert_eq!((listed.agent_id.as_deref(), listed.model.as_deref()), (Some(writer.id.as_str()), Some("Claude-Opus-5-5[1m]/x:y")), "still the agent's session after the reopen");
 }
 
+fn instructions_in(args: &str) -> Option<String> {
+    args.split(" --").find_map(|part| part.strip_prefix("append-system-prompt=")).map(str::to_string)
+}
+
+#[test]
+fn an_agents_instructions_are_given_to_the_cli_when_its_session_starts_and_when_it_resumes() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "write the tests first").unwrap();
+    let plain = a.app.create_agent(&project, "plain", "claude", None, "   ").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    assert_eq!(instructions_in(&start_args(&a.work, 1)).as_deref(), Some("write the tests first"), "a start gives the CLI the agent's instructions");
+    // an agent with nothing written, and a session that is no agent, are given none
+    a.app.start_agent(&plain.id).unwrap();
+    assert_eq!(instructions_in(&start_args(&a.work, 2)), None, "blank instructions are not given");
+    a.app.start(&project).unwrap();
+    assert_eq!(instructions_in(&start_args(&a.work, 3)), None, "a session that is no agent has none");
+    // the owner edits the agent, the app is opened again, and the session resumes: it is given what is written now
+    a.app.update_agent(&writer.id, "writer", "claude", None, "review before you write").unwrap();
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.resume(&started.session_id).unwrap();
+    // the probe (start 4) asks only whether the conversation exists and is given none; the start that continues it (start 5) is
+    assert_eq!(instructions_in(&start_args(&a.work, 4)), None, "the probe is given no instructions");
+    let resumed = start_args(&a.work, 5);
+    assert!(resumed.contains("--resume"), "{resumed}");
+    assert_eq!(instructions_in(&resumed).as_deref(), Some("review before you write"), "a resume gives the CLI what is written now: {resumed}");
+}
+
 #[test]
 fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_unusable_provider_is_refused() {
     let a = app_limited(2);
