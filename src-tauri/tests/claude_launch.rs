@@ -123,6 +123,23 @@ fn a_model_and_isolated_settings_are_passed_when_asked_for() {
 }
 
 #[test]
+fn a_text_of_instructions_is_one_argument_and_whole_in_a_new_session_and_a_resumed_one() {
+    // long, over several lines, blanks at both ends, a line that starts with a dash, quotes, a variable-looking word and non-ASCII
+    let awkward = format!("\n  first line, spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" 'single' %PATH% $HOME \u{e9}\u{20ac}\n{}last line \n", "a long line of text, ".repeat(300));
+    for text in [awkward.as_str(), "-x", "--dangerously-skip-permissions"] {
+        for mode in [Mode::New, Mode::Resume] {
+            let plain = arguments(&ClaudeOptions::default(), U, mode, true);
+            let given = arguments(&ClaudeOptions { instructions: Some(text.to_string()), ..ClaudeOptions::default() }, U, mode, true);
+            let wanted = format!("--append-system-prompt={text}");
+            assert_eq!(given.iter().filter(|a| a.starts_with("--append-system-prompt")).collect::<Vec<_>>(), vec![&wanted], "{mode:?}: the text is one argument and arrives whole");
+            let mut without = given.clone();
+            without.retain(|a| a != &wanted);
+            assert_eq!(without, plain, "{mode:?}: nothing else changes");
+        }
+    }
+}
+
+#[test]
 fn the_settings_a_session_reads_depend_on_whether_the_folder_is_trusted_and_a_folder_is_not_by_default() {
     // The owner's decision of 2026-11-24 (work order 96738fbb, ADR 0018): a session does not automatically read the settings
     // of a folder they have not chosen to trust. Whatever the setting, an untrusted folder's own sources are never read.

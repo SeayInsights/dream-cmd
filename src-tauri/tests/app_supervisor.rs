@@ -545,6 +545,17 @@ fn start_args(folder: &Path, nth: usize) -> String {
     lines[nth - 1].clone()
 }
 
+/// The arguments of the `nth` start as the list the stand-in was given: one entry for each argument, whatever is written in it.
+fn argv_of(folder: &Path, nth: usize) -> Vec<String> {
+    let path = folder.join(".fake-claude").join("starts-argv.log");
+    let mut lines = Vec::new();
+    wait_until(&format!("the stand-in to write down the arguments of start {nth}"), LIMIT, || {
+        lines = std::fs::read_to_string(&path).unwrap_or_default().lines().map(str::to_string).collect();
+        lines.len() >= nth
+    });
+    serde_json::from_str(&lines[nth - 1]).unwrap()
+}
+
 fn model_in(args: &str) -> Option<String> {
     args.split(' ').collect::<Vec<_>>().windows(2).find(|w| w[0] == "--model").map(|w| w[1].to_string())
 }
@@ -602,6 +613,29 @@ fn an_agents_instructions_are_given_to_the_cli_when_its_session_starts_and_when_
     let resumed = start_args(&a.work, 5);
     assert!(resumed.contains("--resume"), "{resumed}");
     assert_eq!(instructions_in(&resumed).as_deref(), Some("review before you write"), "a resume gives the CLI what is written now: {resumed}");
+}
+
+#[test]
+fn an_agents_instructions_reach_the_cli_whole_and_as_one_argument_however_they_are_written() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    // long, over several lines, blanks at both ends, a line that starts with a dash, quotes, and non-ASCII
+    let awkward = |tag: &str| format!("\n  {tag}: spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" 'single' %PATH% \u{e9}\u{20ac}\n{}last line \n", "a long line of text, ".repeat(300));
+    let given = |argv: &[String]| argv.iter().filter(|x| x.starts_with("--append-system-prompt")).cloned().collect::<Vec<_>>();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, &awkward("one")).unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    assert_eq!(given(&argv_of(&a.work, 1)), vec![format!("--append-system-prompt={}", awkward("one"))], "a start gives the CLI the whole text as one argument");
+    // the owner edits it, the app is opened again, and the session resumes: the start that continues the conversation (start 3, the
+    // probe being 2) is given the whole of the new text, as one argument
+    a.app.update_agent(&writer.id, "writer", "claude", None, &awkward("two")).unwrap();
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.resume(&started.session_id).unwrap();
+    let resumed = argv_of(&a.work, 3);
+    assert!(resumed.iter().any(|x| x == "--resume"), "{resumed:?}");
+    assert_eq!(given(&resumed), vec![format!("--append-system-prompt={}", awkward("two"))], "a resume gives the CLI the whole of what is written now");
 }
 
 #[test]

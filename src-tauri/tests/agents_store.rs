@@ -277,6 +277,20 @@ fn an_edit_keeps_who_an_agent_answers_to_and_who_answers_to_it_and_is_refused_wh
 }
 
 #[test]
+fn a_role_is_kept_as_written_when_it_is_long_over_several_lines_and_has_blanks_at_its_ends() {
+    let dir = Dir::new();
+    let mut store = AgentStore::open(&file(&dir)).unwrap();
+    let awkward = |tag: &str| format!("\n  {tag}: spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" %PATH% \u{e9}\u{20ac}\n{}last line \n", "a long line of text, ".repeat(300));
+    let made = store.create(&NewAgent { role: awkward("made"), ..new(PROJECT, "writer", "claude", None) }).unwrap();
+    assert_eq!(made.role, awkward("made"), "what create gives back");
+    assert_eq!(store.get(&made.id).unwrap().unwrap().role, awkward("made"), "what get reads");
+    assert_eq!(store.list(PROJECT).unwrap()[0].role, awkward("made"), "what list reads");
+    let edited = store.update(&made.id, &AgentChanges { name: "writer".into(), backend: "claude".into(), model: None, role: awkward("edited") }).unwrap();
+    assert_eq!(edited.role, awkward("edited"), "what update gives back");
+    assert_eq!(store.get(&made.id).unwrap().unwrap().role, awkward("edited"), "what get reads after an edit");
+}
+
+#[test]
 fn the_limits_of_a_name_a_role_a_backend_a_model_and_a_project_hold_at_their_edge() {
     let dir = Dir::new();
     let mut store = AgentStore::open(&file(&dir)).unwrap();

@@ -19,6 +19,9 @@ async function open(setup: (client: FakeAgentsClient) => void = () => {}, folder
   return { client, view, onOpenChat };
 }
 
+// long (past the 2000 characters an earlier limit allowed), over several lines, with blanks at both ends and a tab inside
+const AWKWARD = `\n  first line, spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n${"a long line of text, ".repeat(150)}\nlast line \n`;
+
 describe("AgentsPanel list", () => {
   it("says there are no agents, and asks for a folder when none is open", async () => {
     await open();
@@ -125,6 +128,26 @@ describe("AgentsPanel form", () => {
     expect(client.agents).toMatchObject([{ name: "writer", backend: "claude", model: "claude-sonnet-5-5[1m]", role: "writes the code", project: "C:\\work" }]);
     expect(rows()[0].textContent).toContain("claude · claude-sonnet-5-5[1m]");
     expect(screen.queryByRole("form")).toBeNull();
+  });
+
+  it("saves the instructions exactly as they were typed: long, over several lines, with blanks at both ends", async () => {
+    const { client } = await open();
+    press("New agent");
+    field("Name", "writer");
+    field("Instructions", AWKWARD);
+    press("Add agent");
+    await settle();
+    expect(client.agents[0].role).toBe(AWKWARD);
+  });
+
+  it("opens an agent's instructions in the Edit form as they were saved and saves them whole when only the name is changed", async () => {
+    const { client } = await open((c) => void c.seed({ name: "scout", role: AWKWARD }));
+    press("Edit scout");
+    expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe(AWKWARD);
+    field("Name", "scout two");
+    press("Save");
+    await settle();
+    expect(client.agents[0]).toMatchObject({ name: "scout two", role: AWKWARD });
   });
 
   it("keeps the provider an agent already has in its Edit form even when the app lists neither it nor offers it", async () => {
