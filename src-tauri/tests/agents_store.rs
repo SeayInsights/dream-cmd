@@ -455,3 +455,16 @@ fn the_file_is_kept_in_write_ahead_mode_with_every_commit_synced_and_its_links_c
     drop(store);
     assert_eq!(AgentStore::open(&file(&dir)).unwrap().settings().unwrap(), ("wal".to_string(), 2, 1));
 }
+
+#[test]
+fn the_ids_of_every_agent_of_every_project_are_listed_in_the_order_they_were_made() {
+    let dir = Dir::new();
+    let mut store = AgentStore::open(&file(&dir)).unwrap();
+    assert!(store.ids().unwrap().is_empty());
+    let first = made(&mut store, PROJECT, "writer");
+    let second = made(&mut store, "C:/work/other", "writer");
+    let third = made(&mut store, PROJECT, "reviewer");
+    assert_eq!(store.ids().unwrap(), vec![first.id.clone(), second.id.clone(), third.id.clone()]);
+    store.remove(&second.id).unwrap();
+    assert_eq!(store.ids().unwrap(), vec![first.id, third.id]);
+}

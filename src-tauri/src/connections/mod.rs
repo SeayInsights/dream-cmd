@@ -98,7 +98,7 @@ impl ConnectionKind {
         }
     }
 
-    fn parse(text: &str) -> Option<ConnectionKind> {
+    pub fn parse(text: &str) -> Option<ConnectionKind> {
         match text {
             "mcp-stdio" => Some(ConnectionKind::McpStdio),
             "mcp-http" => Some(ConnectionKind::McpHttp),

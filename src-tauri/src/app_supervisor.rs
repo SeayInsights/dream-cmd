@@ -202,6 +202,11 @@ impl AppSupervisor {
         self.with_agents(|store| store.list(&project))
     }
 
+    /// The id of every agent of every project.
+    pub fn agent_ids(&self) -> Result<Vec<String>, SessionError> {
+        self.with_agents(|store| store.ids())
+    }
+
     /// Changes an agent's name, backend, model and role. What it answers to is changed by `set_agent_orchestrator`.
     pub fn update_agent(&self, id: &str, name: &str, backend: &str, model: Option<&str>, role: &str) -> Result<Agent, SessionError> {
         let changes = AgentChanges { name: name.to_string(), backend: backend.to_string(), model: model.map(str::to_string), role: role.to_string() };
