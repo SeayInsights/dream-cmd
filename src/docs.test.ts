@@ -34,6 +34,7 @@ import claudeRecordScriptRaw from "../scripts/record-claude-stream.mjs?raw";
 import adr19Raw from "../docs/adr/0019-approval-gate-v1.md?raw";
 import adr20Raw from "../docs/adr/0020-codex-backend-over-app-server.md?raw";
 import adr21Raw from "../docs/adr/0021-agents-per-project.md?raw";
+import adr23Raw from "../docs/adr/0023-connections-and-the-tool-gateway.md?raw";
 import agentsSrcAsIs from "../src-tauri/src/agents/mod.rs?raw";
 import agentsTestsRawAsIs from "../src-tauri/tests/agents_store.rs?raw";
 import routerSrcAsIs from "../src-tauri/src/supervisor/router.rs?raw";
@@ -1284,5 +1285,34 @@ describe("ADR 0021: the agents of a project", () => {
   it("is named by ADR 0017 where the contract gained the two fields", () => {
     expect(lf(adr17Raw)).toContain("**A start may name an agent and a model (work order 46af24d5, ADR 0021).**");
     expect(lf(supervisorProtocolRawAsIs)).toContain("agent_id: Option<String>,");
+  });
+});
+
+describe("ADR 0023: connections and the tool gateway", () => {
+  const adr = lf(adr23Raw).replace(/\s+/g, " ");
+
+  it("is in the index, is proposed, and says that nothing in it is built", () => {
+    expect(adrIndexRaw).toContain("[0023](0023-connections-and-the-tool-gateway.md)");
+    expect(adr).toContain("Status: proposed (2026-12-19).");
+    expect(adr).toContain("Nothing in this record is built.");
+  });
+
+  it("keeps a reference to a secret and never the secret, and holds a value for one call", () => {
+    expect(adr).toContain("**Dream Command stores a reference to a secret, never the secret.**");
+    expect(adr).toContain("**A secret is held only for the call that needs it.**");
+    expect(adr).toContain("A lookup that fails (no entry, a locked store, a manager signed out) fails the call with \"credential unavailable\" and no fallback");
+  });
+
+  it("offers an agent only the tools it was allowed, and not a tool whose hash changed", () => {
+    expect(adr).toContain("The gateway offers an agent only the tools it has rows for");
+    expect(adr).toContain("A tool whose hash has changed since the owner allowed it is **not offered** until the owner allows it again");
+    expect(adr).toContain("A new tool of a connection is never allowed by default.");
+  });
+
+  it("has twelve decisions and leaves five questions to the owner", () => {
+    const decisions = adr.split(" ## What is not decided here ")[0].split(" ## Decisions ")[1];
+    expect((decisions.match(/ \d+\. \*\*/g) ?? []).length + (decisions.startsWith("1. **") ? 1 : 0)).toBe(12);
+    const open = adr.split(" ## What is not decided here ")[1].split(" ## Checked and not checked ")[0];
+    expect((open.match(/ \d+\. \*\*/g) ?? []).length + (open.startsWith("1. **") ? 1 : 0)).toBe(5);
   });
 });

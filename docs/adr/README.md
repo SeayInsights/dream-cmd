@@ -32,5 +32,6 @@ Each ADR records one decision: the context, what we chose, what we rejected and 
 | [0019](0019-approval-gate-v1.md) | The approval gate, version 1: profiles and rules in Dream Command's own file, a decision for every request, an audit log the owner can repair | proposed |
 | [0020](0020-codex-backend-over-app-server.md) | The Codex backend: one long-lived app-server process per session over JSON-RPC, approvals through the same gate | proposed |
 | [0021](0021-agents-per-project.md) | Agents of a project: stored in a file of their own, started as a session on their backend and model | proposed |
+| [0023](0023-connections-and-the-tool-gateway.md) | Connections and the tool gateway: the owner connects MCP servers and APIs, sees their tools, and chooses which tools each agent may use | proposed |
 
 Decided 2026-10-19. Source plan: Dream Studio docstore `workstreams/ide-direction/plan.md`.
