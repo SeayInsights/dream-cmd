@@ -151,6 +151,8 @@ fn ascii_8000() -> String {
 /// variable-looking words, emoji (one joined by a zero-width joiner), a no-break space, a zero-width space, a tab, new lines, lone dashes
 /// and non-Latin text.
 fn every_character_8000() -> String {
+    let long_run = "x".repeat(200);
+    let rules = format!("{}\n{}", "=".repeat(60), "-".repeat(60));
     let parts = [
         "\u{feff}first line after a byte order mark",
         "C:\\Users\\x\\file.txt \\n \\\" \\\\",
@@ -162,6 +164,10 @@ fn every_character_8000() -> String {
         "three blank lines follow\n\n\nthis line comes after them",
         "line separator\u{2028}then paragraph separator\u{2029}end",
         "decomposed accents e\u{301} a\u{308}",
+        "bidi \u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069} soft\u{ad}hyphen joiner\u{2060} selectors \u{fe0f}\u{e0100} ideographic\u{3000}space \u{2000}\u{2001}\u{2002}\u{2003}\u{2009}\u{200a} spaces    four\n\n\n\nnewlines \u{fffd} private\u{e000}\u{f8ff} tag\u{e0041}\u{e007f} # starts with a hash",
+        long_run.as_str(),
+        rules.as_str(),
+        "# a line that starts with a hash",
         "\u{e9} \u{20ac} \u{4e2d}\u{6587} \u{627}\u{644}\u{639}\u{631}\u{628}\u{64a}\u{629}",
         "-",
         "--",
@@ -179,7 +185,7 @@ fn a_text_of_instructions_is_one_argument_and_whole_in_a_new_session_and_a_resum
     let awkward = awkward_8000();
     let ascii = ascii_8000();
     let every = every_character_8000();
-    for text in [awkward.as_str(), ascii.as_str(), every.as_str(), "-x", "--dangerously-skip-permissions"] {
+    for text in [awkward.as_str(), ascii.as_str(), every.as_str(), "-x", "--dangerously-skip-permissions", "  \n\t "] {
         for mode in [Mode::New, Mode::Resume] {
             let plain = arguments(&ClaudeOptions::default(), U, mode, true);
             let given = arguments(&ClaudeOptions { instructions: Some(text.to_string()), ..ClaudeOptions::default() }, U, mode, true);

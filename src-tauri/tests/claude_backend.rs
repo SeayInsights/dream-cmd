@@ -1282,20 +1282,20 @@ fn an_agents_session_resumed_with_no_history_is_started_as_a_new_one_with_its_in
 
 #[test]
 fn an_agents_session_is_refused_with_the_reason_when_its_instructions_cannot_be_read_new_or_resumed() {
-    for resume in [false, true] {
+    for (resume, had_messages, model) in [(false, false, None), (true, true, None), (true, false, None), (false, false, Some("haiku")), (true, true, Some("haiku")), (true, false, Some("haiku"))] {
         let dir = Dir::new();
         let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(|_| {});
         let options = ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() };
-        let spec = StartSpec { session_id: "r1".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume, had_messages: resume, agent_id: Some("an-agent".to_string()), model: None };
+        let spec = StartSpec { session_id: "r1".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume, had_messages, agent_id: Some("an-agent".to_string()), model: model.map(str::to_string) };
         let refused = match ClaudeFactory::new(options).with_instructions(Arc::new(|_: &str| Err("the disk is gone".to_string()))).start(&spec, sink) {
             Ok(backend) => {
                 backend.stop();
-                panic!("resume={resume}: an agent's session was started though its instructions could not be read");
+                panic!("resume={resume} history={had_messages} model={model:?}: an agent's session was started though its instructions could not be read");
             }
             Err(why) => why,
         };
-        assert!(refused.contains("could not be read") && refused.contains("the disk is gone"), "resume={resume}: {refused}");
-        assert!(!dir.path().join(".fake-claude").join("starts.log").exists(), "resume={resume}: the CLI was started");
+        assert!(refused.contains("could not be read") && refused.contains("the disk is gone"), "resume={resume} history={had_messages} model={model:?}: {refused}");
+        assert!(!dir.path().join(".fake-claude").join("starts.log").exists(), "resume={resume} history={had_messages} model={model:?}: the CLI was started");
     }
 }
 

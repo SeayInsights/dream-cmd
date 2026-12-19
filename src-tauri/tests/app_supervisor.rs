@@ -613,6 +613,8 @@ fn longest_ascii_instructions() -> String {
 /// variable-looking words, emoji (one joined by a zero-width joiner), a no-break space, a zero-width space, a tab, new lines, lone dashes
 /// and non-Latin text.
 fn every_character_instructions() -> String {
+    let long_run = "x".repeat(200);
+    let rules = format!("{}\n{}", "=".repeat(60), "-".repeat(60));
     let parts = [
         "\u{feff}first line after a byte order mark",
         "C:\\Users\\x\\file.txt \\n \\\" \\\\",
@@ -624,6 +626,10 @@ fn every_character_instructions() -> String {
         "three blank lines follow\n\n\nthis line comes after them",
         "line separator\u{2028}then paragraph separator\u{2029}end",
         "decomposed accents e\u{301} a\u{308}",
+        "bidi \u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069} soft\u{ad}hyphen joiner\u{2060} selectors \u{fe0f}\u{e0100} ideographic\u{3000}space \u{2000}\u{2001}\u{2002}\u{2003}\u{2009}\u{200a} spaces    four\n\n\n\nnewlines \u{fffd} private\u{e000}\u{f8ff} tag\u{e0041}\u{e007f} # starts with a hash",
+        long_run.as_str(),
+        rules.as_str(),
+        "# a line that starts with a hash",
         "\u{e9} \u{20ac} \u{4e2d}\u{6587} \u{627}\u{644}\u{639}\u{631}\u{628}\u{64a}\u{629}",
         "-",
         "--",
@@ -645,7 +651,7 @@ fn an_agents_instructions_are_given_to_the_cli_when_its_session_starts_and_when_
     let mut a = app(false);
     let project = a.work.to_string_lossy().to_string();
     let writer = a.app.create_agent(&project, "writer", "claude", None, "write the tests first").unwrap();
-    let plain = a.app.create_agent(&project, "plain", "claude", None, "   ").unwrap();
+    let plain = a.app.create_agent(&project, "plain", "claude", None, "  \n\t \n  ").unwrap();
     let started = a.app.start_agent(&writer.id).unwrap();
     assert_eq!(instructions_in(&start_args(&a.work, 1)).as_deref(), Some("write the tests first"), "a start gives the CLI the agent's instructions");
     // an agent with nothing written, and a session that is no agent, are given none
@@ -665,6 +671,7 @@ fn an_agents_instructions_are_given_to_the_cli_when_its_session_starts_and_when_
     let resumed = start_args(&a.work, 5);
     assert!(resumed.contains("--resume"), "{resumed}");
     assert_eq!(instructions_in(&resumed).as_deref(), Some("review before you write"), "a resume gives the CLI what is written now: {resumed}");
+    assert!(resumed.contains("--system-prompt-snapshot off"), "an agent with no model is told not to reuse the recorded prompt on a resume too: {resumed}");
 }
 
 #[test]
@@ -728,6 +735,31 @@ fn a_resumed_agents_session_is_told_not_to_reuse_the_recorded_prompt_also_when_i
 }
 
 #[test]
+fn an_agent_with_a_model_and_instructions_is_given_both_and_told_to_reread_the_text_on_a_resume() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", Some("haiku"), "first words").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    let snapshot_off = |argv: &[String]| argv.windows(2).any(|w| w[0] == "--system-prompt-snapshot" && w[1] == "off");
+    let given = |argv: &[String]| argv.iter().filter(|x| x.starts_with("--append-system-prompt")).cloned().collect::<Vec<_>>();
+    let model = |argv: &[String]| argv.windows(2).find(|w| w[0] == "--model").map(|w| w[1].clone());
+    let first = argv_of(&a.work, 1);
+    assert_eq!((given(&first), model(&first), snapshot_off(&first)), (vec!["--append-system-prompt=first words".to_string()], Some("haiku".to_string()), false), "a new conversation records what it is given: {first:?}");
+    // the owner edits the text and keeps the model, the app is opened again, and the session resumes (start 2 asks whether the conversation exists)
+    a.app.update_agent(&writer.id, "writer", "claude", Some("haiku"), "second words").unwrap();
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.resume(&started.session_id).unwrap();
+    let probe = argv_of(&a.work, 2);
+    assert!(!snapshot_off(&probe), "the question whether the conversation exists is not the resume: {probe:?}");
+    let resumed = argv_of(&a.work, 3);
+    assert!(resumed.iter().any(|x| x == "--resume"), "{resumed:?}");
+    assert_eq!((given(&resumed), model(&resumed), snapshot_off(&resumed)), (vec!["--append-system-prompt=second words".to_string()], Some("haiku".to_string()), true), "a resume of an agent that has instructions is told not to reuse the recorded prompt and is given what is written now: {resumed:?}");
+}
+
+#[test]
 fn a_resume_in_the_app_that_stays_open_is_given_what_is_written_now() {
     let a = app(false);
     let project = a.work.to_string_lossy().to_string();
@@ -773,7 +805,7 @@ fn an_edit_made_while_the_app_stays_open_reaches_the_next_start_of_the_agent() {
 fn an_agent_whose_instructions_cannot_be_read_is_not_started_or_resumed_without_them() {
     let mut a = app(false);
     let project = a.work.to_string_lossy().to_string();
-    let writer = a.app.create_agent(&project, "writer", "claude", None, "never touch the tests").unwrap();
+    let writer = a.app.create_agent(&project, "writer", "claude", Some("haiku"), "never touch the tests").unwrap();
     let started = a.app.start_agent(&writer.id).unwrap();
     assert_eq!(instructions_in(&start_args(&a.work, 1)).as_deref(), Some("never touch the tests"));
     let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
@@ -790,7 +822,7 @@ fn an_agent_whose_instructions_cannot_be_read_is_not_started_or_resumed_without_
         Ok(events) => format!("{events:?}"),
         Err(e) => e.message.clone(),
     };
-    assert!(said.contains("instructions of this agent could not be read"), "the owner is told why: {said}");
+    assert!(said.contains("instructions of this agent could not be read") && said.contains("no such column"), "the owner is told why, with the store's own words: {said}");
     // and the CLI was not started on it, with a probe or without: no second start was written down
     std::thread::sleep(Duration::from_millis(500));
     let starts = std::fs::read_to_string(a.work.join(".fake-claude").join("starts.log")).unwrap_or_default();
@@ -801,7 +833,7 @@ fn an_agent_whose_instructions_cannot_be_read_is_not_started_or_resumed_without_
 fn an_agents_session_is_not_resumed_without_its_instructions_when_the_agents_file_cannot_be_opened() {
     let mut a = app(false);
     let project = a.work.to_string_lossy().to_string();
-    let writer = a.app.create_agent(&project, "writer", "claude", None, "never touch the tests").unwrap();
+    let writer = a.app.create_agent(&project, "writer", "claude", Some("haiku"), "never touch the tests").unwrap();
     let started = a.app.start_agent(&writer.id).unwrap();
     let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
     a.app.shutdown();

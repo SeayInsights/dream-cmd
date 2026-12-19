@@ -39,6 +39,10 @@ const EVERY = [
   "three blank lines follow\n\n\nthis line comes after them",
   "line separator\u2028then paragraph separator\u2029end",
   "decomposed accents e\u0301 a\u0308",
+  "bidi \u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069 soft\u00ADhyphen joiner\u2060 selectors \uFE0F\u{E0100} ideographic\u3000space \u2000\u2001\u2002\u2003\u2009\u200A spaces    four\n\n\n\nnewlines \uFFFD private\uE000\uF8FF tag\u{E0041}\u{E007F} # starts with a hash",
+  "x".repeat(200),
+  "=".repeat(60) + "\n" + "-".repeat(60),
+  "# a line that starts with a hash",
   "\u00E9 \u20AC \u4E2D\u6587 \u0627\u0644\u0639\u0631\u0628\u064A\u0629",
   "-",
   "--",
@@ -169,6 +173,7 @@ describe("AgentsPanel form", () => {
   it("saves every kind of character as it was typed: a byte order mark, backslashes, emoji, no-break and zero-width spaces, shell characters", async () => {
     const { client } = await open();
     press("New agent");
+    expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).maxLength, "the box has no length limit of its own: the store's limit is 8000 bytes").toBe(-1);
     field("Name", "writer");
     field("Instructions", EVERY);
     press("Add agent");
@@ -176,6 +181,24 @@ describe("AgentsPanel form", () => {
     expect(client.agents[0].role).toBe(EVERY);
     press("Edit writer");
     expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe(EVERY);
+  });
+
+  it("lists claude before codex, both marked not available yet, when the app reports no backend", async () => {
+    await open((c) => {
+      c.names = [];
+    });
+    press("New agent");
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude (not available yet)", "codex (not available yet)"]);
+  });
+
+  it("keeps the model that was typed when the provider is changed", async () => {
+    await open();
+    press("New agent");
+    field("Model", "my-own-model");
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "codex" } });
+    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("my-own-model");
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "claude" } });
+    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("my-own-model");
   });
 
   it("saves a text of only blanks as it was typed", async () => {
