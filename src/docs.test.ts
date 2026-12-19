@@ -1309,10 +1309,12 @@ describe("ADR 0023: connections and the tool gateway", () => {
     expect(adr).toContain("A new tool of a connection is never allowed by default.");
   });
 
-  it("has twelve decisions and leaves five questions to the owner", () => {
-    const decisions = adr.split(" ## What is not decided here ")[0].split(" ## Decisions ")[1];
+  it("has twelve decisions and records the owner's five answers, strict mode being a per-agent switch that is off by default", () => {
+    expect(adr).toContain("**Strict mode is a per-agent switch, off by default (the owner's answer to question 1).**");
+    const decisions = adr.split(" ## The five questions, as the owner answered them (2026-12-19) ")[0].split(" ## Decisions ")[1];
     expect((decisions.match(/ \d+\. \*\*/g) ?? []).length + (decisions.startsWith("1. **") ? 1 : 0)).toBe(12);
-    const open = adr.split(" ## What is not decided here ")[1].split(" ## Checked and not checked ")[0];
+    const open = adr.split(" ## The five questions, as the owner answered them (2026-12-19) ")[1].split(" ## Checked and not checked ")[0];
     expect((open.match(/ \d+\. \*\*/g) ?? []).length + (open.startsWith("1. **") ? 1 : 0)).toBe(5);
+    expect((open.match(/ Answer: /g) ?? []).length).toBe(5);
   });
 });
