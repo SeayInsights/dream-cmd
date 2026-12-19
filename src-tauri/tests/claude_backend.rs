@@ -1234,8 +1234,19 @@ fn a_value_that_is_not_text_reaches_the_process_whole() {
     assert_eq!(said, format!("CLAUDE_CONFIG_DIR={weird:?}"), "the owner's configuration folder arrives as it was, also when it is not text");
 }
 
+/// None of the CLIs the factories above refused to start was started after all. The stand-in writes its log once it runs, which is a
+/// little after a spawn, so look after a pause and not at once: a check made at once passed on about half the runs when the factory
+/// started the CLI and refused afterwards.
+fn never_started(dirs: &[(String, Dir)]) {
+    std::thread::sleep(Duration::from_millis(1500));
+    for (label, dir) in dirs {
+        assert!(!dir.path().join(".fake-claude").join("starts.log").exists(), "{label}: the CLI was started");
+    }
+}
+
 #[test]
 fn a_session_of_an_agent_is_not_started_or_resumed_by_a_factory_that_cannot_read_instructions() {
+    let mut dirs = Vec::new();
     for (resume, model) in [(false, None), (true, None), (false, Some("haiku")), (true, Some("haiku"))] {
         let dir = Dir::new();
         let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(|_| {});
@@ -1248,8 +1259,33 @@ fn a_session_of_an_agent_is_not_started_or_resumed_by_a_factory_that_cannot_read
             }
             Err(why) => why,
         };
-        assert!(refused.contains("no way to read the instructions of an agent"), "resume={resume} model={model:?}: {refused}");
-        assert!(!dir.path().join(".fake-claude").join("starts.log").exists(), "resume={resume} model={model:?}: the CLI was started");
+        assert!(refused.contains("no way to read the instructions of an agent") && refused.contains("so the agent was not started without them"), "resume={resume} model={model:?}: {refused}");
+        dirs.push((format!("resume={resume} model={model:?}"), dir));
+    }
+    never_started(&dirs);
+}
+
+#[test]
+fn the_instructions_a_factory_was_built_with_are_given_to_no_session_whose_agent_has_none() {
+    for agent in [Some("an-agent"), None] {
+        let dir = Dir::new();
+        let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(|_| {});
+        let options = ClaudeOptions { program: fake_claude(), instructions: Some("the factory's own text".to_string()), ..ClaudeOptions::default() };
+        let reader: dream_command_lib::supervisor::claude::InstructionsOf = Arc::new(|_: &str| Ok(None));
+        let spec = StartSpec { session_id: "f1".to_string(), backend: "claude".to_string(), cwd: dir.text(), resume: false, had_messages: false, agent_id: agent.map(str::to_string), model: None };
+        let backend = ClaudeFactory::new(options).with_instructions(reader).start(&spec, sink).unwrap_or_else(|e| panic!("did not start: {e}"));
+        let path = dir.path().join(".fake-claude").join("starts-argv.log");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let started: Vec<String> = loop {
+            let starts: Vec<Vec<String>> = std::fs::read_to_string(&path).unwrap_or_default().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+            if let Some(first) = starts.into_iter().next() {
+                break first;
+            }
+            assert!(std::time::Instant::now() < deadline, "the stand-in never wrote down its arguments");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        backend.stop();
+        assert!(!started.iter().any(|a| a.starts_with("--append-system-prompt")), "agent={agent:?}: the factory's own text was given: {started:?}");
     }
 }
 
@@ -1282,6 +1318,7 @@ fn an_agents_session_resumed_with_no_history_is_started_as_a_new_one_with_its_in
 
 #[test]
 fn an_agents_session_is_refused_with_the_reason_when_its_instructions_cannot_be_read_new_or_resumed() {
+    let mut dirs = Vec::new();
     for (resume, had_messages, model) in [(false, false, None), (true, true, None), (true, false, None), (false, false, Some("haiku")), (true, true, Some("haiku")), (true, false, Some("haiku"))] {
         let dir = Dir::new();
         let sink: dream_command_lib::supervisor::backend::BackendSink = Arc::new(|_| {});
@@ -1294,9 +1331,10 @@ fn an_agents_session_is_refused_with_the_reason_when_its_instructions_cannot_be_
             }
             Err(why) => why,
         };
-        assert!(refused.contains("could not be read") && refused.contains("the disk is gone"), "resume={resume} history={had_messages} model={model:?}: {refused}");
-        assert!(!dir.path().join(".fake-claude").join("starts.log").exists(), "resume={resume} history={had_messages} model={model:?}: the CLI was started");
+        assert!(refused.contains("could not be read") && refused.contains("the disk is gone") && refused.contains("so it was not started without them"), "resume={resume} history={had_messages} model={model:?}: {refused}");
+        dirs.push((format!("resume={resume} history={had_messages} model={model:?}"), dir));
     }
+    never_started(&dirs);
 }
 
 #[test]

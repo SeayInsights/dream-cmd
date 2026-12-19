@@ -736,7 +736,19 @@ fn a_resumed_agents_session_is_told_not_to_reuse_the_recorded_prompt_also_when_i
 
 #[test]
 fn an_agent_with_a_model_and_instructions_is_given_both_and_told_to_reread_the_text_on_a_resume() {
-    let mut a = app(false);
+    // under the approvals mode the app ships (it asks the host) as well as the one that refuses, and with the owner's settings as well as isolated ones
+    for approvals in [Approvals::Refuse, Approvals::AskHost] {
+        for settings in [Settings::Owner, Settings::Isolated] {
+            model_and_instructions_on_a_start_and_a_resume(ClaudeOptions { program: fake_claude(), approvals, settings, ..ClaudeOptions::default() });
+        }
+    }
+}
+
+fn model_and_instructions_on_a_start_and_a_resume(options: ClaudeOptions) {
+    let dir = Dir::new();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let mut a = App { app: AppSupervisor::open(dir.path(), options.clone(), Arc::new(Gate::new(dir.path()))).unwrap(), work, dir };
     let project = a.work.to_string_lossy().to_string();
     let writer = a.app.create_agent(&project, "writer", "claude", Some("haiku"), "first words").unwrap();
     let started = a.app.start_agent(&writer.id).unwrap();
@@ -744,19 +756,19 @@ fn an_agent_with_a_model_and_instructions_is_given_both_and_told_to_reread_the_t
     let given = |argv: &[String]| argv.iter().filter(|x| x.starts_with("--append-system-prompt")).cloned().collect::<Vec<_>>();
     let model = |argv: &[String]| argv.windows(2).find(|w| w[0] == "--model").map(|w| w[1].clone());
     let first = argv_of(&a.work, 1);
-    assert_eq!((given(&first), model(&first), snapshot_off(&first)), (vec!["--append-system-prompt=first words".to_string()], Some("haiku".to_string()), false), "a new conversation records what it is given: {first:?}");
+    assert_eq!((given(&first), model(&first), snapshot_off(&first)), (vec!["--append-system-prompt=first words".to_string()], Some("haiku".to_string()), false), "a new conversation records what it is given: {first:?} under {options:?}");
     // the owner edits the text and keeps the model, the app is opened again, and the session resumes (start 2 asks whether the conversation exists)
     a.app.update_agent(&writer.id, "writer", "claude", Some("haiku"), "second words").unwrap();
     let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
     a.app.shutdown();
     wait_gone(pid);
-    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    drop(std::mem::replace(&mut a.app, AppSupervisor::open(a.dir.path(), options.clone(), Arc::new(Gate::new(a.dir.path()))).unwrap()));
     a.app.resume(&started.session_id).unwrap();
     let probe = argv_of(&a.work, 2);
     assert!(!snapshot_off(&probe), "the question whether the conversation exists is not the resume: {probe:?}");
     let resumed = argv_of(&a.work, 3);
-    assert!(resumed.iter().any(|x| x == "--resume"), "{resumed:?}");
-    assert_eq!((given(&resumed), model(&resumed), snapshot_off(&resumed)), (vec!["--append-system-prompt=second words".to_string()], Some("haiku".to_string()), true), "a resume of an agent that has instructions is told not to reuse the recorded prompt and is given what is written now: {resumed:?}");
+    assert!(resumed.iter().any(|x| x == "--resume"), "{resumed:?} under {options:?}");
+    assert_eq!((given(&resumed), model(&resumed), snapshot_off(&resumed)), (vec!["--append-system-prompt=second words".to_string()], Some("haiku".to_string()), true), "a resume of an agent that has instructions is told not to reuse the recorded prompt and is given what is written now: {resumed:?} under {options:?}");
 }
 
 #[test]

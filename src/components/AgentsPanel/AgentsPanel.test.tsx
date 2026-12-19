@@ -191,14 +191,38 @@ describe("AgentsPanel form", () => {
     expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude (not available yet)", "codex (not available yet)"]);
   });
 
-  it("keeps the model that was typed when the provider is changed", async () => {
+  it("keeps what was typed (name, model, instructions and who it answers to) when the provider is changed", async () => {
+    const { client } = await open((c) => void c.seed({ name: "lead" }));
+    press("New agent");
+    field("Name", "writer");
+    field("Model", "my-own-model");
+    field("Instructions", "write the tests first");
+    field("Answers to", client.agents[0].id);
+    const typed = () => ["Name", "Model", "Instructions", "Answers to"].map((label) => (screen.getByLabelText(label) as HTMLInputElement).value);
+    const kept = ["writer", "my-own-model", "write the tests first", client.agents[0].id];
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "codex" } });
+    expect(typed()).toEqual(kept);
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "claude" } });
+    expect(typed()).toEqual(kept);
+  });
+
+  it("lists the providers the app reports first and the ones it does not report after them, marked not available yet", async () => {
+    await open((c) => {
+      c.names = ["gemini", "claude"];
+    });
+    press("New agent");
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["gemini", "claude", "codex (not available yet)"]);
+  });
+
+  it("tells the owner what the model and instructions boxes are for, and does not spell-check or complete a model name", async () => {
     await open();
     press("New agent");
-    field("Model", "my-own-model");
-    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "codex" } });
-    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("my-own-model");
-    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "claude" } });
-    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("my-own-model");
+    const model = screen.getByLabelText("Model") as HTMLInputElement;
+    const instructions = screen.getByLabelText("Instructions") as HTMLTextAreaElement;
+    expect(model.placeholder).toBe("the provider's default: pick one or type a name");
+    expect(model.getAttribute("spellcheck")).toBe("false");
+    expect(model.getAttribute("autocomplete")).toBe("off");
+    expect(instructions.placeholder).toBe("What this agent is for and how it should work. It is given to the agent when its session starts.");
   });
 
   it("saves a text of only blanks as it was typed", async () => {
