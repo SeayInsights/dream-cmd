@@ -3,6 +3,7 @@ import "./AgentsPanel.css";
 import { SessionCallError } from "../SessionsPanel/sessions";
 import type { Agent, AgentsClient } from "./agents";
 import { tauriAgentsClient } from "./tauriAgents";
+import { modelsOf, PROVIDERS } from "./choices";
 
 export interface AgentsPanelProps {
   /** Defaults to the Rust commands. Tests pass a stand-in. */
@@ -180,7 +181,8 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
     });
 
   const others = (draft?.id === null || draft === null ? agents : agents?.filter((a) => a.id !== draft.id)) ?? [];
-  const known = backends !== null && draft !== null && !backends.includes(draft.backend) ? [draft.backend] : [];
+  // the providers to offer: those the app can start, those it knows of and cannot start yet, and the one this agent already has
+  const offered = backends === null ? (draft === null ? [] : [draft.backend]) : [...new Set([...backends, ...PROVIDERS, ...(draft === null ? [] : [draft.backend])])];
 
   return (
     <section className="agents-panel" aria-label="Agents">
@@ -256,7 +258,7 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
           <input id="ap-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoFocus />
           <label htmlFor="ap-backend">Provider</label>
           <select id="ap-backend" value={draft.backend} onChange={(e) => setDraft({ ...draft, backend: e.target.value })}>
-            {[...(backends ?? [draft.backend]), ...known].map((name) => (
+            {offered.map((name) => (
               <option key={name} value={name}>
                 {name}
                 {backends !== null && !backends.includes(name) ? " (not available yet)" : ""}
@@ -264,9 +266,20 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
             ))}
           </select>
           <label htmlFor="ap-model">Model</label>
-          <input id="ap-model" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="the provider's default" spellCheck={false} />
-          <label htmlFor="ap-role">Role</label>
-          <textarea id="ap-role" value={draft.role} rows={2} onChange={(e) => setDraft({ ...draft, role: e.target.value })} />
+          <input id="ap-model" list="ap-models" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="the provider's default: pick one or type a name" spellCheck={false} autoComplete="off" />
+          <datalist id="ap-models">
+            {modelsOf(draft.backend).map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+          <label htmlFor="ap-role">Instructions</label>
+          <textarea
+            id="ap-role"
+            value={draft.role}
+            rows={7}
+            placeholder="What this agent is for and how it should work. It is given to the agent when its session starts."
+            onChange={(e) => setDraft({ ...draft, role: e.target.value })}
+          />
           <label htmlFor="ap-orchestrator">Answers to</label>
           <select id="ap-orchestrator" value={draft.orchestrator} onChange={(e) => setDraft({ ...draft, orchestrator: e.target.value })}>
             <option value="">Nobody (an orchestrator or on its own)</option>

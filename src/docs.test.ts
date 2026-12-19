@@ -565,11 +565,11 @@ describe("ADR 0018", () => {
 
   it("gives the counts of tests it states, as the test files have them", () => {
     expect(count(claudeStreamTestsRaw, "#[test]")).toBe(36);
-    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(26);
-    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(73);
+    expect(count(claudeLaunchTestsRaw, "#[test]")).toBe(28);
+    expect(count(claudeBackendTestsRaw, "#[test]")).toBe(77);
     expect(count(claudeDeathTestsRaw, "#[test]")).toBe(2);
-    expect(count(claudeRealTestsRaw, "#[test]")).toBe(11);
-    expect(count(claudeRealTestsRaw, "#[ignore")).toBe(11);
+    expect(count(claudeRealTestsRaw, "#[test]")).toBe(12);
+    expect(count(claudeRealTestsRaw, "#[ignore")).toBe(12);
     // a test that is counted but ignored does not run: the files whose count the ADR gives as all running have no ignore in them
     // (the ones that have are `claude_real.rs`, above, and `supervisor_core.rs`, below, which gives its count less its ignored)
     for (const [name, raw] of [["claude_stream.rs", claudeStreamTestsRaw], ["claude_launch.rs", claudeLaunchTestsRaw], ["claude_backend.rs", claudeBackendTestsRaw], ["claude_app_death.rs", claudeDeathTestsRaw], ["supervisor_protocol.rs", supervisorProtocolTestsRaw]] as const) {
@@ -602,7 +602,7 @@ describe("ADR 0018", () => {
     }
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(13);
     expect(count(supervisorCoreTestsRaw, "#[test]") - count(supervisorCoreTestsRaw, "#[ignore]")).toBe(54);
-    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (25 when this was written, 26 now: work order e65420ef added one;", "`claude_backend.rs` (73,", "`claude_app_death.rs` (2,", "`claude_real.rs` (11, ignored", "`supervisor_protocol.rs` had 11 tests when this was written (13 now: work order 8aba9518 added one and work order 46af24d5 another) and `supervisor_core.rs` has 54", "are what `cargo test` printed for each file at the commit the review last ran, on Windows and on Linux the same but for `claude_app_death.rs`, whose two tests run on Windows only", "the five files whose tests all run where they run", "and that is a tripwire and not a proof"]) {
+    for (const sentence of ["`claude_stream.rs` (36,", "`claude_launch.rs` (25 when this was written, 28 now: work order e65420ef added one and work order 9cb86e49 two;", "`claude_backend.rs` (73 when this was written, 77 now: work order 9cb86e49 added four;", "`claude_app_death.rs` (2,", "`claude_real.rs` (11 when this was written, 12 now: work order 9cb86e49 added one; ignored", "`supervisor_protocol.rs` had 11 tests when this was written (13 now: work order 8aba9518 added one and work order 46af24d5 another) and `supervisor_core.rs` has 54", "are what `cargo test` printed for each file at the commit the review last ran, on Windows and on Linux the same but for `claude_app_death.rs`, whose two tests run on Windows only", "the five files whose tests all run where they run", "and that is a tripwire and not a proof"]) {
       expect(adr, sentence).toContain(sentence);
     }
   });
@@ -1228,8 +1228,8 @@ describe("ADR 0021: the agents of a project", () => {
     ]) {
       expect(tests, name).toContain(`fn ${name}(`);
     }
-    expect(tests.split("\n#[test]\n").length - 1 + (tests.startsWith("#[test]\n") ? 1 : 0)).toBe(11);
-    expect(adr).toContain("`agents_store.rs` (11 tests)");
+    expect(tests.split("\n#[test]\n").length - 1 + (tests.startsWith("#[test]\n") ? 1 : 0)).toBe(12);
+    expect(adr).toContain("`agents_store.rs` (12 tests)");
     expect(lf(supervisorCoreTestsRaw)).toContain("fn a_resumed_session_starts_on_the_agent_and_model_it_was_started_with(");
     expect(lf(supervisorCoreTestsRaw)).toContain("fn a_router_starts_each_session_on_the_factory_its_backend_names_and_refuses_an_unregistered_one(");
     expect(lf(appSupervisorTestsRawAsIs)).toContain("fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_unusable_provider_is_refused(");
@@ -1247,7 +1247,8 @@ describe("ADR 0021: the agents of a project", () => {
     expect(agents).toContain("TransactionBehavior::Immediate");
     // the router, and the one backend the app registers
     expect(lf(routerSrcAsIs)).toContain("Some(factory) => factory.start(spec, sink),");
-    expect(lf(appSupervisorRaw)).toContain("RouterFactory::new().with(BACKEND_NAME, Arc::new(ClaudeFactory::new(options)))");
+    expect(lf(appSupervisorRaw)).toContain("RouterFactory::new().with(BACKEND_NAME, Arc::new(claude))");
+    expect(lf(appSupervisorRaw)).toContain("let claude = ClaudeFactory::new(options).with_instructions(match &agents {");
     expect(adr).toContain("**The app registers Claude only.**");
     // the seven commands the Agents panel calls, as the record says; the session commands are not the agents'
     expect(lf(sessionsCommandsRaw)).not.toMatch(/pub async fn agent_/);
@@ -1258,12 +1259,12 @@ describe("ADR 0021: the agents of a project", () => {
       expect(adr).toContain(`\`${name}\``);
     }
     expect(adr).toContain("**The window reaches agents through seven commands, and the Agents panel calls each**");
-    expect(adr).toContain("**the panel was not run against the real commands in a built app.**");
+    expect(adr).toContain("**the panel was not run against the real commands in a built app when this was written.**");
   });
 
   it("says what was and was not checked, in the words that say it", () => {
     for (const part of [
-      "**No real Claude or Codex run was made with a model named by an agent.**",
+      "**No real Claude or Codex run was made with a model named by an agent when this was written.**",
       "**The orchestrator does nothing yet.**",
       "**One gate profile still applies to every session**",
       "Removing an agent leaves the `agent_id` in the log of the sessions it ran",

@@ -19,6 +19,38 @@ async function open(setup: (client: FakeAgentsClient) => void = () => {}, folder
   return { client, view, onOpenChat };
 }
 
+// the longest text a role may be (8000 characters, past the 2000 an earlier limit allowed), over several lines, with blanks at both ends and a tab inside
+const AWKWARD = ((): string => {
+  const head = "\n  first line, spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n";
+  const tail = "\nlast line \n";
+  return head + "a long line of text, ".repeat(400).slice(0, 8000 - head.length - tail.length) + tail;
+})();
+
+// every kind of character an instruction may hold, so that a text changed on its way (an escape, a dropped character, a stripped mark) is
+// seen: it starts with a byte order mark and ends with a backslash
+const EVERY = [
+  "\uFEFFfirst line after a byte order mark",
+  'C:\\Users\\x\\file.txt \\n \\" \\\\',
+  "\"double\" 'single' `tick`",
+  "& | < > ^ ! % $ ( ) ; { } [ ] * ? ~ #",
+  "%PATH% $HOME ${x} $(y) %%",
+  "\u{1F600} \u{1F9D1}\u200D\u{1F4BB}",
+  "a\u00A0b c\u200Bd",
+  "three blank lines follow\n\n\nthis line comes after them",
+  "line separator\u2028then paragraph separator\u2029end",
+  "decomposed accents e\u0301 a\u0308",
+  "bidi \u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069 soft\u00ADhyphen joiner\u2060 selectors \uFE0F\u{E0100} ideographic\u3000space \u2000\u2001\u2002\u2003\u2009\u200A spaces    four\n\n\n\nnewlines \uFFFD private\uE000\uF8FF tag\u{E0041}\u{E007F} # starts with a hash",
+  "x".repeat(200),
+  "=".repeat(60) + "\n" + "-".repeat(60),
+  "# a line that starts with a hash",
+  "\u00E9 \u20AC \u4E2D\u6587 \u0627\u0644\u0639\u0631\u0628\u064A\u0629",
+  "-",
+  "--",
+  "- x",
+  "tab\there",
+  "ends with a backslash \\"
+].join("\n");
+
 describe("AgentsPanel list", () => {
   it("says there are no agents, and asks for a folder when none is open", async () => {
     await open();
@@ -116,15 +148,151 @@ describe("AgentsPanel form", () => {
   it("adds an agent with a provider from the backends that exist, a model and a role, and shows it read back", async () => {
     const { client } = await open();
     press("New agent");
-    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude"]);
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "codex (not available yet)"]);
     field("Name", "  writer ");
     field("Model", "claude-sonnet-5-5[1m]");
-    field("Role", "writes the code");
+    field("Instructions", "writes the code");
     press("Add agent");
     await settle();
     expect(client.agents).toMatchObject([{ name: "writer", backend: "claude", model: "claude-sonnet-5-5[1m]", role: "writes the code", project: "C:\\work" }]);
     expect(rows()[0].textContent).toContain("claude · claude-sonnet-5-5[1m]");
     expect(screen.queryByRole("form")).toBeNull();
+  });
+
+  it("saves the instructions exactly as they were typed: long, over several lines, with blanks at both ends", async () => {
+    expect(AWKWARD.length).toBe(8000);
+    const { client } = await open();
+    press("New agent");
+    field("Name", "writer");
+    field("Instructions", AWKWARD);
+    press("Add agent");
+    await settle();
+    expect(client.agents[0].role).toBe(AWKWARD);
+  });
+
+  it("saves every kind of character as it was typed: a byte order mark, backslashes, emoji, no-break and zero-width spaces, shell characters", async () => {
+    const { client } = await open();
+    press("New agent");
+    expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).maxLength, "the box has no length limit of its own: the store's limit is 8000 bytes").toBe(-1);
+    field("Name", "writer");
+    field("Instructions", EVERY);
+    press("Add agent");
+    await settle();
+    expect(client.agents[0].role).toBe(EVERY);
+    press("Edit writer");
+    expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe(EVERY);
+  });
+
+  it("lists claude before codex, both marked not available yet, when the app reports no backend", async () => {
+    await open((c) => {
+      c.names = [];
+    });
+    press("New agent");
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude (not available yet)", "codex (not available yet)"]);
+  });
+
+  it("keeps what was typed (name, model, instructions and who it answers to) when the provider is changed", async () => {
+    const { client } = await open((c) => void c.seed({ name: "lead" }));
+    press("New agent");
+    field("Name", "writer");
+    field("Model", "my-own-model");
+    field("Instructions", "write the tests first");
+    field("Answers to", client.agents[0].id);
+    const typed = () => ["Name", "Model", "Instructions", "Answers to"].map((label) => (screen.getByLabelText(label) as HTMLInputElement).value);
+    const kept = ["writer", "my-own-model", "write the tests first", client.agents[0].id];
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "codex" } });
+    expect(typed()).toEqual(kept);
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "claude" } });
+    expect(typed()).toEqual(kept);
+  });
+
+  it("lists the providers the app reports first and the ones it does not report after them, marked not available yet", async () => {
+    await open((c) => {
+      c.names = ["gemini", "claude"];
+    });
+    press("New agent");
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["gemini", "claude", "codex (not available yet)"]);
+  });
+
+  it("tells the owner what the model and instructions boxes are for, and does not spell-check or complete a model name", async () => {
+    await open();
+    press("New agent");
+    const model = screen.getByLabelText("Model") as HTMLInputElement;
+    const instructions = screen.getByLabelText("Instructions") as HTMLTextAreaElement;
+    expect(model.placeholder).toBe("the provider's default: pick one or type a name");
+    expect(model.getAttribute("spellcheck")).toBe("false");
+    expect(model.getAttribute("autocomplete")).toBe("off");
+    expect(instructions.placeholder).toBe("What this agent is for and how it should work. It is given to the agent when its session starts.");
+  });
+
+  it("saves a text of only blanks as it was typed", async () => {
+    const { client } = await open();
+    press("New agent");
+    field("Name", "writer");
+    field("Instructions", "  \n \t \n");
+    press("Add agent");
+    await settle();
+    expect(client.agents[0].role).toBe("  \n \t \n");
+  });
+
+  it("opens an agent's instructions in the Edit form as they were saved and saves them whole when only the name is changed", async () => {
+    const { client } = await open((c) => void c.seed({ name: "scout", role: AWKWARD }));
+    press("Edit scout");
+    expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe(AWKWARD);
+    field("Name", "scout two");
+    press("Save");
+    await settle();
+    expect(client.agents[0]).toMatchObject({ name: "scout two", role: AWKWARD });
+  });
+
+  it("keeps the provider an agent already has in its Edit form even when the app lists neither it nor offers it", async () => {
+    const { client } = await open((c) => void c.seed({ name: "scout", backend: "gemini" }));
+    press("Edit scout");
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "codex (not available yet)", "gemini (not available yet)"]);
+    expect((screen.getByLabelText("Provider") as HTMLSelectElement).value).toBe("gemini");
+    field("Instructions", "looks around");
+    press("Save");
+    await settle();
+    expect(client.agents[0]).toMatchObject({ backend: "gemini", role: "looks around" });
+  });
+
+  it("offers only the agent's own provider, not marked unavailable, while the providers could not be read", async () => {
+    await open((c) => {
+      c.seed({ name: "scout" });
+      c.failNext("backends", "agents_unavailable", "the providers could not be read");
+    });
+    press("Edit scout");
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude"]);
+  });
+
+  it("lists the models of the chosen provider to pick from, keeps the box open to a typed name, and saves a picked one", async () => {
+    const { client } = await open();
+    press("New agent");
+    const listed = () => Array.from(document.querySelectorAll("#ap-models option")).map((o) => (o as HTMLOptionElement).value);
+    expect(listed()).toEqual(["opus", "sonnet", "haiku"]);
+    expect(screen.getByLabelText("Model").getAttribute("list")).toBe("ap-models");
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "codex" } });
+    expect(listed()).toEqual([]);
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "claude" } });
+    field("Name", "picker");
+    field("Model", "sonnet");
+    press("Add agent");
+    await settle();
+    expect(client.agents[0]).toMatchObject({ name: "picker", backend: "claude", model: "sonnet" });
+    expect(rows()[0].textContent).toContain("claude · sonnet");
+  });
+
+  it("shows the instructions of an agent in the form for editing and only the first lines in the list", async () => {
+    const long = "line one\nline two\nline three\nline four\nline five";
+    const { client } = await open((c) => void c.seed({ name: "writer", role: long }));
+    expect(rows()[0].querySelector(".ap-role")?.textContent).toBe(long);
+    press("Edit writer");
+    expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe(long);
+    expect(screen.getByLabelText("Instructions").getAttribute("rows")).toBe("7");
+    field("Instructions", `${long}\nline six`);
+    press("Save");
+    await settle();
+    expect(client.agents[0].role).toBe(`${long}\nline six`);
   });
 
   it("keeps no model when the field is empty, and cannot add without a name", async () => {
@@ -152,11 +320,11 @@ describe("AgentsPanel form", () => {
     const { client } = await open((c) => void c.seed({ name: "writer" }));
     press("New agent");
     field("Name", "writer");
-    field("Role", "second");
+    field("Instructions", "second");
     press("Add agent");
     await settle();
     expect(screen.getByRole("alert").textContent).toBe('there is already an agent named "writer" (name_taken)');
-    expect((screen.getByLabelText("Role") as HTMLTextAreaElement).value).toBe("second");
+    expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe("second");
     expect(client.agents).toHaveLength(1);
   });
 
@@ -194,7 +362,7 @@ describe("AgentsPanel form", () => {
     expect((screen.getByRole("button", { name: "Chat with reviewer" }) as HTMLButtonElement).disabled).toBe(true);
     press("Edit reviewer");
     expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "codex (not available yet)"]);
-    field("Role", "reads the diff");
+    field("Instructions", "reads the diff");
     press("Save");
     await settle();
     expect(client.agents[0]).toMatchObject({ backend: "codex", role: "reads the diff" });
@@ -282,7 +450,7 @@ describe("AgentsPanel edits that leave things as they are", () => {
     const lead = client.agents[0];
     press("Edit worker");
     expect((screen.getByLabelText("Answers to") as HTMLSelectElement).value).toBe(lead.id);
-    field("Role", "new role");
+    field("Instructions", "new role");
     press("Save");
     await settle();
     expect(client.agents[1]).toMatchObject({ role: "new role", orchestrator_id: lead.id });

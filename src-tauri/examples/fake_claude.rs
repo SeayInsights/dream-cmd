@@ -107,6 +107,14 @@ fn main() {
         }
     }
 
+    // and the same arguments as a list, one JSON array a line, so that a text with spaces, new lines or quotes in it is seen as the one
+    // argument it is, and a text cut or split on the way is seen too (the line above cannot tell)
+    if store.is_dir() {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(store.join("starts-argv.log")) {
+            let _ = writeln!(f, "{}", serde_json::to_string(&args).unwrap_or_default());
+        }
+    }
+
     // and the environment each start had (the CLAUDE and ANTHROPIC variables with their values, PATH, and every variable), so that the environment of the question whether a session can be
     // resumed is seen as well as that of the process that went on
     if store.is_dir() {

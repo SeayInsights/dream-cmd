@@ -276,6 +276,90 @@ fn an_edit_keeps_who_an_agent_answers_to_and_who_answers_to_it_and_is_refused_wh
     assert_eq!(store.list(PROJECT).unwrap(), before, "no refused edit changed anything");
 }
 
+/// A text of instructions as awkward as one can be and as long as one may be (8000 bytes, the limit): over several lines, blanks at both
+/// ends, a tab, a line that starts with a dash, quotes, a variable-looking word, non-ASCII. `tag` tells two such texts apart.
+fn awkward_instructions(tag: &str) -> String {
+    let head = format!("\n  {tag}: spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" 'single' %PATH% \u{e9}\u{20ac}\n");
+    let tail = "last line \n";
+    let mut fill = "a long line of text, ".repeat(400);
+    fill.truncate(8000 - head.len() - tail.len());
+    let text = format!("{head}{fill}{tail}");
+    assert_eq!(text.len(), 8000, "the text is the longest one may be");
+    text
+}
+
+/// The longest text of instructions there can be in characters as well as in bytes: 8000 ASCII characters, awkward in the same ways as
+/// `awkward_instructions` but with no multi-byte character, so that a cut at 7999 characters changes it (the other has 7997 characters).
+fn longest_ascii_instructions() -> String {
+    let head = "\n  longest: spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" 'single' %PATH% $HOME\n";
+    let tail = "last line \n";
+    let mut fill = "a long line of text, ".repeat(400);
+    fill.truncate(8000 - head.len() - tail.len());
+    let text = format!("{head}{fill}{tail}");
+    assert!(text.is_ascii() && text.len() == 8000 && text.chars().count() == 8000);
+    text
+}
+
+/// Every kind of character an instruction may hold, so that a text changed on its way (an escape, a dropped character, a stripped mark)
+/// is seen: it starts with a byte order mark and ends with a backslash, and has backslashes, quotes, shell and cmd characters,
+/// variable-looking words, emoji (one joined by a zero-width joiner), a no-break space, a zero-width space, a tab, new lines, lone dashes
+/// and non-Latin text.
+fn every_character_instructions() -> String {
+    let long_run = "x".repeat(200);
+    let rules = format!("{}\n{}", "=".repeat(60), "-".repeat(60));
+    let parts = [
+        "\u{feff}first line after a byte order mark",
+        "C:\\Users\\x\\file.txt \\n \\\" \\\\",
+        "\"double\" 'single' `tick`",
+        "& | < > ^ ! % $ ( ) ; { } [ ] * ? ~ #",
+        "%PATH% $HOME ${x} $(y) %%",
+        "\u{1F600} \u{1F9D1}\u{200D}\u{1F4BB}",
+        "a\u{a0}b c\u{200b}d",
+        "three blank lines follow\n\n\nthis line comes after them",
+        "line separator\u{2028}then paragraph separator\u{2029}end",
+        "decomposed accents e\u{301} a\u{308}",
+        "bidi \u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069} soft\u{ad}hyphen joiner\u{2060} selectors \u{fe0f}\u{e0100} ideographic\u{3000}space \u{2000}\u{2001}\u{2002}\u{2003}\u{2009}\u{200a} spaces    four\n\n\n\nnewlines \u{fffd} private\u{e000}\u{f8ff} tag\u{e0041}\u{e007f} # starts with a hash",
+        long_run.as_str(),
+        rules.as_str(),
+        "# a line that starts with a hash",
+        "\u{e9} \u{20ac} \u{4e2d}\u{6587} \u{627}\u{644}\u{639}\u{631}\u{628}\u{64a}\u{629}",
+        "-",
+        "--",
+        "- x",
+        "tab\there",
+        "ends with a backslash \\",
+    ];
+    let text = parts.join("\n");
+    assert!(text.len() < 8000);
+    text
+}
+
+#[test]
+fn a_role_is_kept_as_written_when_it_is_long_over_several_lines_and_has_blanks_at_its_ends() {
+    let dir = Dir::new();
+    let mut store = AgentStore::open(&file(&dir)).unwrap();
+    let awkward = awkward_instructions;
+    let made = store.create(&NewAgent { role: awkward("made"), ..new(PROJECT, "writer", "claude", None) }).unwrap();
+    assert_eq!(made.role, awkward("made"), "what create gives back");
+    assert_eq!(store.get(&made.id).unwrap().unwrap().role, awkward("made"), "what get reads");
+    assert_eq!(store.list(PROJECT).unwrap()[0].role, awkward("made"), "what list reads");
+    let edited = store.update(&made.id, &AgentChanges { name: "writer".into(), backend: "claude".into(), model: None, role: awkward("edited") }).unwrap();
+    assert_eq!(edited.role, awkward("edited"), "what update gives back");
+    assert_eq!(store.get(&made.id).unwrap().unwrap().role, awkward("edited"), "what get reads after an edit");
+    // and the text with no multi-byte character, which is 8000 characters as well as 8000 bytes, is kept as well
+    let ascii = longest_ascii_instructions();
+    let again = store.update(&made.id, &AgentChanges { name: "writer".into(), backend: "claude".into(), model: None, role: ascii.clone() }).unwrap();
+    assert_eq!((again.role == ascii, store.get(&made.id).unwrap().unwrap().role == ascii, store.list(PROJECT).unwrap()[0].role == ascii), (true, true, true));
+    let other = store.create(&NewAgent { role: ascii.clone(), ..new(PROJECT, "other", "claude", None) }).unwrap();
+    assert_eq!((other.role == ascii, store.get(&other.id).unwrap().unwrap().role == ascii), (true, true));
+    // and every kind of character: a byte order mark, backslashes, emoji, a no-break and a zero-width space, shell characters
+    let every = every_character_instructions();
+    let third = store.create(&NewAgent { role: every.clone(), ..new(PROJECT, "third", "claude", None) }).unwrap();
+    assert_eq!((third.role == every, store.get(&third.id).unwrap().unwrap().role == every), (true, true), "create");
+    let changed = store.update(&other.id, &AgentChanges { name: "other".into(), backend: "claude".into(), model: None, role: every.clone() }).unwrap();
+    assert_eq!((changed.role == every, store.get(&other.id).unwrap().unwrap().role == every, store.list(PROJECT).unwrap().iter().filter(|a| a.role == every).count()), (true, true, 2), "update");
+}
+
 #[test]
 fn the_limits_of_a_name_a_role_a_backend_a_model_and_a_project_hold_at_their_edge() {
     let dir = Dir::new();
@@ -288,12 +372,12 @@ fn the_limits_of_a_name_a_role_a_backend_a_model_and_a_project_hold_at_their_edg
     assert!(store.create(&with("n".repeat(128), b.clone(), m.clone(), r.clone())).is_ok());
     assert!(matches!(store.create(&with("n".repeat(129), b.clone(), m.clone(), r.clone())), Err(AgentError::Invalid(_))));
     assert!(store.create(&with("\u{20ac}".repeat(128), b.clone(), m.clone(), r.clone())).is_ok(), "128 characters of three bytes each is a name");
-    // a role: 2000 bytes is the longest; a new line and a tab are text, another control character is not
-    assert!(store.create(&with("r1".into(), b.clone(), m.clone(), "x".repeat(2000))).is_ok());
-    assert!(matches!(store.create(&with("r2".into(), b.clone(), m.clone(), "x".repeat(2001))), Err(AgentError::Invalid(_))));
+    // a role (the agent's instructions): 8000 bytes is the longest; a new line and a tab are text, another control character is not
+    assert!(store.create(&with("r1".into(), b.clone(), m.clone(), "x".repeat(8000))).is_ok());
+    assert!(matches!(store.create(&with("r2".into(), b.clone(), m.clone(), "x".repeat(8001))), Err(AgentError::Invalid(_))));
     assert!(store.create(&with("r3".into(), b.clone(), m.clone(), "line one\n\tline two".into())).is_ok());
-    assert!(store.create(&with("r5".into(), b.clone(), m.clone(), "\u{20ac}".repeat(666))).is_ok(), "666 characters of three bytes each is 1998 bytes");
-    assert!(matches!(store.create(&with("r6".into(), b.clone(), m.clone(), "\u{20ac}".repeat(1000))), Err(AgentError::Invalid(_))), "1000 characters of three bytes each is 3000 bytes, more than 2000");
+    assert!(store.create(&with("r5".into(), b.clone(), m.clone(), "\u{20ac}".repeat(2666))).is_ok(), "2666 characters of three bytes each is 7998 bytes");
+    assert!(matches!(store.create(&with("r6".into(), b.clone(), m.clone(), "\u{20ac}".repeat(2667))), Err(AgentError::Invalid(_))), "2667 characters of three bytes each is 8001 bytes, more than 8000");
     for bad in ["bell\u{7}", "nul\u{0}", "esc\u{1b}[0m", "carriage\rreturn", "form\u{c}feed"] {
         assert!(matches!(store.create(&with("r4".into(), b.clone(), m.clone(), bad.into())), Err(AgentError::Invalid(_))), "{bad:?}");
     }

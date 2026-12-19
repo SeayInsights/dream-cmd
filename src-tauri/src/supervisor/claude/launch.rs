@@ -64,6 +64,15 @@ pub struct ClaudeOptions {
     /// The program to start. `claude`, found on the PATH, unless a test or the owner says where it is.
     pub program: PathBuf,
     pub model: Option<String>,
+    /// What the owner wrote for the agent this session is, added to the CLI's own system prompt. `None` for a session that is no agent
+    /// or an agent with nothing written.
+    pub instructions: Option<String>,
+    /// This is the resume of an agent's session: the CLI is told not to reuse the system prompt it recorded for the conversation
+    /// (`--system-prompt-snapshot off`). By default it records the prompt once and sends that record on every resume, even when a later
+    /// launch passes different text (seen with the CLI 2.1.331, ADR 0021 decision 8), so without this an edit of the instructions, or
+    /// clearing them, would not reach a conversation that already has history. It is for an agent's session whether or not it has
+    /// instructions now, and only for a resume: a new session records the prompt it is given.
+    pub reread_instructions: bool,
     pub settings: Settings,
     pub approvals: Approvals,
     /// How long the CLI has to say whether a session can be resumed.
@@ -74,7 +83,7 @@ pub struct ClaudeOptions {
 
 impl Default for ClaudeOptions {
     fn default() -> ClaudeOptions {
-        ClaudeOptions { program: PathBuf::from("claude"), model: None, settings: Settings::Owner, approvals: Approvals::Refuse, probe_timeout: Duration::from_secs(30), trusted_folders: Vec::new() }
+        ClaudeOptions { program: PathBuf::from("claude"), model: None, instructions: None, reread_instructions: false, settings: Settings::Owner, approvals: Approvals::Refuse, probe_timeout: Duration::from_secs(30), trusted_folders: Vec::new() }
     }
 }
 
@@ -119,6 +128,14 @@ pub fn arguments(options: &ClaudeOptions, uuid: &str, mode: Mode, trusted: bool)
     if let Some(model) = &options.model {
         args.push("--model".to_string());
         args.push(model.clone());
+    }
+    if let Some(text) = &options.instructions {
+        // one argument with the text inside it, so a text that starts with - is not read as an option
+        args.push(format!("--append-system-prompt={text}"));
+    }
+    if options.reread_instructions && mode == Mode::Resume {
+        args.push("--system-prompt-snapshot".to_string());
+        args.push("off".to_string());
     }
     args.push("--setting-sources".to_string());
     args.push(setting_sources(options.settings, trusted).to_string());

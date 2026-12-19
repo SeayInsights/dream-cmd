@@ -26,7 +26,7 @@ use serde::Serialize;
 use crate::agents::{Agent, AgentChanges, AgentError, AgentStore, NewAgent};
 use crate::gate::Gate;
 use crate::supervisor::approval::ApprovalGate;
-use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, BACKEND_NAME};
+use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, InstructionsOf, BACKEND_NAME};
 use crate::supervisor::protocol::{Command, Event, Outcome, RejectCode, Request, SessionState, SessionSummary, PROTOCOL_VERSION};
 use crate::supervisor::router::RouterFactory;
 use crate::supervisor::{system_clock, Supervisor};
@@ -68,7 +68,7 @@ pub struct StartedSession {
 pub struct AppSupervisor {
     supervisor: Supervisor,
     /// The agents of the projects (ADR 0021), or why there are none: the app still starts, and sessions without an agent still run.
-    agents: Result<Mutex<AgentStore>, SessionError>,
+    agents: Result<Arc<Mutex<AgentStore>>, SessionError>,
     /// The backends the supervisor can start, by name. An agent whose backend is not here is refused, with the reason.
     backends: Vec<String>,
     next: AtomicU64,
@@ -108,15 +108,31 @@ impl AppSupervisor {
         std::fs::create_dir_all(&folder).map_err(|e| SessionError::new("log_unavailable", format!("the sessions folder {} could not be made: {e}", folder.display())))?;
         // Claude is the one backend registered. Codex has a backend and a factory (ADR 0020) and is registered here when the app can
         // say whether it is signed in (work order d505509d): an agent set to it is refused until then, with that reason.
-        let router = RouterFactory::new().with(BACKEND_NAME, Arc::new(ClaudeFactory::new(options)));
-        let backends = router.backends();
-        let supervisor = Supervisor::open_with_gate(&folder.join("sessions.db"), Arc::new(router), system_clock(), gate).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
         let agents = AgentStore::open(&app_data_dir.join("agents").join("agents.db"))
-            .map(Mutex::new)
+            .map(|store| Arc::new(Mutex::new(store)))
             .map_err(|e| SessionError::new("agents_unavailable", e.to_string()));
         if let Err(why) = &agents {
             log::error!("agents are unavailable: {why}");
         }
+        // a session that is an agent's is given what the owner wrote for it, read when the session starts or resumes; when the
+        // agents file cannot be opened the reader says so, so an agent's session is refused with the reason and not run without them
+        let claude = ClaudeFactory::new(options).with_instructions(match &agents {
+            Ok(store) => {
+                let store = store.clone();
+                Arc::new(move |id: &str| {
+                    let store = store.lock().unwrap_or_else(|e| e.into_inner());
+                    let agent = store.get(id).map_err(|e| e.to_string())?;
+                    Ok(agent.map(|agent| agent.role).filter(|text| !text.trim().is_empty()))
+                }) as InstructionsOf
+            }
+            Err(why) => {
+                let why = why.to_string();
+                Arc::new(move |_: &str| Err(why.clone())) as InstructionsOf
+            }
+        });
+        let router = RouterFactory::new().with(BACKEND_NAME, Arc::new(claude));
+        let backends = router.backends();
+        let supervisor = Supervisor::open_with_gate(&folder.join("sessions.db"), Arc::new(router), system_clock(), gate).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
         Ok(AppSupervisor { supervisor, agents, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()) })
     }
 

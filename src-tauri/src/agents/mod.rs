@@ -28,7 +28,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_MODEL: usize = 128;
 const MAX_BACKEND: usize = 64;
 const MAX_NAME: usize = 128;
-const MAX_ROLE: usize = 2000;
+const MAX_ROLE: usize = 8000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentError {

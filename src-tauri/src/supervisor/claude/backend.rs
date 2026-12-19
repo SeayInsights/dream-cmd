@@ -48,13 +48,25 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// What the owner wrote for the agent with this id, read when a session starts or resumes. A new conversation records it; a resumed
+/// agent's session is told not to reuse the record (`ClaudeOptions::reread_instructions`), so an edit applies to the next resume too.
+/// `Ok(None)`: nothing is written, or the agent is gone. `Err`: it could not be read, and the session is not started without it.
+pub type InstructionsOf = Arc<dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync>;
+
 pub struct ClaudeFactory {
     options: ClaudeOptions,
+    instructions: Option<InstructionsOf>,
 }
 
 impl ClaudeFactory {
     pub fn new(options: ClaudeOptions) -> ClaudeFactory {
-        ClaudeFactory { options }
+        ClaudeFactory { options, instructions: None }
+    }
+
+    /// A session that is an agent's is given the agent's instructions: this says where to read them.
+    pub fn with_instructions(mut self, of: InstructionsOf) -> ClaudeFactory {
+        self.instructions = Some(of);
+        self
     }
 }
 
@@ -94,6 +106,13 @@ impl BackendFactory for ClaudeFactory {
         if !environment.removed.is_empty() {
             log::debug!("the Claude backend leaves out {} variables of the app's environment: {}", environment.removed.len(), environment.removed.join(", "));
         }
+        // an agent that cannot be told what its owner wrote is not started: it would run without the constraints and nothing would say so
+        let instructions = match (spec.agent_id.as_deref(), self.instructions.as_ref()) {
+            (Some(id), Some(of)) => of(id).map_err(|why| format!("the instructions of this agent could not be read ({why}), so it was not started without them"))?,
+            // an agent's session with no way to read its instructions is the same case, not a plain session
+            (Some(_), None) => return Err("this factory has no way to read the instructions of an agent, so the agent was not started without them".to_string()),
+            (None, _) => None,
+        };
         let uuid = session_uuid(&spec.session_id);
         // A session that was started and never given a turn has no history for the CLI to resume, and the CLI says so by
         // failing: ask it first, with nothing to read. A session with no history is started as a new one; one that did have
@@ -112,7 +131,7 @@ impl BackendFactory for ClaudeFactory {
         } else {
             Mode::New
         };
-        let mut command = self.command(&uuid, mode, &spec.cwd, &environment.kept, spec.model.as_deref());
+        let mut command = self.command(&uuid, mode, &spec.cwd, &environment.kept, spec.model.as_deref(), instructions.as_deref(), spec.agent_id.is_some());
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         ProcessTree::prepare(&mut command);
         let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;
@@ -153,13 +172,16 @@ impl BackendFactory for ClaudeFactory {
 
 impl ClaudeFactory {
     /// `model` is the model the session was started on (an agent's, ADR 0021); it takes the place of the factory's own model for this
-    /// start. `None`: the factory's model, which is none unless the app named one.
-    fn command(&self, uuid: &str, mode: Mode, cwd: &str, env: &[(std::ffi::OsString, std::ffi::OsString)], model: Option<&str>) -> Command {
+    /// start. `None`: the factory's model, which is none unless the app named one. `instructions` are the agent's, for this start only.
+    /// `agent`: the session is an agent's, so a resume of it is told not to reuse the system prompt the CLI recorded (`reread_instructions`).
+    fn command(&self, uuid: &str, mode: Mode, cwd: &str, env: &[(std::ffi::OsString, std::ffi::OsString)], model: Option<&str>, instructions: Option<&str>, agent: bool) -> Command {
         let mut command = Command::new(&self.options.program);
-        let options = match model {
-            Some(model) => ClaudeOptions { model: Some(model.to_string()), ..self.options.clone() },
-            None => self.options.clone(),
-        };
+        let mut options = self.options.clone();
+        if let Some(model) = model {
+            options.model = Some(model.to_string());
+        }
+        options.instructions = instructions.map(str::to_string);
+        options.reread_instructions = agent;
         // one place makes the arguments for a start and for the question whether a session can be resumed, so a folder that
         // is not trusted is not read by either
         let trusted = is_trusted(&self.options, std::path::Path::new(cwd));
@@ -188,7 +210,7 @@ impl ClaudeFactory {
     /// is ended and the readers are given a moment, not waited for.
     fn session_exists(&self, uuid: &str, cwd: &str, env: &[(std::ffi::OsString, std::ffi::OsString)]) -> Result<bool, String> {
         // the question is whether the conversation exists; the model does not decide that
-        let mut command = self.command(uuid, Mode::Resume, cwd, env, None);
+        let mut command = self.command(uuid, Mode::Resume, cwd, env, None, None, false);
         command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         ProcessTree::prepare(&mut command);
         let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;

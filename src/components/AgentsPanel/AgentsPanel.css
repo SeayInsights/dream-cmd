@@ -120,6 +120,11 @@
   color: #a8b4ad;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  /* instructions can be long: the list shows the first lines, the form has the rest */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .ap-actions,

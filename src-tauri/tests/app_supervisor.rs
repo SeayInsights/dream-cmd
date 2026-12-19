@@ -545,6 +545,17 @@ fn start_args(folder: &Path, nth: usize) -> String {
     lines[nth - 1].clone()
 }
 
+/// The arguments of the `nth` start as the list the stand-in was given: one entry for each argument, whatever is written in it.
+fn argv_of(folder: &Path, nth: usize) -> Vec<String> {
+    let path = folder.join(".fake-claude").join("starts-argv.log");
+    let mut lines = Vec::new();
+    wait_until(&format!("the stand-in to write down the arguments of start {nth}"), LIMIT, || {
+        lines = std::fs::read_to_string(&path).unwrap_or_default().lines().map(str::to_string).collect();
+        lines.len() >= nth
+    });
+    serde_json::from_str(&lines[nth - 1]).unwrap()
+}
+
 fn model_in(args: &str) -> Option<String> {
     args.split(' ').collect::<Vec<_>>().windows(2).find(|w| w[0] == "--model").map(|w| w[1].to_string())
 }
@@ -571,6 +582,309 @@ fn an_agents_session_resumed_after_the_app_was_opened_again_runs_the_cli_on_the_
     assert_eq!(model_in(&second).as_deref(), Some("Claude-Opus-5-5[1m]/x:y"), "the resumed session runs on the agent's model: {second}");
     let listed = a.app.list().unwrap().into_iter().find(|s| s.session_id == started.session_id).unwrap();
     assert_eq!((listed.agent_id.as_deref(), listed.model.as_deref()), (Some(writer.id.as_str()), Some("Claude-Opus-5-5[1m]/x:y")), "still the agent's session after the reopen");
+}
+
+/// A text of instructions as awkward as one can be and as long as one may be (8000 bytes, the limit): over several lines, blanks at both
+/// ends, a tab, a line that starts with a dash, quotes, a variable-looking word, non-ASCII. `tag` tells two such texts apart.
+fn awkward_instructions(tag: &str) -> String {
+    let head = format!("\n  {tag}: spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" 'single' %PATH% \u{e9}\u{20ac}\n");
+    let tail = "last line \n";
+    let mut fill = "a long line of text, ".repeat(400);
+    fill.truncate(8000 - head.len() - tail.len());
+    let text = format!("{head}{fill}{tail}");
+    assert_eq!(text.len(), 8000, "the text is the longest one may be");
+    text
+}
+
+/// The longest text of instructions there can be in characters as well as in bytes: 8000 ASCII characters, awkward in the same ways as
+/// `awkward_instructions` but with no multi-byte character, so that a cut at 7999 characters changes it (the other has 7997 characters).
+fn longest_ascii_instructions() -> String {
+    let head = "\n  longest: spaces at both ends  \n\n\t- a tabbed line that starts with a dash\n\"quoted\" 'single' %PATH% $HOME\n";
+    let tail = "last line \n";
+    let mut fill = "a long line of text, ".repeat(400);
+    fill.truncate(8000 - head.len() - tail.len());
+    let text = format!("{head}{fill}{tail}");
+    assert!(text.is_ascii() && text.len() == 8000 && text.chars().count() == 8000);
+    text
+}
+
+/// Every kind of character an instruction may hold, so that a text changed on its way (an escape, a dropped character, a stripped mark)
+/// is seen: it starts with a byte order mark and ends with a backslash, and has backslashes, quotes, shell and cmd characters,
+/// variable-looking words, emoji (one joined by a zero-width joiner), a no-break space, a zero-width space, a tab, new lines, lone dashes
+/// and non-Latin text.
+fn every_character_instructions() -> String {
+    let long_run = "x".repeat(200);
+    let rules = format!("{}\n{}", "=".repeat(60), "-".repeat(60));
+    let parts = [
+        "\u{feff}first line after a byte order mark",
+        "C:\\Users\\x\\file.txt \\n \\\" \\\\",
+        "\"double\" 'single' `tick`",
+        "& | < > ^ ! % $ ( ) ; { } [ ] * ? ~ #",
+        "%PATH% $HOME ${x} $(y) %%",
+        "\u{1F600} \u{1F9D1}\u{200D}\u{1F4BB}",
+        "a\u{a0}b c\u{200b}d",
+        "three blank lines follow\n\n\nthis line comes after them",
+        "line separator\u{2028}then paragraph separator\u{2029}end",
+        "decomposed accents e\u{301} a\u{308}",
+        "bidi \u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069} soft\u{ad}hyphen joiner\u{2060} selectors \u{fe0f}\u{e0100} ideographic\u{3000}space \u{2000}\u{2001}\u{2002}\u{2003}\u{2009}\u{200a} spaces    four\n\n\n\nnewlines \u{fffd} private\u{e000}\u{f8ff} tag\u{e0041}\u{e007f} # starts with a hash",
+        long_run.as_str(),
+        rules.as_str(),
+        "# a line that starts with a hash",
+        "\u{e9} \u{20ac} \u{4e2d}\u{6587} \u{627}\u{644}\u{639}\u{631}\u{628}\u{64a}\u{629}",
+        "-",
+        "--",
+        "- x",
+        "tab\there",
+        "ends with a backslash \\",
+    ];
+    let text = parts.join("\n");
+    assert!(text.len() < 8000);
+    text
+}
+
+fn instructions_in(args: &str) -> Option<String> {
+    args.split(" --").find_map(|part| part.strip_prefix("append-system-prompt=")).map(str::to_string)
+}
+
+#[test]
+fn an_agents_instructions_are_given_to_the_cli_when_its_session_starts_and_when_it_resumes() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "write the tests first").unwrap();
+    let plain = a.app.create_agent(&project, "plain", "claude", None, "  \n\t \n  ").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    assert_eq!(instructions_in(&start_args(&a.work, 1)).as_deref(), Some("write the tests first"), "a start gives the CLI the agent's instructions");
+    // an agent with nothing written, and a session that is no agent, are given none
+    a.app.start_agent(&plain.id).unwrap();
+    assert_eq!(instructions_in(&start_args(&a.work, 2)), None, "blank instructions are not given");
+    a.app.start(&project).unwrap();
+    assert_eq!(instructions_in(&start_args(&a.work, 3)), None, "a session that is no agent has none");
+    // the owner edits the agent, the app is opened again, and the session resumes: it is given what is written now
+    a.app.update_agent(&writer.id, "writer", "claude", None, "review before you write").unwrap();
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.resume(&started.session_id).unwrap();
+    // the probe (start 4) asks only whether the conversation exists and is given none; the start that continues it (start 5) is
+    assert_eq!(instructions_in(&start_args(&a.work, 4)), None, "the probe is given no instructions");
+    let resumed = start_args(&a.work, 5);
+    assert!(resumed.contains("--resume"), "{resumed}");
+    assert_eq!(instructions_in(&resumed).as_deref(), Some("review before you write"), "a resume gives the CLI what is written now: {resumed}");
+    assert!(resumed.contains("--system-prompt-snapshot off"), "an agent with no model is told not to reuse the recorded prompt on a resume too: {resumed}");
+}
+
+#[test]
+fn an_agents_instructions_reach_the_cli_whole_and_as_one_argument_however_they_are_written() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let given = |argv: &[String]| argv.iter().filter(|x| x.starts_with("--append-system-prompt")).cloned().collect::<Vec<_>>();
+    let first = longest_ascii_instructions();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, &first).unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    assert_eq!(given(&argv_of(&a.work, 1)), vec![format!("--append-system-prompt={first}")], "a start gives the CLI the whole text as one argument");
+    // the owner edits it, the app is opened again, and the session resumes: the start that continues the conversation (start 3, the
+    // probe being 2) is given the whole of the new text, as one argument
+    let second = every_character_instructions();
+    a.app.update_agent(&writer.id, "writer", "claude", None, &second).unwrap();
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.resume(&started.session_id).unwrap();
+    let resumed = argv_of(&a.work, 3);
+    assert!(resumed.iter().any(|x| x == "--resume"), "{resumed:?}");
+    assert_eq!(given(&resumed), vec![format!("--append-system-prompt={second}")], "a resume gives the CLI the whole of what is written now");
+    let at = resumed.iter().position(|x| x == "--resume").unwrap();
+    assert!(!resumed[at + 1].starts_with("--"), "the session id stays next to --resume: {resumed:?}");
+}
+
+#[test]
+fn a_resumed_agents_session_is_told_not_to_reuse_the_recorded_prompt_also_when_its_instructions_were_cleared() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", Some("haiku"), "never touch the tests").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    let snapshot_off = |argv: &[String]| argv.windows(2).any(|w| w[0] == "--system-prompt-snapshot" && w[1] == "off");
+    let first = argv_of(&a.work, 1);
+    assert!(!snapshot_off(&first), "a new conversation records the prompt it is given: {first:?}");
+    // a session that is no agent's is started too (start 2), and given a turn so that it has a history to resume
+    let plain = a.app.start(&project).unwrap().session_id;
+    let plain_pid = pid_in(&a.say(&plain, "pid"), "pid=");
+    // the owner clears the instructions, the app is opened again, and the sessions resume: the agent's (starts 3 and 4, 3 asking whether
+    // the conversation exists) and the plain one (starts 5 and 6)
+    a.app.update_agent(&writer.id, "writer", "claude", Some("haiku"), "").unwrap();
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    wait_gone(plain_pid);
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.resume(&started.session_id).unwrap();
+    let probe = argv_of(&a.work, 3);
+    assert!(!snapshot_off(&probe), "the question whether the conversation exists is not the resume of the session: {probe:?}");
+    let resumed = argv_of(&a.work, 4);
+    assert!(resumed.iter().any(|x| x == "--resume"), "{resumed:?}");
+    assert!(snapshot_off(&resumed), "the resume is told not to reuse the recorded prompt, so that clearing them reaches the conversation: {resumed:?}");
+    let at = resumed.iter().position(|x| x == "--resume").unwrap();
+    assert!(!resumed[at + 1].starts_with("--"), "the flag is not put between --resume and the session id: {resumed:?}");
+    assert!(!resumed.iter().any(|x| x.starts_with("--append-system-prompt")), "nothing is written any more: {resumed:?}");
+    a.app.resume(&plain).unwrap();
+    let plain_resumed = argv_of(&a.work, 6);
+    assert!(plain_resumed.iter().any(|x| x == "--resume"), "{plain_resumed:?}");
+    assert!(!snapshot_off(&plain_resumed), "a session that is no agent's is resumed as it was: {plain_resumed:?}");
+}
+
+#[test]
+fn an_agent_with_a_model_and_instructions_is_given_both_and_told_to_reread_the_text_on_a_resume() {
+    // under the approvals mode the app ships (it asks the host) as well as the one that refuses, and with the owner's settings as well as isolated ones
+    for approvals in [Approvals::Refuse, Approvals::AskHost] {
+        for settings in [Settings::Owner, Settings::Isolated] {
+            model_and_instructions_on_a_start_and_a_resume(ClaudeOptions { program: fake_claude(), approvals, settings, ..ClaudeOptions::default() });
+        }
+    }
+}
+
+fn model_and_instructions_on_a_start_and_a_resume(options: ClaudeOptions) {
+    let dir = Dir::new();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let mut a = App { app: AppSupervisor::open(dir.path(), options.clone(), Arc::new(Gate::new(dir.path()))).unwrap(), work, dir };
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", Some("haiku"), "first words").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    let snapshot_off = |argv: &[String]| argv.windows(2).any(|w| w[0] == "--system-prompt-snapshot" && w[1] == "off");
+    let given = |argv: &[String]| argv.iter().filter(|x| x.starts_with("--append-system-prompt")).cloned().collect::<Vec<_>>();
+    let model = |argv: &[String]| argv.windows(2).find(|w| w[0] == "--model").map(|w| w[1].clone());
+    let first = argv_of(&a.work, 1);
+    assert_eq!((given(&first), model(&first), snapshot_off(&first)), (vec!["--append-system-prompt=first words".to_string()], Some("haiku".to_string()), false), "a new conversation records what it is given: {first:?} under {options:?}");
+    // the owner edits the text and keeps the model, the app is opened again, and the session resumes (start 2 asks whether the conversation exists)
+    a.app.update_agent(&writer.id, "writer", "claude", Some("haiku"), "second words").unwrap();
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    drop(std::mem::replace(&mut a.app, AppSupervisor::open(a.dir.path(), options.clone(), Arc::new(Gate::new(a.dir.path()))).unwrap()));
+    a.app.resume(&started.session_id).unwrap();
+    let probe = argv_of(&a.work, 2);
+    assert!(!snapshot_off(&probe), "the question whether the conversation exists is not the resume: {probe:?}");
+    let resumed = argv_of(&a.work, 3);
+    assert!(resumed.iter().any(|x| x == "--resume"), "{resumed:?} under {options:?}");
+    assert_eq!((given(&resumed), model(&resumed), snapshot_off(&resumed)), (vec!["--append-system-prompt=second words".to_string()], Some("haiku".to_string()), true), "a resume of an agent that has instructions is told not to reuse the recorded prompt and is given what is written now: {resumed:?} under {options:?}");
+}
+
+#[test]
+fn a_resume_in_the_app_that_stays_open_is_given_what_is_written_now() {
+    let a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "first words").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    a.say(&started.session_id, "hi");
+    // the owner edits the agent, the CLI ends on its own (the session is suspended, not ended), and the session is resumed in the same app
+    a.app.update_agent(&writer.id, "writer", "claude", None, "second words").unwrap();
+    let _ = a.app.send(&started.session_id, "exit-clean");
+    wait_until("the session to be no longer live", LIMIT, || a.app.list().unwrap().iter().any(|s| s.session_id == started.session_id && s.state != SessionState::Idle && s.state != SessionState::Running));
+    a.app.resume(&started.session_id).unwrap();
+    // start 1 began the session, start 2 asked whether the conversation exists, start 3 continues it
+    let resumed = argv_of(&a.work, 3);
+    assert!(resumed.iter().any(|x| x == "--resume"), "{resumed:?}");
+    let given: Vec<String> = resumed.iter().filter(|x| x.starts_with("--append-system-prompt")).cloned().collect();
+    assert_eq!(given, vec!["--append-system-prompt=second words".to_string()], "a resume is given what is written now, not what the session was started with: {resumed:?}");
+}
+
+#[test]
+fn an_edit_made_while_the_app_stays_open_reaches_the_next_start_of_the_agent() {
+    let a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let lead = a.app.create_agent(&project, "lead", "claude", None, "plans the work").unwrap();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "first words").unwrap();
+    // the writer answers to the lead: an agent that answers to another, and the one others answer to, are given their instructions too
+    a.app.set_agent_orchestrator(&writer.id, Some(&lead.id)).unwrap();
+    a.app.start_agent(&writer.id).unwrap();
+    a.app.update_agent(&writer.id, "writer", "claude", None, "second words").unwrap();
+    a.app.start_agent(&writer.id).unwrap();
+    a.app.start_agent(&lead.id).unwrap();
+    let given = |nth: usize| argv_of(&a.work, nth).into_iter().filter(|x| x.starts_with("--append-system-prompt")).collect::<Vec<_>>();
+    assert_eq!(given(1), vec!["--append-system-prompt=first words".to_string()], "an agent that answers to another is given its instructions");
+    assert_eq!(given(2), vec!["--append-system-prompt=second words".to_string()], "the reader is not kept from the first read");
+    assert_eq!(given(3), vec!["--append-system-prompt=plans the work".to_string()], "the agent that others answer to is given its instructions");
+    // an agent with nothing written is given nothing, though it answers to an agent that has text
+    let quiet = a.app.create_agent(&project, "quiet", "claude", None, "").unwrap();
+    a.app.set_agent_orchestrator(&quiet.id, Some(&lead.id)).unwrap();
+    a.app.start_agent(&quiet.id).unwrap();
+    assert_eq!(given(4), Vec::<String>::new(), "an agent with nothing written is not given its orchestrator's instructions");
+}
+
+#[test]
+fn an_agent_whose_instructions_cannot_be_read_is_not_started_or_resumed_without_them() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", Some("haiku"), "never touch the tests").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    assert_eq!(instructions_in(&start_args(&a.work, 1)).as_deref(), Some("never touch the tests"));
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    // the agents file stops answering the one question a start asks it
+    {
+        let c = rusqlite::Connection::open(a.dir.path().join("agents").join("agents.db")).unwrap();
+        c.execute_batch("ALTER TABLE agents RENAME COLUMN role TO role_gone").unwrap();
+    }
+    let outcome = a.app.resume(&started.session_id);
+    let said = match &outcome {
+        Ok(events) => format!("{events:?}"),
+        Err(e) => e.message.clone(),
+    };
+    assert!(said.contains("instructions of this agent could not be read") && said.contains("no such column"), "the owner is told why, with the store's own words: {said}");
+    // and the CLI was not started on it, with a probe or without: no second start was written down
+    std::thread::sleep(Duration::from_millis(500));
+    let starts = std::fs::read_to_string(a.work.join(".fake-claude").join("starts.log")).unwrap_or_default();
+    assert_eq!(starts.lines().count(), 1, "the CLI was started again without the instructions: {starts}");
+}
+
+#[test]
+fn an_agents_session_is_not_resumed_without_its_instructions_when_the_agents_file_cannot_be_opened() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", Some("haiku"), "never touch the tests").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    // let go of the agents file, damage it so that it is no database, and open the app on it again
+    let elsewhere = Dir::new();
+    drop(std::mem::replace(&mut a.app, open_in(elsewhere.path(), false).unwrap()));
+    std::fs::write(a.dir.path().join("agents").join("agents.db"), vec![b'x'; 4096]).unwrap();
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    assert_eq!(a.app.list_agents(&project).unwrap_err().code, "agents_unavailable", "the damaged file is not readable");
+    let said = match a.app.resume(&started.session_id) {
+        Ok(events) => format!("{events:?}"),
+        Err(e) => e.message,
+    };
+    assert!(said.contains("instructions of this agent could not be read") && said.contains("agents_unavailable") && said.contains("file is not a database"), "the owner is told what could not be read and why: {said}");
+    std::thread::sleep(Duration::from_millis(500));
+    let starts = std::fs::read_to_string(a.work.join(".fake-claude").join("starts.log")).unwrap_or_default();
+    assert_eq!(starts.lines().count(), 1, "the CLI was started again without the instructions: {starts}");
+    // a session that is no agent's does not need the agents file, and starts
+    a.app.start(&project).unwrap();
+    assert_eq!(instructions_in(&start_args(&a.work, 2)), None);
+}
+
+#[test]
+fn a_session_of_an_agent_that_was_removed_resumes_with_no_instructions() {
+    let mut a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "never touch the tests").unwrap();
+    let started = a.app.start_agent(&writer.id).unwrap();
+    let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
+    a.app.shutdown();
+    wait_gone(pid);
+    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.remove_agent(&writer.id).unwrap();
+    a.app.resume(&started.session_id).unwrap();
+    // the probe is start 2 and the start that continues the conversation start 3: the agent is gone, so its text is too
+    let resumed = start_args(&a.work, 3);
+    assert!(resumed.contains("--resume"), "{resumed}");
+    assert_eq!(instructions_in(&resumed), None, "a removed agent's session is not given its old instructions: {resumed}");
 }
 
 #[test]
@@ -752,6 +1066,24 @@ fn the_agent_commands_do_the_work_with_what_the_window_sends_and_hand_back_what_
     assert_eq!(listed.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["lead", "worker"]);
     assert!(block_on(list_in(&state, a.dir.path().to_string_lossy().to_string())).unwrap().is_empty(), "the list is the project asked for");
 
+    // the instructions arrive as written through the window's commands too: the longest text, over several lines, blanks at both ends
+    let ascii = longest_ascii_instructions();
+    let long = block_on(create_in(&state, project.clone(), "long".into(), "claude".into(), None, ascii.clone())).unwrap();
+    assert_eq!(long.role, ascii, "what create gives back");
+    assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == long.id).unwrap().role, ascii, "what the list holds");
+    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, awkward_instructions("edited"))).unwrap();
+    assert_eq!(long.role, awkward_instructions("edited"), "what update gives back");
+    assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == long.id).unwrap().role, awkward_instructions("edited"), "what the list holds after an edit");
+    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, ascii.clone())).unwrap();
+    assert_eq!(long.role, ascii, "what update gives back for the text with no multi-byte character");
+    let every = every_character_instructions();
+    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, every.clone())).unwrap();
+    assert_eq!(long.role, every, "what update gives back for a text with every kind of character");
+    assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == long.id).unwrap().role, every, "what the list holds");
+    let made = block_on(create_in(&state, project.clone(), "made".into(), "claude".into(), None, every.clone())).unwrap();
+    assert_eq!(made.role, every, "what create gives back for a text with every kind of character");
+    block_on(remove_in(&state, made.id.clone())).unwrap();
+    block_on(remove_in(&state, long.id.clone())).unwrap();
     // an edit changes the agent named, with every field, and the backend is the one sent (a codex agent stays codex)
     let edited = block_on(update_in(&state, worker.id.clone(), "builder".into(), "claude".into(), Some("claude-sonnet-5-5[1m]".into()), "builds it".into())).unwrap();
     assert_eq!((edited.id.as_str(), edited.name.as_str(), edited.model.as_deref(), edited.role.as_str()), (worker.id.as_str(), "builder", Some("claude-sonnet-5-5[1m]"), "builds it"));
