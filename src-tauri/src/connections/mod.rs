@@ -21,6 +21,10 @@ use sha2::{Digest, Sha256};
 
 use crate::supervisor::engine::valid_field;
 
+mod secrets;
+
+pub use secrets::{EnvProvider, KeychainProvider, Reason, SecretError, SecretProvider, SecretValue, Secrets, KEYCHAIN_SERVICE};
+
 /// The layout of the file, kept in SQLite's `user_version`.
 const LAYOUT_VERSION: i64 = 1;
 /// What marks the file as this one ("DCCN"); the agents file is "DCAG" and the session log has no mark.
