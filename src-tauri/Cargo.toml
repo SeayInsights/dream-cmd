@@ -30,6 +30,11 @@ sha2 = "0.10"
 toml = "0.8"
 keyring-core = "1.1"
 zeroize = "1"
+rmcp = { version = "3.16", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "process", "sync"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+http = "1"
+url = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = "1"
@@ -43,3 +48,6 @@ apple-native-keyring-store = { version = "1", features = ["keychain"] }
 
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
+
+[dev-dependencies]
+rmcp = { version = "3.16", default-features = false, features = ["server", "transport-io"] }

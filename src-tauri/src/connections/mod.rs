@@ -21,7 +21,10 @@ use sha2::{Digest, Sha256};
 
 use crate::supervisor::engine::valid_field;
 
+mod adapters;
 mod secrets;
+
+pub use adapters::{adapter_for, Adapter, AdapterError, HttpAdapter, Limits, StdioAdapter, ToolOutput};
 
 pub use secrets::{EnvProvider, KeychainProvider, Reason, SecretError, SecretProvider, SecretValue, Secrets, KEYCHAIN_SERVICE};
 
