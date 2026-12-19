@@ -23,10 +23,12 @@ use crate::supervisor::engine::valid_field;
 
 mod adapters;
 mod secrets;
+mod service;
 
 pub use adapters::{adapter_for, Adapter, AdapterError, HttpAdapter, Limits, StdioAdapter, ToolOutput};
 
 pub use secrets::{EnvProvider, KeychainProvider, Reason, SecretError, SecretProvider, SecretValue, Secrets, KEYCHAIN_SERVICE};
+pub use service::{Connections, ConnectionsError};
 
 /// The layout of the file, kept in SQLite's `user_version`.
 const LAYOUT_VERSION: i64 = 1;
