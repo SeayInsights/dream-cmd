@@ -1,6 +1,7 @@
 pub mod agents;
 pub mod app_supervisor;
 pub mod commands;
+pub mod connections;
 pub mod gate;
 pub mod process_tree;
 pub mod pty;
