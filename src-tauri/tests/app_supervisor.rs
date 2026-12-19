@@ -798,10 +798,15 @@ fn an_edit_made_while_the_app_stays_open_reaches_the_next_start_of_the_agent() {
     let writer = a.app.create_agent(&project, "writer", "claude", None, "first words").unwrap();
     // the writer answers to the lead: an agent that answers to another, and the one others answer to, are given their instructions too
     a.app.set_agent_orchestrator(&writer.id, Some(&lead.id)).unwrap();
+    // The stand-in writes its line when its process starts, so two starts made back to back may be written down in either order,
+    // and this test reads the lines by their place: each start is waited for before the next is made.
     a.app.start_agent(&writer.id).unwrap();
+    argv_of(&a.work, 1);
     a.app.update_agent(&writer.id, "writer", "claude", None, "second words").unwrap();
     a.app.start_agent(&writer.id).unwrap();
+    argv_of(&a.work, 2);
     a.app.start_agent(&lead.id).unwrap();
+    argv_of(&a.work, 3);
     let given = |nth: usize| argv_of(&a.work, nth).into_iter().filter(|x| x.starts_with("--append-system-prompt")).collect::<Vec<_>>();
     assert_eq!(given(1), vec!["--append-system-prompt=first words".to_string()], "an agent that answers to another is given its instructions");
     assert_eq!(given(2), vec!["--append-system-prompt=second words".to_string()], "the reader is not kept from the first read");
