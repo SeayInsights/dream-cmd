@@ -222,7 +222,7 @@ impl KeychainProvider {
     }
 
     /// A provider whose every lookup says there is no store, so a `keychain:` reference fails the call and is not skipped.
-    fn without_store() -> Self {
+    pub fn without_store() -> Self {
         Self { store: None }
     }
 
@@ -323,6 +323,17 @@ impl Secrets {
             Some(p) => Ok(p.as_ref()),
             None => Err(bad(&format!("no provider reads the scheme `{scheme}`"))),
         }
+    }
+}
+
+/// A provider that is shared, so that the panel's way of putting a secret in and the way a call reads it are one store.
+impl<T: SecretProvider + ?Sized> SecretProvider for Arc<T> {
+    fn resolve(&self, reference: &str) -> Result<SecretValue, SecretError> {
+        (**self).resolve(reference)
+    }
+
+    fn exists(&self, reference: &str) -> Result<bool, SecretError> {
+        (**self).exists(reference)
     }
 }
 

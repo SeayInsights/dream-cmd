@@ -9,6 +9,10 @@ pub mod supervisor;
 
 use commands::agents::{agent_backends, agent_create, agent_list, agent_remove, agent_set_orchestrator, agent_start, agent_update};
 use commands::audit_log::{audit_log_read, audit_log_repair};
+use commands::connections::{
+    connection_add, connection_allow, connection_disallow, connection_list, connection_refresh, connection_remove, connection_secret_exists, connection_secret_remove, connection_secret_set,
+    connection_set_strict, connection_strict, connection_tools, ConnectionsState,
+};
 use commands::fs::{fs_list, fs_read, fs_write};
 use commands::git::{git_diff, git_review_changes, git_review_diff, git_status, git_worktrees};
 use commands::git_watch::{git_unwatch, git_watch, GitWatchState, Watchers};
@@ -29,6 +33,7 @@ pub fn run() {
         .manage(PtyState(PtyManager::new()))
         .manage(GitWatchState(std::sync::Arc::new(Watchers::new())))
         .manage(SessionsState::new())
+        .manage(ConnectionsState::new())
         .on_window_event(|window, event| {
             // Closing the window ends every terminal and every repository watcher; nothing is left running behind it.
             if let tauri::WindowEvent::Destroyed = event {
@@ -56,6 +61,8 @@ pub fn run() {
                 )?;
             }
             app.state::<SessionsState>().start(app.handle());
+            // after the sessions: the connections read the agents from the supervisor
+            app.state::<ConnectionsState>().start(app.handle(), &app.state::<SessionsState>());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -102,6 +109,18 @@ pub fn run() {
             agent_set_orchestrator,
             agent_remove,
             agent_start,
+            connection_list,
+            connection_add,
+            connection_remove,
+            connection_refresh,
+            connection_tools,
+            connection_allow,
+            connection_disallow,
+            connection_strict,
+            connection_set_strict,
+            connection_secret_set,
+            connection_secret_remove,
+            connection_secret_exists,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

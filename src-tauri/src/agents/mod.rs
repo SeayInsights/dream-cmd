@@ -227,6 +227,13 @@ impl AgentStore {
         load(&self.conn, id)
     }
 
+    /// The id of every agent of every project, in the order they were made: what the connections file is kept honest against.
+    pub fn ids(&self) -> Result<Vec<String>, AgentError> {
+        let mut statement = self.conn.prepare("SELECT id FROM agents ORDER BY rowid").map_err(sql)?;
+        let rows = statement.query_map([], |r| r.get::<_, String>(0)).map_err(sql)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(sql)
+    }
+
     /// The agents of a project, in the order they were made.
     pub fn list(&self, project: &str) -> Result<Vec<Agent>, AgentError> {
         let mut statement = self.conn.prepare(&format!("SELECT {COLUMNS} FROM agents WHERE project = ?1 ORDER BY rowid")).map_err(sql)?;
