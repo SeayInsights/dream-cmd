@@ -8,10 +8,11 @@ use std::sync::Arc;
 
 use dream_command_lib::handoffs::access::{mcp_config, HandoffAccess};
 use dream_command_lib::handoffs::server::{Tokens, TOKEN_ENV};
+use dream_command_lib::handoffs::tools::{ConnectionOutput, ConnectionSlot, ConnectionTools, ListedTool};
 use dream_command_lib::supervisor::backend::{StartSpec, ToolAccess, ToolAccessProvider};
 use dream_command_lib::supervisor::claude::{ClaudeFactory, ClaudeOptions};
 use serde_json::json;
-use support::{fake_claude, Rig};
+use support::{fake_claude, wait_until, Rig};
 
 const URL: &str = "http://127.0.0.1:48999/mcp";
 
@@ -120,7 +121,7 @@ struct Everyone;
 
 impl ToolAccessProvider for Everyone {
     fn access_for(&self, _spec: &StartSpec) -> Option<ToolAccess> {
-        Some(ToolAccess { mcp_config: mcp_config(URL), env: vec![(TOKEN_ENV.to_string(), "t".repeat(64))], release: Box::new(|| {}) })
+        Some(ToolAccess { mcp_config: mcp_config(URL), env: vec![(TOKEN_ENV.to_string(), "t".repeat(64))], release: Box::new(|| {}), strict_mcp: false })
     }
 }
 
@@ -166,4 +167,46 @@ fn a_process_that_cannot_be_started_leaves_no_token_behind() {
     let rig = Rig::with_factory(Arc::new(factory), None);
     let _ = rig.call(json!({"type": "start_session", "session_id": "s1", "backend": "claude", "cwd": rig.work_text(), "agent_id": "a-boss"}));
     assert!(tokens.is_empty(), "the start failed, so the token it was minted is revoked");
+}
+
+/// Connections of which only the agent `a-strict` has the strict-mode switch on.
+struct StrictFor;
+
+impl ConnectionTools for StrictFor {
+    fn offered_to(&self, _: &str) -> Vec<ListedTool> {
+        vec![]
+    }
+    fn call_for(&self, _: &str, _: &str, _: serde_json::Value) -> Option<ConnectionOutput> {
+        None
+    }
+    fn strict(&self, agent: &str) -> bool {
+        agent == "a-strict"
+    }
+}
+
+#[test]
+fn an_agent_whose_strict_switch_is_on_is_started_with_only_the_gateway_as_its_mcp_server_and_no_other_agent_is() {
+    let slot: ConnectionSlot = Arc::new(std::sync::RwLock::new(None));
+    let tokens = Arc::new(Tokens::new());
+    let factory = ClaudeFactory::new(ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() })
+        .with_instructions(Arc::new(|_: &str| Ok(None)))
+        .with_tool_access(Arc::new(HandoffAccess::new(URL.to_string(), tokens).with_connections(slot.clone())));
+    let rig = Rig::with_factory(Arc::new(factory), None);
+    // before the connections are attached nobody is strict: the switch is read from them
+    start_agent(&rig, "before", Some("a-strict"));
+    let started = |n: usize| wait_until("the stand-in to write down its start", std::time::Duration::from_secs(20), || starts(&rig).len() >= n);
+    started(1);
+    assert!(!starts(&rig)[0].contains("--strict-mcp-config"), "{:?}", starts(&rig));
+    *slot.write().unwrap() = Some(Arc::new(StrictFor));
+    // one at a time: the stand-in writes its line when its process starts, so the order of the lines is the order of the starts
+    start_agent(&rig, "strict", Some("a-strict"));
+    started(2);
+    start_agent(&rig, "loose", Some("a-loose"));
+    started(3);
+    start_agent(&rig, "plain", None);
+    started(4);
+    let lines = starts(&rig);
+    assert!(lines[1].contains("--strict-mcp-config") && lines[1].contains("--mcp-config "), "{}", lines[1]);
+    assert!(!lines[2].contains("--strict-mcp-config") && lines[2].contains("--mcp-config "), "{}", lines[2]);
+    assert!(!lines[3].contains("--strict-mcp-config") && !lines[3].contains("--mcp-config"), "a session that is not an agent has neither: {}", lines[3]);
 }

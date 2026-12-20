@@ -49,6 +49,10 @@ pub trait ConnectionTools: Send + Sync {
     fn offered_to(&self, agent: &str) -> Vec<ListedTool>;
     /// `None`: the agent has no such tool (not allowed to it, or not there), and the answer must not say which.
     fn call_for(&self, agent: &str, name: &str, arguments: serde_json::Value) -> Option<ConnectionOutput>;
+    /// Whether the agent is started with no MCP server but the gateway (the owner's per-agent switch, off by default).
+    fn strict(&self, _agent: &str) -> bool {
+        false
+    }
 }
 
 /// Where the connections are put once they are open: the app starts the server before them, so they are attached later.

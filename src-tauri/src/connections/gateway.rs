@@ -38,6 +38,14 @@ impl ConnectionTools for Connections {
         }
     }
 
+    fn strict(&self, agent: &str) -> bool {
+        // a switch that cannot be read is read as on: an agent the owner meant to restrict is not started with the owner's other servers
+        Connections::strict(self, agent).unwrap_or_else(|e| {
+            log::error!("the strict-mode switch of agent {agent} could not be read, so it is treated as on: {e}");
+            true
+        })
+    }
+
     fn call_for(&self, agent: &str, name: &str, arguments: Value) -> Option<ConnectionOutput> {
         if !self.offered_to(agent).iter().any(|t| t.name == name) {
             return None;

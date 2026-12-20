@@ -105,7 +105,7 @@ fn open_handoffs(app_data_dir: &Path, agents: &Arc<Mutex<AgentStore>>) -> Result
     let tools = Arc::new(HandoffTools::new(store.clone(), roster, delivery.clone()));
     let tokens = Arc::new(Tokens::new());
     let server = HandoffServer::start(tools, tokens.clone()).map_err(|e| unavailable("the hand-off server could not be started", e.to_string()))?;
-    let access = Arc::new(HandoffAccess::new(server.url(), tokens));
+    let access = Arc::new(HandoffAccess::new(server.url(), tokens).with_connections(server.connections()));
     Ok(Handoffs { store, delivery, server: Mutex::new(server), access })
 }
 

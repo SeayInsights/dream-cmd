@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::mcp::SERVER_NAME;
 use super::server::{Tokens, TOKEN_ENV};
+use super::tools::ConnectionSlot;
 use crate::supervisor::backend::{StartSpec, ToolAccess, ToolAccessProvider};
 
 /// The JSON for `--mcp-config`: one HTTP server, whose bearer token is the variable `TOKEN_ENV` the CLI fills in itself (seen to
@@ -25,11 +26,19 @@ pub fn mcp_config(url: &str) -> String {
 pub struct HandoffAccess {
     url: String,
     tokens: Arc<Tokens>,
+    /// The owner's connections, once they are attached to the server: where each agent's strict-mode switch is read.
+    connections: Option<ConnectionSlot>,
 }
 
 impl HandoffAccess {
     pub fn new(url: String, tokens: Arc<Tokens>) -> HandoffAccess {
-        HandoffAccess { url, tokens }
+        HandoffAccess { url, tokens, connections: None }
+    }
+
+    /// The same, reading each agent's strict-mode switch from the connections in `slot` (nobody is strict while it is empty).
+    pub fn with_connections(mut self, slot: ConnectionSlot) -> HandoffAccess {
+        self.connections = Some(slot);
+        self
     }
 }
 
@@ -46,6 +55,7 @@ impl ToolAccessProvider for HandoffAccess {
             }
         };
         let (tokens, mine) = (self.tokens.clone(), token.clone());
-        Some(ToolAccess { mcp_config: mcp_config(&self.url), env: vec![(TOKEN_ENV.to_string(), token)], release: Box::new(move || tokens.revoke_token(&mine)) })
+        let strict = self.connections.as_ref().and_then(|slot| slot.read().unwrap_or_else(|e| e.into_inner()).clone()).is_some_and(|c| c.strict(agent));
+        Some(ToolAccess { mcp_config: mcp_config(&self.url), env: vec![(TOKEN_ENV.to_string(), token)], release: Box::new(move || tokens.revoke_token(&mine)), strict_mcp: strict })
     }
 }

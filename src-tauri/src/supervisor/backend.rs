@@ -83,6 +83,8 @@ pub struct ToolAccess {
     pub env: Vec<(String, String)>,
     /// Called once when the process is stopped.
     pub release: Box<dyn Fn() + Send + Sync>,
+    /// The CLI is started with `--strict-mcp-config`, so that the server in `mcp_config` is the only one it loads.
+    pub strict_mcp: bool,
 }
 
 impl std::fmt::Debug for ToolAccess {
