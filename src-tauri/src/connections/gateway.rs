@@ -9,8 +9,10 @@ use crate::handoffs::mcp::SERVER_NAME;
 use crate::handoffs::tools::{ConnectionOutput, ConnectionTools, ListedTool};
 
 /// The longest name of a tool as the model sees it, `mcp__<server>__<tool>`. The limit on a tool's name in the model's API is 64
-/// characters of letters, digits, `_` and `-`, as reported in Claude Code's issues (a longer name is a 400 that breaks the session) and
-/// not tried against the installed CLI (2.1.331): a tool over it is not offered, and the panel does not yet say why.
+/// characters of letters, digits, `_` and `-`, as reported in Claude Code's issues (a longer name is a 400 that breaks the session). Tried
+/// on the installed CLI (2.1.331, `tests/gateway_real.rs`): names of 65 and 100 characters were listed, called and given to the gate whole,
+/// with no error, and the CLI renamed a space to `_` itself. This is stricter than that CLI needs and is kept until the API's own limit is
+/// checked: a tool over it is not offered, and the panel does not yet say why.
 pub const MAX_MODEL_TOOL_NAME: usize = 64;
 
 /// Whether the model can use a tool by this id once the CLI has put the server's prefix in front of it.
