@@ -74,6 +74,11 @@ impl Tokens {
         self.by_hash.lock().unwrap_or_else(|e| e.into_inner()).remove(&hash(token));
     }
 
+    /// The agent that a live session runs, if its token is still held: how the gate tells which agent is asking.
+    pub fn agent_for_session(&self, session_id: &str) -> Option<String> {
+        self.by_hash.lock().unwrap_or_else(|e| e.into_inner()).values().find(|g| g.session_id == session_id).map(|g| g.agent_id.clone())
+    }
+
     /// The agent a token was minted for.
     pub fn agent_for(&self, token: &str) -> Option<String> {
         self.by_hash.lock().unwrap_or_else(|e| e.into_inner()).get(&hash(token)).map(|g| g.agent_id.clone())

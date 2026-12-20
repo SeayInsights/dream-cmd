@@ -343,3 +343,17 @@ fn the_real_adapters_are_what_the_service_uses() {
     assert!(matches!(failure(service.call("a", "stand-in__env", args(json!({ "name": "PATH" })))), ConnectionsError::NotOffered(_)));
     assert!(matches!(failure(service.call("b", "stand-in__echo", args(json!({ "text": "hello" })))), ConnectionsError::NotOffered(_)));
 }
+
+#[test]
+fn a_first_use_is_approved_by_the_connections_name_in_any_case_and_a_connection_that_is_not_there_is_not_approved() {
+    let rig = Rig::new();
+    let id = rig.connect("notion", vec![]);
+    assert!(!rig.service.first_use_approved("boss", "notion").unwrap());
+    rig.service.approve_first_use("boss", "Notion").unwrap();
+    assert!(rig.service.first_use_approved("boss", "NOTION").unwrap(), "a name is one name in any case");
+    assert!(!rig.service.first_use_approved("writer", "notion").unwrap());
+    assert!(!rig.service.first_use_approved("boss", "mail").unwrap(), "no such connection: nothing was approved");
+    assert!(rig.service.approve_first_use("boss", "mail").is_err());
+    rig.service.remove(&id).unwrap();
+    assert!(!rig.service.first_use_approved("boss", "notion").unwrap());
+}

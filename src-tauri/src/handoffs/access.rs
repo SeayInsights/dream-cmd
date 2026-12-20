@@ -6,6 +6,7 @@ use std::sync::Arc;
 use super::mcp::SERVER_NAME;
 use super::server::{Tokens, TOKEN_ENV};
 use super::tools::ConnectionSlot;
+use crate::supervisor::approval::ConnectionUse;
 use crate::supervisor::backend::{StartSpec, ToolAccess, ToolAccessProvider};
 
 /// The JSON for `--mcp-config`: one HTTP server, whose bearer token is the variable `TOKEN_ENV` the CLI fills in itself (seen to
@@ -21,6 +22,36 @@ pub fn mcp_config(url: &str) -> String {
         }
     })
     .to_string()
+}
+
+/// Which agent the owner has let use which connection, for the gate (ADR 0023 decision 11): the session names who is asking, the
+/// tokens say which agent that session runs, and the connections hold the record. A session with no agent behind it, and
+/// connections that are not attached, are errors, which the gate reads as "not yet".
+pub struct AgentConnectionUse {
+    tokens: Arc<Tokens>,
+    connections: ConnectionSlot,
+}
+
+impl AgentConnectionUse {
+    pub fn new(tokens: Arc<Tokens>, connections: ConnectionSlot) -> AgentConnectionUse {
+        AgentConnectionUse { tokens, connections }
+    }
+
+    fn with_agent<T>(&self, session_id: &str, f: impl FnOnce(&dyn super::tools::ConnectionTools, &str) -> Result<T, String>) -> Result<T, String> {
+        let agent = self.tokens.agent_for_session(session_id).ok_or_else(|| format!("session {session_id} is not running an agent"))?;
+        let connections = self.connections.read().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(|| "the connections are not open".to_string())?;
+        f(connections.as_ref(), &agent)
+    }
+}
+
+impl ConnectionUse for AgentConnectionUse {
+    fn approved(&self, session_id: &str, connection: &str) -> Result<bool, String> {
+        self.with_agent(session_id, |c, agent| c.first_use_approved(agent, connection))
+    }
+
+    fn approve(&self, session_id: &str, connection: &str) -> Result<(), String> {
+        self.with_agent(session_id, |c, agent| c.approve_first_use(agent, connection))
+    }
 }
 
 pub struct HandoffAccess {

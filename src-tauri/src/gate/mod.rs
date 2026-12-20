@@ -19,13 +19,13 @@ pub mod store;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use crate::commands::audit_log::{append_split, log_path, now_rfc3339, NewEntry};
-use crate::supervisor::approval::{ApprovalGate, ApprovalRequest, GateOutcome, Recheck};
+use crate::supervisor::approval::{ApprovalGate, ApprovalRequest, ConnectionUse, GateOutcome, Recheck};
 use crate::supervisor::protocol::AlwaysScope;
 
-use policy::{decide, Decision, Request, Rule, Scope, Target, Verdict, Why};
+use policy::{connection_of, decide, Decision, Request, Rule, Scope, Target, Verdict, Why};
 use store::{load, rules_path, save, Loaded};
 
 pub type TimeSource = Arc<dyn Fn() -> String + Send + Sync>;
@@ -39,6 +39,9 @@ pub struct Gate {
     /// Why the last audit write failed; None when it worked (or nothing was written yet).
     audit_problem: Mutex<Option<String>>,
     counter: AtomicU64,
+    /// Which agent the owner has let use which connection, once the connections are open (ADR 0023 decision 11). Until then, and
+    /// whenever it cannot be read, no agent has been let use any.
+    connection_use: RwLock<Option<Arc<dyn ConnectionUse>>>,
 }
 
 impl Gate {
@@ -48,7 +51,7 @@ impl Gate {
     }
 
     pub fn with_files(rules_file: PathBuf, audit_file: PathBuf, now: TimeSource) -> Gate {
-        Gate { rules_file, audit_file, now, session_rules: Mutex::new(Vec::new()), audit_problem: Mutex::new(None), counter: AtomicU64::new(0) }
+        Gate { rules_file, audit_file, now, session_rules: Mutex::new(Vec::new()), audit_problem: Mutex::new(None), counter: AtomicU64::new(0), connection_use: RwLock::new(None) }
     }
 
     /// Why the audit log is unavailable, or None when the last write worked. Nothing reads it yet: no screen shows the gate's
@@ -58,9 +61,24 @@ impl Gate {
         self.audit_problem.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// Whether this is the first use of a connection by the agent behind the session: for a tool of a connection, that it was not
+    /// found that the owner had let the agent use it. A record that is not attached or cannot be read says "first use".
+    fn first_use(&self, request: &ApprovalRequest) -> bool {
+        let Some(connection) = connection_of(&request.tool) else { return false };
+        let record = self.connection_use.read().unwrap_or_else(|e| e.into_inner()).clone();
+        match record.map(|r| r.approved(&request.session_id, connection)) {
+            Some(Ok(approved)) => !approved,
+            Some(Err(why)) => {
+                log::error!("whether session {} was let use connection {connection} could not be read, so it is asked: {why}", request.session_id);
+                true
+            }
+            None => true,
+        }
+    }
+
     /// The decision for a request, from the rules file as it is now and the session rules. Fails closed.
     pub fn verdict(&self, request: &ApprovalRequest) -> Verdict {
-        let as_request = Request { session_id: &request.session_id, cwd: &request.cwd, tool: &request.tool };
+        let as_request = Request { session_id: &request.session_id, cwd: &request.cwd, tool: &request.tool, first_use: self.first_use(request) };
         match load(&self.rules_file) {
             Loaded::Unusable(reason) => Verdict { decision: Decision::Deny, why: Why::RulesUnreadable(reason) },
             loaded => {
@@ -80,6 +98,28 @@ impl Gate {
 
     fn entry(&self, who: &str, what: &str, scope: String, decision: Option<Decision>, detail: String) -> NewEntry {
         NewEntry { at: (self.now)(), who: who.to_string(), what: what.to_string(), scope, decision: decision.map(|d| d.word().to_string()), detail: Some(detail) }
+    }
+
+    /// The owner allowed a connection's tool to an agent: that agent may use that connection from now on without the first-use ask.
+    /// Recorded on the audit log first, and kept only if that worked. Neither failing stops the owner's answer, which is already
+    /// recorded and is delivered: the cost is that the agent is asked again.
+    fn keep_connection_use(&self, request: &ApprovalRequest, connection: &str) {
+        let Some(record) = self.connection_use.read().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+        let entry = self.entry(
+            "owner",
+            "connection.use.approved",
+            format!("session:{}", request.session_id),
+            Some(Decision::Allow),
+            format!("the agent of this session may use connection {connection} without being asked the first time; chosen on request {}", request.request_id),
+        );
+        if let Err(why) = self.write(entry) {
+            log::error!("the first use of connection {connection} by session {} was not kept, because the audit log is unavailable: {why}", request.session_id);
+            return;
+        }
+        if let Err(why) = record.approve(&request.session_id, connection) {
+            log::error!("the first use of connection {connection} by session {} was not kept: {why}", request.session_id);
+            let _ = self.write(self.entry("owner", "connection.use.approved.failed", format!("session:{}", request.session_id), None, format!("connection {connection} was approved by the owner but not kept: {why}")));
+        }
     }
 
     fn new_rule_id(&self) -> String {
@@ -119,7 +159,13 @@ impl ApprovalGate for Gate {
             format!("session:{}", request.session_id),
             Some(decision),
             format!("tool {}; request {}", request.tool, request.request_id),
-        ))
+        ))?;
+        if allow {
+            if let Some(connection) = connection_of(&request.tool) {
+                self.keep_connection_use(request, connection);
+            }
+        }
+        Ok(())
     }
 
     fn recheck(&self, request: &ApprovalRequest) -> Recheck {
@@ -137,6 +183,10 @@ impl ApprovalGate for Gate {
             format!("the owner's allow for tool {}; request {}; was refused because the gate now denies it: {why}", request.tool, request.request_id),
         ));
         Recheck::Denied { why }
+    }
+
+    fn attach_connection_use(&self, connection_use: Arc<dyn ConnectionUse>) {
+        *self.connection_use.write().unwrap_or_else(|e| e.into_inner()) = Some(connection_use);
     }
 
     fn allow_always(&self, request: &ApprovalRequest, scope: AlwaysScope) -> Result<(), String> {

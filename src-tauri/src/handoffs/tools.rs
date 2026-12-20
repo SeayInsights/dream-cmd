@@ -53,6 +53,14 @@ pub trait ConnectionTools: Send + Sync {
     fn strict(&self, _agent: &str) -> bool {
         false
     }
+    /// Whether the owner has let this agent use the connection of this name (ADR 0023 decision 11). The default cannot say.
+    fn first_use_approved(&self, _agent: &str, _connection: &str) -> Result<bool, String> {
+        Err("these connections keep no record of what the owner let an agent use".to_string())
+    }
+    /// Keeps that the owner let this agent use the connection of this name.
+    fn approve_first_use(&self, _agent: &str, _connection: &str) -> Result<(), String> {
+        Err("these connections keep no record of what the owner let an agent use".to_string())
+    }
 }
 
 /// Where the connections are put once they are open: the app starts the server before them, so they are attached later.

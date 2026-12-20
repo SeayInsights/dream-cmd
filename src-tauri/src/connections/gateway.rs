@@ -46,6 +46,14 @@ impl ConnectionTools for Connections {
         })
     }
 
+    fn first_use_approved(&self, agent: &str, connection: &str) -> Result<bool, String> {
+        Connections::first_use_approved(self, agent, connection).map_err(|e| e.to_string())
+    }
+
+    fn approve_first_use(&self, agent: &str, connection: &str) -> Result<(), String> {
+        Connections::approve_first_use(self, agent, connection).map_err(|e| e.to_string())
+    }
+
     fn call_for(&self, agent: &str, name: &str, arguments: Value) -> Option<ConnectionOutput> {
         if !self.offered_to(agent).iter().any(|t| t.name == name) {
             return None;

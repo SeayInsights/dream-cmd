@@ -30,9 +30,9 @@ struct App {
     writer: Agent,
 }
 
-fn open(dir: &Dir) -> Arc<AppSupervisor> {
+fn open(dir: &Dir, gate: Arc<Gate>) -> Arc<AppSupervisor> {
     let options = ClaudeOptions { program: fake_claude(), approvals: Approvals::Refuse, ..ClaudeOptions::default() };
-    Arc::new(AppSupervisor::open(dir.path(), options, Arc::new(Gate::new(dir.path()))).unwrap())
+    Arc::new(AppSupervisor::open(dir.path(), options, gate).unwrap())
 }
 
 fn app() -> App {
@@ -43,9 +43,14 @@ fn app() -> App {
 
 /// An app whose delivery was not attached by the test: the way it is attached is the app's own (`SessionsState::install`).
 fn unattached(dir: Dir) -> App {
+    let gate = Arc::new(Gate::new(dir.path()));
+    unattached_with(dir, gate)
+}
+
+fn unattached_with(dir: Dir, gate: Arc<Gate>) -> App {
     let work = dir.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
-    let app = open(&dir);
+    let app = open(&dir, gate);
     let folder = work.to_string_lossy().to_string();
     let boss = app.create_agent(&folder, "boss", "claude", None, "").unwrap();
     let writer = app.create_agent(&folder, "writer", "claude", None, "").unwrap();
@@ -324,7 +329,7 @@ fn a_session_left_suspended_by_the_last_run_is_resumed_for_a_task_and_no_other_s
     // the app starts again over the same files: the agent's session is suspended
     let App { app, work, _dir, boss, writer: writer_agent } = a;
     drop(app);
-    let again = App { app: open(&_dir), work, _dir, boss, writer: writer_agent };
+    let again = App { app: open(&_dir, Arc::new(Gate::new(_dir.path()))), work, _dir, boss, writer: writer_agent };
     again.app.attach_delivery();
     assert_eq!(again.app.list().unwrap().iter().find(|s| s.session_id == writer).unwrap().state, dream_command_lib::supervisor::protocol::SessionState::Suspended);
     let boss = again.start(&again.boss);
@@ -395,4 +400,33 @@ fn the_connections_the_app_starts_are_served_to_an_agent_that_was_allowed_their_
     let (_, refused) = a.post(&writer_token, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "stand-in__echo", "arguments": {"text": "x"}}}));
     assert!(refused["error"].is_object(), "{refused}");
 
+}
+
+#[test]
+fn the_gate_of_the_app_asks_for_an_agents_first_call_to_a_connection_and_after_the_owner_allowed_it_does_not_ask_that_agent_again() {
+    use dream_command_lib::gate::policy::{Capability, Decision, ProfileName, ProfileSpec};
+    use dream_command_lib::gate::store::{rules_path, save, Rules};
+    use dream_command_lib::supervisor::approval::{ApprovalGate, ApprovalRequest, GateOutcome};
+
+    let dir = Dir::new();
+    // a profile that allows connection tools: the hold is what asks
+    let custom = ProfileSpec { capabilities: [(Capability::Connections, Decision::Allow)].into_iter().collect(), unknown_tools: Decision::Deny };
+    save(&rules_path(dir.path()), &Rules { profile: ProfileName::Custom, custom, ..Rules::default() }).unwrap();
+    let gate = Arc::new(Gate::new(dir.path()));
+    let a = unattached_with(dir, gate.clone());
+    let sessions = dream_command_lib::commands::sessions::SessionsState::new();
+    sessions.install(Ok(a.app.clone()));
+    let state = ConnectionsState::new();
+    state.start_in(a._dir.path(), Arc::new(KeychainProvider::without_store()), &sessions);
+    state.get().unwrap().add("stand-in", "mcp-stdio", vec![support::fake_mcp_server()], vec![]).unwrap();
+    let boss = a.start(&a.boss);
+    let writer = a.start(&a.writer);
+    let call = |session: &str, id: &str| ApprovalRequest { session_id: session.to_string(), cwd: a.folder(), request_id: id.to_string(), tool: "mcp__dream-command__stand-in__echo".to_string() };
+
+    assert_eq!(gate.on_request(&call(&boss, "r1")), GateOutcome::AskOwner);
+    gate.record_owner_answer(&call(&boss, "r1"), true).unwrap();
+    assert!(matches!(gate.on_request(&call(&boss, "r2")), GateOutcome::Answer { allow: true, .. }), "the same agent, the same connection");
+    assert_eq!(gate.on_request(&call(&writer, "r3")), GateOutcome::AskOwner, "another agent is its own first call");
+    let not_an_agent = call("a-session-that-is-not-an-agent", "r4");
+    assert_eq!(gate.on_request(&not_an_agent), GateOutcome::AskOwner, "a session with no agent behind it is never approved");
 }
