@@ -29,7 +29,7 @@ use crate::handoffs::access::HandoffAccess;
 use crate::handoffs::delivery::{Delivery, DeliveryHost, FROM};
 use crate::handoffs::roster::AgentRoster;
 use crate::handoffs::server::{HandoffServer, Tokens};
-use crate::handoffs::tools::{HandoffTools, Roster};
+use crate::handoffs::tools::{ConnectionTools, HandoffTools, Roster};
 use crate::handoffs::{Handoff, HandoffStore};
 use crate::supervisor::approval::ApprovalGate;
 use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, InstructionsOf, BACKEND_NAME};
@@ -174,6 +174,15 @@ impl AppSupervisor {
         let backends = router.backends();
         let supervisor = Supervisor::open_with_gate(&folder.join("sessions.db"), Arc::new(router), system_clock(), gate).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
         Ok(AppSupervisor { supervisor, agents, handoffs, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()) })
+    }
+
+    /// Serves the owner's connections' tools to the agents' sessions from now on (ADR 0023 decision 6): the server is started before
+    /// the connections are open, so they are attached here once they are. Without the hand-off tools there is nowhere to attach them.
+    pub fn attach_connections(&self, connections: Arc<dyn ConnectionTools>) {
+        if let Ok(h) = &self.handoffs {
+            let slot = h.server.lock().unwrap_or_else(|e| e.into_inner()).connections();
+            *slot.write().unwrap_or_else(|e| e.into_inner()) = Some(connections);
+        }
     }
 
     /// Starts delivering the hand-offs the tools commit: the nudges, and the failing of what an agent never answers. Once, after the

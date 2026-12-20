@@ -9,14 +9,14 @@ use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
 use super::mcp::{self, Answer, MAX_BODY};
-use super::tools::HandoffTools;
+use super::tools::{ConnectionSlot, HandoffTools};
 
 /// The environment variable a session's token travels in, to the CLI; the MCP configuration holds `${DREAM_COMMAND_HANDOFF_TOKEN}`.
 pub const TOKEN_ENV: &str = "DREAM_COMMAND_HANDOFF_TOKEN";
@@ -90,6 +90,7 @@ impl Tokens {
 
 pub struct HandoffServer {
     addr: SocketAddr,
+    connections: ConnectionSlot,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -106,6 +107,8 @@ impl HandoffServer {
         let addr = listener.local_addr()?;
         let stop = Arc::new(AtomicBool::new(false));
         let live = Arc::new(AtomicUsize::new(0));
+        let connections: ConnectionSlot = Arc::new(RwLock::new(None));
+        let slot = connections.clone();
         let flag = stop.clone();
         listener.set_nonblocking(true)?;
         let thread = std::thread::Builder::new().name("handoff-server".to_string()).spawn(move || {
@@ -130,9 +133,9 @@ impl HandoffServer {
                     drop(stream);
                     continue;
                 }
-                let (tools, tokens, count) = (tools.clone(), tokens.clone(), live.clone());
+                let (tools, tokens, count, connections) = (tools.clone(), tokens.clone(), live.clone(), slot.clone());
                 let spawned = std::thread::Builder::new().name("handoff-connection".to_string()).spawn(move || {
-                    let _ = serve(stream, addr, &tools, &tokens, timeout);
+                    let _ = serve(stream, addr, &tools, &tokens, &connections, timeout);
                     count.fetch_sub(1, Ordering::SeqCst);
                 });
                 if spawned.is_err() {
@@ -141,7 +144,12 @@ impl HandoffServer {
                 }
             }
         })?;
-        Ok(HandoffServer { addr, stop, thread: Some(thread) })
+        Ok(HandoffServer { addr, connections, stop, thread: Some(thread) })
+    }
+
+    /// Where the owner's connections are put, once they are open; the tools of an agent's connections are served from then on.
+    pub fn connections(&self) -> ConnectionSlot {
+        self.connections.clone()
     }
 
     pub fn addr(&self) -> SocketAddr {
@@ -233,15 +241,15 @@ fn read_head(stream: &mut TcpStream, deadline: Instant) -> Result<(String, Vec<u
     }
 }
 
-fn serve(mut stream: TcpStream, addr: SocketAddr, tools: &HandoffTools, tokens: &Tokens, timeout: Duration) -> io::Result<()> {
+fn serve(mut stream: TcpStream, addr: SocketAddr, tools: &HandoffTools, tokens: &Tokens, connections: &ConnectionSlot, timeout: Duration) -> io::Result<()> {
     stream.set_write_timeout(Some(timeout))?;
     // the limit is for the whole request, head and body together
     let deadline = Instant::now() + timeout;
-    let reply = respond(&mut stream, addr, tools, tokens, deadline);
+    let reply = respond(&mut stream, addr, tools, tokens, connections, deadline);
     write_reply(&mut stream, &reply)
 }
 
-fn respond(stream: &mut TcpStream, addr: SocketAddr, tools: &HandoffTools, tokens: &Tokens, deadline: Instant) -> Reply {
+fn respond(stream: &mut TcpStream, addr: SocketAddr, tools: &HandoffTools, tokens: &Tokens, connections: &ConnectionSlot, deadline: Instant) -> Reply {
     let (head, mut body) = match read_head(stream, deadline) {
         Ok(h) => h,
         Err(r) => return r,
@@ -301,7 +309,9 @@ fn respond(stream: &mut TcpStream, addr: SocketAddr, tools: &HandoffTools, token
     }
     body.truncate(length);
     let Ok(text) = String::from_utf8(body) else { return Reply::new(400, "Bad Request") };
-    match mcp::handle(tools, &agent, &text) {
+    // the lock is not held over the call: a connection can take a minute to answer
+    let gateway = connections.read().unwrap_or_else(|e| e.into_inner()).clone();
+    match mcp::handle_with(tools, gateway.as_deref(), &agent, &text) {
         Answer::Json(json) => Reply { code: 200, reason: "OK", body: json, extra: "" },
         Answer::Accepted => Reply::new(202, "Accepted"),
     }

@@ -7,7 +7,7 @@
 
 use serde_json::{json, Value};
 
-use super::tools::{HandoffTools, TOOLS};
+use super::tools::{ConnectionTools, HandoffTools, TOOLS};
 
 /// The server's name, and so the prefix of every tool as the CLI names it: `mcp__dream-command__send_task`.
 pub const SERVER_NAME: &str = "dream-command";
@@ -33,8 +33,13 @@ fn result(id: Value, result: Value) -> Answer {
     Answer::Json(json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string())
 }
 
-/// One request of the agent `caller`, as text.
+/// One request of the agent `caller`, as text, with the hand-off tools only.
 pub fn handle(tools: &HandoffTools, caller: &str, body: &str) -> Answer {
+    handle_with(tools, None, caller, body)
+}
+
+/// One request of the agent `caller`, as text. `connections`: the owner's connections, whose tools the agent has beside the hand-off tools.
+pub fn handle_with(tools: &HandoffTools, connections: Option<&dyn ConnectionTools>, caller: &str, body: &str) -> Answer {
     if body.len() > MAX_BODY {
         return error(Value::Null, -32600, "the request is too large");
     }
@@ -62,10 +67,13 @@ pub fn handle(tools: &HandoffTools, caller: &str, body: &str) -> Answer {
         }
         "ping" => result(id, json!({})),
         "tools/list" => {
-            let list: Vec<Value> = TOOLS
+            let mut list: Vec<Value> = TOOLS
                 .iter()
                 .map(|t| json!({"name": t.name, "description": t.description, "inputSchema": serde_json::from_str::<Value>(t.schema).expect("a tool's schema is JSON")}))
                 .collect();
+            if let Some(connections) = connections {
+                list.extend(connections.offered_to(caller).into_iter().map(|t| json!({"name": t.name, "description": t.description, "inputSchema": t.schema})));
+            }
             result(id, json!({"tools": list}))
         }
         "tools/call" => {
@@ -73,10 +81,21 @@ pub fn handle(tools: &HandoffTools, caller: &str, body: &str) -> Answer {
             let Some(name) = params.get("name").and_then(Value::as_str) else {
                 return error(id, -32602, "tools/call needs the name of a tool");
             };
+            let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
             if !TOOLS.iter().any(|t| t.name == name) {
-                return error(id, -32602, &format!("there is no tool {name:?}"));
+                // a tool of a connection, or none: the answer for a tool that is not the agent's is the answer for a tool that is not there
+                return match connections.and_then(|c| c.call_for(caller, name, arguments)) {
+                    Some(out) => {
+                        let mut reply = json!({"content": out.content, "isError": out.is_error});
+                        if let Some(structured) = out.structured {
+                            reply["structuredContent"] = structured;
+                        }
+                        result(id, reply)
+                    }
+                    None => error(id, -32602, &format!("there is no tool {name:?}")),
+                };
             }
-            let output = tools.call(caller, name, params.get("arguments").cloned().unwrap_or(Value::Null));
+            let output = tools.call(caller, name, arguments);
             result(id, json!({"content": [{"type": "text", "text": output.text}], "isError": output.is_error}))
         }
         other => error(id, -32601, &format!("method not found: {other}")),

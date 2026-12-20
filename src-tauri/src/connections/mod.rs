@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 use crate::supervisor::engine::valid_field;
 
 mod adapters;
+mod gateway;
 mod secrets;
 mod service;
 

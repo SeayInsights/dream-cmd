@@ -10,6 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dream_command_lib::agents::Agent;
+use dream_command_lib::commands::connections::ConnectionsState;
+use dream_command_lib::connections::KeychainProvider;
 use dream_command_lib::app_supervisor::AppSupervisor;
 use dream_command_lib::gate::Gate;
 use dream_command_lib::handoffs::{Handoff, Status};
@@ -364,4 +366,33 @@ fn an_app_whose_hand_off_files_cannot_be_made_still_runs_and_its_agents_start_wi
     assert!(said.contains("is not set"), "no token without the tools: {said}");
     let starts = std::fs::read_to_string(a.work.join(".fake-claude").join("starts.log")).unwrap();
     assert!(!starts.contains("--mcp-config"), "{starts}");
+}
+
+#[test]
+fn the_connections_the_app_starts_are_served_to_an_agent_that_was_allowed_their_tools_and_a_call_reaches_the_server() {
+    // `ConnectionsState::start` is what the shipped app runs; `start_in` is the same with the folder given
+    let a = app();
+    let sessions = dream_command_lib::commands::sessions::SessionsState::new();
+    sessions.install(Ok(a.app.clone()));
+    let state = ConnectionsState::new();
+    state.start_in(a._dir.path(), Arc::new(KeychainProvider::without_store()), &sessions);
+    let api = state.get().unwrap();
+    let stand_in = api.add("stand-in", "mcp-stdio", vec![support::fake_mcp_server()], vec![]).unwrap();
+    api.refresh(&stand_in.id).unwrap();
+    api.allow(&a.boss.id, &stand_in.id, "echo").unwrap();
+
+    let session = a.start(&a.boss);
+    let token = a.token(&session);
+    let (code, listed) = a.post(&token, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
+    assert_eq!(code, 200);
+    let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"stand-in__echo") && names.contains(&"send_task") && !names.iter().any(|n| n.ends_with("__env")), "{names:?}");
+    let (is_error, said) = a.tool(&token, "stand-in__echo", json!({"text": "through the front door"}));
+    assert!(!is_error && said == "through the front door", "{said}");
+    // the writer was allowed nothing, so its token reaches no connection tool
+    let writer = a.start(&a.writer);
+    let writer_token = a.token(&writer);
+    let (_, refused) = a.post(&writer_token, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "stand-in__echo", "arguments": {"text": "x"}}}));
+    assert!(refused["error"].is_object(), "{refused}");
+
 }
