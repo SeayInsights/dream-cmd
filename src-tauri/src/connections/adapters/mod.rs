@@ -143,13 +143,12 @@ fn runtime() -> &'static tokio::runtime::Runtime {
     })
 }
 
-/// Run async work from the synchronous side. Called from a thread that is already running async code it would panic, so it
-/// refuses instead.
+/// Run async work from the synchronous side. A `spawn_blocking` thread may do it (the shipped app does); a thread that is polling an
+/// async task may not, and tokio panics there, so that panic is caught and refused. (A guard that refused every thread with a runtime
+/// handle refused the blocking thread too, and "Read tools" never worked in the app: found 2026-12-20.)
 pub(crate) fn run<F: Future>(work: F) -> Result<F::Output, AdapterError> {
-    if tokio::runtime::Handle::try_current().is_ok() {
-        return Err(AdapterError::Refused("an adapter is called from a thread that is not running async code (use spawn_blocking)".to_string()));
-    }
-    Ok(runtime().block_on(work))
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime().block_on(work)))
+        .map_err(|_| AdapterError::Refused("an adapter could not run on this thread: call it from a thread that is not running async code (use spawn_blocking)".to_string()))
 }
 
 pub(crate) fn spawn<F: Future<Output = ()> + Send + 'static>(work: F) {
@@ -208,4 +207,20 @@ pub(crate) async fn call_tool(client: &Client, tool: &str, arguments: Option<Map
         return Err(AdapterError::Withheld);
     }
     Ok(ToolOutput { content, structured, is_error })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The shipped app calls an adapter from a `spawn_blocking` thread (commands/connections.rs `run`). Found 2026-12-20 in the real app:
+    // the old guard refused that thread because a blocking thread still has a runtime handle, so "Read tools" never worked.
+    #[test]
+    fn an_adapter_runs_from_a_blocking_thread_and_is_refused_on_an_async_one() {
+        let host = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        host.block_on(async {
+            assert_eq!(tokio::task::spawn_blocking(|| run(async { 7 })).await.unwrap().unwrap(), 7);
+            assert!(matches!(tokio::spawn(async { run(async { 7 }) }).await.unwrap(), Err(AdapterError::Refused(_))));
+        });
+    }
 }

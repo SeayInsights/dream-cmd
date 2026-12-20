@@ -1,0 +1,162 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { FakeAgentsClient } from "../AgentsPanel/fakeAgents";
+import { ConnectionsPanel } from "./ConnectionsPanel";
+import { FakeConnectionsClient } from "./fakeConnections";
+
+afterEach(() => cleanup());
+
+const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
+const press = (name: RegExp | string) => fireEvent.click(screen.getByRole("button", { name }));
+const field = (name: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+const SEARCH = { name: "search", description: "Finds pages.", input_schema: { type: "object" } };
+const DELETE = { name: "delete", description: "Deletes a page.", input_schema: { type: "object" } };
+
+async function open(setup: (c: FakeConnectionsClient, agents: FakeAgentsClient) => void = () => {}, folder = "C:\\work") {
+  const client = new FakeConnectionsClient();
+  const agents = new FakeAgentsClient();
+  setup(client, agents);
+  render(<ConnectionsPanel client={client} agents={agents} folder={folder} />);
+  await settle();
+  return { client, agents };
+}
+
+describe("ConnectionsPanel", () => {
+  it("lists each connection with what it runs and where its secrets are kept, and says whether each secret is found, without ever holding a value", async () => {
+    await open((c) => {
+      c.seed({ name: "notion", address: ["npx", "-y", "notion-server"], secrets: [{ name: "NOTION_TOKEN", reference: "keychain:notion" }, { name: "OTHER", reference: "env:OTHER_TOKEN" }] });
+      c.secrets.set("notion", "a-value-that-must-not-be-shown");
+    });
+    const row = within(screen.getByRole("list", { name: "Connections" })).getByRole("listitem");
+    expect(within(row).getByText("notion")).toBeTruthy();
+    expect(row.textContent).toContain("npx -y notion-server");
+    expect(row.textContent).toMatch(/NOTION_TOKEN.*keychain:notion.*found/s);
+    expect(row.textContent).toMatch(/OTHER.*env:OTHER_TOKEN.*not found/s);
+    expect(document.body.textContent).not.toContain("a-value-that-must-not-be-shown");
+  });
+
+  it("adds a connection: a value for the keychain is stored first and then forgotten, the connection holds only the reference, and a refusal keeps the form as it was typed", async () => {
+    const { client } = await open();
+    press("New connection");
+    field("Name", "notion");
+    field("Command", "npx");
+    field("Arguments (one per line)", "-y\nnotion-server");
+    press("Add a secret place");
+    field("Secret place name", "NOTION_TOKEN");
+    field("Secret reference", "keychain:notion");
+    field(/^Secret value/, "typed-secret-value");
+    client.failNext("add", "name_taken", 'there is already a connection named "notion"');
+    press("Save");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toContain("already a connection named");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("notion");
+    expect(client.connections).toHaveLength(0);
+    press("Save");
+    await settle();
+    expect(client.calls.filter((c) => c.startsWith("secretSet") || c.startsWith("add"))).toEqual(["secretSet notion", "add notion mcp-stdio", "secretSet notion", "add notion mcp-stdio"]);
+    expect(client.connections[0]).toMatchObject({ name: "notion", kind: "McpStdio", address: ["npx", "-y", "notion-server"], secrets: [{ name: "NOTION_TOKEN", reference: "keychain:notion" }] });
+    expect(client.secrets.get("notion")).toBe("typed-secret-value");
+    expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+    expect(document.body.textContent).not.toContain("typed-secret-value");
+    expect(JSON.stringify(client.connections)).not.toContain("typed-secret-value");
+  });
+
+  it("does not add the connection when its secret could not be stored, and says why without the value", async () => {
+    const { client } = await open();
+    press("New connection");
+    field("Name", "mail");
+    field("Command", "mail-server");
+    press("Add a secret place");
+    field("Secret place name", "TOKEN");
+    field("Secret reference", "keychain:mail");
+    field(/^Secret value/, "never-shown-value");
+    client.failNext("secretSet", "credential_unavailable", "the operating system's store is not available");
+    press("Save");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toContain("store is not available");
+    expect(client.calls.some((c) => c.startsWith("add"))).toBe(false);
+    expect(document.body.textContent).not.toContain("never-shown-value");
+  });
+
+  it("shows each tool of a connection for the chosen agent: ticking allows it, unticking stops it, and a tool that changed since it was allowed is shown as changed and off until it is allowed again", async () => {
+    const { client } = await open((c, agents) => {
+      agents.seed({ name: "writer" });
+      const notion = c.seed({ name: "notion" }, [SEARCH, DELETE]);
+      c.seedStored(notion);
+      c.seedAllowed("agent-1", notion, "delete");
+      // the connection now describes `delete` differently
+      c.served.set("notion", [SEARCH, { ...DELETE, description: "Deletes a page for good." }]);
+      c.seedStored(notion);
+    });
+    const search = () => screen.getByRole("checkbox", { name: "Allow search of notion" }) as HTMLInputElement;
+    const del = () => screen.getByRole("checkbox", { name: "Allow delete of notion" }) as HTMLInputElement;
+    expect(search().checked).toBe(false);
+    expect(del().checked).toBe(false);
+    expect(screen.getByText(/changed since you allowed it/i)).toBeTruthy();
+    fireEvent.click(search());
+    await settle();
+    expect(client.calls).toContain("allow agent-1 conn-1 search");
+    expect(search().checked).toBe(true);
+    fireEvent.click(search());
+    await settle();
+    expect(client.calls).toContain("disallow agent-1 conn-1 search");
+    expect(search().checked).toBe(false);
+    fireEvent.click(del());
+    await settle();
+    expect(client.calls).toContain("allow agent-1 conn-1 delete");
+    expect(del().checked).toBe(true);
+    expect(screen.queryByText(/changed since you allowed it/i)).toBeNull();
+  });
+
+  it("reads a connection's tools on request, and a read that fails says why and leaves the tools already shown", async () => {
+    const { client } = await open((c, agents) => {
+      agents.seed({ name: "writer" });
+      c.seed({ name: "notion" }, [SEARCH]);
+    });
+    expect(screen.getByText(/tools have not been read yet/i)).toBeTruthy();
+    press("Read tools of notion");
+    await settle();
+    expect(screen.getByRole("checkbox", { name: "Allow search of notion" })).toBeTruthy();
+    client.failNext("refresh", "connection_unavailable", "the server did not start");
+    press("Read tools of notion");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toContain("the server did not start");
+    expect(screen.getByRole("checkbox", { name: "Allow search of notion" })).toBeTruthy();
+  });
+
+  it("shows the agent's strict switch, turns it on and off, and puts it back when the change was refused", async () => {
+    const { client } = await open((_, agents) => void agents.seed({ name: "writer" }));
+    const strict = () => screen.getByRole("checkbox", { name: /strict/i }) as HTMLInputElement;
+    expect(strict().checked).toBe(false);
+    expect(screen.getByText(/claude\.ai connectors/i)).toBeTruthy();
+    fireEvent.click(strict());
+    await settle();
+    expect(client.calls).toContain("setStrict agent-1 true");
+    expect(strict().checked).toBe(true);
+    client.failNext("setStrict", "unknown_agent", "there is no agent");
+    fireEvent.click(strict());
+    await settle();
+    expect(screen.getByRole("alert").textContent).toContain("there is no agent");
+    expect(strict().checked).toBe(true);
+  });
+
+  it("asks before it removes a connection and says what the store said when it refuses", async () => {
+    const { client } = await open((c) => void c.seed({ name: "notion" }));
+    press("Remove notion");
+    expect(screen.getByText(/Remove notion\?/)).toBeTruthy();
+    press("Keep");
+    expect(client.calls.some((c) => c.startsWith("remove"))).toBe(false);
+    press("Remove notion");
+    client.failNext("remove", "connections_unavailable", "the connections file could not be reached");
+    press("Yes, remove");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toContain("could not be reached");
+    expect(screen.getByText("notion")).toBeTruthy();
+    press("Remove notion");
+    press("Yes, remove");
+    await settle();
+    expect(screen.queryByText("notion")).toBeNull();
+    expect(screen.getByText(/No connection yet/)).toBeTruthy();
+  });
+});

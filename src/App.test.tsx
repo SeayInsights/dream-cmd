@@ -6,6 +6,7 @@ import { FakeFsClient } from "./fs/fakeFs";
 import { FakeGitClient } from "./components/GitPanel/fakeGit";
 import { FakeSessionsClient } from "./components/SessionsPanel/fakeSessions";
 import { FakeAgentsClient } from "./components/AgentsPanel/fakeAgents";
+import { FakeConnectionsClient } from "./components/ConnectionsPanel/fakeConnections";
 import { FakeAuditLogClient } from "./components/AuditLogPanel/fakeAuditLog";
 import type { AuditLogView } from "./components/AuditLogPanel/auditLog";
 import { FakeWorkOrderGraphClient } from "./components/TasksPanel/fakeWorkOrders";
@@ -366,6 +367,33 @@ describe("App shell", () => {
     await settle();
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("half");
     expect(agents.calls).toEqual(["list C:/last", "backends"]);
+  });
+
+  it("reads no connection until the owner presses Connections, offers the agents of the remembered folder, and keeps the panel built when it is closed", async () => {
+    storage.setItem("dream-command.workspace-root", "C:/last");
+    const agents = new FakeAgentsClient();
+    agents.seed({ name: "writer" }, "C:/last");
+    const connections = new FakeConnectionsClient();
+    connections.seed({ name: "notion" });
+    const view = render(<App workspace={stands()} agents={agents} connections={connections} />);
+    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await settle();
+    expect(connections.calls).toEqual([]);
+    press(/^connections$/i);
+    await settle();
+    expect(screen.getByRole("region", { name: /^connections$/i })).toBeTruthy();
+    expect(screen.getByText("notion")).toBeTruthy();
+    expect(agents.calls).toContain("list C:/last");
+    // a form half filled in is kept when the panel is closed and opened again, and the connections are not read again
+    press(/new connection/i);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "half" } });
+    const reads = connections.calls.filter((c) => c === "list").length;
+    press(/^connections$/i);
+    expect(screen.queryByRole("region", { name: /^connections$/i })).toBeNull();
+    press(/^connections$/i);
+    await settle();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("half");
+    expect(connections.calls.filter((c) => c === "list")).toHaveLength(reads);
   });
 
   it("opens the chat of an agent in the Sessions panel: the session the agent started is the one selected", async () => {

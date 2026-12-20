@@ -1,0 +1,244 @@
+/* Tokens from the approved workspace UI spec (docstore specs/workspace-ui/spec.md, section 10); the brief locked for the project. */
+.connections-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  gap: 10px;
+  background: #141618;
+  color: #eef3ee;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 13px;
+  scrollbar-color: #2b3034 transparent;
+  scrollbar-width: thin;
+}
+
+.cp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cp-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #a8b4ad;
+}
+
+.connections-panel button {
+  flex: none;
+  padding: 4px 12px;
+  background: #101113;
+  color: #eef3ee;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.connections-panel button:disabled {
+  color: #8d9a93;
+  cursor: default;
+}
+
+.connections-panel button:focus-visible,
+.connections-panel input:focus-visible,
+.connections-panel select:focus-visible,
+.connections-panel textarea:focus-visible {
+  outline: 2px solid #95f5d0;
+  outline-offset: 1px;
+}
+
+.cp-note {
+  margin: 0;
+  color: #8d9a93;
+  font-size: 12px;
+}
+
+.cp-note code {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  color: #a8b4ad;
+  overflow-wrap: anywhere;
+}
+
+.cp-error {
+  margin: 0;
+  padding: 8px 10px;
+  background: #612d35;
+  color: #ffc0ca;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+
+.cp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cp-agent,
+.cp-connection {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: #101113;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+}
+
+.cp-agent label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #a8b4ad;
+}
+
+.cp-agent select {
+  padding: 4px 8px;
+  background: #141618;
+  color: #eef3ee;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+  font: inherit;
+}
+
+.cp-connection-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cp-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cp-kind {
+  color: #a8b4ad;
+  font-size: 12px;
+}
+
+.cp-address,
+.cp-secrets code {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+.cp-secrets {
+  margin: 0;
+  color: #a8b4ad;
+  font-size: 12px;
+}
+
+.cp-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cp-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 0;
+}
+
+.cp-tool {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.cp-tool label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cp-tool-name {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.cp-tool-description {
+  flex-basis: 100%;
+  margin-left: 22px;
+  color: #8d9a93;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.cp-changed {
+  color: #ffc0ca;
+  font-size: 12px;
+}
+
+.cp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  background: #101113;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+}
+
+.cp-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  color: #a8b4ad;
+  font-size: 12px;
+}
+
+.cp-form input,
+.cp-form select,
+.cp-form textarea {
+  padding: 4px 8px;
+  background: #141618;
+  color: #eef3ee;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+  font: inherit;
+}
+
+.cp-form textarea {
+  resize: vertical;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.cp-place {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1.4fr auto;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.cp-form .cp-actions {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.connections-slot {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.connections-slot[hidden] {
+  display: none;
+}

@@ -35,6 +35,8 @@ import { AuditLogPanel } from "./components/AuditLogPanel";
 import type { AuditLogClient } from "./components/AuditLogPanel/auditLog";
 import { AgentsPanel } from "./components/AgentsPanel";
 import type { AgentsClient } from "./components/AgentsPanel/agents";
+import { ConnectionsPanel } from "./components/ConnectionsPanel";
+import type { ConnectionsClient } from "./components/ConnectionsPanel/connections";
 import { SessionsPanel } from "./components/SessionsPanel";
 import type { SessionsClient } from "./components/SessionsPanel/sessions";
 import { TasksPanel } from "./components/TasksPanel";
@@ -384,9 +386,11 @@ export interface AppProps {
   sessions?: SessionsClient;
   /** Where the agents panel's agents come from. Defaults to the Rust commands; tests pass a stand-in. */
   agents?: AgentsClient;
+  /** Where the connections panel's connections come from. Defaults to the Rust commands; tests pass a stand-in. */
+  connections?: ConnectionsClient;
 }
 
-export function App({ workspace, tasks, audit, sessions, agents }: AppProps = {}) {
+export function App({ workspace, tasks, audit, sessions, agents, connections }: AppProps = {}) {
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -402,6 +406,7 @@ export function App({ workspace, tasks, audit, sessions, agents }: AppProps = {}
   const [sessionsBuilt, setSessionsBuilt] = useState(false);
   // Built the first time it is opened and kept after: a form half filled in is not lost by closing the panel.
   const [agentsBuilt, setAgentsBuilt] = useState(false);
+  const [connectionsBuilt, setConnectionsBuilt] = useState(false);
   // The session an agent's chat button started, for the sessions panel to select. `ask` counts, so asking for the same one again still selects it.
   const [showSession, setShowSession] = useState<{ sessionId: string; ask: number } | null>(null);
 
@@ -445,6 +450,7 @@ export function App({ workspace, tasks, audit, sessions, agents }: AppProps = {}
     if (next === "files") setWorkspaceBuilt(true);
     if (next === "sessions") setSessionsBuilt(true);
     if (next === "agents") setAgentsBuilt(true);
+    if (next === "connections") setConnectionsBuilt(true);
     setPanel((current) => (current === next ? null : next));
   };
   const openChat = (sessionId: string) => {
@@ -467,7 +473,7 @@ export function App({ workspace, tasks, audit, sessions, agents }: AppProps = {}
       onSelect={setSelectedId}
       topBar={<TopBar panel={panel} onToggle={toggle} />}
       panel={
-        workspaceBuilt || sessionsBuilt || agentsBuilt || panel === "connectors" || panel === "tasks" || panel === "audit" ? (
+        workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "connectors" || panel === "tasks" || panel === "audit" ? (
           <>
             <div className="workspace-slot" hidden={panel !== "files"}>
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files"} onRootChange={changeRoot} /> : null}
@@ -477,6 +483,9 @@ export function App({ workspace, tasks, audit, sessions, agents }: AppProps = {}
             </div>
             <div className="agents-slot" hidden={panel !== "agents"}>
               {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} /> : null}
+            </div>
+            <div className="connections-slot" hidden={panel !== "connections"}>
+              {connectionsBuilt ? <ConnectionsPanel client={connections} agents={agents} folder={root} /> : null}
             </div>
             {panel === "tasks" ? <TasksPanel projectId={shownProject?.id ?? null} projectName={shownProject?.name} client={tasks} /> : null}
             {panel === "audit" ? <AuditLogPanel client={audit} /> : null}

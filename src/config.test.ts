@@ -8,6 +8,7 @@ import tauriAgentsRaw from "./components/AgentsPanel/tauriAgents.ts?raw";
 import handoffsCommandsRaw from "../src-tauri/src/commands/handoffs.rs?raw";
 import connectionsCommandsRaw from "../src-tauri/src/commands/connections.rs?raw";
 import tauriHandoffsRaw from "./components/AgentsPanel/tauriHandoffs.ts?raw";
+import tauriConnectionsRaw from "./components/ConnectionsPanel/tauriConnections.ts?raw";
 import tauriAuditLogRaw from "./components/AuditLogPanel/tauriAuditLog.ts?raw";
 import tauriSessionsRaw from "./components/SessionsPanel/tauriSessions.ts?raw";
 import dbRaw from "../src-tauri/src/commands/db.rs?raw";
@@ -216,7 +217,7 @@ describe("Tauri hardening", () => {
     // the hand-offs of a project (work order b11768fb, ADR 0022): read only, and the Agents panel calls both
     expect(handoffs).toEqual(["handoff_list", "handoff_read"]);
     // the connections of ADR 0023 (work order 9b95afbf): they open connections.db and the agents file, never the Dream Studio database,
-    // and no panel or client calls them yet
+    // and the Connections panel calls every one of them
     expect(connections).toEqual(["connection_add", "connection_allow", "connection_disallow", "connection_list", "connection_refresh", "connection_remove", "connection_secret_exists", "connection_secret_remove", "connection_secret_set", "connection_set_strict", "connection_strict", "connection_tools"]);
     expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files, ...workOrders, ...audit, ...sessions, ...agents, ...handoffs, ...connections].sort());
     expect(calledDashboard).toEqual(dashboard);
@@ -236,6 +237,9 @@ describe("Tauri hardening", () => {
     const calledHandoffs = [...tauriHandoffsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect([...new Set(calledHandoffs)].sort()).toEqual(handoffs);
     expect(tauriHandoffsRaw).not.toMatch(/api\/event/);
+    const calledConnections = [...tauriConnectionsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect([...new Set(calledConnections)].sort()).toEqual(connections);
+    expect(tauriConnectionsRaw).not.toMatch(/api\/event/);
     // the parameter of the feed command: a rename on one side (Rust `on_event`, the page's `onEvent`) leaves the feed with no channel
     expect(sessionsRaw).toMatch(/pub async fn session_watch\(state: State<'_, SessionsState>, on_event: Channel<Event>\)[^{]*\{\s*watch_into\(&state, on_event\)\s*\}/);
     expect(tauriSessionsRaw).toMatch(/invoke<void>\("session_watch", \{ onEvent: channel \}\)/);
