@@ -1236,8 +1236,8 @@ describe("ADR 0021: the agents of a project", () => {
     ]) {
       expect(tests, name).toContain(`fn ${name}(`);
     }
-    expect(tests.split("\n#[test]\n").length - 1 + (tests.startsWith("#[test]\n") ? 1 : 0)).toBe(12);
-    expect(adr).toContain("`agents_store.rs` (12 tests)");
+    expect(tests.split("\n#[test]\n").length - 1 + (tests.startsWith("#[test]\n") ? 1 : 0)).toBe(13);
+    expect(adr).toContain("`agents_store.rs` (13 tests)");
     expect(lf(supervisorCoreTestsRaw)).toContain("fn a_resumed_session_starts_on_the_agent_and_model_it_was_started_with(");
     expect(lf(supervisorCoreTestsRaw)).toContain("fn a_router_starts_each_session_on_the_factory_its_backend_names_and_refuses_an_unregistered_one(");
     expect(lf(appSupervisorTestsRawAsIs)).toContain("fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_unusable_provider_is_refused(");
