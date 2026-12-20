@@ -17,7 +17,7 @@ const URL: &str = "http://127.0.0.1:48999/mcp";
 
 fn rig() -> (Rig, Arc<Tokens>) {
     let tokens = Arc::new(Tokens::new());
-    let factory = ClaudeFactory::new(ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() }).with_tool_access(Arc::new(HandoffAccess::new(URL.to_string(), tokens.clone())));
+    let factory = ClaudeFactory::new(ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() }).with_instructions(Arc::new(|_: &str| Ok(None))).with_tool_access(Arc::new(HandoffAccess::new(URL.to_string(), tokens.clone())));
     (Rig::with_factory(Arc::new(factory), None), tokens)
 }
 
@@ -126,7 +126,7 @@ impl ToolAccessProvider for Everyone {
 
 #[test]
 fn the_claude_backend_offers_the_tools_to_a_session_that_is_an_agent_whatever_a_provider_says() {
-    let factory = ClaudeFactory::new(ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() }).with_tool_access(Arc::new(Everyone));
+    let factory = ClaudeFactory::new(ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() }).with_instructions(Arc::new(|_: &str| Ok(None))).with_tool_access(Arc::new(Everyone));
     let rig = Rig::with_factory(Arc::new(factory), None);
     start_agent(&rig, "plain", None);
     assert_eq!(token_of(&rig, "plain"), None, "a session that is no agent has no token even from a provider that would give one");
@@ -162,7 +162,7 @@ fn the_provider_gives_a_token_only_to_an_agent_and_a_late_release_does_not_take_
 #[test]
 fn a_process_that_cannot_be_started_leaves_no_token_behind() {
     let tokens = Arc::new(Tokens::new());
-    let factory = ClaudeFactory::new(ClaudeOptions { program: "definitely-not-a-program-5180".into(), ..ClaudeOptions::default() }).with_tool_access(Arc::new(HandoffAccess::new(URL.to_string(), tokens.clone())));
+    let factory = ClaudeFactory::new(ClaudeOptions { program: "definitely-not-a-program-5180".into(), ..ClaudeOptions::default() }).with_instructions(Arc::new(|_: &str| Ok(None))).with_tool_access(Arc::new(HandoffAccess::new(URL.to_string(), tokens.clone())));
     let rig = Rig::with_factory(Arc::new(factory), None);
     let _ = rig.call(json!({"type": "start_session", "session_id": "s1", "backend": "claude", "cwd": rig.work_text(), "agent_id": "a-boss"}));
     assert!(tokens.is_empty(), "the start failed, so the token it was minted is revoked");
