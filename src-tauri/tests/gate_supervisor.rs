@@ -293,7 +293,7 @@ fn an_allow_always_adds_its_one_rule_and_changes_nothing_else_in_the_file() {
     use dream_command_lib::gate::policy::{ProfileSpec, Rule as PolicyRule};
     let world = World::new(None);
     // with an agent_tools entry: a profile read without one has it filled in as an ask, so a profile kept without it would not read back as it was
-    let custom = ProfileSpec { capabilities: [(Capability::ReadFiles, Decision::Allow), (Capability::GitPush, Decision::Deny), (Capability::AgentTools, Decision::Deny)].into_iter().collect(), unknown_tools: Decision::Ask };
+    let custom = ProfileSpec { capabilities: [(Capability::ReadFiles, Decision::Allow), (Capability::GitPush, Decision::Deny), (Capability::AgentTools, Decision::Deny), (Capability::Handoffs, Decision::Deny)].into_iter().collect(), unknown_tools: Decision::Ask };
     let existing: Vec<PolicyRule> = vec![
         Rule { id: "keep-deny".into(), target: Target::Tool("Edit".into()), decision: Decision::Deny, scope: Scope::User, set_at: "2026-12-04T10:00:00Z".into(), set_by: "owner".into() },
         Rule { id: "keep-ask".into(), target: Target::Capability(Capability::Network), decision: Decision::Ask, scope: Scope::Project("C:/other".into()), set_at: "2026-12-04T10:01:00Z".into(), set_by: "owner".into() },

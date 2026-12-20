@@ -42,6 +42,10 @@ impl SessionsState {
 
     /// Keeps the supervisor, or the reason there is none. The first call wins.
     pub fn install(&self, opened: Result<Arc<AppSupervisor>, SessionError>) {
+        // the hand-offs the agents make are delivered from here on (ADR 0022)
+        if let Ok(supervisor) = &opened {
+            supervisor.attach_delivery();
+        }
         let _ = self.supervisor.set(opened);
     }
 

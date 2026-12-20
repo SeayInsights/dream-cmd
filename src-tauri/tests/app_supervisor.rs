@@ -518,7 +518,7 @@ fn code_of(path: &str) -> String {
 fn the_webview_has_no_way_to_send_supervisor_text_or_to_allow_always() {
     // ADR 0019: a command that wrapped the supervisor's text entry point would let a script in the webview grant "allow always"
     // with the scope of the user. This reads the code, not the behaviour: it is a guard against adding the way, not a proof.
-    for path in ["src/lib.rs", "src/commands/sessions.rs", "src/commands/agents.rs", "src/app_supervisor.rs"] {
+    for path in ["src/lib.rs", "src/commands/sessions.rs", "src/commands/agents.rs", "src/commands/handoffs.rs", "src/app_supervisor.rs"] {
         let code = code_of(path);
         for word in ["handle_json", "AllowAlways", "allow_always", "AlwaysScope", "Loopback"] {
             assert!(!code.contains(word), "{path} mentions {word}");
@@ -1154,4 +1154,59 @@ fn the_app_offers_the_backends_it_can_start_and_edits_orders_and_removes_agents_
     drop(a.app);
     let again = open_in(a.dir.path(), false).unwrap();
     assert_eq!(again.list_agents(&project).unwrap().iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["lead"]);
+}
+
+#[test]
+fn the_delivery_host_of_the_app_fails_a_start_or_a_resume_the_supervisor_refuses_and_gives_the_id_of_a_session_that_works() {
+    use dream_command_lib::handoffs::delivery::DeliveryHost;
+    let a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "").unwrap();
+    let host: &dyn DeliveryHost = &a.app;
+
+    // a start the supervisor refuses is an error in its words, and not an empty session id that a delivery would then talk to
+    let refused = host.start("no-such-agent").unwrap_err();
+    assert!(!refused.is_empty(), "a refused start says why");
+    assert!(a.app.list().unwrap().is_empty(), "the refused start made no session");
+
+    // a start that works gives the id of a session the supervisor lists, as that agent's
+    let id = host.start(&writer.id).unwrap();
+    assert!(!id.is_empty());
+    let listed = a.app.list().unwrap().into_iter().find(|s| s.session_id == id).expect("the id is a session the app lists");
+    assert_eq!(listed.agent_id.as_deref(), Some(writer.id.as_str()));
+
+    // a resume of a session that is not there is an error, and not a resume that the delivery then believes
+    let resume_error = host.resume("no-such-session").unwrap_err();
+    assert!(!resume_error.is_empty(), "resuming a session that does not exist fails, and says why");
+}
+
+#[test]
+fn the_delivery_host_of_the_app_fails_a_send_to_a_session_that_is_not_there_and_finds_the_newest_live_session_of_an_agent() {
+    use dream_command_lib::handoffs::delivery::DeliveryHost;
+    let a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", None, "").unwrap();
+    let other = a.app.create_agent(&project, "other", "claude", None, "").unwrap();
+    let host: &dyn DeliveryHost = &a.app;
+
+    // a send the supervisor refuses is an error, and not a message the delivery then counts as said
+    let send_error = host.send("no-such-session", "hello").unwrap_err();
+    assert!(!send_error.is_empty(), "a send to a session that does not exist fails, and says why");
+
+    // a send to a session that is there works
+    let first = host.start(&writer.id).unwrap();
+    assert!(host.send(&first, "hello").is_ok(), "a send to a live session is accepted");
+
+    // an agent with two live sessions is found by the newest, and another agent's session is not taken for it
+    let second = host.start(&writer.id).unwrap();
+    assert_ne!(first, second);
+    let found = host.session_of(&writer.id).expect("the agent has live sessions");
+    assert_eq!(found.0, second, "the newest live session is the one a hand-off is put to");
+    assert!(host.session_of(&other.id).is_none(), "an agent with no session has none");
+    assert!(host.session_of("no-such-agent").is_none());
+
+    // the agent of a session is the one it was started as, and a session that is not there has none
+    assert_eq!(host.agent_of(&first).as_deref(), Some(writer.id.as_str()));
+    assert_eq!(host.agent_of(&second).as_deref(), Some(writer.id.as_str()));
+    assert!(host.agent_of("no-such-session").is_none());
 }

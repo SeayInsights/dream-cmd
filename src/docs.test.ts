@@ -34,7 +34,12 @@ import claudeRecordScriptRaw from "../scripts/record-claude-stream.mjs?raw";
 import adr19Raw from "../docs/adr/0019-approval-gate-v1.md?raw";
 import adr20Raw from "../docs/adr/0020-codex-backend-over-app-server.md?raw";
 import adr21Raw from "../docs/adr/0021-agents-per-project.md?raw";
+import adr22Raw from "../docs/adr/0022-handoffs-between-agents.md?raw";
 import adr23Raw from "../docs/adr/0023-connections-and-the-tool-gateway.md?raw";
+import handoffDeliveryRaw from "../src-tauri/src/handoffs/delivery.rs?raw";
+import handoffMutantsRaw from "../docs/measurements/2026-12-16-handoffs-mutants.txt?raw";
+import handoffPanelMutantsRaw from "../docs/measurements/2026-12-17-handoffs-panel-mutants.txt?raw";
+import handoffHostMutantsRaw from "../docs/measurements/2026-12-17-handoffs-host-mutants.txt?raw";
 import agentsSrcAsIs from "../src-tauri/src/agents/mod.rs?raw";
 import agentsTestsRawAsIs from "../src-tauri/tests/agents_store.rs?raw";
 import routerSrcAsIs from "../src-tauri/src/supervisor/router.rs?raw";
@@ -802,11 +807,11 @@ describe("ADR 0019", () => {
   it("holds the built-in profiles to the source, and the tools it places to the names the source matches", () => {
     const reviewer = policy.slice(policy.indexOf("pub fn reviewer()"), policy.indexOf("pub fn builder()"));
     const builder = policy.slice(policy.indexOf("pub fn builder()"), policy.indexOf("pub fn custom_default()"));
-    expect(reviewer).toContain("[(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow)],\n        Deny,");
-    expect(adr).toContain("Reviewer: read files and agent tools allow; run commands and Dream Studio ask; edit files, network, git commit and git push deny; a tool it does not know deny.");
-    expect(builder).toContain("[(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow)],\n        Ask,");
-    expect(adr).toContain("Builder: read files, edit files and agent tools allow; run commands, network, git commit and Dream Studio ask; git push deny; a tool it does not know ask.");
-    expect(policy).toContain("(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask)],\n        Ask,");
+    expect(reviewer).toContain("[(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow)],\n        Deny,");
+    expect(adr).toContain("Reviewer: read files, agent tools and hand-offs allow; run commands and Dream Studio ask; edit files, network, git commit and git push deny; a tool it does not know deny.");
+    expect(builder).toContain("[(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow)],\n        Ask,");
+    expect(adr).toContain("Builder: read files, edit files, agent tools and hand-offs allow; run commands, network, git commit and Dream Studio ask; git push deny; a tool it does not know ask.");
+    expect(policy).toContain("(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask), (Handoffs, Ask)],\n        Ask,");
     expect(adr).toContain("With no file the Reviewer applies and there are no rules");
     expect(store).toContain("profile: ProfileName::Reviewer, custom: custom_default(), rules: Vec::new()");
     expect(adr).toContain("These defaults are the author's proposal, not a decision recorded elsewhere.");
@@ -824,6 +829,8 @@ describe("ADR 0019", () => {
       expect(adr, left).toContain(left);
     }
     expect(policy).toContain('tool.starts_with("mcp__dream-studio__") || tool.starts_with("mcp__dream_studio__")');
+    expect(policy).toContain('tool.starts_with("mcp__dream-command__") => Capability::Handoffs');
+    expect(adr).toContain("tools whose names begin `mcp__dream-command__` are the hand-off tools Dream Command hosts for an agent's session, the capability `handoffs` (ADR 0022)");
     expect(adr).toContain("`mcp__dream-studio__` or `mcp__dream_studio__`");
   });
 
@@ -1248,8 +1255,8 @@ describe("ADR 0021: the agents of a project", () => {
     expect(agents).toContain("TransactionBehavior::Immediate");
     // the router, and the one backend the app registers
     expect(lf(routerSrcAsIs)).toContain("Some(factory) => factory.start(spec, sink),");
+    expect(lf(appSupervisorRaw)).toContain("let mut claude = ClaudeFactory::new(options).with_instructions(match &agents {");
     expect(lf(appSupervisorRaw)).toContain("RouterFactory::new().with(BACKEND_NAME, Arc::new(claude))");
-    expect(lf(appSupervisorRaw)).toContain("let claude = ClaudeFactory::new(options).with_instructions(match &agents {");
     expect(adr).toContain("**The app registers Claude only.**");
     // the seven commands the Agents panel calls, as the record says; the session commands are not the agents'
     expect(lf(sessionsCommandsRaw)).not.toMatch(/pub async fn agent_/);
@@ -1285,6 +1292,59 @@ describe("ADR 0021: the agents of a project", () => {
   it("is named by ADR 0017 where the contract gained the two fields", () => {
     expect(lf(adr17Raw)).toContain("**A start may name an agent and a model (work order 46af24d5, ADR 0021).**");
     expect(lf(supervisorProtocolRawAsIs)).toContain("agent_id: Option<String>,");
+  });
+});
+
+describe("ADR 0022: hand-offs between agents", () => {
+  const adr = lf(adr22Raw).replace(/\s+/g, " ");
+
+  it("is in the index and fixes the store, the direction, the tools, the caller and what is not known", () => {
+    expect(adrIndexRaw).toContain("[0022](0022-handoffs-between-agents.md)");
+    for (const part of [
+      "`handoffs.db`",
+      "0x44434848",
+      "`sent` (written) → `delivered`",
+      "A hand-off goes down the tree and nowhere else.",
+      "`send_task(agent, text)`",
+      "`read_handoff(id)`",
+      "`reply(id, text)`",
+      "`check_replies()`",
+      "The caller is the session, not an argument.",
+      "The task text is never put into the target's input",
+      "`mcp__dream-command__`",
+      "**Claude: the way in was run on 2026-12-16**",
+      "**Codex entirely**",
+      "by a `ToolSearch` call first",
+    ]) {
+      expect(adr, part).toContain(part);
+    }
+  });
+
+  it("says what was built and how it was checked, in words the code and the record bear out", () => {
+    for (const part of [
+      "**at its start delivery reads every open hand-off: a `sent` one is put to its agent, and a `delivered` one fails with \"the app was closed before the agent answered\"**",
+      "a message the session refuses is tried again up to five times and then the hand-off fails",
+      "a task that was answered or failed while it waited is not put to the agent",
+      "**No real Claude was started by the app with the tools**",
+      "**The panel was not run in a built app**",
+      "The panel's tests were broken the same way, 22 breakages, all caught (`scripts/mutate-handoffs-panel.py`, record `docs/measurements/2026-12-17-handoffs-panel-mutants.txt`); three guards in its reads (the folder, the alive and the open-id checks) are equivalent breakages, because the round counter already drops a stale read, and are not counted.",
+    ]) {
+      expect(adr, part).toContain(part);
+    }
+    const delivery = lf(handoffDeliveryRaw);
+    expect(delivery).toContain("the app was closed before the agent answered");
+    expect(delivery).toContain("const MAX_SEND_TRIES: u32 = 5;");
+    expect(delivery).toContain("const TICK: Duration = Duration::from_millis(100);");
+    expect(delivery).toContain("if nudge.kind == Kind::Task && !h.status.is_open() {");
+    // the number of breakages the record says is the number the record of the decision says, and none got through
+    const total = /^TOTAL (\d+): (\d+) killed, 0 not$/m.exec(lf(handoffMutantsRaw));
+    expect(total, "the record ends with its total, and none survived").not.toBeNull();
+    expect(total![1]).toBe(total![2]);
+    expect(adr).toContain(`**Hand breakages: ${total![1]}**`);
+    expect(lf(handoffPanelMutantsRaw)).toMatch(/^TOTAL 22: 22 killed, 0 not$/m);
+    expect(lf(handoffHostMutantsRaw)).toMatch(/^TOTAL 13: 13 killed, 0 not$/m);
+    expect(adr).toContain("was broken the same way, 13 breakages, all caught (rows `host:` of `scripts/mutate-handoffs.py`");
+    expect(lf(handoffMutantsRaw).split("\n").filter((l) => l.startsWith("KILLED ")).length).toBe(Number(total![1]));
   });
 });
 

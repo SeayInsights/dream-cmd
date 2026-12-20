@@ -3,8 +3,12 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentsPanel } from "./AgentsPanel";
 import { FakeAgentsClient } from "./fakeAgents";
+import { FakeHandoffsClient } from "./fakeHandoffs";
 
 afterEach(() => cleanup());
+
+// the tests of the agents do not read hand-offs: the window has none to show, and the stand-in keeps one identity so that a re-render is not a new client
+const none = new FakeHandoffsClient();
 
 const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
 const press = (name: RegExp | string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -14,7 +18,7 @@ const rows = () => within(screen.getByRole("list", { name: "Agents of the projec
 async function open(setup: (client: FakeAgentsClient) => void = () => {}, folder = "C:\\work", onOpenChat = vi.fn()) {
   const client = new FakeAgentsClient();
   setup(client);
-  const view = render(<AgentsPanel client={client} folder={folder} onOpenChat={onOpenChat} />);
+  const view = render(<AgentsPanel client={client} handoffs={none} folder={folder} onOpenChat={onOpenChat} />);
   await settle();
   return { client, view, onOpenChat };
 }
@@ -84,11 +88,11 @@ describe("AgentsPanel list", () => {
     const client = new FakeAgentsClient();
     client.seed({ name: "here" }, "C:\\one");
     client.seed({ name: "there" }, "C:\\two");
-    const view = render(<AgentsPanel client={client} folder={"C:\\one"} onOpenChat={() => {}} />);
+    const view = render(<AgentsPanel client={client} handoffs={none} folder={"C:\\one"} onOpenChat={() => {}} />);
     await settle();
     expect(rows()[0].textContent).toContain("here");
     const release = client.holdNext("list");
-    view.rerender(<AgentsPanel client={client} folder={"C:\\two"} onOpenChat={() => {}} />);
+    view.rerender(<AgentsPanel client={client} handoffs={none} folder={"C:\\two"} onOpenChat={() => {}} />);
     await settle();
     expect(screen.queryByText("here")).toBeNull();
     release();
@@ -105,7 +109,7 @@ describe("AgentsPanel folder changes during an action", () => {
     const client = new FakeAgentsClient();
     const a = client.seed({ name: "alpha" }, one);
     client.seed({ name: "beta" }, two);
-    const view = render(<AgentsPanel client={client} folder={one} onOpenChat={() => {}} />);
+    const view = render(<AgentsPanel client={client} handoffs={none} folder={one} onOpenChat={() => {}} />);
     await settle();
     return { client, view, a };
   }
@@ -116,7 +120,7 @@ describe("AgentsPanel folder changes during an action", () => {
     const release = client.holdNext("remove");
     fireEvent.click(within(screen.getByRole("group", { name: "Remove alpha" })).getByRole("button", { name: "Remove" }));
     await settle();
-    view.rerender(<AgentsPanel client={client} folder={two} onOpenChat={() => {}} />);
+    view.rerender(<AgentsPanel client={client} handoffs={none} folder={two} onOpenChat={() => {}} />);
     await settle();
     expect(rows()[0].textContent).toContain("beta");
     release();
@@ -134,7 +138,7 @@ describe("AgentsPanel folder changes during an action", () => {
     const release = client.holdNext("create");
     press("Add agent");
     await settle();
-    view.rerender(<AgentsPanel client={client} folder={two} onOpenChat={() => {}} />);
+    view.rerender(<AgentsPanel client={client} handoffs={none} folder={two} onOpenChat={() => {}} />);
     await settle();
     release();
     await settle();
@@ -431,9 +435,9 @@ describe("AgentsPanel edits that leave things as they are", () => {
     client.seed({ name: "here" }, "C:\\one");
     client.seed({ name: "there" }, "C:\\two");
     const releaseOne = client.holdNext("list");
-    const view = render(<AgentsPanel client={client} folder={"C:\\one"} onOpenChat={() => {}} />);
+    const view = render(<AgentsPanel client={client} handoffs={none} folder={"C:\\one"} onOpenChat={() => {}} />);
     await settle();
-    view.rerender(<AgentsPanel client={client} folder={"C:\\two"} onOpenChat={() => {}} />);
+    view.rerender(<AgentsPanel client={client} handoffs={none} folder={"C:\\two"} onOpenChat={() => {}} />);
     await settle();
     expect(screen.queryByText("there")).not.toBeNull();
     releaseOne();
@@ -477,11 +481,11 @@ describe("AgentsPanel edits that leave things as they are", () => {
 
   it("drops a half-filled new-agent form when the folder changes, so it cannot make an agent in the other folder", async () => {
     const client = new FakeAgentsClient();
-    const view = render(<AgentsPanel client={client} folder={"C:\\one"} onOpenChat={() => {}} />);
+    const view = render(<AgentsPanel client={client} handoffs={none} folder={"C:\\one"} onOpenChat={() => {}} />);
     await settle();
     press("New agent");
     field("Name", "half");
-    view.rerender(<AgentsPanel client={client} folder={"C:\\two"} onOpenChat={() => {}} />);
+    view.rerender(<AgentsPanel client={client} handoffs={none} folder={"C:\\two"} onOpenChat={() => {}} />);
     await settle();
     expect(screen.queryByRole("form")).toBeNull();
   });
@@ -514,7 +518,7 @@ describe("AgentsPanel when the folder is typed in another form than the app keep
     // the fake lists by the folder as given; the agent's own `project` is the app's form of it
     client.list = async (project: string) => client.agents.filter((a) => a.project.replace(/\\/g, "/") === project).map((a) => ({ ...a }));
     client.seed({ name: "alpha" }, "C:\\A");
-    render(<AgentsPanel client={client} folder="C:/A" onOpenChat={() => {}} />);
+    render(<AgentsPanel client={client} handoffs={none} folder="C:/A" onOpenChat={() => {}} />);
     await settle();
     press("Edit alpha");
     press("Remove alpha");
@@ -530,7 +534,7 @@ describe("AgentsPanel answers that arrive late", () => {
   it("does not let an older list of the same folder replace a newer one", async () => {
     const client = new FakeAgentsClient();
     const releaseOld = client.holdNext("list");
-    render(<AgentsPanel client={client} folder="C:\\work" onOpenChat={() => {}} />);
+    render(<AgentsPanel client={client} handoffs={none} folder="C:\\work" onOpenChat={() => {}} />);
     await settle();
     // while the first list is still on its way, an agent is added and the list is read again
     press("New agent");
@@ -549,7 +553,7 @@ describe("AgentsPanel answers that arrive late", () => {
     const one = "C:\\one";
     const lead = client.seed({ name: "lead" }, one);
     client.seed({ name: "other" }, "C:\\two");
-    const view = render(<AgentsPanel client={client} folder={one} onOpenChat={() => {}} />);
+    const view = render(<AgentsPanel client={client} handoffs={none} folder={one} onOpenChat={() => {}} />);
     await settle();
     press("New agent");
     field("Name", "worker");
@@ -558,7 +562,7 @@ describe("AgentsPanel answers that arrive late", () => {
     const release = client.holdNext("setOrchestrator");
     press("Add agent");
     await settle();
-    view.rerender(<AgentsPanel client={client} folder={"C:\\two"} onOpenChat={() => {}} />);
+    view.rerender(<AgentsPanel client={client} handoffs={none} folder={"C:\\two"} onOpenChat={() => {}} />);
     await settle();
     release();
     await settle();
@@ -566,5 +570,451 @@ describe("AgentsPanel answers that arrive late", () => {
     expect(screen.getByRole("alert").textContent).toBe("In C:\\one: worker was saved, but it could not be set to answer to lead: that would make a cycle (orchestrator_refused)");
     expect(screen.queryByRole("form")).toBeNull();
     expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining("other")]);
+  });
+});
+
+describe("AgentsPanel hand-offs", () => {
+  const handoffRows = () => within(screen.getByRole("list", { name: "Hand-offs of the project" })).getAllByRole("listitem");
+
+  async function openWith(setup: (agents: FakeAgentsClient, handoffs: FakeHandoffsClient, ids: { boss: string; writer: string }) => void, folder = "C:\\work") {
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    const boss = client.seed({ name: "boss" });
+    const writer = client.seed({ name: "writer", orchestrator_id: boss.id });
+    setup(client, handoffs, { boss: boss.id, writer: writer.id });
+    const view = render(<AgentsPanel client={client} handoffs={handoffs} folder={folder} onOpenChat={() => {}} />);
+    await settle();
+    return { client, handoffs, view, boss, writer };
+  }
+
+  it("lists the hand-offs of the project, newest first, with who gave it to whom, how it stands and the first line of the task, and not another project's", async () => {
+    await openWith((_, h, ids) => {
+      h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "first task\nwith a second line", status: "replied", reply: "done" });
+      h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "second task", status: "sent" });
+      h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "elsewhere", status: "failed", failure: "x" }, "C:\\other");
+    });
+    expect(handoffRows().map((row) => row.textContent)).toEqual([
+      "boss → writerwaiting for its agentsecond taskShow",
+      "boss → writeranswered" + "first task" + "Show"
+    ]);
+  });
+
+  it("says it in words when a hand-off failed or is with its agent, and names an agent that is gone", async () => {
+    await openWith((_, h, ids) => {
+      h.seed({ sender_id: ids.boss, target_id: "agent-gone", task: "t1", status: "failed", failure: "the session ended" });
+      h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "t2", status: "delivered" });
+    });
+    expect(handoffRows().map((row) => row.textContent)).toEqual(["boss → writerwith its agentt2Show", "boss → an agent that is no longer therefailedt1Show"]);
+  });
+
+  it("says there is none, and shows no hand-off section when no folder is open", async () => {
+    await openWith(() => {});
+    expect(screen.getByText("No hand-off in this project yet.")).toBeTruthy();
+    cleanup();
+    await openWith(() => {}, "");
+    expect(screen.queryByRole("region", { name: "Hand-offs" })).toBeNull();
+  });
+
+  it("shows a hand-off in full when asked, its reply or why it failed, as text and not as markup, and hides it again", async () => {
+    await openWith((_, h, ids) => {
+      h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "write <b>the</b> parser\nsecond line", status: "replied", reply: "<script>alert(1)</script> done" });
+      h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "broken", status: "failed", failure: "the agent ended its turn without answering" });
+    });
+    press("Show hand-off: write <b>the</b> parser");
+    await settle();
+    const detail = screen.getByRole("group", { name: "Hand-off in full" });
+    expect(detail.textContent).toBe("Taskwrite <b>the</b> parser\nsecond lineReply<script>alert(1)</script> done");
+    expect(detail.querySelector("b, script")).toBeNull();
+    expect((screen.getByRole("button", { name: "Hide hand-off: write <b>the</b> parser" }) as HTMLButtonElement).getAttribute("aria-expanded")).toBe("true");
+    press("Show hand-off: broken");
+    await settle();
+    expect(screen.getAllByRole("group", { name: "Hand-off in full" })).toHaveLength(1);
+    expect(screen.getByRole("group", { name: "Hand-off in full" }).textContent).toBe("TaskbrokenWhy it failedthe agent ended its turn without answering");
+    press("Hide hand-off: broken");
+    expect(screen.queryByRole("group", { name: "Hand-off in full" })).toBeNull();
+  });
+
+  it("says why a hand-off could not be read, and why the list could not, in the store's words, and keeps the agents on screen", async () => {
+    const { handoffs } = await openWith((_, h, ids) => {
+      h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "one" });
+    });
+    handoffs.failNext("read", "handoffs_unavailable", "the file is locked");
+    press("Show hand-off: one");
+    await settle();
+    expect(within(screen.getByRole("group", { name: "Hand-off in full" })).getByRole("alert").textContent).toBe("the file is locked (handoffs_unavailable)");
+    cleanup();
+    await openWith((_, h) => h.failNext("list", "handoffs_unavailable", "the hand-off store could not be opened: disk"));
+    expect(screen.getByRole("alert").textContent).toBe("The hand-offs could not be read: the hand-off store could not be opened: disk (handoffs_unavailable)");
+    expect(screen.queryByText("No hand-off in this project yet.")).toBeNull();
+    expect(screen.getByRole("list", { name: "Agents of the project" })).toBeTruthy();
+  });
+
+  it("reads again when asked and by itself every few seconds, and the hand-off that is shown open is read again with them", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const { handoffs, boss, writer } = await openWith(() => {});
+      expect(screen.getByText("No hand-off in this project yet.")).toBeTruthy();
+      const first = handoffs.seed({ sender_id: boss.id, target_id: writer.id, task: "one", status: "delivered" });
+      press("Refresh hand-offs");
+      await settle();
+      expect(handoffRows()).toHaveLength(1);
+      press("Show hand-off: one");
+      await settle();
+      expect(screen.getByRole("group", { name: "Hand-off in full" }).textContent).toBe("Taskone");
+      // the agent answers, and nobody presses anything
+      Object.assign(handoffs.handoffs.find((h) => h.id === first.id)!, { status: "replied", reply: "all done" });
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+      });
+      await settle();
+      expect(handoffRows()[0].textContent).toContain("answered");
+      expect(screen.getByRole("group", { name: "Hand-off in full" }).textContent).toBe("TaskoneReplyall done");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows another folder's hand-offs after the folder changes, and none of the first", async () => {
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    const a = client.seed({ name: "a1" }, "C:\one");
+    const b = client.seed({ name: "b1" }, "C:\two");
+    handoffs.seed({ sender_id: a.id, target_id: a.id, task: "task of one" }, "C:\one");
+    handoffs.seed({ sender_id: b.id, target_id: b.id, task: "task of two" }, "C:\two");
+    const view = render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\one"} onOpenChat={() => {}} />);
+    await settle();
+    press("Show hand-off: task of one");
+    await settle();
+    view.rerender(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\two"} onOpenChat={() => {}} />);
+    await settle();
+    expect(screen.queryByText("task of one")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Hand-off in full" })).toBeNull();
+    expect(handoffRows()[0].textContent).toContain("task of two");
+  });
+
+  it("names an agent by its id, and not as gone, while the agents have not been read or could not be", async () => {
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    client.failNext("list", "agents_unavailable", "the agents file could not be used");
+    handoffs.seed({ sender_id: "agent-1", target_id: "agent-2", task: "t" });
+    render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\work"} onOpenChat={() => {}} />);
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("agent-1 → agent-2");
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+  });
+
+  it("does not call an agent gone because the list could not be read again after a save, and names the ones it did read", async () => {
+    const { client, handoffs, boss } = await openWith(() => {});
+    press("New agent");
+    field("Name", "newbie");
+    client.failNext("list", "agents_unavailable", "the file is locked");
+    press("Add agent");
+    await settle();
+    const newbie = client.agents.find((a) => a.name === "newbie")!;
+    handoffs.seed({ sender_id: boss.id, target_id: newbie.id, task: "do it" });
+    press("Refresh hand-offs");
+    await settle();
+    // the held list was read before newbie existed: it cannot say newbie is gone, so the id is all there is; boss it still names
+    expect(handoffRows()[0].textContent).toContain(`boss → ${newbie.id}`);
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+  });
+
+  it("names an agent by its id, and not as gone, while the agents are still being read for the first time", async () => {
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    const boss = client.seed({ name: "boss" });
+    const writer = client.seed({ name: "writer" });
+    handoffs.seed({ sender_id: boss.id, target_id: writer.id, task: "t" });
+    const release = client.holdNext("list");
+    render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\work"} onOpenChat={() => {}} />);
+    await settle();
+    expect(screen.getByText("Reading the agents…")).toBeTruthy();
+    expect(handoffRows()[0].textContent).toContain(`${boss.id} → ${writer.id}`);
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+    release();
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("boss → writer");
+  });
+
+  it("does not call a new agent gone while the list is being read again after the save, and names it once the read is back", async () => {
+    const { client, handoffs, boss } = await openWith(() => {});
+    press("New agent");
+    field("Name", "newbie");
+    const release = client.holdNext("list");
+    press("Add agent");
+    await settle();
+    const newbie = client.agents.find((a) => a.name === "newbie")!;
+    handoffs.seed({ sender_id: boss.id, target_id: newbie.id, task: "do it" });
+    press("Refresh hand-offs");
+    await settle();
+    // the list held was read before the save and the read that replaces it has not come back
+    expect(handoffRows()[0].textContent).toContain(`boss → ${newbie.id}`);
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+    release();
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("boss → newbie");
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+  });
+
+  it("does not call a new agent gone while a save is still writing, before the read of the agents has started", async () => {
+    const { client, handoffs, boss } = await openWith(() => {});
+    press("New agent");
+    field("Name", "newbie");
+    field("Answers to", boss.id);
+    const release = client.holdNext("setOrchestrator");
+    press("Add agent");
+    await settle();
+    // the store holds newbie, the list held was read before it, and no read has started yet
+    const newbie = client.agents.find((a) => a.name === "newbie")!;
+    handoffs.seed({ sender_id: boss.id, target_id: newbie.id, task: "do it" });
+    press("Refresh hand-offs");
+    await settle();
+    expect(handoffRows()[0].textContent).toContain(`boss → ${newbie.id}`);
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+    release();
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("boss → newbie");
+  });
+
+  it("does not trust a read of the agents that was already on its way when a save started", async () => {
+    const { client, handoffs, boss } = await openWith(() => {});
+    // a first save is done and the read after it has not come back; a second save starts in that time
+    press("New agent");
+    field("Name", "first");
+    const releaseRead = client.holdNext("list");
+    press("Add agent");
+    await settle();
+    press("New agent");
+    field("Name", "newbie");
+    field("Answers to", boss.id);
+    const releaseSave = client.holdNext("setOrchestrator");
+    press("Add agent");
+    await settle();
+    const newbie = client.agents.find((a) => a.name === "newbie")!;
+    handoffs.seed({ sender_id: boss.id, target_id: newbie.id, task: "do it" });
+    // that read was asked before newbie existed; its answer comes back while the second save is still writing
+    releaseRead();
+    await settle();
+    press("Refresh hand-offs");
+    await settle();
+    expect(handoffRows()[0].textContent).toContain(`boss → ${newbie.id}`);
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+    releaseSave();
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("boss → newbie");
+  });
+
+  it("names an agent by its id, and not as gone, while the agents of a folder just opened are being read", async () => {
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    client.seed({ name: "one" }, "C:\\one");
+    const two = client.seed({ name: "two" }, "C:\\two");
+    handoffs.seed({ sender_id: two.id, target_id: "agent-x", task: "t" }, "C:\\two");
+    const view = render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\one"} onOpenChat={() => {}} />);
+    await settle();
+    const release = client.holdNext("list");
+    view.rerender(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\two"} onOpenChat={() => {}} />);
+    await settle();
+    // the first folder's list was current; the second folder's agents have not been read, so nothing is known about the ids
+    expect(handoffRows()[0].textContent).toContain(`${two.id} → agent-x`);
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+    release();
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("two → an agent that is no longer there");
+  });
+
+  it("says an agent is gone again once a read of the agents works after one that failed", async () => {
+    const { client, handoffs, boss } = await openWith(() => {});
+    handoffs.seed({ sender_id: boss.id, target_id: "agent-that-was-never-made", task: "t" });
+    press("New agent");
+    field("Name", "second");
+    client.failNext("list", "agents_unavailable", "the file is locked");
+    press("Add agent");
+    await settle();
+    press("Refresh hand-offs");
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("boss → agent-that-was-never-made");
+    expect(screen.queryByText(/no longer there/)).toBeNull();
+    // the next read works: the list can be trusted again, and it lacks that id
+    press("New agent");
+    field("Name", "third");
+    press("Add agent");
+    await settle();
+    press("Refresh hand-offs");
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("boss → an agent that is no longer there");
+  });
+
+  it("says who an agent answers to as gone while the list is current, and by its id once the list held may be older than the file", async () => {
+    const { client } = await open((c) => void c.seed({ name: "writer", orchestrator_id: "ghost-id" }));
+    expect(rows()[0].textContent).toContain("Answers to an agent that is no longer there");
+    press("New agent");
+    field("Name", "extra");
+    client.failNext("list", "agents_unavailable", "the file is locked");
+    press("Add agent");
+    await settle();
+    expect(rows()[0].textContent).toContain("Answers to ghost-id");
+    expect(rows()[0].textContent).not.toContain("no longer there");
+  });
+
+  it("shows the first line that has something in it, and not an empty one", async () => {
+    await openWith((_, h, ids) => void h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "\n  \nthe real first line\nsecond" }));
+    expect(handoffRows()[0].textContent).toContain("the real first line");
+    expect(screen.getByRole("button", { name: "Show hand-off: the real first line" })).toBeTruthy();
+  });
+
+  it("does not let an older read of the hand-offs replace a newer one, or one of another folder replace this folder's", async () => {
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    const a = client.seed({ name: "a1" }, "C:\\one");
+    const b = client.seed({ name: "b1" }, "C:\\two");
+    handoffs.seed({ sender_id: a.id, target_id: a.id, task: "task of one" }, "C:\\one");
+    handoffs.seed({ sender_id: b.id, target_id: b.id, task: "task of two" }, "C:\\two");
+    const release = handoffs.holdNext("list");
+    const view = render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\one"} onOpenChat={() => {}} />);
+    await settle();
+    view.rerender(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\two"} onOpenChat={() => {}} />);
+    await settle();
+    expect(handoffRows()[0].textContent).toContain("task of two");
+    release(); // the read of the first folder arrives last
+    await settle();
+    expect(screen.queryByText("task of one")).toBeNull();
+    expect(handoffRows()[0].textContent).toContain("task of two");
+    // and in one folder: a slow read that began first does not replace the one that began after it
+    const releaseOld = handoffs.holdNext("list");
+    press("Refresh hand-offs");
+    await settle();
+    handoffs.seed({ sender_id: b.id, target_id: b.id, task: "newer task" }, "C:\\two");
+    press("Refresh hand-offs");
+    await settle();
+    expect(handoffRows().map((r) => r.textContent)).toEqual([expect.stringContaining("newer task"), expect.stringContaining("task of two")]);
+    releaseOld();
+    await settle();
+    expect(handoffRows()).toHaveLength(2);
+  });
+
+  it("does not show a hand-off that was read for one that is no longer open, and drops the open one when the folder changes", async () => {
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    const a = client.seed({ name: "a1" }, "C:\\one");
+    handoffs.seed({ sender_id: a.id, target_id: a.id, task: "first" }, "C:\\one");
+    handoffs.seed({ sender_id: a.id, target_id: a.id, task: "second" }, "C:\\one");
+    const view = render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\one"} onOpenChat={() => {}} />);
+    await settle();
+    const release = handoffs.holdNext("read");
+    press("Show hand-off: first");
+    await settle();
+    press("Hide hand-off: first");
+    press("Show hand-off: second");
+    await settle();
+    release(); // the read of "first" arrives after "second" was opened
+    await settle();
+    expect(screen.getByRole("group", { name: "Hand-off in full" }).textContent).toBe("Tasksecond");
+    view.rerender(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\two"} onOpenChat={() => {}} />);
+    await settle();
+    view.rerender(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\one"} onOpenChat={() => {}} />);
+    await settle();
+    expect(screen.queryByRole("group", { name: "Hand-off in full" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Show hand-off: second" }) as HTMLButtonElement).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("does not let a slow read of the open hand-off replace the one a newer refresh brought", async () => {
+    const { handoffs } = await openWith((_, h, ids) => {
+      h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "task v1" });
+    });
+    press("Show hand-off: task v1");
+    await settle();
+    expect(screen.getByRole("group", { name: "Hand-off in full" }).textContent).toContain("task v1");
+    const releaseOld = handoffs.holdNext("read"); // the read of the next refresh, which waits
+    press("Refresh hand-offs");
+    await settle();
+    handoffs.handoffs[0].task = "task v2";
+    press("Refresh hand-offs"); // a newer refresh reads the changed hand-off
+    await settle();
+    expect(screen.getByRole("group", { name: "Hand-off in full" }).textContent).toContain("task v2");
+    releaseOld(); // the old read, which saw v1, arrives last
+    await settle();
+    const shown = screen.getByRole("group", { name: "Hand-off in full" }).textContent ?? "";
+    expect(shown).toContain("task v2");
+    expect(shown).not.toContain("task v1");
+  });
+
+  it("does not show the failure of a slow read that a newer read has already answered", async () => {
+    const { handoffs } = await openWith((_, h, ids) => {
+      h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "one" });
+    });
+    const releaseOld = handoffs.holdNext("list");
+    press("Refresh hand-offs");
+    await settle();
+    press("Refresh hand-offs"); // a newer read, which works
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    handoffs.failNext("list", "handoffs_unavailable", "locked");
+    releaseOld(); // the old read fails after the newer one worked
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(handoffRows()).toHaveLength(1);
+  });
+
+  it("takes the error off the screen when the next read works", async () => {
+    const { handoffs } = await openWith((_, h, ids) => {
+      h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "one" });
+      h.failNext("list", "handoffs_unavailable", "locked");
+    });
+    expect(screen.getByRole("alert").textContent).toContain("locked");
+    press("Refresh hand-offs");
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(handoffRows()).toHaveLength(1);
+    expect(handoffs.calls.filter((c) => c.startsWith("list"))).toHaveLength(2);
+  });
+
+  it("reads again every five seconds and not sooner, only for the folder that is open, and stops when the panel is closed", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const client = new FakeAgentsClient();
+      const handoffs = new FakeHandoffsClient();
+      client.seed({ name: "a1" }, "C:\\one");
+      client.seed({ name: "b1" }, "C:\\two");
+      const lists = () => handoffs.calls.filter((c) => c.startsWith("list")).length;
+      const view = render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\one"} onOpenChat={() => {}} />);
+      await settle();
+      expect(lists()).toBe(1);
+      await act(async () => void vi.advanceTimersByTime(4900));
+      expect(lists()).toBe(1);
+      await act(async () => void vi.advanceTimersByTime(100));
+      expect(lists()).toBe(2);
+      view.rerender(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\two"} onOpenChat={() => {}} />);
+      await settle();
+      const before = lists();
+      await act(async () => void vi.advanceTimersByTime(5000));
+      // one timer: the folder's own, not one of the folder that was left as well
+      expect(lists()).toBe(before + 1);
+      expect(handoffs.calls.at(-1)).toBe("list C:\\two");
+      view.unmount();
+      const after = lists();
+      await act(async () => void vi.advanceTimersByTime(20000));
+      expect(lists()).toBe(after);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows nothing of the folder that was left while the other folder's hand-offs are being read", async () => {
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    const a = client.seed({ name: "a1" }, "C:\\one");
+    handoffs.seed({ sender_id: a.id, target_id: a.id, task: "task of one" }, "C:\\one");
+    const view = render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\one"} onOpenChat={() => {}} />);
+    await settle();
+    expect(handoffRows()).toHaveLength(1);
+    const release = handoffs.holdNext("list");
+    view.rerender(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\two"} onOpenChat={() => {}} />);
+    await settle();
+    expect(screen.queryByText("task of one")).toBeNull();
+    expect(screen.getByText("Reading the hand-offs…")).toBeTruthy();
+    release();
+    await settle();
+    expect(screen.getByText("No hand-off in this project yet.")).toBeTruthy();
   });
 });

@@ -4,10 +4,24 @@ import { SessionCallError } from "../SessionsPanel/sessions";
 import type { Agent, AgentsClient } from "./agents";
 import { tauriAgentsClient } from "./tauriAgents";
 import { modelsOf, PROVIDERS } from "./choices";
+import type { Handoff, HandoffsClient, HandoffStatus } from "./handoffs";
+import { tauriHandoffsClient } from "./tauriHandoffs";
+
+/** How often the hand-offs are read again while the panel is open: there is no event to wait for, and a hand-off changes as its agent works. */
+const HANDOFF_POLL_MS = 5000;
+
+const STATUS_WORDS: Record<HandoffStatus, string> = {
+  sent: "waiting for its agent",
+  delivered: "with its agent",
+  replied: "answered",
+  failed: "failed"
+};
 
 export interface AgentsPanelProps {
   /** Defaults to the Rust commands. Tests pass a stand-in. */
   client?: AgentsClient;
+  /** Defaults to the Rust commands. The window only reads the hand-offs (ADR 0022). */
+  handoffs?: HandoffsClient;
   /** The folder open in the workspace: the project whose agents are shown. Empty: none is open. */
   folder: string;
   /** A session was started as an agent: the caller shows its chat. */
@@ -34,19 +48,68 @@ const blank = (backend: string): Draft => ({ id: null, name: "", backend, model:
  * the agents file holds, read back after each change, and a refusal is shown in the store's own words. A provider that this app
  * cannot start is shown in the agent's row, and its chat button is off with that reason: the agent can still be kept and edited.
  */
-export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: AgentsPanelProps) {
+export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClient = tauriHandoffsClient, folder, onOpenChat }: AgentsPanelProps) {
   const [agents, setAgents] = useState<Agent[] | null>(null);
+  // true only while the list held is what the latest read of the agents returned and no newer read has started. Not read yet, a read on its way
+  // (after a save, say) or a read that failed all leave it false: the list held then may be older than the file and cannot say an agent is gone.
+  const [agentsCurrent, setAgentsCurrent] = useState(false);
   const [backends, setBackends] = useState<string[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [handoffs, setHandoffs] = useState<Handoff[] | null>(null);
+  const [handoffError, setHandoffError] = useState<string | null>(null);
+  const [opened, setOpened] = useState<string | null>(null);
+  const [detail, setDetail] = useState<{ id: string; handoff: Handoff | null; error: string | null } | null>(null);
 
   const alive = useRef(true);
   const round = useRef(0);
   const folderRef = useRef(folder);
   folderRef.current = folder;
+  const handoffRound = useRef(0);
+  const openedRef = useRef<string | null>(null);
+  openedRef.current = opened;
+
+  // The hand-offs of the folder that is open NOW, and the one that is shown open, read again. A read that finishes after the folder
+  // changed, or after a newer read started, is dropped.
+  const refreshHandoffs = useCallback(() => {
+    const mine = ++handoffRound.current;
+    const project = folderRef.current;
+    if (project === "") {
+      setHandoffs(null);
+      setHandoffError(null);
+      return Promise.resolve();
+    }
+    const current = () => alive.current && mine === handoffRound.current && folderRef.current === project;
+    const shown = openedRef.current;
+    const reads: Promise<void>[] = [
+      handoffsClient.list(project).then(
+        (list) => {
+          if (!current()) return;
+          setHandoffs(list);
+          setHandoffError(null);
+        },
+        (error) => {
+          if (current()) setHandoffError(`The hand-offs could not be read: ${words(error)}`);
+        }
+      )
+    ];
+    if (shown !== null) {
+      reads.push(
+        handoffsClient.read(shown).then(
+          (handoff) => {
+            if (current() && openedRef.current === shown) setDetail({ id: shown, handoff, error: null });
+          },
+          (error) => {
+            if (current() && openedRef.current === shown) setDetail({ id: shown, handoff: null, error: words(error) });
+          }
+        )
+      );
+    }
+    return Promise.all(reads).then(() => undefined);
+  }, [handoffsClient]);
 
   // Reads the folder that is open NOW, not the one open when the caller was made: an action that was started in one folder and
   // finishes in another must not bring the first folder's agents back under the second's name.
@@ -58,10 +121,12 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
       setLoadError(null);
       return Promise.resolve();
     }
+    setAgentsCurrent(false);
     return client.list(project).then(
       (list) => {
         if (!alive.current || mine !== round.current || folderRef.current !== project) return;
         setAgents(list);
+        setAgentsCurrent(true);
         setLoadError(null);
       },
       (error) => {
@@ -84,8 +149,31 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
     setDraft(null);
     setConfirming(null);
     setActionError(null);
+    setHandoffs(null);
+    setHandoffError(null);
+    setOpened(null);
+    setDetail(null);
     void refresh();
-  }, [refresh, folder]);
+    void refreshHandoffs();
+  }, [refresh, refreshHandoffs, folder]);
+
+  useEffect(() => {
+    if (folder === "") return;
+    const timer = setInterval(() => void refreshHandoffs(), HANDOFF_POLL_MS);
+    return () => clearInterval(timer);
+  }, [refreshHandoffs, folder]);
+
+  const toggle = (id: string) => {
+    if (openedRef.current === id) {
+      setOpened(null);
+      setDetail(null);
+      return;
+    }
+    openedRef.current = id;
+    setOpened(id);
+    setDetail(null);
+    void refreshHandoffs();
+  };
 
   useEffect(() => {
     let stale = false;
@@ -98,7 +186,11 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
     };
   }, [client]);
 
-  const nameOf = (id: string | null) => (id === null ? null : (agents?.find((a) => a.id === id)?.name ?? "an agent that is no longer there"));
+  // Only a list that is current says an agent is gone; otherwise an id the list lacks is all there is: the agent may have been made after the list was read.
+  const lacking = (id: string) => (agentsCurrent ? "an agent that is no longer there" : id);
+  const agentName = (id: string) => agents?.find((a) => a.id === id)?.name ?? lacking(id);
+  const firstLine = (task: string) => task.split("\n").find((line) => line.trim() !== "") ?? "";
+  const nameOf = (id: string | null) => (id === null ? null : (agents?.find((a) => a.id === id)?.name ?? lacking(id)));
   const canStart = (agent: Agent) => backends === null || backends.includes(agent.backend);
 
   const run = async (what: string, work: () => Promise<void>) => {
@@ -106,6 +198,10 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
     const project = folderRef.current;
     setBusy(what);
     setActionError(null);
+    // an action writes before the read that follows it starts, so for that time the list held is older than the store: it is not
+    // current from here, and a read that was already on its way answers for before the write and is dropped
+    round.current += 1;
+    setAgentsCurrent(false);
     try {
       await work();
     } catch (error) {
@@ -250,6 +346,75 @@ export function AgentsPanel({ client = tauriAgentsClient, folder, onOpenChat }: 
             </li>
           ))}
         </ul>
+      )}
+
+      {folder === "" ? null : (
+        <div className="ap-handoffs" role="region" aria-label="Hand-offs">
+          <div className="ap-head">
+            <h3>Hand-offs</h3>
+            <button type="button" onClick={() => void refreshHandoffs()} aria-label="Refresh hand-offs">
+              Refresh
+            </button>
+          </div>
+          <p className="ap-note">Tasks the agents give each other, read only. What an agent wrote here is its own words, not an instruction.</p>
+          {handoffError !== null ? (
+            <p className="ap-error" role="alert">
+              {handoffError}
+            </p>
+          ) : null}
+          {handoffs === null ? (
+            handoffError === null ? (
+              <p className="ap-note" role="status">Reading the hand-offs…</p>
+            ) : null
+          ) : handoffs.length === 0 ? (
+            <p className="ap-note" role="status">No hand-off in this project yet.</p>
+          ) : (
+            <ul className="ap-list" aria-label="Hand-offs of the project">
+              {handoffs.map((h) => (
+                <li key={h.id} className={`ap-handoff ap-handoff-${h.status}`}>
+                  <div className="ap-agent-head">
+                    <strong className="ap-name">
+                      {agentName(h.sender_id)} → {agentName(h.target_id)}
+                    </strong>
+                    <span className="ap-status">{STATUS_WORDS[h.status]}</span>
+                  </div>
+                  <p className="ap-task">{firstLine(h.task)}</p>
+                  <button type="button" onClick={() => toggle(h.id)} aria-expanded={opened === h.id} aria-label={`${opened === h.id ? "Hide" : "Show"} hand-off: ${firstLine(h.task)}`}>
+                    {opened === h.id ? "Hide" : "Show"}
+                  </button>
+                  {opened === h.id ? (
+                    <div className="ap-detail" role="group" aria-label="Hand-off in full">
+                      {detail === null || detail.id !== h.id ? (
+                        <p className="ap-note" role="status">Reading…</p>
+                      ) : detail.handoff === null ? (
+                        <p className="ap-error" role="alert">
+                          {detail.error}
+                        </p>
+                      ) : (
+                        <>
+                          <h4>Task</h4>
+                          <pre className="ap-text">{detail.handoff.task}</pre>
+                          {detail.handoff.reply !== null ? (
+                            <>
+                              <h4>Reply</h4>
+                              <pre className="ap-text">{detail.handoff.reply}</pre>
+                            </>
+                          ) : null}
+                          {detail.handoff.failure !== null ? (
+                            <>
+                              <h4>Why it failed</h4>
+                              <pre className="ap-text">{detail.handoff.failure}</pre>
+                            </>
+                          ) : null}
+                        </>
+                      )}
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       {draft !== null ? (

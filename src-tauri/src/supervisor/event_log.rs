@@ -101,6 +101,10 @@ impl EventLog {
         if application == crate::agents::APPLICATION_ID {
             return Err(LogError::NotALog("it is the agents file".to_string()));
         }
+        // and so is the hand-offs file (ADR 0022).
+        if application == crate::handoffs::APPLICATION_ID {
+            return Err(LogError::NotALog("it is the hand-offs file".to_string()));
+        }
         if found > LAYOUT_VERSION {
             return Err(LogError::UnsupportedLayout { found, supported: LAYOUT_VERSION });
         }

@@ -25,6 +25,12 @@ use serde::Serialize;
 
 use crate::agents::{Agent, AgentChanges, AgentError, AgentStore, NewAgent};
 use crate::gate::Gate;
+use crate::handoffs::access::HandoffAccess;
+use crate::handoffs::delivery::{Delivery, DeliveryHost, FROM};
+use crate::handoffs::roster::AgentRoster;
+use crate::handoffs::server::{HandoffServer, Tokens};
+use crate::handoffs::tools::{HandoffTools, Roster};
+use crate::handoffs::{Handoff, HandoffStore};
 use crate::supervisor::approval::ApprovalGate;
 use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, InstructionsOf, BACKEND_NAME};
 use crate::supervisor::protocol::{Command, Event, Outcome, RejectCode, Request, SessionState, SessionSummary, PROTOCOL_VERSION};
@@ -69,12 +75,38 @@ pub struct AppSupervisor {
     supervisor: Supervisor,
     /// The agents of the projects (ADR 0021), or why there are none: the app still starts, and sessions without an agent still run.
     agents: Result<Arc<Mutex<AgentStore>>, SessionError>,
+    /// What an agent hands another and the tools it does it with (ADR 0022), or why there are none: sessions then run without the tools.
+    handoffs: Result<Handoffs, SessionError>,
     /// The backends the supervisor can start, by name. An agent whose backend is not here is refused, with the reason.
     backends: Vec<String>,
     next: AtomicU64,
     max_live: usize,
     /// Held from the count of live sessions to the start of the new one, so that two starts at once cannot both pass the limit.
     starting: Mutex<()>,
+}
+
+/// The hand-off store, the loopback server that carries the tools, and the delivery of what they commit (ADR 0022).
+struct Handoffs {
+    store: Arc<Mutex<HandoffStore>>,
+    delivery: Arc<Delivery>,
+    server: Mutex<HandoffServer>,
+    access: Arc<HandoffAccess>,
+}
+
+/// The hand-offs are kept in `app_data_dir/handoffs/handoffs.db`, and the tools are served on the loopback address. Neither is
+/// needed for the app to run: a session starts without the tools when either cannot be made, and the reason is in the log.
+fn open_handoffs(app_data_dir: &Path, agents: &Arc<Mutex<AgentStore>>) -> Result<Handoffs, SessionError> {
+    let unavailable = |what: &str, why: String| SessionError::new("handoffs_unavailable", format!("{what}: {why}"));
+    let folder = app_data_dir.join("handoffs");
+    std::fs::create_dir_all(&folder).map_err(|e| unavailable("the hand-offs folder could not be made", e.to_string()))?;
+    let store = Arc::new(Mutex::new(HandoffStore::open(&folder.join("handoffs.db")).map_err(|e| unavailable("the hand-off store could not be opened", e.to_string()))?));
+    let roster: Arc<dyn Roster> = Arc::new(AgentRoster(agents.clone()));
+    let delivery = Delivery::new(store.clone(), roster.clone());
+    let tools = Arc::new(HandoffTools::new(store.clone(), roster, delivery.clone()));
+    let tokens = Arc::new(Tokens::new());
+    let server = HandoffServer::start(tools, tokens.clone()).map_err(|e| unavailable("the hand-off server could not be started", e.to_string()))?;
+    let access = Arc::new(HandoffAccess::new(server.url(), tokens));
+    Ok(Handoffs { store, delivery, server: Mutex::new(server), access })
 }
 
 /// What the shipped app starts its sessions with: the program given, asking the host for the approvals the CLI would otherwise
@@ -114,9 +146,14 @@ impl AppSupervisor {
         if let Err(why) = &agents {
             log::error!("agents are unavailable: {why}");
         }
-        // a session that is an agent's is given what the owner wrote for it, read when the session starts or resumes; when the
-        // agents file cannot be opened the reader says so, so an agent's session is refused with the reason and not run without them
-        let claude = ClaudeFactory::new(options).with_instructions(match &agents {
+        let handoffs = match &agents {
+            Ok(agents) => open_handoffs(app_data_dir, agents),
+            Err(why) => Err(why.clone()),
+        };
+        if let Err(why) = &handoffs {
+            log::error!("the hand-off tools are unavailable: {why}");
+        }
+        let mut claude = ClaudeFactory::new(options).with_instructions(match &agents {
             Ok(store) => {
                 let store = store.clone();
                 Arc::new(move |id: &str| {
@@ -130,10 +167,44 @@ impl AppSupervisor {
                 Arc::new(move |_: &str| Err(why.clone())) as InstructionsOf
             }
         });
+        if let Ok(h) = &handoffs {
+            claude = claude.with_tool_access(h.access.clone());
+        }
         let router = RouterFactory::new().with(BACKEND_NAME, Arc::new(claude));
         let backends = router.backends();
         let supervisor = Supervisor::open_with_gate(&folder.join("sessions.db"), Arc::new(router), system_clock(), gate).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
-        Ok(AppSupervisor { supervisor, agents, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()) })
+        Ok(AppSupervisor { supervisor, agents, handoffs, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()) })
+    }
+
+    /// Starts delivering the hand-offs the tools commit: the nudges, and the failing of what an agent never answers. Once, after the
+    /// supervisor is held in an `Arc`; the delivery holds it weakly, so it ends with the supervisor.
+    pub fn attach_delivery(self: &Arc<Self>) {
+        if let Ok(h) = &self.handoffs {
+            let host: Arc<dyn DeliveryHost> = self.clone();
+            h.delivery.attach(Arc::downgrade(&host), self.supervisor.subscribe());
+        }
+    }
+
+    /// Whether hand-offs are being delivered: the thread that does it is running. False when there are no hand-offs, before `attach_delivery` and after `shutdown`.
+    pub fn delivering(&self) -> bool {
+        self.handoffs.as_ref().is_ok_and(|h| h.delivery.running())
+    }
+
+    /// The hand-offs of the project in `project`, newest first: what the window shows. Read only; the window cannot send, answer or fail one.
+    pub fn handoffs(&self, project: &str) -> Result<Vec<Handoff>, SessionError> {
+        let project = canonical_folder(project)?;
+        self.with_handoffs(|store| store.list(&project))
+    }
+
+    /// One hand-off, as stored, task and reply in full. Reading it as the window does not mark it seen by its sender.
+    pub fn handoff(&self, id: &str) -> Result<Handoff, SessionError> {
+        self.with_handoffs(|store| store.get(id))?.ok_or_else(|| SessionError::new("unknown_handoff", format!("there is no hand-off {id:?}")))
+    }
+
+    fn with_handoffs<T>(&self, work: impl FnOnce(&HandoffStore) -> Result<T, crate::handoffs::HandoffError>) -> Result<T, SessionError> {
+        let h = self.handoffs.as_ref().map_err(|why| why.clone())?;
+        let store = h.store.lock().unwrap_or_else(|e| e.into_inner());
+        work(&store).map_err(|e| SessionError::new("handoffs_unavailable", e.to_string()))
     }
 
     fn call(&self, command: Command) -> Outcome {
@@ -290,7 +361,14 @@ impl AppSupervisor {
 
     /// Ends every session's process at once. The log keeps the sessions; the next start of the app finds them suspended.
     pub fn shutdown(&self) {
+        // delivery first, so that it starts nothing while the sessions are ended; the server last, so that a call a session makes as it ends is answered
+        if let Ok(h) = &self.handoffs {
+            h.delivery.stop();
+        }
         self.supervisor.shutdown();
+        if let Ok(h) = &self.handoffs {
+            h.server.lock().unwrap_or_else(|e| e.into_inner()).stop();
+        }
     }
 
     /// A name no other session of this app has had: the time of the start in nanoseconds, then a count. Only letters, digits and
@@ -298,6 +376,29 @@ impl AppSupervisor {
     fn new_session_id(&self) -> String {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         format!("s{nanos:x}-{}", self.next.fetch_add(1, Ordering::SeqCst))
+    }
+}
+
+impl DeliveryHost for AppSupervisor {
+    fn session_of(&self, agent: &str) -> Option<(String, SessionState)> {
+        let sessions = self.list().ok()?;
+        sessions.into_iter().rev().find(|s| s.agent_id.as_deref() == Some(agent) && s.state != SessionState::Ended).map(|s| (s.session_id, s.state))
+    }
+
+    fn agent_of(&self, session: &str) -> Option<String> {
+        self.list().ok()?.into_iter().find(|s| s.session_id == session).and_then(|s| s.agent_id)
+    }
+
+    fn start(&self, agent: &str) -> Result<String, String> {
+        self.start_agent(agent).map(|s| s.session_id).map_err(|e| e.to_string())
+    }
+
+    fn resume(&self, session: &str) -> Result<(), String> {
+        AppSupervisor::resume(self, session).map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    fn send(&self, session: &str, text: &str) -> Result<(), String> {
+        self.events(Command::SendMessage { session_id: session.to_string(), from: FROM.to_string(), text: text.to_string() }).map(|_| ()).map_err(|e| e.to_string())
     }
 }
 
