@@ -1,0 +1,381 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import "./ConnectionsPanel.css";
+import type { Agent, AgentsClient } from "../AgentsPanel/agents";
+import { tauriAgentsClient } from "../AgentsPanel/tauriAgents";
+import { SessionCallError } from "../SessionsPanel/sessions";
+import type { AddKind, Connection, ConnectionsClient, ToolState } from "./connections";
+import { tauriConnectionsClient } from "./tauriConnections";
+
+export interface ConnectionsPanelProps {
+  /** Defaults to the Rust commands. Tests pass a stand-in. */
+  client?: ConnectionsClient;
+  /** The agents of the open project, to choose which tools each may use. Defaults to the Rust commands. */
+  agents?: AgentsClient;
+  /** The folder open in the workspace: the project whose agents are offered. Empty: none is open. */
+  folder: string;
+}
+
+const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
+
+const KEYCHAIN = "keychain:";
+
+interface Place {
+  name: string;
+  reference: string;
+  /** A value to keep in the operating system's store under the reference. Held only while the form is open. */
+  value: string;
+}
+
+interface Draft {
+  name: string;
+  kind: AddKind;
+  command: string;
+  args: string;
+  url: string;
+  places: Place[];
+}
+
+const blank = (): Draft => ({ name: "", kind: "mcp-stdio", command: "", args: "", url: "", places: [] });
+
+const addressOf = (c: Connection) => c.address.join(" ");
+
+/**
+ * The owner's connections (ADR 0023): the MCP servers an agent can be given tools from. Each is shown with what it runs and where its
+ * secrets are kept, never a secret itself; the owner reads a connection's tools and, for the agent chosen above, ticks the ones that
+ * agent may use. A tool that changed since it was ticked is shown off until it is ticked again. The agent's strict switch is here too:
+ * on, that agent sees no MCP server but the gateway. Everything on screen is what the store holds, read back after each change, and a
+ * refusal is shown in the store's own words.
+ */
+export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agentsClient = tauriAgentsClient, folder }: ConnectionsPanelProps) {
+  const [connections, setConnections] = useState<Connection[] | null>(null);
+  const [found, setFound] = useState<Record<string, boolean | null>>({});
+  const [agents, setAgents] = useState<Agent[] | null>(null);
+  const [agentId, setAgentId] = useState("");
+  const [states, setStates] = useState<Record<string, ToolState[]>>({});
+  const [strict, setStrict] = useState<boolean | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const alive = useRef(true);
+  const readRound = useRef(0);
+  const agentRef = useRef(agentId);
+  agentRef.current = agentId;
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  // The connections, whether each secret place's reference names something that is there, and (for the agent chosen) each connection's
+  // tools and the strict switch. A read that finishes after a newer one started is dropped.
+  const read = useCallback(async () => {
+    const mine = ++readRound.current;
+    const current = () => alive.current && mine === readRound.current;
+    let list: Connection[];
+    try {
+      list = await client.list();
+    } catch (error) {
+      if (current()) setLoadError(`The connections could not be read: ${words(error)}`);
+      return;
+    }
+    if (!current()) return;
+    setConnections(list);
+    setLoadError(null);
+    const agent = agentRef.current;
+    const references = [...new Set(list.flatMap((c) => c.secrets.map((s) => s.reference)))];
+    const [exists, toolStates, strictNow] = await Promise.all([
+      Promise.all(references.map((r) => client.secretExists(r).then((ok) => [r, ok] as const, () => [r, null] as const))),
+      Promise.all(list.map((c) => (agent === "" ? Promise.resolve(null) : client.tools(agent, c.id).then((t) => [c.id, t] as const, (error) => [c.id, error] as const)))),
+      agent === "" ? Promise.resolve(null) : client.strict(agent).then((on) => on, () => null)
+    ]);
+    if (!current()) return;
+    setFound(Object.fromEntries(exists));
+    const next: Record<string, ToolState[]> = {};
+    let failure: string | null = null;
+    for (const entry of toolStates) {
+      if (entry === null) continue;
+      if (Array.isArray(entry[1])) next[entry[0]] = entry[1];
+      else failure = `The tools could not be read: ${words(entry[1])}`;
+    }
+    setStates(next);
+    setStrict(strictNow);
+    if (failure !== null) setLoadError(failure);
+  }, [client]);
+
+  // the agents of the project that is open; another project's agents are not this one's
+  useEffect(() => {
+    setAgents(null);
+    setAgentId("");
+    agentRef.current = "";
+    if (folder === "") return;
+    let stale = false;
+    agentsClient.list(folder).then(
+      (list) => {
+        if (stale) return;
+        setAgents(list);
+        const first = list[0]?.id ?? "";
+        agentRef.current = first;
+        setAgentId(first);
+      },
+      (error) => !stale && setLoadError(`The agents could not be read: ${words(error)}`)
+    );
+    return () => {
+      stale = true;
+    };
+  }, [agentsClient, folder]);
+
+  useEffect(() => {
+    void read();
+  }, [read, agentId]);
+
+  const run = async (what: string, work: () => Promise<void>) => {
+    if (busy !== null) return;
+    setBusy(what);
+    setActionError(null);
+    try {
+      await work();
+    } catch (error) {
+      if (alive.current) setActionError(words(error));
+    }
+    if (!alive.current) return;
+    setBusy(null);
+    await read();
+  };
+
+  const choose = (id: string) => {
+    agentRef.current = id;
+    setAgentId(id);
+    setStates({});
+    setStrict(null);
+  };
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    if (draft === null) return;
+    const form = draft;
+    const name = form.name.trim();
+    const address = form.kind === "mcp-stdio" ? [form.command.trim(), ...form.args.split(/\r?\n/).filter((line) => line !== "")] : [form.url.trim()];
+    if (name === "" || address[0] === "") return;
+    const places = form.places.filter((p) => p.name.trim() !== "" || p.reference.trim() !== "" || p.value !== "");
+    if (places.some((p) => p.value !== "" && !p.reference.trim().startsWith(KEYCHAIN))) {
+      setActionError(`A value can be kept only under a ${KEYCHAIN} reference: the other places are read from where they already are.`);
+      return;
+    }
+    // Nothing is written to the keychain until the connection can be made: a name that is taken, or a place a connection already uses,
+    // would otherwise be written over before the add was refused (review of PR 55).
+    const held = connections ?? [];
+    if (held.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+      setActionError(`There is already a connection named "${name}": nothing was written.`);
+      return;
+    }
+    for (const place of places) {
+      if (place.value === "") continue;
+      const user = held.find((c) => c.secrets.some((x) => x.reference.toLowerCase() === place.reference.trim().toLowerCase()));
+      if (user !== undefined) {
+        setActionError(`${place.reference.trim()} is already used by the connection ${user.name}: a value stored there would replace its secret. Use another reference, or leave the value empty to use what is there.`);
+        return;
+      }
+    }
+    void run("save", async () => {
+      // the value goes to the keychain first, and the connection is made only if it got there
+      for (const place of places) {
+        if (place.value !== "") await client.secretSet(place.reference.trim().slice(KEYCHAIN.length), place.value);
+      }
+      await client.add(name, form.kind, address, places.map((p) => ({ name: p.name.trim(), reference: p.reference.trim() })));
+      if (alive.current) setDraft(null);
+    });
+  };
+
+  const setPlace = (index: number, change: Partial<Place>) => setDraft((d) => (d === null ? d : { ...d, places: d.places.map((p, i) => (i === index ? { ...p, ...change } : p)) }));
+
+  const toggleTool = (connection: Connection, state: ToolState) =>
+    void run("tool", async () => {
+      if (state.status === "Allowed") await client.disallow(agentId, connection.id, state.tool.name);
+      else await client.allow(agentId, connection.id, state.tool.name);
+    });
+
+  const flipStrict = () => void run("strict", () => client.setStrict(agentId, strict !== true));
+
+  const kindWords = (kind: Connection["kind"]) => (kind === "McpStdio" ? "a server this app starts" : "a server at a web address");
+  const agent = agents?.find((a) => a.id === agentId) ?? null;
+
+  return (
+    <section className="connections-panel" aria-label="Connections">
+      <div className="cp-head">
+        <h2>Connections</h2>
+        <button type="button" onClick={() => setDraft(blank())} disabled={busy !== null || draft !== null}>
+          New connection
+        </button>
+      </div>
+      <p className="cp-note">The services an agent can be given tools from. This app holds no secret: a connection says where its secrets are kept.</p>
+
+      {loadError !== null ? (
+        <p className="cp-error" role="alert">
+          {loadError}
+        </p>
+      ) : null}
+      {actionError !== null ? (
+        <p className="cp-error" role="alert">
+          {actionError}
+        </p>
+      ) : null}
+
+      {draft !== null ? (
+        <form className="cp-form" onSubmit={save} aria-label="New connection">
+          <label>
+            Name
+            <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={32} autoComplete="off" />
+          </label>
+          <label>
+            Kind
+            <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as AddKind })}>
+              <option value="mcp-stdio">A server this app starts (a command)</option>
+              <option value="mcp-http">A server at a web address</option>
+            </select>
+          </label>
+          {draft.kind === "mcp-stdio" ? (
+            <>
+              <label>
+                Command
+                <input value={draft.command} onChange={(e) => setDraft({ ...draft, command: e.target.value })} autoComplete="off" />
+              </label>
+              <label>
+                Arguments (one per line)
+                <textarea value={draft.args} onChange={(e) => setDraft({ ...draft, args: e.target.value })} rows={3} />
+              </label>
+            </>
+          ) : (
+            <label>
+              Address
+              <input value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} autoComplete="off" />
+            </label>
+          )}
+          {draft.places.map((place, index) => (
+            <fieldset key={index} className="cp-place">
+              <input aria-label="Secret place name" placeholder={draft.kind === "mcp-stdio" ? "Environment variable" : "Header"} value={place.name} onChange={(e) => setPlace(index, { name: e.target.value })} autoComplete="off" />
+              <input aria-label="Secret reference" placeholder="keychain:notion or env:NOTION_TOKEN" value={place.reference} onChange={(e) => setPlace(index, { reference: e.target.value })} autoComplete="off" />
+              <input aria-label="Secret value (kept in the keychain)" type="password" placeholder="Value to keep in the keychain (optional)" value={place.value} onChange={(e) => setPlace(index, { value: e.target.value })} autoComplete="new-password" />
+              <button type="button" onClick={() => setDraft({ ...draft, places: draft.places.filter((_, i) => i !== index) })} aria-label="Remove this secret place">
+                ×
+              </button>
+            </fieldset>
+          ))}
+          <div className="cp-actions">
+            <button type="button" onClick={() => setDraft({ ...draft, places: [...draft.places, { name: "", reference: "", value: "" }] })}>
+              Add a secret place
+            </button>
+            <button type="submit" disabled={busy !== null}>
+              {busy === "save" ? "Saving…" : "Save"}
+            </button>
+            <button type="button" onClick={() => setDraft(null)} disabled={busy !== null}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : null}
+
+      {folder !== "" && agents !== null ? (
+        agents.length === 0 ? (
+          <p className="cp-note">No agent in this project yet: make one in the Agents panel to choose the tools it may use.</p>
+        ) : (
+          <div className="cp-agent">
+            <label>
+              Agent
+              <select value={agentId} onChange={(e) => choose(e.target.value)} disabled={busy !== null}>
+                {agents.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="cp-strict">
+              <input type="checkbox" checked={strict === true} disabled={busy !== null || strict === null} onChange={flipStrict} />
+              Only the gateway (strict mode)
+            </label>
+            <p className="cp-note">
+              Off: {agent?.name ?? "the agent"} also sees the MCP servers in your Claude settings, a folder's own, and your claude.ai connectors, and the tools ticked below do not govern those. On: it sees no MCP server but this app's gateway. It takes effect the next time its session starts.
+            </p>
+          </div>
+        )
+      ) : folder === "" ? (
+        <p className="cp-note">Open a folder in Files to choose the tools an agent of its project may use.</p>
+      ) : null}
+
+      {connections === null ? (
+        loadError === null ? (
+          <p className="cp-note" role="status">Reading the connections…</p>
+        ) : null
+      ) : connections.length === 0 ? (
+        <p className="cp-note" role="status">No connection yet.</p>
+      ) : (
+        <ul className="cp-list" aria-label="Connections">
+          {connections.map((c) => {
+            const tools = states[c.id];
+            return (
+              <li key={c.id} className="cp-connection">
+                <div className="cp-connection-head">
+                  <strong className="cp-name">{c.name}</strong>
+                  <span className="cp-kind">{kindWords(c.kind)}</span>
+                </div>
+                <code className="cp-address">{addressOf(c)}</code>
+                {c.secrets.length > 0 ? (
+                  <div className="cp-secrets" role="group" aria-label={`Secrets of ${c.name}`}>
+                    {c.secrets.map((s, i) => (
+                      <p key={i}>
+                        {s.name} ← <code>{s.reference}</code> · {found[s.reference] === true ? "found" : found[s.reference] === false ? "not found" : "could not be checked"}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
+                <span className="cp-actions">
+                  <button type="button" onClick={() => void run("refresh", async () => void (await client.refresh(c.id)))} disabled={busy !== null} aria-label={`Read tools of ${c.name}`}>
+                    {busy === "refresh" ? "Reading…" : "Read tools"}
+                  </button>
+                  {confirming === c.id ? (
+                    <>
+                      <span>Remove {c.name}?</span>
+                      <button type="button" onClick={() => { setConfirming(null); void run("remove", async () => void (await client.remove(c.id))); }} disabled={busy !== null}>
+                        Yes, remove
+                      </button>
+                      <button type="button" onClick={() => setConfirming(null)}>
+                        Keep
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" onClick={() => setConfirming(c.id)} disabled={busy !== null} aria-label={`Remove ${c.name}`}>
+                      Remove
+                    </button>
+                  )}
+                </span>
+                {agentId !== "" && tools !== undefined ? (
+                  tools.length === 0 ? (
+                    <p className="cp-note">Its tools have not been read yet, or it has none.</p>
+                  ) : (
+                    <div className="cp-tools" role="group" aria-label={`Tools of ${c.name}`}>
+                      {tools.map((state) => (
+                        <div key={state.tool.name} className={`cp-tool cp-${state.status.toLowerCase()}`}>
+                          <label>
+                            <input type="checkbox" checked={state.status === "Allowed"} disabled={busy !== null} onChange={() => toggleTool(c, state)} aria-label={`Allow ${state.tool.name} of ${c.name}`} />
+                            <span className="cp-tool-name">{state.tool.name}</span>
+                          </label>
+                          {state.status === "Changed" ? <span className="cp-changed">changed since you allowed it: tick it to allow the new version</span> : null}
+                          <span className="cp-tool-description">{state.tool.description}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

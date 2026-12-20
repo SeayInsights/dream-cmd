@@ -30,9 +30,9 @@ describe("TopBar", () => {
     expect(all()).toEqual(["false", "false", "false", "false", "true"]);
   });
 
-  it("lists its buttons in the order Files, Sessions, Agents, Tasks, Audit, Connectors", () => {
+  it("lists its buttons in the order Files, Sessions, Agents, Connections, Tasks, Audit, Connectors", () => {
     render(<TopBar panel={null} onToggle={() => {}} />);
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Files", "Sessions", "Agents", "Tasks", "Audit", "Connectors"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Files", "Sessions", "Agents", "Connections", "Tasks", "Audit", "Connectors"]);
   });
 
   it("asks for the panel whose button was pressed, whether or not it is already open", () => {
