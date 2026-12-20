@@ -166,6 +166,21 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
       setActionError(`A value can be kept only under a ${KEYCHAIN} reference: the other places are read from where they already are.`);
       return;
     }
+    // Nothing is written to the keychain until the connection can be made: a name that is taken, or a place a connection already uses,
+    // would otherwise be written over before the add was refused (review of PR 55).
+    const held = connections ?? [];
+    if (held.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+      setActionError(`There is already a connection named "${name}": nothing was written.`);
+      return;
+    }
+    for (const place of places) {
+      if (place.value === "") continue;
+      const user = held.find((c) => c.secrets.some((x) => x.reference.toLowerCase() === place.reference.trim().toLowerCase()));
+      if (user !== undefined) {
+        setActionError(`${place.reference.trim()} is already used by the connection ${user.name}: a value stored there would replace its secret. Use another reference, or leave the value empty to use what is there.`);
+        return;
+      }
+    }
     void run("save", async () => {
       // the value goes to the keychain first, and the connection is made only if it got there
       for (const place of places) {

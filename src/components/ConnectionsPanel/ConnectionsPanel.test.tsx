@@ -62,6 +62,37 @@ describe("ConnectionsPanel", () => {
     expect(JSON.stringify(client.connections)).not.toContain("typed-secret-value");
   });
 
+  it("never writes over a secret another connection uses, and writes nothing for a name that is taken (review finding 1 of PR 55)", async () => {
+    const { client } = await open((c) => {
+      c.seed({ name: "notion", secrets: [{ name: "NOTION_TOKEN", reference: "keychain:notion" }] });
+      c.secrets.set("notion", "the-working-token");
+    });
+    const fill = (name: string, reference: string) => {
+      press("New connection");
+      field("Name", name);
+      field("Command", "npx");
+      press("Add a secret place");
+      field("Secret place name", "TOKEN");
+      field("Secret reference", reference);
+      field(/^Secret value/, "a-different-token");
+      press("Save");
+    };
+    // a reference the notion connection already holds
+    fill("other", "keychain:notion");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toContain("keychain:notion");
+    expect(screen.getByRole("alert").textContent).toContain("notion");
+    expect(client.calls.some((c) => c.startsWith("secretSet") || c.startsWith("add"))).toBe(false);
+    expect(client.secrets.get("notion")).toBe("the-working-token");
+    press("Cancel");
+    // a name that is taken (names are unique in any case), with a reference of its own
+    fill("Notion", "keychain:fresh");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toContain("already a connection");
+    expect(client.calls.some((c) => c.startsWith("secretSet") || c.startsWith("add"))).toBe(false);
+    expect(client.secrets.has("fresh")).toBe(false);
+  });
+
   it("does not add the connection when its secret could not be stored, and says why without the value", async () => {
     const { client } = await open();
     press("New connection");
