@@ -177,5 +177,18 @@
       "scenario": null
     }
   ],
-  "excluded": []
+  "excluded": [
+    { "target": "command:connection_add", "reason": "The Tauri commands behind the Connections panel (ADR 0023, work order 9b95afbf): no panel or client calls them yet, so nothing in the window can reach them until the panel is built." },
+    { "target": "command:connection_allow", "reason": "The Tauri commands behind the Connections panel (ADR 0023, work order 9b95afbf): no panel or client calls them yet, so nothing in the window can reach them until the panel is built." },
+    { "target": "command:connection_disallow", "reason": "The Tauri commands behind the Connections panel (ADR 0023, work order 9b95afbf): no panel or client calls them yet, so nothing in the window can reach them until the panel is built." },
+    { "target": "command:connection_list", "reason": "The Tauri commands behind the Connections panel (ADR 0023, work order 9b95afbf): no panel or client calls them yet, so nothing in the window can reach them until the panel is built." },
+    { "target": "command:connection_refresh", "reason": "The Tauri commands behind the Connections panel (ADR 0023, work order 9b95afbf): no panel or client calls them yet, so nothing in the window can reach them until the panel is built." },
+    { "target": "command:connection_remove", "reason": "The Tauri commands behind the Connections panel (ADR 0023, work order 9b95afbf): no panel or client calls them yet, so nothing in the window can reach them until the panel is built." },
+    { "target": "command:connection_secret_exists", "reason": "The Tauri commands behind the Connections panel (ADR 0023, work order 9b95afbf): no panel or client calls them yet, so nothing in the window can reach them until the panel is built." },
+    { "target": "command:connection_secret_remove", "reason": "The Tauri commands behind the Connections panel (ADR 0023, work order 9b95afbf): no panel or client calls them yet, so nothing in the window can reach them until the panel is built." },
+    { "target": "command:connection_secret_set", "reason": "The Tauri commands behind the Connections panel (ADR 0023, work order 9b95afbf): no panel or client calls them yet, so nothing in the window can reach them until the panel is built." },
+    { "target": "command:connection_set_strict", "reason": "The Tauri commands behind the Connections panel (ADR 0023, work order 9b95afbf): no panel or client calls them yet, so nothing in the window can reach them until the panel is built." },
+    { "target": "command:connection_strict", "reason": "The Tauri commands behind the Connections panel (ADR 0023, work order 9b95afbf): no panel or client calls them yet, so nothing in the window can reach them until the panel is built." },
+    { "target": "command:connection_tools", "reason": "The Tauri commands behind the Connections panel (ADR 0023, work order 9b95afbf): no panel or client calls them yet, so nothing in the window can reach them until the panel is built." }
+  ]
 }

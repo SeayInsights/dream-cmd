@@ -6,6 +6,7 @@ import sessionsRaw from "../src-tauri/src/commands/sessions.rs?raw";
 import agentsRaw from "../src-tauri/src/commands/agents.rs?raw";
 import tauriAgentsRaw from "./components/AgentsPanel/tauriAgents.ts?raw";
 import handoffsCommandsRaw from "../src-tauri/src/commands/handoffs.rs?raw";
+import connectionsCommandsRaw from "../src-tauri/src/commands/connections.rs?raw";
 import tauriHandoffsRaw from "./components/AgentsPanel/tauriHandoffs.ts?raw";
 import tauriAuditLogRaw from "./components/AuditLogPanel/tauriAuditLog.ts?raw";
 import tauriSessionsRaw from "./components/SessionsPanel/tauriSessions.ts?raw";
@@ -55,7 +56,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(git(_watch)?|fs|work_orders|ds_write|audit_log|sessions|agents|handoffs)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(git(_watch)?|fs|work_orders|ds_write|audit_log|sessions|agents|handoffs|connections)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -192,6 +193,7 @@ describe("Tauri hardening", () => {
     const sessions = names(sessionsRaw);
     const agents = names(agentsRaw);
     const handoffs = names(handoffsCommandsRaw);
+    const connections = names(connectionsCommandsRaw);
     const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
       .map((m) => m[1].split("::").pop() as string)
       .sort();
@@ -213,7 +215,10 @@ describe("Tauri hardening", () => {
     expect(agents).toEqual(["agent_backends", "agent_create", "agent_list", "agent_remove", "agent_set_orchestrator", "agent_start", "agent_update"]);
     // the hand-offs of a project (work order b11768fb, ADR 0022): read only, and the Agents panel calls both
     expect(handoffs).toEqual(["handoff_list", "handoff_read"]);
-    expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files, ...workOrders, ...audit, ...sessions, ...agents, ...handoffs].sort());
+    // the connections of ADR 0023 (work order 9b95afbf): they open connections.db and the agents file, never the Dream Studio database,
+    // and no panel or client calls them yet
+    expect(connections).toEqual(["connection_add", "connection_allow", "connection_disallow", "connection_list", "connection_refresh", "connection_remove", "connection_secret_exists", "connection_secret_remove", "connection_secret_set", "connection_set_strict", "connection_strict", "connection_tools"]);
+    expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files, ...workOrders, ...audit, ...sessions, ...agents, ...handoffs, ...connections].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
     expect([...new Set(calledGit)].sort()).toEqual(git);
