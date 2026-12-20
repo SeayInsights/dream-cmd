@@ -246,3 +246,39 @@ fn the_file_is_marked_as_ours_and_is_not_taken_for_another_nor_another_for_it() 
     Connection::open(&newer).unwrap().execute_batch(&format!("PRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 99")).unwrap();
     assert_eq!(ConnectionStore::open(&newer).err(), Some(ConnectionError::UnsupportedLayout { found: 99, supported: 1 }));
 }
+
+#[test]
+fn an_agents_first_use_of_a_connection_is_kept_for_that_agent_and_connection_and_goes_with_either() {
+    let dir = Dir::new();
+    let mut store = ConnectionStore::open(&file(&dir)).unwrap();
+    let notion = store.create(&stdio("notion")).unwrap();
+    let mail = store.create(&http("mail")).unwrap();
+    assert!(!store.use_approved("boss", &notion.id).unwrap(), "nothing is approved until the owner says so");
+    store.approve_use("boss", &notion.id).unwrap();
+    store.approve_use("boss", &notion.id).unwrap();
+    assert!(store.use_approved("boss", &notion.id).unwrap());
+    assert!(!store.use_approved("boss", &mail.id).unwrap(), "another connection of the same agent");
+    assert!(!store.use_approved("writer", &notion.id).unwrap(), "another agent on the same connection");
+    assert_eq!(count(&file(&dir), "approved_use"), 1);
+
+    // it is in the file, not in the handle
+    drop(store);
+    let mut store = ConnectionStore::open(&file(&dir)).unwrap();
+    assert!(store.use_approved("boss", &notion.id).unwrap());
+
+    // a connection that is removed and made again under the same name is a new connection and is asked again
+    store.remove(&notion.id).unwrap();
+    let again = store.create(&stdio("notion")).unwrap();
+    assert!(!store.use_approved("boss", &again.id).unwrap());
+    assert_eq!(count(&file(&dir), "approved_use"), 0);
+
+    // an agent that is gone takes it with it
+    store.approve_use("gone", &mail.id).unwrap();
+    store.approve_use("boss", &mail.id).unwrap();
+    assert_eq!(store.prune(&["boss".to_string()]).unwrap(), 1);
+    assert!(!store.use_approved("gone", &mail.id).unwrap());
+    assert!(store.use_approved("boss", &mail.id).unwrap());
+
+    assert!(matches!(store.approve_use("boss", "no-such-connection"), Err(ConnectionError::NotFound(_))));
+    assert!(invalid(store.approve_use("", &mail.id)));
+}

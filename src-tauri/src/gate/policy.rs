@@ -14,8 +14,9 @@
 //! What v1 knows about a request is the tool's **name** (the backend's request carries nothing else), so a tool is placed in a
 //! capability by its name, and git commit and git push, which are commands, cannot be told from other commands: a command
 //! (`Bash`) is decided by the profile's "run commands" policy and then **held to Ask** unless both git capabilities are Allow,
-//! so that a profile that restricts git is never silently bypassed by a command. Matching on a tool's input (a path, a
-//! command line) is not done in v1.
+//! so that a profile that restricts git is never silently bypassed by a command. A tool of one of the owner's connections is held
+//! the same way on an agent's **first use** of that connection (`Request::first_use`, ADR 0023 decision 11): an Allow becomes an Ask
+//! until the owner has let that agent use that connection. Matching on a tool's input (a path, a command line) is not done in v1.
 
 use std::collections::BTreeMap;
 
@@ -58,9 +59,13 @@ pub enum Capability {
     /// The tools Dream Command hosts for an agent's session, for handing work to the agents that answer to it (ADR 0022): any tool
     /// whose name begins `mcp__dream-command__`. A profile read from a file that lists nothing for it is given an ask.
     Handoffs,
+    /// The owner's connections, offered to an agent on the same server (ADR 0023): a tool named `mcp__dream-command__<connection>__<tool>`.
+    /// A profile that lists nothing for it answers as it does for a tool it does not know, which is what these were before this
+    /// capability (`ProfileSpec::policy`). An agent's first call to a connection is asked whatever the profile says (`Request::first_use`).
+    Connections,
 }
 
-pub const CAPABILITIES: [Capability; 9] = [
+pub const CAPABILITIES: [Capability; 10] = [
     Capability::ReadFiles,
     Capability::EditFiles,
     Capability::RunCommands,
@@ -70,6 +75,7 @@ pub const CAPABILITIES: [Capability; 9] = [
     Capability::DreamStudio,
     Capability::AgentTools,
     Capability::Handoffs,
+    Capability::Connections,
 ];
 
 impl Capability {
@@ -84,8 +90,19 @@ impl Capability {
             Capability::DreamStudio => "dream_studio",
             Capability::AgentTools => "agent_tools",
             Capability::Handoffs => "handoffs",
+            Capability::Connections => "connections",
         }
     }
+}
+
+const SERVER_PREFIX: &str = "mcp__dream-command__";
+
+/// The connection a tool belongs to, when the tool is one of a connection's: `mcp__dream-command__<connection>__<tool>`. A
+/// connection's name is letters, digits and `-` (the store's rule), so the first two underscores end it; the hand-off tools have
+/// none. None for anything else, a name with an empty connection or an empty tool included.
+pub fn connection_of(tool: &str) -> Option<&str> {
+    let (connection, name) = tool.strip_prefix(SERVER_PREFIX)?.split_once("__")?;
+    (!connection.is_empty() && !name.is_empty()).then_some(connection)
 }
 
 /// Where a tool belongs, by its name. None for a tool that is not known: the profile's answer for those applies. A name that
@@ -102,7 +119,8 @@ pub fn capability_of(tool: &str) -> Option<Capability> {
         // `EnterWorktree`, `SendMessage`, `Workflow` and every connector tool.
         "Task" | "Agent" | "Skill" | "ToolSearch" | "TodoWrite" | "TaskCreate" | "TaskUpdate" | "TaskList" | "TaskGet" | "TaskOutput" | "TaskStop" => Capability::AgentTools,
         _ if tool.starts_with("mcp__dream-studio__") || tool.starts_with("mcp__dream_studio__") => Capability::DreamStudio,
-        _ if tool.starts_with("mcp__dream-command__") => Capability::Handoffs,
+        _ if connection_of(tool).is_some() => Capability::Connections,
+        _ if tool.starts_with(SERVER_PREFIX) => Capability::Handoffs,
         _ => return None,
     })
 }
@@ -132,12 +150,14 @@ where
 }
 
 impl ProfileSpec {
-    /// A capability the profile does not list is a Deny.
+    /// A capability the profile does not list is a Deny, except `connections`: a profile written before it existed said nothing
+    /// about those tools but what it said for a tool it does not know, and that stays their answer until the owner writes an entry.
     pub fn policy(&self, capability: Capability) -> Decision {
-        self.capabilities.get(&capability).copied().unwrap_or(Decision::Deny)
+        let unlisted = if capability == Capability::Connections { self.unknown_tools } else { Decision::Deny };
+        self.capabilities.get(&capability).copied().unwrap_or(unlisted)
     }
 
-    fn of(entries: [(Capability, Decision); 9], unknown_tools: Decision) -> ProfileSpec {
+    fn of(entries: [(Capability, Decision); 10], unknown_tools: Decision) -> ProfileSpec {
         ProfileSpec { capabilities: entries.into_iter().collect(), unknown_tools }
     }
 }
@@ -166,7 +186,7 @@ pub fn reviewer() -> ProfileSpec {
     use Capability::*;
     use Decision::*;
     ProfileSpec::of(
-        [(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow)],
+        [(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow), (Connections, Deny)],
         Deny,
     )
 }
@@ -177,7 +197,7 @@ pub fn builder() -> ProfileSpec {
     use Capability::*;
     use Decision::*;
     ProfileSpec::of(
-        [(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow)],
+        [(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow), (Connections, Ask)],
         Ask,
     )
 }
@@ -187,7 +207,7 @@ pub fn custom_default() -> ProfileSpec {
     use Capability::*;
     use Decision::*;
     ProfileSpec::of(
-        [(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask), (Handoffs, Ask)],
+        [(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask), (Handoffs, Ask), (Connections, Ask)],
         Ask,
     )
 }
@@ -240,6 +260,9 @@ pub struct Request<'a> {
     /// The folder the session runs in: what a project rule is matched against.
     pub cwd: &'a str,
     pub tool: &'a str,
+    /// For a connection's tool: that this agent has not yet been let use that connection by the owner, or that nobody can say it
+    /// has (ADR 0023 decision 11). The gate works it out; it means nothing for any other tool.
+    pub first_use: bool,
 }
 
 /// Why the decision is what it is: kept in the audit record and shown to the owner.
@@ -251,6 +274,8 @@ pub enum Why {
     Rule { id: String, scope: String },
     /// A command was held to Ask because a git capability is not Allow (see the module's note).
     GitHeld,
+    /// A connection's tool was held to Ask because the agent has not yet been let use that connection (ADR 0023 decision 11).
+    FirstUse,
     /// The rules file could not be read or understood, so everything is denied.
     RulesUnreadable(String),
 }
@@ -262,6 +287,7 @@ impl Why {
             Why::Profile { profile, capability: None } => format!("profile {} sets tools it does not know", profile.word()),
             Why::Rule { id, scope } => format!("rule {id} ({scope})"),
             Why::GitHeld => "a command may be a git commit or push, and the profile does not allow both".to_string(),
+            Why::FirstUse => "this agent has not yet been allowed to use this connection, and the first use is always asked".to_string(),
             Why::RulesUnreadable(reason) => format!("the rules file is unusable, so everything is denied: {reason}"),
         }
     }
@@ -309,6 +335,10 @@ pub fn decide(profile_name: ProfileName, profile: &ProfileSpec, rules: &[Rule], 
             decision = Decision::Ask;
             why = Why::GitHeld;
         }
+    }
+    if capability == Some(Capability::Connections) && decision == Decision::Allow && request.first_use {
+        decision = Decision::Ask;
+        why = Why::FirstUse;
     }
     // 3. a rule that asks tightens an Allow; a rule that allows loosens an Ask, and nothing else (a profile's Deny is neither,
     // so no rule opens it)

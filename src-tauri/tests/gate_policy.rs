@@ -8,7 +8,7 @@ use dream_command_lib::gate::policy::{
 use dream_command_lib::gate::store::{load, rules_path, save, Loaded, Rules, MAX_RULES_BYTES, RULES_VERSION};
 
 fn ask<'a>(tool: &'a str) -> Request<'a> {
-    Request { session_id: "s1", cwd: "C:/work/app", tool }
+    Request { session_id: "s1", cwd: "C:/work/app", tool, first_use: false }
 }
 
 fn rule(id: &str, target: Target, decision: Decision, scope: Scope) -> Rule {
@@ -77,7 +77,7 @@ fn every_capability_has_a_name_and_every_built_in_profile_says_something_about_e
         }
     }
     let words: Vec<&str> = CAPABILITIES.iter().map(|c| c.word()).collect();
-    assert_eq!(words, ["read_files", "edit_files", "run_commands", "network", "git_commit", "git_push", "dream_studio", "agent_tools", "handoffs"]);
+    assert_eq!(words, ["read_files", "edit_files", "run_commands", "network", "git_commit", "git_push", "dream_studio", "agent_tools", "handoffs", "connections"]);
 }
 
 // ---- the profile is the envelope ----------------------------------------------------------------------------------
@@ -86,15 +86,15 @@ fn every_capability_has_a_name_and_every_built_in_profile_says_something_about_e
 fn each_built_in_profile_is_exactly_what_adr_0019_says() {
     use Capability::*;
     use Decision::*;
-    let table = |entries: [(Capability, Decision); 9]| entries.into_iter().collect::<std::collections::BTreeMap<_, _>>();
+    let table = |entries: [(Capability, Decision); 10]| entries.into_iter().collect::<std::collections::BTreeMap<_, _>>();
     let r = reviewer();
-    assert_eq!(r.capabilities, table([(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow)]));
+    assert_eq!(r.capabilities, table([(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Ask), (Network, Deny), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow), (Connections, Deny)]));
     assert_eq!(r.unknown_tools, Deny);
     let b = builder();
-    assert_eq!(b.capabilities, table([(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow)]));
+    assert_eq!(b.capabilities, table([(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow), (Connections, Ask)]));
     assert_eq!(b.unknown_tools, Ask);
     let c = custom_default();
-    assert_eq!(c.capabilities, table([(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask), (Handoffs, Ask)]));
+    assert_eq!(c.capabilities, table([(ReadFiles, Ask), (EditFiles, Ask), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Ask), (DreamStudio, Ask), (AgentTools, Ask), (Handoffs, Ask), (Connections, Ask)]));
     assert_eq!(c.unknown_tools, Ask);
 }
 
@@ -221,7 +221,7 @@ fn a_command_is_held_when_either_git_capability_is_not_allowed_whichever_one_it_
 fn a_rule_for_a_session_is_for_that_session_and_not_for_one_whose_name_begins_with_it() {
     let rules = vec![rule("one", tool("Bash"), Decision::Allow, Scope::Session("s1".into()))];
     for (session, applies) in [("s1", true), ("s10", false), ("s11", false), ("s", false), ("S1", false), ("xs1", false)] {
-        let request = Request { session_id: session, cwd: "C:/work/app", tool: "Bash" };
+        let request = Request { session_id: session, cwd: "C:/work/app", tool: "Bash", first_use: false };
         let v = decide(ProfileName::Builder, &builder(), &rules, &request);
         assert_eq!(v.decision == Decision::Allow, applies, "session {session}");
     }
@@ -266,9 +266,9 @@ fn a_rule_for_a_tool_is_matched_by_the_whole_name() {
 
 #[test]
 fn every_kind_of_rule_applies_in_every_scope_and_for_a_tool_and_for_a_capability_and_only_there() {
-    let inside = Request { session_id: "s1", cwd: "C:/work/app", tool: "Edit" };
-    let other_session = Request { session_id: "s2", cwd: "C:/work/app", tool: "Edit" };
-    let other_folder = Request { session_id: "s1", cwd: "C:/elsewhere", tool: "Edit" };
+    let inside = Request { session_id: "s1", cwd: "C:/work/app", tool: "Edit", first_use: false };
+    let other_session = Request { session_id: "s2", cwd: "C:/work/app", tool: "Edit", first_use: false };
+    let other_folder = Request { session_id: "s1", cwd: "C:/elsewhere", tool: "Edit", first_use: false };
     let scopes = [("user", Scope::User), ("project", Scope::Project("C:/work/app".into())), ("session", Scope::Session("s1".into()))];
     let targets = [("tool", tool("Edit")), ("capability", Target::Capability(Capability::EditFiles))];
     // the Builder allows Edit, so a rule that asks or denies is seen; a rule that allows is seen on Bash, which the Builder asks about
@@ -294,7 +294,7 @@ fn every_kind_of_rule_applies_in_every_scope_and_for_a_tool_and_for_a_capability
         }
     }
     // a rule that allows loosens an ask in the same scopes, for a tool and for a capability
-    let bash = Request { session_id: "s1", cwd: "C:/work/app", tool: "Bash" };
+    let bash = Request { session_id: "s1", cwd: "C:/work/app", tool: "Bash", first_use: false };
     for (scope_name, scope) in &scopes {
         for (target_name, target) in [("tool", tool("Bash")), ("capability", Target::Capability(Capability::RunCommands))] {
             let rules = vec![rule("r", target, Decision::Allow, scope.clone())];
@@ -316,7 +316,7 @@ fn a_rule_applies_only_in_its_scope() {
         (&in_project, "Bash", "s1", "c:/work/app", false), // a folder is matched exactly; the session's folder is made canonical by the supervisor's caller
         (&in_session, "WebFetch", "s1", "C:/work/app", false),
     ] {
-        let request = Request { session_id: other_session, cwd: other_cwd, tool: tool_name };
+        let request = Request { session_id: other_session, cwd: other_cwd, tool: tool_name, first_use: false };
         let v = decide(ProfileName::Builder, &builder(), std::slice::from_ref(rule), &request);
         assert_eq!(v.decision == Decision::Allow, applies, "{rule:?} for {request:?}");
     }
@@ -705,4 +705,76 @@ fn a_profile_stored_before_hand_offs_existed_reads_them_as_ask_and_an_entry_the_
     }
     let sparse: ProfileSpec = serde_json::from_str(r#"{"capabilities":{"read_files":"allow"},"unknown_tools":"ask"}"#).unwrap();
     assert_eq!(sparse.policy(Capability::EditFiles), Decision::Deny, "every other capability a profile does not list is still a deny");
+}
+
+// ---- the connection tools (ADR 0023 decisions 3 and 11) -----------------------------------------------------------------
+
+const CONNECTION_TOOL: &str = "mcp__dream-command__notion__search";
+
+fn allows_connections() -> ProfileSpec {
+    ProfileSpec { capabilities: [(Capability::Connections, Decision::Allow)].into_iter().collect(), unknown_tools: Decision::Deny }
+}
+
+fn connection_call(profile: ProfileName, spec: &ProfileSpec, rules: &[Rule], first_use: bool) -> (Decision, Why) {
+    let v = decide(profile, spec, rules, &Request { first_use, ..ask(CONNECTION_TOOL) });
+    (v.decision, v.why)
+}
+
+#[test]
+fn a_connection_tool_is_a_capability_of_its_own_and_the_hand_off_tools_are_still_theirs() {
+    assert_eq!(capability_of(CONNECTION_TOOL), Some(Capability::Connections));
+    assert_eq!(capability_of("mcp__dream-command__a-b__c__d"), Some(Capability::Connections), "the connection is what is before the first two underscores");
+    assert_eq!(serde_json::to_string(&Capability::Connections).unwrap(), "\"connections\"");
+    for name in HANDOFF_TOOLS {
+        assert_eq!(capability_of(name), Some(Capability::Handoffs), "{name}");
+    }
+    // a name that is not `<connection>__<tool>` is not a connection tool
+    for odd in ["mcp__dream-command__notion__", "mcp__dream-command____search", "mcp__dream-command__notion_search"] {
+        assert_eq!(capability_of(odd), Some(Capability::Handoffs), "{odd}");
+    }
+}
+
+#[test]
+fn the_first_call_of_an_agent_to_a_connection_is_asked_even_when_the_profile_allows_and_a_later_one_is_not() {
+    let spec = allows_connections();
+    assert_eq!(connection_call(ProfileName::Custom, &spec, &[], true), (Decision::Ask, Why::FirstUse), "held, as a command is held for git");
+    assert_eq!(connection_call(ProfileName::Custom, &spec, &[], false), (Decision::Allow, Why::Profile { profile: ProfileName::Custom, capability: Some(Capability::Connections) }));
+    // the hold only tightens an allow: it never opens a deny and does not rename an ask
+    let denies = ProfileSpec { capabilities: [(Capability::Connections, Decision::Deny)].into_iter().collect(), unknown_tools: Decision::Allow };
+    assert_eq!(connection_call(ProfileName::Custom, &denies, &[], true).0, Decision::Deny);
+    let asks = ProfileSpec { capabilities: [(Capability::Connections, Decision::Ask)].into_iter().collect(), unknown_tools: Decision::Allow };
+    assert_eq!(connection_call(ProfileName::Custom, &asks, &[], true), (Decision::Ask, Why::Profile { profile: ProfileName::Custom, capability: Some(Capability::Connections) }));
+    // and a tool that is not a connection's is not held
+    let handoff = decide(ProfileName::Custom, &ProfileSpec { capabilities: [(Capability::Handoffs, Decision::Allow)].into_iter().collect(), unknown_tools: Decision::Deny }, &[], &Request { first_use: true, ..ask(HANDOFF_TOOLS[0]) });
+    assert_eq!(handoff.decision, Decision::Allow);
+}
+
+#[test]
+fn the_built_in_profiles_answer_for_a_connection_tool_as_they_did_when_it_was_an_unknown_tool_and_a_stored_profile_without_the_entry_does_too() {
+    for first_use in [true, false] {
+        assert_eq!(connection_call(ProfileName::Reviewer, &reviewer(), &[], first_use).0, Decision::Deny, "the Reviewer denied a tool it did not know");
+        assert_eq!(connection_call(ProfileName::Builder, &builder(), &[], first_use).0, Decision::Ask);
+        assert_eq!(connection_call(ProfileName::Custom, &custom_default(), &[], first_use).0, Decision::Ask);
+    }
+    // the profile the app wrote before this capability: the entry is read as what the profile says for a tool it does not know
+    for (unknown, expected) in [("ask", Decision::Ask), ("deny", Decision::Deny)] {
+        let old: ProfileSpec = serde_json::from_str(&format!(r#"{{"capabilities":{{"read_files":"allow","handoffs":"allow"}},"unknown_tools":"{unknown}"}}"#)).unwrap();
+        assert_eq!(old.policy(Capability::Connections), expected, "{unknown}");
+        assert_eq!(connection_call(ProfileName::Custom, &old, &[], false).0, expected, "{unknown}");
+    }
+    let written: ProfileSpec = serde_json::from_str(r#"{"capabilities":{"connections":"allow"},"unknown_tools":"deny"}"#).unwrap();
+    assert_eq!(written.policy(Capability::Connections), Decision::Allow, "an entry the owner wrote is kept");
+}
+
+#[test]
+fn a_rule_acts_on_a_connection_tool_as_it_does_on_a_command_held_for_git() {
+    let spec = allows_connections();
+    let deny = [rule("no-notion", tool(CONNECTION_TOOL), Decision::Deny, Scope::User)];
+    assert_eq!(connection_call(ProfileName::Custom, &spec, &deny, true).0, Decision::Deny);
+    assert_eq!(connection_call(ProfileName::Custom, &spec, &deny, false).0, Decision::Deny);
+    let ask = [rule("ask-connections", Target::Capability(Capability::Connections), Decision::Ask, Scope::User)];
+    assert_eq!(connection_call(ProfileName::Custom, &spec, &ask, false).0, Decision::Ask, "a rule that asks tightens an allow");
+    let allow = [rule("allow-connections", Target::Capability(Capability::Connections), Decision::Allow, Scope::User)];
+    assert_eq!(connection_call(ProfileName::Custom, &spec, &allow, true).0, Decision::Allow, "the owner's own allow rule loosens the held ask, as it loosens any ask");
+    assert_eq!(connection_call(ProfileName::Reviewer, &reviewer(), &allow, true).0, Decision::Deny, "and never opens a profile's deny");
 }
