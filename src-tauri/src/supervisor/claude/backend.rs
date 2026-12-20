@@ -211,6 +211,9 @@ impl ClaudeFactory {
         if let Some(access) = access {
             // the configuration names the token by its variable; the token itself is in the environment and on no command line
             command.args(["--mcp-config", access.mcp_config.as_str()]);
+            if access.strict_mcp {
+                command.arg("--strict-mcp-config");
+            }
             command.envs(access.env.iter().map(|(k, v)| (k, v)));
         }
         #[cfg(windows)]

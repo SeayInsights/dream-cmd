@@ -170,20 +170,35 @@ impl ConnectionsState {
     /// Opens the connections from the app's data directory. Called once, at start, after the sessions: the agents are read
     /// from their supervisor.
     pub fn start(&self, app: &AppHandle, sessions: &SessionsState) {
-        let opened = match app.path().app_data_dir() {
+        match app.path().app_data_dir() {
             Ok(dir) => {
                 let keychain = Arc::new(KeychainProvider::native().unwrap_or_else(|_| KeychainProvider::without_store()));
-                let supervisor = sessions.get();
-                let agents: AgentIds = Arc::new(move || match &supervisor {
-                    Ok(supervisor) => supervisor.agent_ids().map_err(|e| e.to_string()),
-                    Err(why) => Err(why.to_string()),
-                });
-                ConnectionsApi::open(&dir, keychain, agents).map(Arc::new)
+                self.start_in(&dir, keychain, sessions);
             }
-            Err(e) => Err(CommandError::new("connections_unavailable", format!("the app's data directory is not known: {e}"))),
+            Err(e) => {
+                let why = CommandError::new("connections_unavailable", format!("the app's data directory is not known: {e}"));
+                log::error!("connections are unavailable: {why}");
+                let _ = self.api.set(Err(why));
+            }
+        }
+    }
+
+    /// `start`, with the folder and the keychain given (a test gives its own). The connections' tools are attached to the
+    /// supervisor's hand-offs server, so that an agent's session is offered those allowed to it (ADR 0023 decision 6).
+    pub fn start_in(&self, dir: &Path, keychain: Arc<KeychainProvider>, sessions: &SessionsState) {
+        let supervisor = sessions.get();
+        let agents: AgentIds = {
+            let supervisor = supervisor.clone();
+            Arc::new(move || match &supervisor {
+                Ok(supervisor) => supervisor.agent_ids().map_err(|e| e.to_string()),
+                Err(why) => Err(why.to_string()),
+            })
         };
-        if let Err(why) = &opened {
-            log::error!("connections are unavailable: {why}");
+        let opened = ConnectionsApi::open(dir, keychain, agents).map(Arc::new);
+        match (&opened, &supervisor) {
+            (Ok(api), Ok(supervisor)) => supervisor.attach_connections(api.service.clone()),
+            (Err(why), _) => log::error!("connections are unavailable: {why}"),
+            (Ok(_), Err(why)) => log::error!("the connection tools are not served to agents: {why}"),
         }
         let _ = self.api.set(opened);
     }

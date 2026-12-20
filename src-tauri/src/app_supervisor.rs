@@ -25,11 +25,11 @@ use serde::Serialize;
 
 use crate::agents::{Agent, AgentChanges, AgentError, AgentStore, NewAgent};
 use crate::gate::Gate;
-use crate::handoffs::access::HandoffAccess;
+use crate::handoffs::access::{AgentConnectionUse, HandoffAccess};
 use crate::handoffs::delivery::{Delivery, DeliveryHost, FROM};
 use crate::handoffs::roster::AgentRoster;
 use crate::handoffs::server::{HandoffServer, Tokens};
-use crate::handoffs::tools::{HandoffTools, Roster};
+use crate::handoffs::tools::{ConnectionTools, HandoffTools, Roster};
 use crate::handoffs::{Handoff, HandoffStore};
 use crate::supervisor::approval::ApprovalGate;
 use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, InstructionsOf, BACKEND_NAME};
@@ -77,6 +77,8 @@ pub struct AppSupervisor {
     agents: Result<Arc<Mutex<AgentStore>>, SessionError>,
     /// What an agent hands another and the tools it does it with (ADR 0022), or why there are none: sessions then run without the tools.
     handoffs: Result<Handoffs, SessionError>,
+    /// The approval gate, which is told which agent the owner has let use which connection once the connections are open.
+    gate: Arc<dyn ApprovalGate>,
     /// The backends the supervisor can start, by name. An agent whose backend is not here is refused, with the reason.
     backends: Vec<String>,
     next: AtomicU64,
@@ -91,6 +93,7 @@ struct Handoffs {
     delivery: Arc<Delivery>,
     server: Mutex<HandoffServer>,
     access: Arc<HandoffAccess>,
+    tokens: Arc<Tokens>,
 }
 
 /// The hand-offs are kept in `app_data_dir/handoffs/handoffs.db`, and the tools are served on the loopback address. Neither is
@@ -105,8 +108,8 @@ fn open_handoffs(app_data_dir: &Path, agents: &Arc<Mutex<AgentStore>>) -> Result
     let tools = Arc::new(HandoffTools::new(store.clone(), roster, delivery.clone()));
     let tokens = Arc::new(Tokens::new());
     let server = HandoffServer::start(tools, tokens.clone()).map_err(|e| unavailable("the hand-off server could not be started", e.to_string()))?;
-    let access = Arc::new(HandoffAccess::new(server.url(), tokens));
-    Ok(Handoffs { store, delivery, server: Mutex::new(server), access })
+    let access = Arc::new(HandoffAccess::new(server.url(), tokens.clone()).with_connections(server.connections()));
+    Ok(Handoffs { store, delivery, server: Mutex::new(server), access, tokens })
 }
 
 /// What the shipped app starts its sessions with: the program given, asking the host for the approvals the CLI would otherwise
@@ -172,8 +175,19 @@ impl AppSupervisor {
         }
         let router = RouterFactory::new().with(BACKEND_NAME, Arc::new(claude));
         let backends = router.backends();
-        let supervisor = Supervisor::open_with_gate(&folder.join("sessions.db"), Arc::new(router), system_clock(), gate).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
-        Ok(AppSupervisor { supervisor, agents, handoffs, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()) })
+        let supervisor = Supervisor::open_with_gate(&folder.join("sessions.db"), Arc::new(router), system_clock(), gate.clone()).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
+        Ok(AppSupervisor { supervisor, agents, handoffs, gate, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()) })
+    }
+
+    /// Serves the owner's connections' tools to the agents' sessions from now on (ADR 0023 decision 6): the server is started before
+    /// the connections are open, so they are attached here once they are. Without the hand-off tools there is nowhere to attach them.
+    pub fn attach_connections(&self, connections: Arc<dyn ConnectionTools>) {
+        if let Ok(h) = &self.handoffs {
+            let slot = h.server.lock().unwrap_or_else(|e| e.into_inner()).connections();
+            *slot.write().unwrap_or_else(|e| e.into_inner()) = Some(connections);
+            // the gate asks the first call of an agent to a connection, and needs to know which agent a session runs and what the owner allowed
+            self.gate.attach_connection_use(Arc::new(AgentConnectionUse::new(h.tokens.clone(), slot)));
+        }
     }
 
     /// Starts delivering the hand-offs the tools commit: the nudges, and the failing of what an agent never answers. Once, after the

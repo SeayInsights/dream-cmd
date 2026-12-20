@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 use crate::supervisor::engine::valid_field;
 
 mod adapters;
+mod gateway;
 mod secrets;
 mod service;
 
@@ -360,6 +361,12 @@ impl ConnectionStore {
                      agent_id TEXT PRIMARY KEY CHECK (length(agent_id) > 0),
                      enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
                  );
+                 CREATE TABLE IF NOT EXISTS approved_use (
+                     agent_id TEXT NOT NULL CHECK (length(agent_id) > 0),
+                     connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+                     approved_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                     PRIMARY KEY (agent_id, connection_id)
+                 );
                  PRAGMA application_id = {APPLICATION_ID};
                  PRAGMA user_version = {LAYOUT_VERSION};"
             ))
@@ -522,6 +529,26 @@ impl ConnectionStore {
         Ok(())
     }
 
+    /// Whether the owner has let this agent use this connection: the first call of an agent to a connection is the owner's to allow
+    /// (ADR 0023 decision 11), and this is the record of that. It goes with the connection, so a connection made again under the
+    /// same name is asked again, and with the agent.
+    pub fn use_approved(&self, agent_id: &str, connection_id: &str) -> Result<bool, ConnectionError> {
+        let found: Option<i64> = self.conn.query_row("SELECT 1 FROM approved_use WHERE agent_id = ?1 AND connection_id = ?2", [agent_id, connection_id], |r| r.get(0)).optional().map_err(sql)?;
+        Ok(found.is_some())
+    }
+
+    /// Records that the owner let this agent use this connection. Twice is the same as once.
+    pub fn approve_use(&mut self, agent_id: &str, connection_id: &str) -> Result<(), ConnectionError> {
+        if !valid_field(agent_id) {
+            return invalid("an agent is named by its id".to_string());
+        }
+        if self.get(connection_id)?.is_none() {
+            return Err(ConnectionError::NotFound(connection_id.to_string()));
+        }
+        self.conn.execute("INSERT OR IGNORE INTO approved_use (agent_id, connection_id) VALUES (?1, ?2)", [agent_id, connection_id]).map_err(sql)?;
+        Ok(())
+    }
+
     /// Deletes what belongs to an agent that is not in `live_agents`, which is the ids of `agents.db` as the caller has just
     /// read them (the two files cannot keep each other honest); it returns how many rows went. The caller calls it when it
     /// writes here, and never with a list it could not read: an empty one deletes every agent's rows.
@@ -529,7 +556,7 @@ impl ConnectionStore {
         let live: BTreeSet<&str> = live_agents.iter().map(String::as_str).collect();
         let tx = Transaction::new(&mut self.conn, TransactionBehavior::Immediate).map_err(sql)?;
         let mut gone = BTreeSet::new();
-        for table in ["allowed", "strict_mode"] {
+        for table in ["allowed", "strict_mode", "approved_use"] {
             let mut statement = tx.prepare(&format!("SELECT DISTINCT agent_id FROM {table}")).map_err(sql)?;
             let ids = statement.query_map([], |r| r.get::<_, String>(0)).map_err(sql)?.collect::<Result<Vec<_>, _>>().map_err(sql)?;
             gone.extend(ids.into_iter().filter(|id| !live.contains(id.as_str())));
@@ -538,6 +565,7 @@ impl ConnectionStore {
         for id in &gone {
             removed += tx.execute("DELETE FROM allowed WHERE agent_id = ?1", [id]).map_err(sql)?;
             removed += tx.execute("DELETE FROM strict_mode WHERE agent_id = ?1", [id]).map_err(sql)?;
+            removed += tx.execute("DELETE FROM approved_use WHERE agent_id = ?1", [id]).map_err(sql)?;
         }
         tx.commit().map_err(sql)?;
         Ok(removed)

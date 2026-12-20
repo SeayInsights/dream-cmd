@@ -10,6 +10,8 @@
 //! - An agent never approves its own action: the backend's events are what the gate is asked about, and nothing a backend says
 //!   is an answer.
 
+use std::sync::Arc;
+
 use super::protocol::AlwaysScope;
 
 /// What the gate is asked about: one approval a backend put to the owner.
@@ -54,4 +56,16 @@ pub trait ApprovalGate: Send + Sync {
     fn recheck(&self, _request: &ApprovalRequest) -> Recheck {
         Recheck::Allowed
     }
+    /// Gives the gate the record of which agent the owner has let use which connection (ADR 0023 decision 11), once the
+    /// connections are open. A gate that holds no such record ignores it (the default).
+    fn attach_connection_use(&self, _connection_use: Arc<dyn ConnectionUse>) {}
+}
+
+/// Which agent the owner has let use which connection. The session says who is asking; the record works out which agent that is.
+/// Anything that cannot be told is an error, and the gate reads an error as "not yet": a call is asked, never allowed, for want of it.
+pub trait ConnectionUse: Send + Sync {
+    /// Whether the agent behind this session was let use the connection, by its name.
+    fn approved(&self, session_id: &str, connection: &str) -> Result<bool, String>;
+    /// Keeps that the agent behind this session was let use the connection.
+    fn approve(&self, session_id: &str, connection: &str) -> Result<(), String>;
 }

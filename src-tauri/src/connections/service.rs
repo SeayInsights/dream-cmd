@@ -175,6 +175,23 @@ impl Connections {
         Ok(held(&self.store).set_strict(agent, on)?)
     }
 
+    /// Whether the owner has let the agent use the connection of this name (any case). A connection that is not there has been
+    /// approved by nobody.
+    pub fn first_use_approved(&self, agent: &str, connection_name: &str) -> Result<bool, ConnectionsError> {
+        let store = held(&self.store);
+        match store.list()?.into_iter().find(|c| c.name.eq_ignore_ascii_case(connection_name)) {
+            Some(connection) => Ok(store.use_approved(agent, &connection.id)?),
+            None => Ok(false),
+        }
+    }
+
+    /// Keeps that the owner let the agent use the connection of this name (any case).
+    pub fn approve_first_use(&self, agent: &str, connection_name: &str) -> Result<(), ConnectionsError> {
+        let mut store = held(&self.store);
+        let connection = store.list()?.into_iter().find(|c| c.name.eq_ignore_ascii_case(connection_name)).ok_or_else(|| ConnectionError::NotFound(connection_name.to_string()))?;
+        Ok(store.approve_use(agent, &connection.id)?)
+    }
+
     /// Deletes what belongs to an agent that is gone. The list of live agents is as the caller read it from `agents.db`, and a
     /// list that could not be read is passed as that error, so that it cannot be taken for "no agents" (which would delete
     /// every agent's rows). Returns how many rows went.

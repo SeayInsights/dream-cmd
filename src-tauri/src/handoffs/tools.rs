@@ -27,6 +27,45 @@ pub trait Notifier: Send + Sync {
     fn handoff_replied(&self, handoff: &Handoff);
 }
 
+/// A connection's tool as the server lists it: its name as the agent calls it (`<connection>__<tool>`), what it is for, and its arguments.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListedTool {
+    pub name: String,
+    pub description: String,
+    pub schema: serde_json::Value,
+}
+
+/// What a connection's tool gave back, as MCP content blocks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConnectionOutput {
+    pub content: Vec<serde_json::Value>,
+    pub structured: Option<serde_json::Value>,
+    pub is_error: bool,
+}
+
+/// The owner's connections as the server's further tools (ADR 0023 decisions 3 and 6). The caller is the agent the token belongs to.
+pub trait ConnectionTools: Send + Sync {
+    /// The tools this agent may use, and only those.
+    fn offered_to(&self, agent: &str) -> Vec<ListedTool>;
+    /// `None`: the agent has no such tool (not allowed to it, or not there), and the answer must not say which.
+    fn call_for(&self, agent: &str, name: &str, arguments: serde_json::Value) -> Option<ConnectionOutput>;
+    /// Whether the agent is started with no MCP server but the gateway (the owner's per-agent switch, off by default).
+    fn strict(&self, _agent: &str) -> bool {
+        false
+    }
+    /// Whether the owner has let this agent use the connection of this name (ADR 0023 decision 11). The default cannot say.
+    fn first_use_approved(&self, _agent: &str, _connection: &str) -> Result<bool, String> {
+        Err("these connections keep no record of what the owner let an agent use".to_string())
+    }
+    /// Keeps that the owner let this agent use the connection of this name.
+    fn approve_first_use(&self, _agent: &str, _connection: &str) -> Result<(), String> {
+        Err("these connections keep no record of what the owner let an agent use".to_string())
+    }
+}
+
+/// Where the connections are put once they are open: the app starts the server before them, so they are attached later.
+pub type ConnectionSlot = Arc<std::sync::RwLock<Option<Arc<dyn ConnectionTools>>>>;
+
 /// The result of a tool call: text for the model, and whether it is a refusal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolOutput {
