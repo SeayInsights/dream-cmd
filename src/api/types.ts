@@ -160,6 +160,56 @@ export interface DreamCommandDashboardData {
   errors: DashboardRouteError[];
 }
 
+/** Version 1 is a read model. A record points back to its source; it does not own project state. */
+export interface TimelineQuery {
+  /** Omit to investigate all projects, including events with no project link. */
+  projectId?: string;
+  /** Inclusive RFC 3339 instant. */
+  from?: string;
+  /** Exclusive RFC 3339 instant. */
+  to?: string;
+  /** Descending keyset cursor returned by the previous page. */
+  cursor?: { at: string; id: string };
+  /** Page size, 1 through 500; defaults to 200. */
+  limit?: number;
+}
+
+export interface TimelineRecord {
+  /** Canonical event id, or milestone_due:<milestone id> for a dated milestone. */
+  id: string;
+  temporalKind: "actual" | "planned";
+  source: "dream_studio.business_canonical_events" | "dream_studio.business_milestones";
+  sourceId: string;
+  /** Canonical event type, or milestone_due for a dated milestone. */
+  recordType: string;
+  at: string;
+  /** A date-only due marker covers a calendar day; it is not a midnight deadline. */
+  timePrecision: "instant" | "day";
+  /** Canonical ingestion time for actual events; null for a current due-date marker. */
+  ingestedAt: string | null;
+  projectId: string | null;
+  milestoneId: string | null;
+  workOrderId: string | null;
+  taskId: string | null;
+  correlationId: string | null;
+  subjectTitle: string | null;
+}
+
+export interface TimelineSource {
+  id: string;
+  status: "available" | "not_connected";
+  note: string;
+}
+
+export interface DreamCommandTimelineResponse {
+  route: "/api/dream-command/timeline/v1";
+  version: 1;
+  records: TimelineRecord[];
+  /** Null when the page is complete. */
+  nextCursor: { at: string; id: string } | null;
+  sources: TimelineSource[];
+}
+
 export interface DreamCommandClient {
   getStatus(): Promise<DreamCommandStatusResponse>;
   getProjects(): Promise<DreamCommandProjectsResponse>;
@@ -170,4 +220,5 @@ export interface DreamCommandClient {
   getEvidence(): Promise<DreamCommandEvidenceResponse>;
   getContractAtlas(): Promise<DreamCommandContractAtlasResponse>;
   getAdapterStatuses(): Promise<AdapterStatus[]>;
+  getTimeline(query: TimelineQuery): Promise<DreamCommandTimelineResponse>;
 }

@@ -15,7 +15,8 @@ describe("loadDreamCommandDashboard", () => {
       getApprovals: () => base.getApprovals(),
       getEvidence: () => base.getEvidence(),
       getContractAtlas: () => base.getContractAtlas(),
-      getAdapterStatuses: () => base.getAdapterStatuses()
+      getAdapterStatuses: () => base.getAdapterStatuses(),
+      getTimeline: (query) => base.getTimeline(query)
     };
 
     const data = await loadDreamCommandDashboard(client);

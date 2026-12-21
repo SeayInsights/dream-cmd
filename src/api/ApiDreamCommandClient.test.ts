@@ -4,7 +4,7 @@ import { ApiDreamCommandClient } from "./ApiDreamCommandClient";
 afterEach(() => vi.unstubAllGlobals());
 
 function stubFetch(body: unknown, ok = true, status = 200) {
-  const fetchMock = vi.fn(async () => ({ ok, status, json: async () => body }));
+  const fetchMock = vi.fn(async (_input: string, _init?: RequestInit) => ({ ok, status, json: async () => body }));
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
@@ -41,5 +41,21 @@ describe("ApiDreamCommandClient", () => {
   it("returns the adapters from the status response", async () => {
     stubFetch({ adapters: [{ id: "a", name: "Adapter" }] });
     expect(await new ApiDreamCommandClient("").getAdapterStatuses()).toEqual([{ id: "a", name: "Adapter" }]);
+  });
+
+  it("encodes a versioned Timeline query without changing the response", async () => {
+    const payload = { route: "/api/dream-command/timeline/v1", version: 1, records: [] };
+    const fetchMock = stubFetch(payload);
+    const result = await new ApiDreamCommandClient("https://example.test").getTimeline({
+      projectId: "a/b", from: "2026-12-20T00:00:00Z", to: "2026-12-21T00:00:00Z",
+      cursor: { at: "2026-12-20T12:00:00+00:00", id: "event:1" }, limit: 50
+    });
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.pathname).toBe("/api/dream-command/timeline/v1");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      projectId: "a/b", from: "2026-12-20T00:00:00Z", to: "2026-12-21T00:00:00Z",
+      cursorAt: "2026-12-20T12:00:00+00:00", cursorId: "event:1", limit: "50"
+    });
+    expect(result).toEqual(payload);
   });
 });

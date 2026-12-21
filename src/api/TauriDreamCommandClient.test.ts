@@ -52,4 +52,19 @@ describe("TauriDreamCommandClient", () => {
       "Dream Studio database not found at X",
     );
   });
+
+  it("passes a Timeline query to Rust and preserves provenance while converting response keys", async () => {
+    invoke.mockResolvedValueOnce({
+      route: "/api/dream-command/timeline/v1", version: 1,
+      records: [{ id: "e1", temporal_kind: "actual", source: "dream_studio.business_canonical_events", project_id: "p1" }],
+      next_cursor: { at: "2026-12-21T10:00:00Z", id: "e1" }, sources: []
+    });
+    const query = { projectId: "p1", limit: 25 };
+    const result = await new TauriDreamCommandClient().getTimeline(query);
+    expect(invoke).toHaveBeenCalledWith("get_timeline", { query });
+    expect(result.records[0]).toMatchObject({
+      id: "e1", temporalKind: "actual", source: "dream_studio.business_canonical_events", projectId: "p1"
+    });
+    expect(result.nextCursor?.id).toBe("e1");
+  });
 });

@@ -19,7 +19,9 @@ import type {
   DreamCommandFreshnessResponse,
   DreamCommandProjectsResponse,
   DreamCommandStatusResponse,
-  DreamCommandWorkOrdersResponse
+  DreamCommandTimelineResponse,
+  DreamCommandWorkOrdersResponse,
+  TimelineQuery
 } from "./types";
 
 function cloneFixture<T>(fixture: T): T {
@@ -61,5 +63,15 @@ export class FixtureDreamCommandClient implements DreamCommandClient {
 
   async getAdapterStatuses(): Promise<AdapterStatus[]> {
     return cloneFixture(adaptersFixture);
+  }
+
+  async getTimeline(_query: TimelineQuery): Promise<DreamCommandTimelineResponse> {
+    return {
+      route: "/api/dream-command/timeline/v1",
+      version: 1,
+      records: [],
+      nextCursor: null,
+      sources: [{ id: "fixture", status: "not_connected", note: "Fixture mode has no live Timeline records." }]
+    };
   }
 }
