@@ -190,4 +190,55 @@ describe("ConnectionsPanel", () => {
     expect(screen.queryByText("notion")).toBeNull();
     expect(screen.getByText(/No connection yet/)).toBeTruthy();
   });
+
+  // follow-ups of the review of PR 55 (work order 4fe30c2e)
+  it("offers to delete the keychain entries of a removed connection that no other connection uses, and deletes only the ones the owner picks", async () => {
+    const { client } = await open((c) => {
+      c.seed({ name: "alpha", secrets: [{ name: "A", reference: "keychain:alpha" }, { name: "S", reference: "keychain:shared" }, { name: "E", reference: "env:HOME_TOKEN" }] });
+      c.seed({ name: "beta", secrets: [{ name: "S", reference: "keychain:shared" }] });
+      c.secrets.set("alpha", "a");
+      c.secrets.set("shared", "s");
+    });
+    press("Remove alpha");
+    press("Yes, remove");
+    await settle();
+    // shared is still used by beta and env: is not ours to delete: only keychain:alpha is offered
+    expect(screen.getByRole("button", { name: "Delete keychain:alpha" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Delete keychain:shared/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /env:/ })).toBeNull();
+    expect(client.secrets.has("alpha")).toBe(true);
+    press("Delete keychain:alpha");
+    await settle();
+    expect(client.calls.filter((c) => c.startsWith("secretRemove"))).toEqual(["secretRemove alpha"]);
+    expect(client.secrets.has("alpha")).toBe(false);
+    expect(client.secrets.has("shared")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Delete keychain:alpha" })).toBeNull();
+  });
+
+  it("does not save a keychain reference with no entry name", async () => {
+    const { client } = await open();
+    press("New connection");
+    field("Name", "mail");
+    field("Command", "mail-server");
+    press("Add a secret place");
+    field("Secret place name", "TOKEN");
+    field("Secret reference", "keychain:  ");
+    field(/^Secret value/, "a-value");
+    press("Save");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toMatch(/name after keychain:/);
+    expect(client.calls.some((c) => c.startsWith("secretSet") || c.startsWith("add"))).toBe(false);
+  });
+
+  it("keeps saying the agents could not be read after the connections were read", async () => {
+    const client = new FakeConnectionsClient();
+    const agents = new FakeAgentsClient();
+    agents.failNext("list", "agents_unavailable", "the agents file could not be reached");
+    client.seed({ name: "notion" });
+    render(<ConnectionsPanel client={client} agents={agents} folder="C:\\work" />);
+    await settle();
+    await settle();
+    expect(screen.getByText("notion")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("agents could not be read");
+  });
 });

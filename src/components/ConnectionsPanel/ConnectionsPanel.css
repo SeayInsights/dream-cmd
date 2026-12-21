@@ -242,3 +242,13 @@
 .connections-slot[hidden] {
   display: none;
 }
+
+.cp-leftover {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: #101113;
+  border: 1px solid #2b3034;
+  border-radius: 4px;
+}

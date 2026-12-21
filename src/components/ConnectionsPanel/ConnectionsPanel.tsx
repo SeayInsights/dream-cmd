@@ -55,6 +55,10 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
   const [strict, setStrict] = useState<boolean | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // its own state: a good read of the connections must not hide that the agents could not be read
+  const [agentsError, setAgentsError] = useState<string | null>(null);
+  // keychain references of a connection just removed that no other connection uses: the owner decides whether they are deleted
+  const [leftover, setLeftover] = useState<string[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -111,6 +115,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
   useEffect(() => {
     setAgents(null);
     setAgentId("");
+    setAgentsError(null);
     agentRef.current = "";
     if (folder === "") return;
     let stale = false;
@@ -122,7 +127,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
         agentRef.current = first;
         setAgentId(first);
       },
-      (error) => !stale && setLoadError(`The agents could not be read: ${words(error)}`)
+      (error) => !stale && setAgentsError(`The agents could not be read: ${words(error)}`)
     );
     return () => {
       stale = true;
@@ -162,6 +167,10 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
     const address = form.kind === "mcp-stdio" ? [form.command.trim(), ...form.args.split(/\r?\n/).filter((line) => line !== "")] : [form.url.trim()];
     if (name === "" || address[0] === "") return;
     const places = form.places.filter((p) => p.name.trim() !== "" || p.reference.trim() !== "" || p.value !== "");
+    if (places.some((p) => p.reference.trim().startsWith(KEYCHAIN) && p.reference.trim().slice(KEYCHAIN.length).trim() === "")) {
+      setActionError(`A ${KEYCHAIN} reference needs a name after ${KEYCHAIN} (for example ${KEYCHAIN}notion).`);
+      return;
+    }
     if (places.some((p) => p.value !== "" && !p.reference.trim().startsWith(KEYCHAIN))) {
       setActionError(`A value can be kept only under a ${KEYCHAIN} reference: the other places are read from where they already are.`);
       return;
@@ -199,6 +208,24 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
       else await client.allow(agentId, connection.id, state.tool.name);
     });
 
+  // The keychain entries of a connection that go with it unless another connection uses them: offered after the removal, never deleted unasked.
+  const removeConnection = (c: Connection) => {
+    setConfirming(null);
+    setLeftover([]);
+    const others = (connections ?? []).filter((x) => x.id !== c.id).flatMap((x) => x.secrets.map((s) => s.reference.trim().toLowerCase()));
+    const offered = [...new Set(c.secrets.map((s) => s.reference.trim()).filter((r) => r.startsWith(KEYCHAIN) && r.slice(KEYCHAIN.length).trim() !== "" && !others.includes(r.toLowerCase())))];
+    void run("remove", async () => {
+      await client.remove(c.id);
+      if (alive.current) setLeftover(offered);
+    });
+  };
+
+  const deleteEntry = (reference: string) =>
+    void run("keychain", async () => {
+      await client.secretRemove(reference.slice(KEYCHAIN.length).trim());
+      if (alive.current) setLeftover((held) => held.filter((r) => r !== reference));
+    });
+
   const flipStrict = () => void run("strict", () => client.setStrict(agentId, strict !== true));
 
   const kindWords = (kind: Connection["kind"]) => (kind === "McpStdio" ? "a server this app starts" : "a server at a web address");
@@ -219,10 +246,31 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
           {loadError}
         </p>
       ) : null}
+      {agentsError !== null ? (
+        <p className="cp-error" role="alert">
+          {agentsError}
+        </p>
+      ) : null}
       {actionError !== null ? (
         <p className="cp-error" role="alert">
           {actionError}
         </p>
+      ) : null}
+
+      {leftover.length > 0 ? (
+        <div className="cp-leftover" role="status">
+          <p className="cp-note">The removed connection left these in the keychain. Nothing else here uses them.</p>
+          <span className="cp-actions">
+            {leftover.map((reference) => (
+              <button key={reference} type="button" onClick={() => deleteEntry(reference)} disabled={busy !== null}>
+                Delete {reference}
+              </button>
+            ))}
+            <button type="button" onClick={() => setLeftover([])} disabled={busy !== null}>
+              Keep them
+            </button>
+          </span>
+        </div>
       ) : null}
 
       {draft !== null ? (
@@ -340,7 +388,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
                   {confirming === c.id ? (
                     <>
                       <span>Remove {c.name}?</span>
-                      <button type="button" onClick={() => { setConfirming(null); void run("remove", async () => void (await client.remove(c.id))); }} disabled={busy !== null}>
+                      <button type="button" onClick={() => removeConnection(c)} disabled={busy !== null}>
                         Yes, remove
                       </button>
                       <button type="button" onClick={() => setConfirming(null)}>
