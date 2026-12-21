@@ -284,6 +284,32 @@ describe("App shell", () => {
     expect(workspace.pty.handles[0].kills).toBe(0);
   });
 
+  it("remembers each mode's open panel and the selected project when switching back and forth", async () => {
+    const sessions = new FakeSessionsClient();
+    const { container } = render(<App workspace={stands()} sessions={sessions} />);
+    await waitFor(() => expect(container.querySelector("main h2")).not.toBeNull());
+    const other = [...container.querySelectorAll(".room-button")].find((room) => !room.classList.contains("is-active")) as HTMLButtonElement;
+    fireEvent.click(other);
+    const selected = container.querySelector("main h2")?.textContent;
+
+    press(/^sessions$/i);
+    await settle();
+    const sessionSlot = container.querySelector(".sessions-slot") as HTMLElement;
+    expect(sessionSlot.hidden).toBe(false);
+    expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "ide" } });
+    expect(container.querySelector(".ide-inspector h2")?.textContent).toBe(selected);
+    expect(sessionSlot.hidden).toBe(true);
+    expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "command" } });
+    expect(container.querySelector("main h2")?.textContent).toBe(selected);
+    expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
+    expect(sessionSlot.hidden).toBe(false);
+    expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
+  });
+
   it("reads no work orders until the owner presses Tasks, then reads the selected project's", async () => {
     const id = await defaultProjectId();
     const tasks = new FakeWorkOrderGraphClient({ [id]: taskGraph(id, [["a", "First one"]]) });
