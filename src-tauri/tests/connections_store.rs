@@ -104,6 +104,13 @@ fn a_name_an_address_a_secret_place_or_a_tool_that_is_not_allowed_is_refused_and
         c.kind = ConnectionKind::McpHttp;
         c.address = vec!["https://example.test/mcp".to_string(), "extra".to_string()];
     });
+    // a credential in the address is a second place for a secret, and the store keeps the address in clear (review of work order B, round 1)
+    for url in ["https://user:pw@example.test/mcp", "http://user@example.test/mcp", "https://example.test/mcp?api_key=abc", "https://example.test/mcp?x=1&access_token=abc"] {
+        push(&|c| {
+            c.kind = ConnectionKind::McpHttp;
+            c.address = vec![url.to_string()];
+        });
+    }
     push(&|c| c.secrets = vec![place("BAD NAME", "keychain:x")]);
     push(&|c| c.secrets = vec![place("TOKEN", "")]);
     push(&|c| c.secrets = vec![place("TOKEN", "no-scheme")]);
@@ -152,7 +159,7 @@ fn only_the_tools_an_agent_was_allowed_are_offered_and_a_tool_that_changed_is_no
     store.replace_tools(&c.id, &[reordered, create.clone(), delete.clone()]).unwrap();
     assert_eq!(names(&store, "a1"), vec!["notion__search"]);
 
-    for changed in [tool("search", "finds pages and files", search.input_schema.clone()), tool("search", "finds pages", json!({"type": "object", "properties": {"q": {"type": "number"}}}))] {
+    for changed in [tool("search", "finds pages and files", search.input_schema.clone()), tool("search", "finds pages and files", json!({"type": "object", "properties": {"q": {"type": "number"}}}))] {
         store.replace_tools(&c.id, &[changed.clone(), create.clone(), delete.clone()]).unwrap();
         assert_eq!(names(&store, "a1"), Vec::<String>::new(), "a changed tool is not offered");
         assert!(states(&store).contains(&("search".to_string(), ToolStatus::Changed)));

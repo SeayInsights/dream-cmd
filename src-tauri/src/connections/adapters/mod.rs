@@ -12,7 +12,7 @@
 //! be made from a thread that is running async code (a Tauri command should use `spawn_blocking`). It says so and does
 //! not panic if it is.
 
-mod http;
+pub(crate) mod http;
 mod stdio;
 
 use std::future::Future;

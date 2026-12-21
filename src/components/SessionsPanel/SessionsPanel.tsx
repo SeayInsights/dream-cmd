@@ -4,6 +4,10 @@ import { SessionCallError, type SessionEvent, type SessionsClient, type SessionS
 import { tauriSessionsClient } from "./tauriSessions";
 import { contiguousThrough, mergeEvents, pendingApproval, STATE_WORDS, transcript } from "./transcript";
 
+
+/** The connection a tool of the gateway belongs to (`mcp__dream-command__<connection>__<tool>`), or none: hand-off tools and the CLI's own have no second `__`. */
+const connectionOf = (tool: string): string | null => /^mcp__dream-command__([A-Za-z0-9-]+)__./.exec(tool)?.[1] ?? null;
+
 export interface SessionsPanelProps {
   /** Defaults to the Rust commands. Tests pass a stand-in. */
   client?: SessionsClient;
@@ -303,7 +307,10 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
             request !== null ? (
               <div className="sp-approval" role="group" aria-label="Approval">
                 <p className="sp-approval-text">
-                  The agent asks to use <code>{request.tool}</code> and waits for your answer. It counts for this request only.
+                  The agent asks to use <code>{request.tool}</code> and waits for your answer.{" "}
+                  {connectionOf(request.tool) === null
+                    ? "It counts for this request only."
+                    : `If this is the agent's first call to ${connectionOf(request.tool)}, your Allow is remembered for this agent and ${connectionOf(request.tool)}: the first-call question is not asked again for any of its tools.`}
                 </p>
                 <span className="sp-actions">
                   <button type="button" className="sp-allow" onClick={() => answer(true)} disabled={busy !== null}>

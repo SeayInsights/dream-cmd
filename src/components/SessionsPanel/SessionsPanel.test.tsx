@@ -376,6 +376,15 @@ describe("SessionsPanel approvals", () => {
     expect(screen.queryByRole("button", { name: /always|remember|every/i })).toBeNull();
   });
 
+  // review of work order B, round 1: the owner's Allow of a connection's first call is kept for the agent and the connection (ADR 0023 decision 11)
+  it("says an Allow of a connection's tool is remembered for the agent and the connection, and keeps saying 'this request only' for every other tool", async () => {
+    await open((c) => waiting(c, "a", "ra", "mcp__dream-command__notion__search"));
+    await choose();
+    const text = screen.getByRole("group", { name: "Approval" }).textContent ?? "";
+    expect(text).toContain("remembered for this agent and notion");
+    expect(text).not.toContain("for this request only");
+  });
+
   it("answers the request that waits with an allow or a deny, for that session and that request, and a refusal is shown in the supervisor's words while the request stays to be answered", async () => {
     const { client } = await open((c) => {
       waiting(c, "a", "ra", "Read");
