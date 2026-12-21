@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { basicSetup } from "codemirror";
-import { EditorSelection, EditorState } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { Save, X } from "lucide-react";
 import "./Editor.css";
@@ -9,6 +9,9 @@ import { editorHighlight, editorTheme } from "./editorTheme";
 import { languageFor } from "./language";
 import { fromEditorText } from "./lineEndings";
 import { initialTabs, tabsReducer, type Tab } from "./tabsModel";
+
+const themeMode = new Compartment();
+const colorMode = () => EditorView.theme({}, { dark: document.documentElement.dataset.theme !== "light" });
 
 export interface EditorProps {
   /** The folder the files are in. A new folder closes every tab. */
@@ -99,7 +102,12 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
     if (!host.current) return;
     const editor = new EditorView({ parent: host.current });
     view.current = editor;
+    const themeObserver = new MutationObserver(() => {
+      if (shown.current) editor.dispatch({ effects: themeMode.reconfigure(colorMode()) });
+    });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => {
+      themeObserver.disconnect();
       editor.destroy();
       view.current = null;
       shown.current = null;
@@ -115,6 +123,7 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
       extensions: [
         basicSetup,
         editorTheme,
+        themeMode.of(colorMode()),
         editorHighlight,
         languageFor(tab.path).extension,
         EditorState.readOnly.of(tab.readOnlyReason !== null),

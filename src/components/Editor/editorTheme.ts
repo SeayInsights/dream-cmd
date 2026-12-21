@@ -2,40 +2,37 @@ import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
-// Colours from the approved workspace UI spec (docstore specs/workspace-ui/spec.md, section 10): bg-base #0b0c0f,
-// bg-panel #141618, accent #95f5d0, text #eef3ee, muted #a8b4ad, quiet #8d9a93, and the status colours for code.
+// CodeMirror consumes the same semantic roles as the shell; theme changes do not recreate the editor.
 const colors = {
-  base: "#0b0c0f",
-  panel: "#141618",
-  tile: "#191c1e",
-  accent: "#95f5d0",
-  text: "#eef3ee",
-  muted: "#a8b4ad",
-  quiet: "#8d9a93",
-  watch: "#ffe2a2",
-  action: "#ffc297",
-  blocked: "#ffc0ca",
-  nominal: "#bfffe7"
+  base: "var(--ui-canvas)",
+  panel: "var(--ui-surface)",
+  tile: "var(--ui-raised)",
+  accent: "var(--ui-accent)",
+  text: "var(--ui-foreground)",
+  quiet: "var(--ui-foreground-quiet)",
+  watch: "var(--ui-warning)",
+  action: "var(--ui-action)",
+  blocked: "var(--ui-danger)",
+  nominal: "var(--ui-success)"
 };
 
 export const editorTheme = EditorView.theme(
   {
-    "&": { color: colors.text, backgroundColor: colors.base, height: "100%", fontSize: "13px" },
-    ".cm-scroller": { fontFamily: '"JetBrains Mono", ui-monospace, Consolas, monospace', lineHeight: "1.5" },
+    "&": { color: colors.text, backgroundColor: colors.base, height: "100%", fontSize: "var(--ui-type-body)" },
+    ".cm-scroller": { fontFamily: "var(--ui-font-code)", lineHeight: "1.5" },
     ".cm-content": { caretColor: colors.accent },
     "&.cm-focused .cm-cursor, .cm-cursor": { borderLeftColor: colors.accent },
     "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection": {
-      backgroundColor: "#1f5f49"
+      backgroundColor: "var(--ui-selection)"
     },
     ".cm-gutters": { backgroundColor: colors.base, color: colors.quiet, border: "none" },
-    ".cm-activeLine": { backgroundColor: "#14161899" },
+    ".cm-activeLine": { backgroundColor: "var(--ui-tint)" },
     ".cm-activeLineGutter": { backgroundColor: colors.panel, color: colors.text },
     "&.cm-focused": { outline: `1px solid ${colors.accent}` },
     ".cm-panels": { backgroundColor: colors.panel, color: colors.text },
-    ".cm-tooltip": { backgroundColor: colors.tile, border: "1px solid #2b3034", color: colors.text },
-    ".cm-searchMatch": { backgroundColor: "#5b4b1e" }
-  },
-  { dark: true }
+    ".cm-tooltip": { backgroundColor: colors.tile, border: "1px solid var(--ui-border)", color: colors.text },
+    ".cm-searchMatch": { backgroundColor: "var(--ui-warning-surface)" }
+  }
 );
 
 const highlight = HighlightStyle.define([

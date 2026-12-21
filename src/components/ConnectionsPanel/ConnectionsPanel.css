@@ -5,13 +5,13 @@
   height: 100%;
   min-height: 0;
   overflow: auto;
-  padding: 16px;
+  padding: var(--ui-space-4);
   gap: 10px;
-  background: #141618;
-  color: #eef3ee;
-  font-family: Inter, system-ui, sans-serif;
-  font-size: 13px;
-  scrollbar-color: #2b3034 transparent;
+  background: var(--ui-surface);
+  color: var(--ui-foreground);
+  font-family: var(--ui-font);
+  font-size: var(--ui-type-body);
+  scrollbar-color: var(--ui-border) transparent;
   scrollbar-width: thin;
 }
 
@@ -19,29 +19,29 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--ui-space-3);
 }
 
 .cp-head h2 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--ui-type-body);
   font-weight: 600;
-  color: #a8b4ad;
+  color: var(--ui-foreground-secondary);
 }
 
 .connections-panel button {
   flex: none;
-  padding: 4px 12px;
-  background: #101113;
-  color: #eef3ee;
-  border: 1px solid #2b3034;
-  border-radius: 4px;
+  padding: var(--ui-space-1) var(--ui-space-3);
+  background: var(--ui-sidebar);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
   font: inherit;
   cursor: pointer;
 }
 
 .connections-panel button:disabled {
-  color: #8d9a93;
+  color: var(--ui-foreground-quiet);
   cursor: default;
 }
 
@@ -49,28 +49,28 @@
 .connections-panel input:focus-visible,
 .connections-panel select:focus-visible,
 .connections-panel textarea:focus-visible {
-  outline: 2px solid #95f5d0;
+  outline: 2px solid var(--ui-accent);
   outline-offset: 1px;
 }
 
 .cp-note {
   margin: 0;
-  color: #8d9a93;
-  font-size: 12px;
+  color: var(--ui-foreground-quiet);
+  font-size: var(--ui-type-small);
 }
 
 .cp-note code {
-  font-family: "JetBrains Mono", ui-monospace, monospace;
-  color: #a8b4ad;
+  font-family: var(--ui-font-code);
+  color: var(--ui-foreground-secondary);
   overflow-wrap: anywhere;
 }
 
 .cp-error {
   margin: 0;
-  padding: 8px 10px;
-  background: #612d35;
-  color: #ffc0ca;
-  border-radius: 4px;
+  padding: var(--ui-space-2) 10px;
+  background: var(--ui-danger-surface);
+  color: var(--ui-danger);
+  border-radius: var(--ui-radius-sm);
   overflow-wrap: anywhere;
 }
 
@@ -87,26 +87,26 @@
 .cp-connection {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
-  background: #101113;
-  border: 1px solid #2b3034;
-  border-radius: 4px;
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-2) 10px;
+  background: var(--ui-sidebar);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
 }
 
 .cp-agent label {
   display: flex;
   align-items: center;
-  gap: 8px;
-  color: #a8b4ad;
+  gap: var(--ui-space-2);
+  color: var(--ui-foreground-secondary);
 }
 
 .cp-agent select {
-  padding: 4px 8px;
-  background: #141618;
-  color: #eef3ee;
-  border: 1px solid #2b3034;
-  border-radius: 4px;
+  padding: var(--ui-space-1) var(--ui-space-2);
+  background: var(--ui-surface);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
   font: inherit;
 }
 
@@ -114,7 +114,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--ui-space-3);
 }
 
 .cp-name {
@@ -123,20 +123,20 @@
 }
 
 .cp-kind {
-  color: #a8b4ad;
-  font-size: 12px;
+  color: var(--ui-foreground-secondary);
+  font-size: var(--ui-type-small);
 }
 
 .cp-address,
 .cp-secrets code {
-  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-family: var(--ui-font-code);
   overflow-wrap: anywhere;
 }
 
 .cp-secrets {
   margin: 0;
-  color: #a8b4ad;
-  font-size: 12px;
+  color: var(--ui-foreground-secondary);
+  font-size: var(--ui-type-small);
 }
 
 .cp-actions {
@@ -149,15 +149,15 @@
 .cp-tools {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin: 4px 0 0;
+  gap: var(--ui-space-1);
+  margin: var(--ui-space-1) 0 0;
 }
 
 .cp-tool {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 10px;
+  gap: var(--ui-space-1) 10px;
 }
 
 .cp-tool label {
@@ -167,69 +167,69 @@
 }
 
 .cp-tool-name {
-  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-family: var(--ui-font-code);
 }
 
 .cp-tool-description {
   flex-basis: 100%;
   margin-left: 22px;
-  color: #8d9a93;
-  font-size: 12px;
+  color: var(--ui-foreground-quiet);
+  font-size: var(--ui-type-small);
   overflow-wrap: anywhere;
 }
 
 .cp-changed {
-  color: #ffc0ca;
-  font-size: 12px;
+  color: var(--ui-danger);
+  font-size: var(--ui-type-small);
 }
 
 .cp-form {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--ui-space-1);
   padding: 10px;
-  background: #101113;
-  border: 1px solid #2b3034;
-  border-radius: 4px;
+  background: var(--ui-sidebar);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
 }
 
 .cp-form label {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: 4px;
-  color: #a8b4ad;
-  font-size: 12px;
+  margin-top: var(--ui-space-1);
+  color: var(--ui-foreground-secondary);
+  font-size: var(--ui-type-small);
 }
 
 .cp-form input,
 .cp-form select,
 .cp-form textarea {
-  padding: 4px 8px;
-  background: #141618;
-  color: #eef3ee;
-  border: 1px solid #2b3034;
-  border-radius: 4px;
+  padding: var(--ui-space-1) var(--ui-space-2);
+  background: var(--ui-surface);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
   font: inherit;
 }
 
 .cp-form textarea {
   resize: vertical;
-  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-family: var(--ui-font-code);
 }
 
 .cp-place {
   display: grid;
   grid-template-columns: 1fr 1.4fr 1.4fr auto;
   gap: 6px;
-  margin: 4px 0 0;
+  margin: var(--ui-space-1) 0 0;
   padding: 0;
   border: 0;
 }
 
 .cp-form .cp-actions {
   justify-content: flex-end;
-  margin-top: 8px;
+  margin-top: var(--ui-space-2);
 }
 
 .connections-slot {
@@ -247,8 +247,8 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px 10px;
-  background: #101113;
-  border: 1px solid #2b3034;
-  border-radius: 4px;
+  padding: var(--ui-space-2) 10px;
+  background: var(--ui-sidebar);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
 }

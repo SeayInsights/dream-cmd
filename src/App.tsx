@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import {
   Activity,
   Archive,
@@ -358,6 +358,15 @@ function CommandBar({ data }: { data: DreamCommandDashboardData }) {
 // project: Dream Studio's project read carries no folder, and a panel keyed to the project would lose unsaved text
 // when the owner clicked another room.
 const ROOT_KEY = "dream-command.workspace-root";
+const THEME_KEY = "dream-command.theme";
+
+function readTheme(): "dark" | "light" {
+  try {
+    return window.localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
 
 function readRoot(): string {
   try {
@@ -391,6 +400,7 @@ export interface AppProps {
 }
 
 export function App({ workspace, tasks, audit, sessions, agents, connections }: AppProps = {}) {
+  const [theme, setTheme] = useState(readTheme);
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -409,6 +419,15 @@ export function App({ workspace, tasks, audit, sessions, agents, connections }: 
   const [connectionsBuilt, setConnectionsBuilt] = useState(false);
   // The session an agent's chat button started, for the sessions panel to select. `ask` counts, so asking for the same one again still selects it.
   const [showSession, setShowSession] = useState<{ sessionId: string; ask: number } | null>(null);
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // the choice lasts for this window when storage is unavailable
+    }
+  }, [theme]);
 
   useEffect(() => {
     let active = true;
@@ -471,7 +490,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections }: 
       data={data}
       selectedId={selectedId}
       onSelect={setSelectedId}
-      topBar={<TopBar panel={panel} onToggle={toggle} />}
+      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "connectors" || panel === "tasks" || panel === "audit" ? (
           <>

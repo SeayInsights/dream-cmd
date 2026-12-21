@@ -47,6 +47,27 @@ describe("Terminal", () => {
     expect(client.handles).toHaveLength(1);
   });
 
+  it("updates its palette without restarting the shell session", async () => {
+    const client = new FakePtyClient();
+    const root = document.documentElement;
+    root.style.setProperty("--ui-canvas", "#111715");
+    root.style.setProperty("--ui-foreground", "#f0f4f1");
+    root.style.setProperty("--ui-accent", "#82dbad");
+    root.style.setProperty("--ui-selection", "#2b6045");
+    try {
+      let terminal!: XTerm;
+      render(<Terminal client={client} onTerminal={(value) => { terminal = value; }} />);
+      await settle();
+      expect(terminal.options.theme?.background).toBe("#111715");
+      root.style.setProperty("--ui-canvas", "#ffffff");
+      await settle();
+      expect(terminal.options.theme?.background).toBe("#ffffff");
+      expect(client.spawns).toHaveLength(1);
+    } finally {
+      for (const role of ["canvas", "foreground", "accent", "selection"]) root.style.removeProperty(`--ui-${role}`);
+    }
+  });
+
   it("sends the keys the user types to the session", async () => {
     const client = new FakePtyClient();
     let term!: XTerm;

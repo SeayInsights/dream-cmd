@@ -4,51 +4,51 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: #0b0c0f;
-  color: #eef3ee;
-  font-family: Inter, system-ui, sans-serif;
-  font-size: 13px;
+  background: var(--ui-canvas);
+  color: var(--ui-foreground);
+  font-family: var(--ui-font);
+  font-size: var(--ui-type-body);
 }
 
 .fp-folder {
   display: flex;
-  gap: 8px;
-  padding: 8px 12px;
-  background: #141618;
-  border-bottom: 1px solid #191c1e;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  background: var(--ui-surface);
+  border-bottom: 1px solid var(--ui-raised);
 }
 
 .fp-folder input {
   flex: 1;
   min-width: 0;
-  padding: 4px 8px;
-  background: #08090b;
-  color: #eef3ee;
-  border: 1px solid #2b3034;
-  border-radius: 4px;
-  font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
-  font-size: 12px;
+  padding: var(--ui-space-1) var(--ui-space-2);
+  background: var(--ui-rail);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  font-family: var(--ui-font-code);
+  font-size: var(--ui-type-small);
 }
 
 .fp-folder input:focus-visible {
-  outline: 2px solid #95f5d0;
+  outline: 2px solid var(--ui-accent);
   outline-offset: -1px;
 }
 
 .fp-folder button,
 .fp-confirm button {
-  padding: 4px 12px;
-  background: #101113;
-  color: #eef3ee;
-  border: 1px solid #2b3034;
-  border-radius: 4px;
+  padding: var(--ui-space-1) var(--ui-space-3);
+  background: var(--ui-sidebar);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
   font: inherit;
   cursor: pointer;
 }
 
 .fp-folder button:focus-visible,
 .fp-confirm button:focus-visible {
-  outline: 2px solid #95f5d0;
+  outline: 2px solid var(--ui-accent);
   outline-offset: 1px;
 }
 
@@ -56,15 +56,15 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 6px 12px;
-  background: #5b4b1e;
-  color: #ffe2a2;
+  gap: var(--ui-space-2);
+  padding: 6px var(--ui-space-3);
+  background: var(--ui-warning-surface);
+  color: var(--ui-warning);
 }
 
 .fp-empty {
-  padding: 16px 12px;
-  color: #a8b4ad;
+  padding: var(--ui-space-4) var(--ui-space-3);
+  color: var(--ui-foreground-secondary);
 }
 
 .fp-body {
@@ -77,7 +77,7 @@
   flex: none;
   width: 260px;
   min-height: 0;
-  border-right: 1px solid #191c1e;
+  border-right: 1px solid var(--ui-raised);
 }
 
 .fp-editor {
