@@ -4,24 +4,24 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: #101113;
-  color: #eef3ee;
-  font-family: Inter, system-ui, sans-serif;
-  font-size: 13px;
+  background: var(--ui-sidebar);
+  color: var(--ui-foreground);
+  font-family: var(--ui-font);
+  font-size: var(--ui-type-body);
 }
 
 .ft-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px 6px 12px;
-  background: #141618;
+  gap: var(--ui-space-2);
+  padding: 6px var(--ui-space-2) 6px var(--ui-space-3);
+  background: var(--ui-surface);
 }
 
 .ft-title {
-  font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
-  color: #95f5d0;
+  font-family: var(--ui-font-code);
+  color: var(--ui-accent);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -35,20 +35,20 @@
   height: 24px;
   padding: 0;
   background: transparent;
-  color: #a8b4ad;
+  color: var(--ui-foreground-secondary);
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--ui-radius-sm);
   cursor: pointer;
 }
 
 .ft-icon-button:hover {
-  color: #eef3ee;
-  background: #191c1e;
+  color: var(--ui-foreground);
+  background: var(--ui-raised);
 }
 
 .ft-icon-button:focus-visible,
 .ft-tree:focus-visible {
-  outline: 2px solid #95f5d0;
+  outline: 2px solid var(--ui-accent);
   outline-offset: -2px;
 }
 
@@ -57,7 +57,7 @@
   min-height: 0;
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-color: #2b3034 transparent;
+  scrollbar-color: var(--ui-border) transparent;
 }
 
 .ft-tree {
@@ -73,7 +73,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding-right: 12px;
+  padding-right: var(--ui-space-3);
   line-height: 1;
   white-space: nowrap;
   cursor: default;
@@ -85,19 +85,19 @@
 }
 
 .ft-row[role="treeitem"]:hover {
-  background: #141618;
+  background: var(--ui-surface);
 }
 
 .ft-selected,
 .ft-row.ft-selected:hover {
-  background: #1f5f49;
-  color: #bfffe7;
+  background: var(--ui-accent-surface);
+  color: var(--ui-success);
   /* an edge as well as the fill: the selected row is not told by colour alone */
-  box-shadow: inset 2px 0 0 #95f5d0;
+  box-shadow: inset 2px 0 0 var(--ui-accent);
 }
 
 .ft-tree:focus-visible .ft-selected {
-  outline: 1px solid #95f5d0;
+  outline: 1px solid var(--ui-accent);
   outline-offset: -1px;
 }
 
@@ -120,40 +120,40 @@
 }
 
 .ft-quiet {
-  color: #a8b4ad;
+  color: var(--ui-foreground-secondary);
   font-style: italic;
 }
 
 .ft-badge {
   padding: 1px 5px;
-  border-radius: 3px;
-  background: #191c1e;
-  color: #a8b4ad;
-  font-size: 11px;
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-raised);
+  color: var(--ui-foreground-secondary);
+  font-size: var(--ui-type-caption);
 }
 
 .ft-error {
-  background: #612d35;
-  color: #ffc0ca;
+  background: var(--ui-danger-surface);
+  color: var(--ui-danger);
 }
 
 .ft-error button {
-  background: #101113;
-  color: #eef3ee;
-  border: 1px solid #2b3034;
-  border-radius: 4px;
-  padding: 2px 8px;
+  background: var(--ui-sidebar);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  padding: 2px var(--ui-space-2);
   cursor: pointer;
 }
 
 .ft-footer {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 12px;
-  background: #141618;
-  color: #a8b4ad;
-  font-size: 12px;
+  gap: var(--ui-space-1);
+  padding: 6px var(--ui-space-3);
+  background: var(--ui-surface);
+  color: var(--ui-foreground-secondary);
+  font-size: var(--ui-type-small);
 }
 
 .ft-toggle {
@@ -164,5 +164,5 @@
 }
 
 .ft-notice {
-  color: #ffe2a2;
+  color: var(--ui-warning);
 }

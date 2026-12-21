@@ -4,23 +4,23 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: #0b0c0f;
-  color: #eef3ee;
-  font-family: Inter, system-ui, sans-serif;
-  font-size: 13px;
+  background: var(--ui-canvas);
+  color: var(--ui-foreground);
+  font-family: var(--ui-font);
+  font-size: var(--ui-type-body);
 }
 
 .wp-tabs {
   display: flex;
   flex: none;
-  background: #141618;
-  border-bottom: 1px solid #191c1e;
+  background: var(--ui-surface);
+  border-bottom: 1px solid var(--ui-raised);
 }
 
 .wp-tab {
-  padding: 8px 16px;
+  padding: var(--ui-space-2) var(--ui-space-4);
   background: transparent;
-  color: #a8b4ad;
+  color: var(--ui-foreground-secondary);
   border: 0;
   border-bottom: 2px solid transparent;
   font: inherit;
@@ -28,16 +28,16 @@
 }
 
 .wp-tab:hover {
-  color: #eef3ee;
+  color: var(--ui-foreground);
 }
 
 .wp-tab.wp-active {
-  color: #eef3ee;
-  border-bottom-color: #95f5d0;
+  color: var(--ui-foreground);
+  border-bottom-color: var(--ui-accent);
 }
 
 .wp-tab:focus-visible {
-  outline: 2px solid #95f5d0;
+  outline: 2px solid var(--ui-accent);
   outline-offset: -2px;
 }
 
@@ -53,6 +53,6 @@
 }
 
 .wp-empty {
-  padding: 16px 12px;
-  color: #a8b4ad;
+  padding: var(--ui-space-4) var(--ui-space-3);
+  color: var(--ui-foreground-secondary);
 }

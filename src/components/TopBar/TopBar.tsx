@@ -1,4 +1,4 @@
-import { Bot, Cable, Files, ListChecks, MessageSquare, Plug, ScrollText } from "lucide-react";
+import { Bot, Cable, Files, ListChecks, MessageSquare, Moon, Plug, ScrollText, Sun } from "lucide-react";
 import "./TopBar.css";
 
 export type PanelId = "files" | "sessions" | "agents" | "connections" | "tasks" | "audit" | "connectors";
@@ -8,10 +8,12 @@ export interface TopBarProps {
   panel: PanelId | null;
   /** The owner pressed the button of this panel. Whether that opens or closes it is the caller's to say. */
   onToggle: (panel: PanelId) => void;
+  theme?: "dark" | "light";
+  onThemeChange?: () => void;
 }
 
 /** Where the owner is, and the panels that open beside it. */
-export function TopBar({ panel, onToggle }: TopBarProps) {
+export function TopBar({ panel, onToggle, theme, onThemeChange }: TopBarProps) {
   return (
     <header className="top-bar">
       <nav aria-label="Breadcrumb">
@@ -46,6 +48,11 @@ export function TopBar({ panel, onToggle }: TopBarProps) {
           <Plug size={15} aria-hidden="true" />
           Connectors
         </button>
+        {onThemeChange && (
+          <button type="button" onClick={onThemeChange} aria-label={`Use ${theme === "light" ? "dark" : "light"} theme`}>
+            {theme === "light" ? <Moon size={15} aria-hidden="true" /> : <Sun size={15} aria-hidden="true" />}
+          </button>
+        )}
       </div>
     </header>
   );

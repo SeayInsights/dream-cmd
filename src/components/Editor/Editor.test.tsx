@@ -101,6 +101,26 @@ describe("Editor", () => {
     expect(live().state.selection.main.head).toBe(0);
   });
 
+  it("switches CodeMirror's color mode without losing unsaved text or the live editor", async () => {
+    document.documentElement.dataset.theme = "dark";
+    const { open } = await mount({ "a.txt": "original" });
+    await open("a.txt");
+    const editor = live();
+    type(" edited", 8);
+    expect(editor.state.facet(EditorView.darkTheme)).toBe(true);
+
+    document.documentElement.dataset.theme = "light";
+    await settle();
+    expect(live()).toBe(editor);
+    expect(editor.state.facet(EditorView.darkTheme)).toBe(false);
+    expect(text()).toBe("original edited");
+    expect(within(tab("a.txt")).getByLabelText(/unsaved/i)).toBeTruthy();
+
+    document.documentElement.dataset.theme = "dark";
+    await settle();
+    expect(editor.state.facet(EditorView.darkTheme)).toBe(true);
+  });
+
   it("opens a file that is already open by showing its tab, and reads it once", async () => {
     const { client, open } = await mount({ "a.txt": "A", "b.txt": "B" });
     await open("a.txt");

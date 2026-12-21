@@ -201,6 +201,28 @@ describe("App shell", () => {
     return view;
   };
 
+  it("switches the light and dark theme without dropping an open workspace", async () => {
+    const { container } = await loaded();
+    press(/^files$/i);
+    const workspace = container.querySelector(".workspace-slot");
+    expect(workspace).not.toBeNull();
+    const project = container.querySelector("main h2")?.textContent;
+    press(/use light theme/i);
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(storage.getItem("dream-command.theme")).toBe("light");
+    expect(container.querySelector(".workspace-slot")).toBe(workspace);
+    expect(container.querySelector("main h2")?.textContent).toBe(project);
+    press(/use dark theme/i);
+    expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+
+  it("restores the selected theme when the window opens again", async () => {
+    storage.setItem("dream-command.theme", "light");
+    await loaded();
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(screen.getByRole("button", { name: /use dark theme/i })).toBeTruthy();
+  });
+
   it("reads no work orders until the owner presses Tasks, then reads the selected project's", async () => {
     const id = await defaultProjectId();
     const tasks = new FakeWorkOrderGraphClient({ [id]: taskGraph(id, [["a", "First one"]]) });
@@ -569,7 +591,7 @@ describe("App shell", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /folder/i }), { target: { value: "C:/next" } });
     fireEvent.click(screen.getByRole("button", { name: /^open$/i }));
     await settle();
-    expect(storage.keys).toEqual(["dream-command.workspace-root"]);
+    expect(storage.keys).toEqual(["dream-command.theme", "dream-command.workspace-root"]);
     expect(workspace.fs.listCalls.at(-1)?.root).toBe("C:/next");
   });
 

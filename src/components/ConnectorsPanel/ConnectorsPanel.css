@@ -2,33 +2,33 @@
 .connectors-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--ui-space-3);
   height: 100%;
   min-height: 0;
-  padding: 16px;
+  padding: var(--ui-space-4);
   overflow: auto;
-  background: #141618;
-  color: #eef3ee;
-  font-family: Inter, system-ui, sans-serif;
-  font-size: 13px;
+  background: var(--ui-surface);
+  color: var(--ui-foreground);
+  font-family: var(--ui-font);
+  font-size: var(--ui-type-body);
 }
 
 .connectors-panel h2 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--ui-type-body);
   font-weight: 600;
-  color: #a8b4ad;
+  color: var(--ui-foreground-secondary);
 }
 
 .cp-error {
   margin: 0;
-  padding: 8px 12px;
-  background: #612d35;
-  color: #ffc0ca;
-  border-radius: 4px;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  background: var(--ui-danger-surface);
+  color: var(--ui-danger);
+  border-radius: var(--ui-radius-sm);
 }
 
 .cp-note {
   margin: 0;
-  color: #8d9a93;
+  color: var(--ui-foreground-quiet);
 }

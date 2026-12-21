@@ -1,17 +1,17 @@
-/* Tokens from the approved workspace UI spec (docstore specs/workspace-ui/spec.md, section 10). */
+/* Semantic colors come from src/tokens.css. */
 .top-bar {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--ui-space-3);
   min-height: 44px;
   padding: 0 18px;
-  background: #101113;
-  border-bottom: 1px solid #191c1e;
-  color: #eef3ee;
-  font-family: Inter, system-ui, sans-serif;
-  font-size: 13px;
+  background: var(--ui-sidebar);
+  border-bottom: 1px solid var(--ui-raised);
+  color: var(--ui-foreground);
+  font-family: var(--ui-font);
+  font-size: var(--ui-type-body);
 }
 
 .top-bar nav {
@@ -20,33 +20,33 @@
 
 .tb-buttons {
   display: flex;
-  gap: 8px;
+  gap: var(--ui-space-2);
 }
 
 .tb-buttons button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 12px;
+  padding: 5px var(--ui-space-3);
   background: transparent;
-  color: #a8b4ad;
-  border: 1px solid #2b3034;
-  border-radius: 6px;
+  color: var(--ui-foreground-secondary);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
   font: inherit;
   cursor: pointer;
 }
 
 .tb-buttons button:hover {
-  color: #eef3ee;
+  color: var(--ui-foreground);
 }
 
 .tb-buttons button[aria-pressed="true"] {
-  color: #eef3ee;
-  background: #1f5f49;
-  border-color: #95f5d0;
+  color: var(--ui-foreground);
+  background: var(--ui-accent-surface);
+  border-color: var(--ui-accent);
 }
 
 .tb-buttons button:focus-visible {
-  outline: 2px solid #95f5d0;
+  outline: 2px solid var(--ui-accent);
   outline-offset: 1px;
 }

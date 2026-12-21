@@ -1,12 +1,12 @@
 .adapter-card-meta {
   display: grid;
   min-width: 0;
-  gap: 4px;
+  gap: var(--ui-space-1);
 }
 
 .adapter-card-note {
   margin: 10px 0 0;
-  color: #a8b4ad;
-  font-size: 13px;
+  color: var(--ui-foreground-secondary);
+  font-size: var(--ui-type-body);
   line-height: 1.45;
 }

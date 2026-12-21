@@ -5,13 +5,13 @@
   height: 100%;
   min-height: 0;
   overflow: auto;
-  padding: 16px;
+  padding: var(--ui-space-4);
   gap: 10px;
-  background: #141618;
-  color: #eef3ee;
-  font-family: Inter, system-ui, sans-serif;
-  font-size: 13px;
-  scrollbar-color: #2b3034 transparent;
+  background: var(--ui-surface);
+  color: var(--ui-foreground);
+  font-family: var(--ui-font);
+  font-size: var(--ui-type-body);
+  scrollbar-color: var(--ui-border) transparent;
   scrollbar-width: thin;
 }
 
@@ -19,64 +19,64 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--ui-space-3);
 }
 
 .sp-head h2 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--ui-type-body);
   font-weight: 600;
-  color: #a8b4ad;
+  color: var(--ui-foreground-secondary);
 }
 
 .sessions-panel button {
   flex: none;
-  padding: 4px 12px;
-  background: #101113;
-  color: #eef3ee;
-  border: 1px solid #2b3034;
-  border-radius: 4px;
+  padding: var(--ui-space-1) var(--ui-space-3);
+  background: var(--ui-sidebar);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
   font: inherit;
   cursor: pointer;
 }
 
 .sessions-panel button:disabled {
-  color: #8d9a93;
+  color: var(--ui-foreground-quiet);
   cursor: default;
 }
 
 .sessions-panel button:focus-visible,
 .sessions-panel textarea:focus-visible,
 .sp-log:focus-visible {
-  outline: 2px solid #95f5d0;
+  outline: 2px solid var(--ui-accent);
   outline-offset: 1px;
 }
 
 .sp-note {
   margin: 0;
-  color: #8d9a93;
-  font-size: 12px;
+  color: var(--ui-foreground-quiet);
+  font-size: var(--ui-type-small);
 }
 
 .sp-note code {
-  font-family: "JetBrains Mono", ui-monospace, monospace;
-  color: #a8b4ad;
+  font-family: var(--ui-font-code);
+  color: var(--ui-foreground-secondary);
   overflow-wrap: anywhere;
 }
 
 .sp-error {
   margin: 0;
-  padding: 8px 10px;
-  background: #612d35;
-  color: #ffc0ca;
-  border-radius: 4px;
+  padding: var(--ui-space-2) 10px;
+  background: var(--ui-danger-surface);
+  color: var(--ui-danger);
+  border-radius: var(--ui-radius-sm);
   overflow-wrap: anywhere;
 }
 
 .sp-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--ui-space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -88,53 +88,53 @@
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
-  gap: 8px;
+  gap: var(--ui-space-2);
   width: 100%;
   text-align: left;
-  background: #191c1e;
+  background: var(--ui-raised);
 }
 
 .sessions-panel .sp-session[aria-pressed="true"] {
-  border-color: #95f5d0;
+  border-color: var(--ui-accent);
 }
 
 .sp-folder {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: "JetBrains Mono", ui-monospace, monospace;
-  font-size: 12px;
-  color: #a8b4ad;
+  font-family: var(--ui-font-code);
+  font-size: var(--ui-type-small);
+  color: var(--ui-foreground-secondary);
 }
 
 .sp-backend {
-  color: #8d9a93;
-  font-size: 12px;
+  color: var(--ui-foreground-quiet);
+  font-size: var(--ui-type-small);
 }
 
 /* The state is always said in words; the colour only backs it. */
 .sp-state {
   padding: 1px 6px;
-  border-radius: 3px;
-  font-size: 12px;
-  background: #1f5f49;
-  color: #bfffe7;
+  border-radius: var(--ui-radius-xs);
+  font-size: var(--ui-type-small);
+  background: var(--ui-accent-surface);
+  color: var(--ui-success);
 }
 
 .sp-state-running,
 .sp-state-waiting_approval {
-  background: #5b4b1e;
-  color: #ffe2a2;
+  background: var(--ui-warning-surface);
+  color: var(--ui-warning);
 }
 
 .sp-state-suspended {
-  background: #6b3f1d;
-  color: #ffc297;
+  background: var(--ui-action-surface);
+  color: var(--ui-action);
 }
 
 .sp-state-ended {
-  background: #2b3034;
-  color: #a8b4ad;
+  background: var(--ui-border);
+  color: var(--ui-foreground-secondary);
 }
 
 .sp-chat {
@@ -142,14 +142,14 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  gap: 8px;
+  gap: var(--ui-space-2);
 }
 
 .sp-chat-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--ui-space-2);
 }
 
 .sp-actions {
@@ -159,21 +159,21 @@
 
 .sp-waiting {
   margin: 0;
-  padding: 8px 10px;
-  background: #5b4b1e;
-  color: #ffe2a2;
-  border-radius: 4px;
+  padding: var(--ui-space-2) 10px;
+  background: var(--ui-warning-surface);
+  color: var(--ui-warning);
+  border-radius: var(--ui-radius-sm);
 }
 
 .sp-approval {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 10px;
-  background: #5b4b1e;
-  color: #ffe2a2;
-  border-radius: 4px;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-2) 10px;
+  background: var(--ui-warning-surface);
+  color: var(--ui-warning);
+  border-radius: var(--ui-radius-sm);
 }
 
 .sp-approval-text {
@@ -182,15 +182,15 @@
 }
 
 .sp-approval code {
-  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-family: var(--ui-font-code);
 }
 
 .sp-approval button {
-  background: #141618;
+  background: var(--ui-surface);
 }
 
 .sp-approval .sp-allow:not(:disabled) {
-  border-color: #95f5d0;
+  border-color: var(--ui-accent);
 }
 
 .sp-log {
@@ -199,11 +199,11 @@
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px;
-  background: #101113;
-  border: 1px solid #2b3034;
-  border-radius: 4px;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2);
+  background: var(--ui-sidebar);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
 }
 
 .sp-bubble p,
@@ -215,61 +215,61 @@
 
 .sp-bubble {
   padding: 6px 10px;
-  border-radius: 6px;
-  background: #191c1e;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-raised);
 }
 
 .sp-agent {
-  font-family: "JetBrains Mono", ui-monospace, monospace;
-  font-size: 12px;
+  font-family: var(--ui-font-code);
+  font-size: var(--ui-type-small);
 }
 
 .sp-who {
   display: block;
   margin-bottom: 2px;
-  color: #8d9a93;
-  font-size: 11px;
+  color: var(--ui-foreground-quiet);
+  font-size: var(--ui-type-caption);
 }
 
 .sp-notice {
-  color: #8d9a93;
-  font-size: 12px;
+  color: var(--ui-foreground-quiet);
+  font-size: var(--ui-type-small);
 }
 
 .sp-notice-warn {
-  color: #ffe2a2;
+  color: var(--ui-warning);
 }
 
 .sp-compose {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--ui-space-1);
 }
 
 .sp-compose label {
-  color: #a8b4ad;
-  font-size: 12px;
+  color: var(--ui-foreground-secondary);
+  font-size: var(--ui-type-small);
 }
 
 .sp-compose textarea {
   resize: vertical;
-  padding: 6px 8px;
-  background: #101113;
-  color: #eef3ee;
-  border: 1px solid #2b3034;
-  border-radius: 4px;
+  padding: 6px var(--ui-space-2);
+  background: var(--ui-sidebar);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
   font: inherit;
 }
 
 .sp-compose textarea:disabled {
-  color: #8d9a93;
+  color: var(--ui-foreground-quiet);
 }
 
 .sp-compose-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--ui-space-2);
 }
 
 /* The slot the app keeps the panel in once it is built, shown or not. A rule that sets `display` would beat the browser's own `hidden`. */

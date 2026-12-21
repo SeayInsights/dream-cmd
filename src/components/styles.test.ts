@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 // Read from disk: Vitest turns an imported stylesheet into nothing, even with `?raw`.
@@ -9,6 +11,36 @@ const tasksCss = read("./TasksPanel/TasksPanel.css");
 // The shell's own stylesheet has media queries for narrow windows; only what comes before the first is read here.
 const shellFull = read("../styles.css");
 const shellCss = shellFull.slice(0, shellFull.indexOf("@media"));
+const tokensCss = read("../tokens.css");
+
+function cssFiles(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.isDirectory() && (entry.name === "dist" || entry.name === "node_modules")) return [];
+    const path = join(directory, entry.name);
+    return entry.isDirectory() ? cssFiles(path) : entry.name.endsWith(".css") ? [path] : [];
+  });
+}
+
+describe("the semantic theme", () => {
+  it("defines dark and light roles and keeps literal colors in the token source", () => {
+    expect(tokensCss).toContain(':root[data-theme="light"]');
+    for (const role of ["canvas", "surface", "foreground", "accent", "success", "warning", "danger", "focus", "selection"]) {
+      expect(tokensCss).toContain(`--ui-${role}:`);
+    }
+    const declared = new Set([...tokensCss.matchAll(/(--ui-[a-z0-9-]+):/g)].map((match) => match[1]));
+    for (const path of cssFiles(fileURLToPath(new URL("../", import.meta.url)))) {
+      if (path.endsWith("tokens.css")) continue;
+      const css = readFileSync(path, "utf8");
+      expect(css, path).not.toMatch(/#[\da-f]{3,8}\b|rgba?\(/i);
+      for (const [, token] of css.matchAll(/var\((--ui-[a-z0-9-]+)\)/g)) {
+        expect(declared.has(token), `${path} uses undefined ${token}`).toBe(true);
+      }
+    }
+    for (const path of ["./Editor/editorTheme.ts", "./Terminal/Terminal.tsx"]) {
+      expect(read(path), path).not.toMatch(/#[\da-f]{3,8}\b|rgba?\(/i);
+    }
+  });
+});
 
 /** The text inside the braces of the media query that starts with `header`, found by matching braces. */
 function mediaBody(css: string, header: string): string {
@@ -73,7 +105,7 @@ describe("the shell's stylesheet, for a window of normal width", () => {
 
   it("draws the scrollbars of the three scrolling columns in the panel's border colour, thin, not the bright default", () => {
     // the columns scroll now that the shell is the window's height; one rule sets it for all three
-    expect(setting(shellCss, "scrollbar-color")).toEqual([[[".left-rail .rooms", ".command-surface", ".right-rail"], "#2b3034 transparent"]]);
+    expect(setting(shellCss, "scrollbar-color")).toEqual([[[".left-rail .rooms", ".command-surface", ".right-rail"], "var(--ui-border) transparent"]]);
     expect(setting(shellCss, "scrollbar-width")).toEqual([[[".left-rail .rooms", ".command-surface", ".right-rail"], "thin"]]);
   });
 
@@ -146,8 +178,8 @@ describe("the task list's stylesheet", () => {
 
   it("sets the colour of a ready row's line quiet, and of a row that waits in the watch colour, each by one rule", () => {
     const color = (selector: string) => setting(tasksCss, "color").filter(([selectors]) => selectors.includes(selector)).map(([, value]) => value);
-    expect(color(".tp-ready")).toEqual(["#8d9a93"]);
-    expect(color(".tp-wait:not(.tp-ready)")).toEqual(["#ffe2a2"]);
+    expect(color(".tp-ready")).toEqual(["var(--ui-foreground-quiet)"]);
+    expect(color(".tp-wait:not(.tp-ready)")).toEqual(["var(--ui-warning)"]);
   });
 });
 
@@ -159,7 +191,7 @@ describe("the files panel's stylesheets", () => {
   it("mark the selected row with an accent edge as well as its fill, and no other rule sets a shadow on a row", () => {
     // The one rule that sets box-shadow in the tree is the selected row's, hovered or not. A later rule that cancelled
     // the edge on hover (`.ft-row:hover { box-shadow: none }`) would add a second entry and fail here.
-    expect(setting(treeCss, "box-shadow")).toEqual([[[".ft-selected", ".ft-row.ft-selected:hover"], "inset 2px 0 0 #95f5d0"]]);
+    expect(setting(treeCss, "box-shadow")).toEqual([[[".ft-selected", ".ft-row.ft-selected:hover"], "inset 2px 0 0 var(--ui-accent)"]]);
   });
 
   it("keep a row's icon at its size when the name beside it is long", () => {
@@ -174,7 +206,7 @@ describe("the files panel's stylesheets", () => {
     const byFirstSelector = (a: [string[], string], b: [string[], string]) => a[0][0].localeCompare(b[0][0]);
     const expected: Array<[string[], string]> = [
       [[".ed-tabs"], "transparent transparent"],
-      [[".ed-tabs:hover", ".ed-tabs:focus-within"], "#2b3034 transparent"]
+      [[".ed-tabs:hover", ".ed-tabs:focus-within"], "var(--ui-border) transparent"]
     ];
     expect([...tabStrip].sort(byFirstSelector)).toEqual(expected.sort(byFirstSelector));
     // (The order of the two rules does not matter: `:hover` and `:focus-within` outrank the plain class by specificity.)
