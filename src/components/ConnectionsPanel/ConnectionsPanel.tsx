@@ -175,6 +175,11 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
       setActionError(`A value can be kept only under a ${KEYCHAIN} reference: the other places are read from where they already are.`);
       return;
     }
+    // The names and references already in use are known only from a read of the connections: without one nothing is written.
+    if (connections === null) {
+      setActionError("The connections have not been read yet, so nothing was written: wait for the list, or press New connection again once it is there.");
+      return;
+    }
     // Nothing is written to the keychain until the connection can be made: a name that is taken, or a place a connection already uses,
     // would otherwise be written over before the add was refused (review of PR 55).
     const held = connections ?? [];
@@ -220,8 +225,13 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
     });
   };
 
+  // an entry some connection uses now is not offered, however it came to be used since the offer was made
+  const inUse = (reference: string) => (connections ?? []).some((x) => x.secrets.some((s) => s.reference.trim().toLowerCase() === reference.toLowerCase()));
+  const offered = leftover.filter((reference) => !inUse(reference));
+
   const deleteEntry = (reference: string) =>
     void run("keychain", async () => {
+      if (inUse(reference)) throw new Error(`${reference} is used by a connection now: nothing was deleted.`);
       await client.secretRemove(reference.slice(KEYCHAIN.length).trim());
       if (alive.current) setLeftover((held) => held.filter((r) => r !== reference));
     });
@@ -257,11 +267,11 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
         </p>
       ) : null}
 
-      {leftover.length > 0 ? (
+      {offered.length > 0 ? (
         <div className="cp-leftover" role="status">
           <p className="cp-note">The removed connection left these in the keychain. Nothing else here uses them.</p>
           <span className="cp-actions">
-            {leftover.map((reference) => (
+            {offered.map((reference) => (
               <button key={reference} type="button" onClick={() => deleteEntry(reference)} disabled={busy !== null}>
                 Delete {reference}
               </button>

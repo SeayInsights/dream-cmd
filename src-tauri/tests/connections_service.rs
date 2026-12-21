@@ -357,3 +357,15 @@ fn a_first_use_is_approved_by_the_connections_name_in_any_case_and_a_connection_
     rig.service.remove(&id).unwrap();
     assert!(!rig.service.first_use_approved("boss", "notion").unwrap());
 }
+
+// review of work order B, round 1: the fail-closed answer for a switch that cannot be read was pinned by no test
+#[test]
+fn a_strict_switch_that_cannot_be_read_is_read_as_on_by_the_gateway() {
+    use dream_command_lib::handoffs::tools::ConnectionTools;
+    let rig = Rig::new();
+    assert!(!ConnectionTools::strict(&*rig.service, "a"), "off until the owner turns it on");
+    let db = rusqlite::Connection::open(rig._dir.path().join("connections.db")).unwrap();
+    db.execute_batch("DROP TABLE strict_mode").unwrap();
+    assert!(rig.service.strict("a").is_err(), "the read does fail now");
+    assert!(ConnectionTools::strict(&*rig.service, "a"), "an agent the owner meant to restrict must not start with the owner's other servers");
+}

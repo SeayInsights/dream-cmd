@@ -27,6 +27,11 @@ const MAX_SECRET_BYTES: usize = 8 * 1024;
 pub struct SecretValue(Zeroizing<String>);
 
 impl SecretValue {
+    /// A part of a secret that goes out by itself (the token inside `Bearer <token>`), so that it is searched for too.
+    pub(crate) fn part_of(text: &str) -> SecretValue {
+        SecretValue(Zeroizing::new(text.to_string()))
+    }
+
     /// The text, for the one place that needs it: an environment variable of a spawned server or one request's header.
     pub fn expose(&self) -> &str {
         &self.0

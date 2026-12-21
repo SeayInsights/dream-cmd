@@ -241,4 +241,53 @@ describe("ConnectionsPanel", () => {
     expect(screen.getByText("notion")).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toContain("agents could not be read");
   });
+
+  // review of work order B, round 1 (frontend-behavior-and-payload)
+  it("does not delete a keychain entry a connection uses by the time the owner presses Delete", async () => {
+    const { client } = await open((c) => {
+      c.seed({ name: "notion", secrets: [{ name: "T", reference: "keychain:notion" }] });
+      c.secrets.set("notion", "the-token");
+    });
+    press("Remove notion");
+    press("Yes, remove");
+    await settle();
+    expect(screen.getByRole("button", { name: "Delete keychain:notion" })).toBeTruthy();
+    // a new connection takes the entry over (no value: it uses what is there), while the offer is still on screen
+    press("New connection");
+    field("Name", "second");
+    field("Command", "npx");
+    press("Add a secret place");
+    field("Secret place name", "T");
+    field("Secret reference", "keychain:notion");
+    press("Save");
+    await settle();
+    expect(client.connections.map((c) => c.name)).toEqual(["second"]);
+    const offer = screen.queryByRole("button", { name: "Delete keychain:notion" });
+    if (offer !== null) fireEvent.click(offer);
+    await settle();
+    expect(client.calls.some((c) => c.startsWith("secretRemove"))).toBe(false);
+    expect(client.secrets.get("notion")).toBe("the-token");
+  });
+
+  it("writes nothing to the keychain while the connections have not been read, because it cannot tell which entries they use", async () => {
+    const client = new FakeConnectionsClient();
+    const agents = new FakeAgentsClient();
+    client.seed({ name: "notion", secrets: [{ name: "T", reference: "keychain:notion" }] });
+    client.secrets.set("notion", "the-working-token");
+    client.failNext("list", "connections_unavailable", "the connections file could not be reached");
+    render(<ConnectionsPanel client={client} agents={agents} folder="C:\\work" />);
+    await settle();
+    press("New connection");
+    field("Name", "other");
+    field("Command", "npx");
+    press("Add a secret place");
+    field("Secret place name", "T");
+    field("Secret reference", "keychain:notion");
+    field(/^Secret value/, "a-different-token");
+    press("Save");
+    await settle();
+    expect(client.calls.some((c) => c.startsWith("secretSet") || c.startsWith("add"))).toBe(false);
+    expect(client.secrets.get("notion")).toBe("the-working-token");
+    expect(screen.getAllByRole("alert").map((a) => a.textContent).join(" ")).toMatch(/not been read/);
+  });
 });

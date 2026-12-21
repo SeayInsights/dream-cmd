@@ -18,10 +18,11 @@ use dream_command_lib::handoffs::{Handoff, HandoffStore};
 use serde_json::{json, Map, Value};
 use support::Dir;
 
+/// The two agents of the tests are on the roster: an agent that is not on it has no connection tools (work order B review, round 1).
 struct NoRoster;
 impl Roster for NoRoster {
-    fn get(&self, _: &str) -> Option<Agent> {
-        None
+    fn get(&self, id: &str) -> Option<Agent> {
+        ["boss", "writer"].contains(&id).then(|| Agent { id: id.to_string(), project: "p".to_string(), name: id.to_string(), backend: "claude".to_string(), model: None, role: String::new(), orchestrator_id: None })
     }
     fn by_name(&self, _: &str, _: &str) -> Option<Agent> {
         None

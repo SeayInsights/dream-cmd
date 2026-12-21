@@ -417,3 +417,29 @@ fn an_address_that_would_send_a_credential_in_the_clear_or_a_header_that_is_not_
     }
     assert!(server.seen().is_empty(), "a request was made: {:?}", server.seen());
 }
+
+// review of work order B, round 1 (secrets-and-data-at-rest, a-channel-outside-the-accounting)
+#[test]
+fn a_reply_that_names_the_bare_token_of_an_authorization_header_is_not_shown() {
+    // the keychain holds `Bearer <token>`; what goes on the wire, and what a server may repeat back, is the token alone
+    let server = FakeHttp::start(Mode::Status(401, "{\"error\":\"the token bare-9f3a77 is not valid\"}".to_string()));
+    let adapter = http(&server.url(), &[place("Authorization", "bearer")], secrets(&[("bearer", "Bearer bare-9f3a77")]));
+    for failed in [adapter.list_tools().map(|_| ()), adapter.call("echo", None).map(|_| ())] {
+        let shown = format!("{failed:?}");
+        assert!(matches!(failed, Err(AdapterError::Unavailable(_) | AdapterError::Withheld)), "{shown}");
+        assert!(!shown.contains("9f3a77"), "{shown}");
+    }
+}
+
+#[test]
+fn an_address_that_carries_a_credential_is_refused_whether_or_not_there_is_a_secret_place() {
+    let one = |url: &str| HttpAdapter::new(&[url.to_string()], &[], secrets(&[]), Limits::default()).map(|_| ());
+    for refused in ["http://user:pw@example.invalid/mcp", "https://user:pw@example.invalid/mcp", "https://user@example.invalid/mcp", "https://example.invalid/mcp?api_key=abc", "https://example.invalid/mcp?x=1&access_token=abc", "https://example.invalid/mcp?Password=abc"] {
+        let said = format!("{:?}", one(refused));
+        assert!(matches!(one(refused), Err(AdapterError::Refused(_))), "{refused}: {said}");
+        assert!(!said.contains("abc") && !said.contains("pw"), "{said}");
+    }
+    for ok in ["https://example.invalid/mcp", "https://example.invalid/mcp?version=2", "http://127.0.0.1:9/mcp"] {
+        assert!(one(ok).is_ok(), "{ok}");
+    }
+}

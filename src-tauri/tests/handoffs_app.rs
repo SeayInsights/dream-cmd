@@ -402,6 +402,32 @@ fn the_connections_the_app_starts_are_served_to_an_agent_that_was_allowed_their_
 
 }
 
+// review of work order B, round 1 (authz-and-identity): what an agent is allowed is ignored once the agent is gone (ADR 0023 decision 10)
+#[test]
+fn an_agent_that_was_removed_is_offered_no_connection_tool_and_a_call_by_its_still_live_token_is_refused() {
+    let a = app();
+    let sessions = dream_command_lib::commands::sessions::SessionsState::new();
+    sessions.install(Ok(a.app.clone()));
+    let state = ConnectionsState::new();
+    state.start_in(a._dir.path(), Arc::new(KeychainProvider::without_store()), &sessions);
+    let api = state.get().unwrap();
+    let stand_in = api.add("stand-in", "mcp-stdio", vec![support::fake_mcp_server()], vec![]).unwrap();
+    api.refresh(&stand_in.id).unwrap();
+    api.allow(&a.boss.id, &stand_in.id, "echo").unwrap();
+    let session = a.start(&a.boss);
+    let token = a.token(&session);
+    let (_, before) = a.post(&token, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
+    assert!(before["result"]["tools"].to_string().contains("stand-in__echo"), "{before}");
+
+    a.app.remove_agent(&a.writer.id).unwrap();
+    a.app.remove_agent(&a.boss.id).unwrap();
+
+    let (_, listed) = a.post(&token, &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
+    assert!(!listed.to_string().contains("stand-in__echo"), "a removed agent is still listed its connection tools: {listed}");
+    let (_, called) = a.post(&token, &json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "stand-in__echo", "arguments": {"text": "x"}}}));
+    assert!(called["error"].is_object(), "a removed agent's call reached the connection: {called}");
+}
+
 #[test]
 fn the_gate_of_the_app_asks_for_an_agents_first_call_to_a_connection_and_after_the_owner_allowed_it_does_not_ask_that_agent_again() {
     use dream_command_lib::gate::policy::{Capability, Decision, ProfileName, ProfileSpec};

@@ -164,6 +164,11 @@ impl HandoffTools {
         HandoffTools { store, roster, notifier }
     }
 
+    /// Whether `id` is an agent of the roster now. What an agent was allowed of the connections goes when the agent does.
+    pub fn knows(&self, id: &str) -> bool {
+        self.roster.get(id).is_some()
+    }
+
     fn name_of(&self, id: &str) -> String {
         self.roster.get(id).map(|a| format!("{:?}", a.name)).unwrap_or_else(|| format!("an agent that no longer exists ({id})"))
     }

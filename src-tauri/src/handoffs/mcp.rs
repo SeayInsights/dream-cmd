@@ -43,6 +43,8 @@ pub fn handle_with(tools: &HandoffTools, connections: Option<&dyn ConnectionTool
     if body.len() > MAX_BODY {
         return error(Value::Null, -32600, "the request is too large");
     }
+    // a token whose agent was removed still opens a session, but it has no connection tools: what an agent was allowed is ignored once it is gone
+    let connections = connections.filter(|_| tools.knows(caller));
     let Ok(message) = serde_json::from_str::<Value>(body) else {
         return error(Value::Null, -32700, "the request is not JSON");
     };

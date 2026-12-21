@@ -223,6 +223,19 @@ fn reference_ok(reference: &str) -> bool {
     }
 }
 
+/// Whether an http(s) address holds a credential: a user name or password, or a query parameter that is named like a key, a token, a
+/// secret or a password. An address is stored and shown in clear, so a credential does not belong in one (ADR 0023 decision 7).
+pub(crate) fn address_carries_credential(address: &str) -> bool {
+    let Ok(url) = url::Url::parse(address) else { return false };
+    if !url.username().is_empty() || url.password().is_some() {
+        return true;
+    }
+    url.query_pairs().any(|(name, _)| {
+        let name: String = name.to_lowercase().chars().filter(|c| *c != '-' && *c != '_').collect();
+        ["key", "token", "secret", "sig", "signature", "auth", "authorization", "bearer"].iter().any(|n| name.ends_with(n)) || name.contains("password") || name.contains("passwd") || name.contains("credential")
+    })
+}
+
 fn check_connection(new: &NewConnection) -> Result<(), ConnectionError> {
     if !name_ok(&new.name) {
         return invalid(format!("a connection's name is 1 to {MAX_NAME} letters, digits and -: it is the front of the names of its tools"));
@@ -235,6 +248,9 @@ fn check_connection(new: &NewConnection) -> Result<(), ConnectionError> {
         let host = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
         if new.address.len() != 1 || host.is_none_or(|h| h.is_empty()) {
             return invalid("an mcp-http connection's address is one URL, beginning http:// or https://".to_string());
+        }
+        if address_carries_credential(url) {
+            return invalid(adapters::http::ADDRESS_CREDENTIAL.to_string());
         }
     }
     if new.secrets.len() > MAX_PLACES {
