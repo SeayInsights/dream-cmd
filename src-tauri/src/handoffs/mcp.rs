@@ -35,11 +35,13 @@ fn result(id: Value, result: Value) -> Answer {
 
 /// One request of the agent `caller`, as text, with the hand-off tools only.
 pub fn handle(tools: &HandoffTools, caller: &str, body: &str) -> Answer {
-    handle_with(tools, None, caller, body)
+    handle_with(tools, None, caller, &|_| false, body)
 }
 
 /// One request of the agent `caller`, as text. `connections`: the owner's connections, whose tools the agent has beside the hand-off tools.
-pub fn handle_with(tools: &HandoffTools, connections: Option<&dyn ConnectionTools>, caller: &str, body: &str) -> Answer {
+/// `permit`: whether the gate let this call through (ADR 0023 decision 11), asked once for a call to a tool the agent has and used up by
+/// saying yes. The token says who is calling and is not that decision: a call to a connection's tool that is not permitted is refused.
+pub fn handle_with(tools: &HandoffTools, connections: Option<&dyn ConnectionTools>, caller: &str, permit: &dyn Fn(&str) -> bool, body: &str) -> Answer {
     if body.len() > MAX_BODY {
         return error(Value::Null, -32600, "the request is too large");
     }
@@ -86,7 +88,13 @@ pub fn handle_with(tools: &HandoffTools, connections: Option<&dyn ConnectionTool
             let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
             if !TOOLS.iter().any(|t| t.name == name) {
                 // a tool of a connection, or none: the answer for a tool that is not the agent's is the answer for a tool that is not there
-                return match connections.and_then(|c| c.call_for(caller, name, arguments)) {
+                let Some(connections) = connections.filter(|c| c.offered_to(caller).iter().any(|t| t.name == name)) else {
+                    return error(id, -32602, &format!("there is no tool {name:?}"));
+                };
+                if !permit(name) {
+                    return error(id, -32001, &format!("{name} was not run: the approval gate has not let this call through, and the agent's token alone does not run a connection's tool"));
+                }
+                return match connections.call_for(caller, name, arguments) {
                     Some(out) => {
                         let mut reply = json!({"content": out.content, "isError": out.is_error});
                         if let Some(structured) = out.structured {

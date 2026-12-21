@@ -183,7 +183,12 @@ impl AppSupervisor {
     /// the connections are open, so they are attached here once they are. Without the hand-off tools there is nowhere to attach them.
     pub fn attach_connections(&self, connections: Arc<dyn ConnectionTools>) {
         if let Ok(h) = &self.handoffs {
-            let slot = h.server.lock().unwrap_or_else(|e| e.into_inner()).connections();
+            let (slot, grants) = {
+                let server = h.server.lock().unwrap_or_else(|e| e.into_inner());
+                (server.connections(), server.grants())
+            };
+            // a connection's tool runs for a call this gate let through, once (ADR 0023 decision 11): a gate that issues no grants runs none
+            *grants.write().unwrap_or_else(|e| e.into_inner()) = self.gate.call_grants();
             *slot.write().unwrap_or_else(|e| e.into_inner()) = Some(connections);
             // the gate asks the first call of an agent to a connection, and needs to know which agent a session runs and what the owner allowed
             self.gate.attach_connection_use(Arc::new(AgentConnectionUse::new(h.tokens.clone(), slot)));

@@ -22,10 +22,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use crate::commands::audit_log::{append_split, log_path, now_rfc3339, NewEntry};
-use crate::supervisor::approval::{ApprovalGate, ApprovalRequest, ConnectionUse, GateOutcome, Recheck};
+use crate::supervisor::approval::{ApprovalGate, ApprovalRequest, CallGrants, ConnectionUse, GateOutcome, Recheck};
 use crate::supervisor::protocol::AlwaysScope;
 
-use policy::{connection_of, decide, Decision, Request, Rule, Scope, Target, Verdict, Why};
+use policy::{connection_of, decide, Decision, Request, Rule, Scope, Target, Verdict, Why, SERVER_PREFIX};
 use store::{load, rules_path, save, Loaded};
 
 pub type TimeSource = Arc<dyn Fn() -> String + Send + Sync>;
@@ -42,6 +42,8 @@ pub struct Gate {
     /// Which agent the owner has let use which connection, once the connections are open (ADR 0023 decision 11). Until then, and
     /// whenever it cannot be read, no agent has been let use any.
     connection_use: RwLock<Option<Arc<dyn ConnectionUse>>>,
+    /// One grant for each call to a connection's tool that this gate let through, which the gateway uses up to run it (ADR 0023 decision 11).
+    grants: Arc<CallGrants>,
 }
 
 impl Gate {
@@ -51,7 +53,7 @@ impl Gate {
     }
 
     pub fn with_files(rules_file: PathBuf, audit_file: PathBuf, now: TimeSource) -> Gate {
-        Gate { rules_file, audit_file, now, session_rules: Mutex::new(Vec::new()), audit_problem: Mutex::new(None), counter: AtomicU64::new(0), connection_use: RwLock::new(None) }
+        Gate { rules_file, audit_file, now, session_rules: Mutex::new(Vec::new()), audit_problem: Mutex::new(None), counter: AtomicU64::new(0), connection_use: RwLock::new(None), grants: Arc::new(CallGrants::new()) }
     }
 
     /// Why the audit log is unavailable, or None when the last write worked. Nothing reads it yet: no screen shows the gate's
@@ -86,6 +88,15 @@ impl Gate {
                 let mut all = rules.rules.clone();
                 all.extend(self.session_rules.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned());
                 decide(rules.profile, &rules.profile_spec(), &all, &as_request)
+            }
+        }
+    }
+
+    /// A call to a connection's tool was let through: the gateway may run it once. Called only after its record is written.
+    fn grant(&self, request: &ApprovalRequest) {
+        if connection_of(&request.tool).is_some() {
+            if let Some(name) = request.tool.strip_prefix(SERVER_PREFIX) {
+                self.grants.issue(&request.session_id, name);
             }
         }
     }
@@ -144,7 +155,10 @@ impl ApprovalGate for Gate {
         match (verdict.decision, written) {
             // a deny refuses whether or not it could be recorded
             (Decision::Deny, written) => GateOutcome::Answer { allow: false, by, audit_unavailable: written.err() },
-            (Decision::Allow, Ok(())) => GateOutcome::Answer { allow: true, by, audit_unavailable: None },
+            (Decision::Allow, Ok(())) => {
+                self.grant(request);
+                GateOutcome::Answer { allow: true, by, audit_unavailable: None }
+            }
             (Decision::Ask, Ok(())) => GateOutcome::AskOwner,
             // an allow or an ask that cannot be recorded is refused
             (_, Err(why)) => GateOutcome::Answer { allow: false, by: format!("refused, because the decision ({}) could not be recorded", verdict.decision.word()), audit_unavailable: Some(why) },
@@ -164,6 +178,7 @@ impl ApprovalGate for Gate {
             if let Some(connection) = connection_of(&request.tool) {
                 self.keep_connection_use(request, connection);
             }
+            self.grant(request);
         }
         Ok(())
     }
@@ -183,6 +198,10 @@ impl ApprovalGate for Gate {
             format!("the owner's allow for tool {}; request {}; was refused because the gate now denies it: {why}", request.tool, request.request_id),
         ));
         Recheck::Denied { why }
+    }
+
+    fn call_grants(&self) -> Option<Arc<CallGrants>> {
+        Some(self.grants.clone())
     }
 
     fn attach_connection_use(&self, connection_use: Arc<dyn ConnectionUse>) {

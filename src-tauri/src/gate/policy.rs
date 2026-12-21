@@ -95,7 +95,7 @@ impl Capability {
     }
 }
 
-const SERVER_PREFIX: &str = "mcp__dream-command__";
+pub const SERVER_PREFIX: &str = "mcp__dream-command__";
 
 /// The connection a tool belongs to, when the tool is one of a connection's: `mcp__dream-command__<connection>__<tool>`. A
 /// connection's name is letters, digits and `-` (the store's rule), so the first two underscores end it; the hand-off tools have
