@@ -91,7 +91,7 @@ fn rig(allowed_to_boss: &[&str]) -> Rig {
 fn ask(rig: &Rig, agent: &str, method: &str, params: Value) -> Value {
     let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).to_string();
     let gateway: &dyn ConnectionTools = &*rig.service;
-    let Answer::Json(text) = mcp::handle_with(&rig.tools, Some(gateway), agent, &body) else { panic!("answered") };
+    let Answer::Json(text) = mcp::handle_with(&rig.tools, Some(gateway), agent, &|_| true, &body) else { panic!("answered") };
     serde_json::from_str(&text).unwrap()
 }
 

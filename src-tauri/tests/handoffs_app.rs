@@ -35,6 +35,25 @@ fn open(dir: &Dir, gate: Arc<Gate>) -> Arc<AppSupervisor> {
     Arc::new(AppSupervisor::open(dir.path(), options, gate).unwrap())
 }
 
+/// A gate whose profile allows connection tools, so that what asks about one is the first-use hold (ADR 0023 decision 11).
+fn gate_that_allows_connections(dir: &Dir) -> Arc<Gate> {
+    use dream_command_lib::gate::policy::{Capability, Decision, ProfileName, ProfileSpec};
+    use dream_command_lib::gate::store::{rules_path, save, Rules};
+    let custom = ProfileSpec { capabilities: [(Capability::Connections, Decision::Allow)].into_iter().collect(), unknown_tools: Decision::Deny };
+    save(&rules_path(dir.path()), &Rules { profile: ProfileName::Custom, custom, ..Rules::default() }).unwrap();
+    Arc::new(Gate::new(dir.path()))
+}
+
+/// What the CLI's hook does before a call to `stand-in__echo`: asks the gate, and when the gate leaves it to the owner, the owner allows.
+fn gate_lets_through(gate: &Gate, folder: &str, session: &str, id: &str) {
+    use dream_command_lib::supervisor::approval::{ApprovalGate, ApprovalRequest, GateOutcome};
+    let request = ApprovalRequest { session_id: session.to_string(), cwd: folder.to_string(), request_id: id.to_string(), tool: "mcp__dream-command__stand-in__echo".to_string() };
+    match gate.on_request(&request) {
+        GateOutcome::Answer { allow, by, .. } => assert!(allow, "the gate refused: {by}"),
+        GateOutcome::AskOwner => gate.record_owner_answer(&request, true).unwrap(),
+    }
+}
+
 fn app() -> App {
     let a = unattached(Dir::new());
     a.app.attach_delivery();
@@ -376,7 +395,10 @@ fn an_app_whose_hand_off_files_cannot_be_made_still_runs_and_its_agents_start_wi
 #[test]
 fn the_connections_the_app_starts_are_served_to_an_agent_that_was_allowed_their_tools_and_a_call_reaches_the_server() {
     // `ConnectionsState::start` is what the shipped app runs; `start_in` is the same with the folder given
-    let a = app();
+    let dir = Dir::new();
+    let gate = gate_that_allows_connections(&dir);
+    let a = unattached_with(dir, gate.clone());
+    a.app.attach_delivery();
     let sessions = dream_command_lib::commands::sessions::SessionsState::new();
     sessions.install(Ok(a.app.clone()));
     let state = ConnectionsState::new();
@@ -392,11 +414,13 @@ fn the_connections_the_app_starts_are_served_to_an_agent_that_was_allowed_their_
     assert_eq!(code, 200);
     let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert!(names.contains(&"stand-in__echo") && names.contains(&"send_task") && !names.iter().any(|n| n.ends_with("__env")), "{names:?}");
+    gate_lets_through(&gate, &a.folder(), &session, "b1");
     let (is_error, said) = a.tool(&token, "stand-in__echo", json!({"text": "through the front door"}));
     assert!(!is_error && said == "through the front door", "{said}");
-    // the writer was allowed nothing, so its token reaches no connection tool
+    // the writer was allowed nothing, so its token reaches no connection tool, even for a call the gate let through
     let writer = a.start(&a.writer);
     let writer_token = a.token(&writer);
+    gate_lets_through(&gate, &a.folder(), &writer, "w1");
     let (_, refused) = a.post(&writer_token, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "stand-in__echo", "arguments": {"text": "x"}}}));
     assert!(refused["error"].is_object(), "{refused}");
 
@@ -405,7 +429,10 @@ fn the_connections_the_app_starts_are_served_to_an_agent_that_was_allowed_their_
 // review of work order B, round 1 (authz-and-identity): what an agent is allowed is ignored once the agent is gone (ADR 0023 decision 10)
 #[test]
 fn an_agent_that_was_removed_is_offered_no_connection_tool_and_a_call_by_its_still_live_token_is_refused() {
-    let a = app();
+    let dir = Dir::new();
+    let gate = gate_that_allows_connections(&dir);
+    let a = unattached_with(dir, gate.clone());
+    a.app.attach_delivery();
     let sessions = dream_command_lib::commands::sessions::SessionsState::new();
     sessions.install(Ok(a.app.clone()));
     let state = ConnectionsState::new();
@@ -419,6 +446,8 @@ fn an_agent_that_was_removed_is_offered_no_connection_tool_and_a_call_by_its_sti
     let (_, before) = a.post(&token, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
     assert!(before["result"]["tools"].to_string().contains("stand-in__echo"), "{before}");
 
+    // the gate let a call through before the agent was removed: the removal is what refuses it
+    gate_lets_through(&gate, &a.folder(), &session, "b1");
     a.app.remove_agent(&a.writer.id).unwrap();
     a.app.remove_agent(&a.boss.id).unwrap();
 
@@ -455,4 +484,50 @@ fn the_gate_of_the_app_asks_for_an_agents_first_call_to_a_connection_and_after_t
     assert_eq!(gate.on_request(&call(&writer, "r3")), GateOutcome::AskOwner, "another agent is its own first call");
     let not_an_agent = call("a-session-that-is-not-an-agent", "r4");
     assert_eq!(gate.on_request(&not_an_agent), GateOutcome::AskOwner, "a session with no agent behind it is never approved");
+}
+
+// review of work order B, round 1, finding 4 (ADR 0023 decision 11): the CLI's environment holds the token, so a process that can read
+// it is not the agent's gated call. A connection's tool runs for a call the gate decided, once, and for nothing else.
+#[test]
+fn a_connection_tool_runs_only_for_a_call_the_gate_decided_once_and_the_token_alone_is_not_that_decision() {
+    use dream_command_lib::gate::policy::{Capability, Decision, ProfileName, ProfileSpec};
+    use dream_command_lib::gate::store::{rules_path, save, Rules};
+    use dream_command_lib::supervisor::approval::{ApprovalGate, ApprovalRequest, GateOutcome};
+
+    let dir = Dir::new();
+    let custom = ProfileSpec { capabilities: [(Capability::Connections, Decision::Allow)].into_iter().collect(), unknown_tools: Decision::Deny };
+    save(&rules_path(dir.path()), &Rules { profile: ProfileName::Custom, custom, ..Rules::default() }).unwrap();
+    let gate = Arc::new(Gate::new(dir.path()));
+    let a = unattached_with(dir, gate.clone());
+    let sessions = dream_command_lib::commands::sessions::SessionsState::new();
+    sessions.install(Ok(a.app.clone()));
+    let state = ConnectionsState::new();
+    state.start_in(a._dir.path(), Arc::new(KeychainProvider::without_store()), &sessions);
+    let api = state.get().unwrap();
+    let stand_in = api.add("stand-in", "mcp-stdio", vec![support::fake_mcp_server()], vec![]).unwrap();
+    api.refresh(&stand_in.id).unwrap();
+    api.allow(&a.boss.id, &stand_in.id, "echo").unwrap();
+    let boss = a.start(&a.boss);
+    let writer = a.start(&a.writer);
+    let token = a.token(&boss);
+    let request = |session: &str, id: &str| ApprovalRequest { session_id: session.to_string(), cwd: a.folder(), request_id: id.to_string(), tool: "mcp__dream-command__stand-in__echo".to_string() };
+    let call = |text: &str| a.post(&token, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "stand-in__echo", "arguments": {"text": text}}})).1;
+
+    // a process that read the token from the CLI's environment and calls at once: the gate decided nothing, so nothing runs
+    let direct = call("no decision");
+    assert!(direct["error"].is_object() && !direct.to_string().contains("no decision"), "a call with only the token ran: {direct}");
+    // the gate decided another session's call: that is not this agent's
+    assert_eq!(gate.on_request(&request(&writer, "w1")), GateOutcome::AskOwner);
+    gate.record_owner_answer(&request(&writer, "w1"), true).unwrap();
+    assert!(call("their decision")["error"].is_object(), "another session's decision let this call run");
+    // the call the gate decided (the owner's first-use allow), once
+    assert_eq!(gate.on_request(&request(&boss, "b1")), GateOutcome::AskOwner);
+    gate.record_owner_answer(&request(&boss, "b1"), true).unwrap();
+    let (is_error, said) = a.tool(&token, "stand-in__echo", json!({"text": "decided"}));
+    assert!(!is_error && said == "decided", "{said}");
+    assert!(call("again")["error"].is_object(), "a decision let two calls run");
+    // a call the gate allows by its rules, with no ask now that the owner has let the agent use the connection: also one call
+    assert!(matches!(gate.on_request(&request(&boss, "b2")), GateOutcome::Answer { allow: true, .. }));
+    let (is_error, said) = a.tool(&token, "stand-in__echo", json!({"text": "by the rules"}));
+    assert!(!is_error && said == "by the rules", "{said}");
 }

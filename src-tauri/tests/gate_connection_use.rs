@@ -130,3 +130,48 @@ fn when_it_cannot_be_told_whether_the_agent_was_approved_the_call_is_asked_and_n
     w.approved.broken.store(false, Ordering::SeqCst);
     assert_eq!(w.asked("boss", NOTION), GateOutcome::AskOwner);
 }
+
+// finding 4 of the review of work order B: the gateway runs a connection's tool against a grant the gate issued for the call it let through
+#[test]
+fn a_call_the_gate_lets_through_is_granted_once_and_a_call_it_holds_or_refuses_is_granted_nothing() {
+    let w = World::new();
+    let grants = w.gate.call_grants().unwrap();
+    // held for the owner: nothing yet, and a no from the owner leaves nothing
+    assert_eq!(w.asked("boss", NOTION), GateOutcome::AskOwner);
+    assert!(!grants.take("boss", "notion__search"), "a held call has no grant");
+    w.owner_answers("boss", NOTION, false);
+    assert!(!grants.take("boss", "notion__search"), "a no from the owner is no grant");
+    // the owner's yes grants that call, for that session and tool, once
+    w.owner_answers("boss", NOTION, true);
+    assert!(!grants.take("writer", "notion__search"), "another session's");
+    assert!(!grants.take("boss", "notion__fetch"), "another tool's");
+    assert!(grants.take("boss", "notion__search"));
+    assert!(!grants.take("boss", "notion__search"), "used up");
+    // a call the gate allows by itself is granted too; a hand-off tool is granted nothing
+    assert!(allowed(&w.asked("boss", NOTION)));
+    assert!(grants.take("boss", "notion__search"));
+    w.owner_answers("boss", "mcp__dream-command__send_task", true);
+    assert!(!grants.take("boss", "send_task"));
+    // a call the rules deny is granted nothing
+    let denying = Dir::new();
+    save(&rules_path(denying.path()), &Rules { profile: ProfileName::Custom, custom: ProfileSpec { capabilities: Default::default(), unknown_tools: Decision::Deny }, ..Rules::default() }).unwrap();
+    let denies = Gate::new(denying.path());
+    assert!(matches!(denies.on_request(&World::request("boss", NOTION, "r")), GateOutcome::Answer { allow: false, .. }));
+    assert!(!denies.call_grants().unwrap().take("boss", "notion__search"));
+}
+
+#[test]
+fn a_grant_is_good_for_a_minute_and_no_longer() {
+    use dream_command_lib::supervisor::approval::{CallGrants, GRANT_LIFETIME};
+    use std::time::Duration;
+    let now = Arc::new(Mutex::new(Duration::ZERO));
+    let clock = now.clone();
+    let grants = CallGrants::with_clock(GRANT_LIFETIME, Box::new(move || *clock.lock().unwrap()));
+    grants.issue("boss", "notion__search");
+    *now.lock().unwrap() = GRANT_LIFETIME - Duration::from_secs(1);
+    assert!(grants.take("boss", "notion__search"), "still good");
+    grants.issue("boss", "notion__search");
+    *now.lock().unwrap() = GRANT_LIFETIME * 2;
+    assert!(!grants.take("boss", "notion__search"), "too old");
+}
+

@@ -66,6 +66,9 @@ pub trait ConnectionTools: Send + Sync {
 /// Where the connections are put once they are open: the app starts the server before them, so they are attached later.
 pub type ConnectionSlot = Arc<std::sync::RwLock<Option<Arc<dyn ConnectionTools>>>>;
 
+/// Where the gate's grants are put (`ApprovalGate::call_grants`): a connection's tool runs against one. Empty, none runs.
+pub type GrantSlot = Arc<std::sync::RwLock<Option<Arc<crate::supervisor::approval::CallGrants>>>>;
+
 /// The result of a tool call: text for the model, and whether it is a refusal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolOutput {

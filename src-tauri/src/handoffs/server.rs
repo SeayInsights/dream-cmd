@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 
 use super::mcp::{self, Answer, MAX_BODY};
-use super::tools::{ConnectionSlot, HandoffTools};
+use super::tools::{ConnectionSlot, GrantSlot, HandoffTools};
 
 /// The environment variable a session's token travels in, to the CLI; the MCP configuration holds `${DREAM_COMMAND_HANDOFF_TOKEN}`.
 pub const TOKEN_ENV: &str = "DREAM_COMMAND_HANDOFF_TOKEN";
@@ -81,7 +81,12 @@ impl Tokens {
 
     /// The agent a token was minted for.
     pub fn agent_for(&self, token: &str) -> Option<String> {
-        self.by_hash.lock().unwrap_or_else(|e| e.into_inner()).get(&hash(token)).map(|g| g.agent_id.clone())
+        self.who_is(token).map(|(_, agent)| agent)
+    }
+
+    /// The session and the agent a token was minted for.
+    pub fn who_is(&self, token: &str) -> Option<(String, String)> {
+        self.by_hash.lock().unwrap_or_else(|e| e.into_inner()).get(&hash(token)).map(|g| (g.session_id.clone(), g.agent_id.clone()))
     }
 
     pub fn len(&self) -> usize {
@@ -96,6 +101,7 @@ impl Tokens {
 pub struct HandoffServer {
     addr: SocketAddr,
     connections: ConnectionSlot,
+    grants: GrantSlot,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -114,6 +120,8 @@ impl HandoffServer {
         let live = Arc::new(AtomicUsize::new(0));
         let connections: ConnectionSlot = Arc::new(RwLock::new(None));
         let slot = connections.clone();
+        let grants: GrantSlot = Arc::new(RwLock::new(None));
+        let grant_slot = grants.clone();
         let flag = stop.clone();
         listener.set_nonblocking(true)?;
         let thread = std::thread::Builder::new().name("handoff-server".to_string()).spawn(move || {
@@ -138,9 +146,9 @@ impl HandoffServer {
                     drop(stream);
                     continue;
                 }
-                let (tools, tokens, count, connections) = (tools.clone(), tokens.clone(), live.clone(), slot.clone());
+                let (tools, tokens, count, connections, grants) = (tools.clone(), tokens.clone(), live.clone(), slot.clone(), grant_slot.clone());
                 let spawned = std::thread::Builder::new().name("handoff-connection".to_string()).spawn(move || {
-                    let _ = serve(stream, addr, &tools, &tokens, &connections, timeout);
+                    let _ = serve(stream, addr, &tools, &tokens, &connections, &grants, timeout);
                     count.fetch_sub(1, Ordering::SeqCst);
                 });
                 if spawned.is_err() {
@@ -149,12 +157,17 @@ impl HandoffServer {
                 }
             }
         })?;
-        Ok(HandoffServer { addr, connections, stop, thread: Some(thread) })
+        Ok(HandoffServer { addr, connections, grants, stop, thread: Some(thread) })
     }
 
     /// Where the owner's connections are put, once they are open; the tools of an agent's connections are served from then on.
     pub fn connections(&self) -> ConnectionSlot {
         self.connections.clone()
+    }
+
+    /// Where the approval gate's grants are put (ADR 0023 decision 11): until they are, no connection tool runs, whatever the token.
+    pub fn grants(&self) -> GrantSlot {
+        self.grants.clone()
     }
 
     pub fn addr(&self) -> SocketAddr {
@@ -246,15 +259,15 @@ fn read_head(stream: &mut TcpStream, deadline: Instant) -> Result<(String, Vec<u
     }
 }
 
-fn serve(mut stream: TcpStream, addr: SocketAddr, tools: &HandoffTools, tokens: &Tokens, connections: &ConnectionSlot, timeout: Duration) -> io::Result<()> {
+fn serve(mut stream: TcpStream, addr: SocketAddr, tools: &HandoffTools, tokens: &Tokens, connections: &ConnectionSlot, grants: &GrantSlot, timeout: Duration) -> io::Result<()> {
     stream.set_write_timeout(Some(timeout))?;
     // the limit is for the whole request, head and body together
     let deadline = Instant::now() + timeout;
-    let reply = respond(&mut stream, addr, tools, tokens, connections, deadline);
+    let reply = respond(&mut stream, addr, tools, tokens, connections, grants, deadline);
     write_reply(&mut stream, &reply)
 }
 
-fn respond(stream: &mut TcpStream, addr: SocketAddr, tools: &HandoffTools, tokens: &Tokens, connections: &ConnectionSlot, deadline: Instant) -> Reply {
+fn respond(stream: &mut TcpStream, addr: SocketAddr, tools: &HandoffTools, tokens: &Tokens, connections: &ConnectionSlot, grants: &GrantSlot, deadline: Instant) -> Reply {
     let (head, mut body) = match read_head(stream, deadline) {
         Ok(h) => h,
         Err(r) => return r,
@@ -291,7 +304,7 @@ fn respond(stream: &mut TcpStream, addr: SocketAddr, tools: &HandoffTools, token
         return Reply::new(405, "Method Not Allowed").with_extra("Allow: POST\r\n");
     }
     let token = header("authorization").and_then(|v| v.strip_prefix("Bearer ")).map(str::trim);
-    let Some(agent) = token.and_then(|t| tokens.agent_for(t)) else {
+    let Some((session, agent)) = token.and_then(|t| tokens.who_is(t)) else {
         return Reply::new(401, "Unauthorized").with_extra("WWW-Authenticate: Bearer\r\n");
     };
     if header("transfer-encoding").is_some() || count("content-length") > 1 {
@@ -316,7 +329,10 @@ fn respond(stream: &mut TcpStream, addr: SocketAddr, tools: &HandoffTools, token
     let Ok(text) = String::from_utf8(body) else { return Reply::new(400, "Bad Request") };
     // the lock is not held over the call: a connection can take a minute to answer
     let gateway = connections.read().unwrap_or_else(|e| e.into_inner()).clone();
-    match mcp::handle_with(tools, gateway.as_deref(), &agent, &text) {
+    // a connection's tool runs for a call the gate let through and uses up its grant; the token says who is calling, and is not that decision
+    let grants = grants.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let permit = |tool: &str| grants.as_ref().is_some_and(|g| g.take(&session, tool));
+    match mcp::handle_with(tools, gateway.as_deref(), &agent, &permit, &text) {
         Answer::Json(json) => Reply { code: 200, reason: "OK", body: json, extra: "" },
         Answer::Accepted => Reply::new(202, "Accepted"),
     }

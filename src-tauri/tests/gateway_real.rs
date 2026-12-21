@@ -285,9 +285,12 @@ fn what_the_real_cli_does_with_tool_names_at_and_over_the_limit_the_gateway_assu
     }
     // Seen on 2.1.331 (2026-12-20): a name of 65 and of 100 characters is listed, called and given to the gate whole, with no error from
     // the API, so the 64-character limit of Claude Code's issues is not one this CLI trips over; and a space is renamed `_` by the CLI
-    // (the gate is given `c__has_space`) while the call still reaches the server under its own name. A dot was not settled: the model
+    // (the gate is given `c__has_space`) while the call still reaches the server under its own name (before the grants; see below). A dot was not settled: the model
     // was told the name with the dot, which is not the name the CLI gives the tool. What the gateway does not offer is therefore stricter than this CLI needs.
     assert!(found[0].1 && found[0].2.is_none(), "a tool whose full name is 64 characters is offered and called: {:?}", found[0]);
     assert!(found[1].1 && found[2].1, "names over 64 characters ran on 2.1.331: {:?} {:?}", found[1], found[2]);
-    assert!(found[4].1, "a name with a space ran, as `c__has_space`: {:?}", found[4]);
+    // The gateway runs a tool against a grant for the name the gate was given, and the gate was given `c__has_space` for a call that reaches the
+    // server as `c__has space` (seen 2026-12-20, after the grants of ADR 0023 decision 11): that call is refused, not run. The gateway never offers
+    // such a name (`gateway::nameable` takes letters, digits, `_` and `-`), so this is the refusal being safe, not a tool being lost.
+    assert!(!found[4].1, "a name the CLI renames is not run, since the gate and the gateway name it differently: {:?}", found[4]);
 }

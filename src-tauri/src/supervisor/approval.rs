@@ -10,7 +10,9 @@
 //! - An agent never approves its own action: the backend's events are what the gate is asked about, and nothing a backend says
 //!   is an answer.
 
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use super::protocol::AlwaysScope;
 
@@ -59,6 +61,74 @@ pub trait ApprovalGate: Send + Sync {
     /// Gives the gate the record of which agent the owner has let use which connection (ADR 0023 decision 11), once the
     /// connections are open. A gate that holds no such record ignores it (the default).
     fn attach_connection_use(&self, _connection_use: Arc<dyn ConnectionUse>) {}
+    /// The grants this gate issues for the calls it let through to a connection's tool (ADR 0023 decision 11): the gateway runs a
+    /// connection's tool only against one. A gate that issues none (the default) lets no connection tool run.
+    fn call_grants(&self) -> Option<Arc<CallGrants>> {
+        None
+    }
+}
+
+/// How long a grant is good for: the CLI calls the tool as soon as the gate has answered, so this is for a slow machine, not a wait.
+pub const GRANT_LIFETIME: Duration = Duration::from_secs(60);
+/// The most grants held at once; the oldest goes first. A session that is allowed and never calls cannot fill the memory.
+const MOST_GRANTS: usize = 256;
+
+/// The gate's record of the calls to a connection's tool that it let through (ADR 0023 decision 11): one grant per allowed call, for a
+/// session and the tool as the gateway names it (`<connection>__<tool>`), used up by the call it was issued for. The agent's token
+/// says who is calling and nothing more: a call that the gate did not decide has no grant, so a process that holds the token has none.
+pub struct CallGrants {
+    held: Mutex<VecDeque<(String, String, Duration)>>,
+    lifetime: Duration,
+    clock: Box<dyn Fn() -> Duration + Send + Sync>,
+}
+
+impl Default for CallGrants {
+    fn default() -> CallGrants {
+        let start = Instant::now();
+        CallGrants::with_clock(GRANT_LIFETIME, Box::new(move || start.elapsed()))
+    }
+}
+
+impl std::fmt::Debug for CallGrants {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "CallGrants({} held)", self.held.lock().unwrap_or_else(|e| e.into_inner()).len())
+    }
+}
+
+impl CallGrants {
+    pub fn new() -> CallGrants {
+        CallGrants::default()
+    }
+
+    /// Grants that last `lifetime` by `clock` (the time since some start): a test gives its own.
+    pub fn with_clock(lifetime: Duration, clock: Box<dyn Fn() -> Duration + Send + Sync>) -> CallGrants {
+        CallGrants { held: Mutex::new(VecDeque::new()), lifetime, clock }
+    }
+
+    /// The gate let this session's call to this tool through.
+    pub fn issue(&self, session_id: &str, tool: &str) {
+        let now = (self.clock)();
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        held.retain(|(_, _, at)| now.saturating_sub(*at) < self.lifetime);
+        if held.len() >= MOST_GRANTS {
+            held.pop_front();
+        }
+        held.push_back((session_id.to_string(), tool.to_string(), now));
+    }
+
+    /// Uses up one grant for this session and tool; false when there is none (never issued, used, or too old).
+    pub fn take(&self, session_id: &str, tool: &str) -> bool {
+        let now = (self.clock)();
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        held.retain(|(_, _, at)| now.saturating_sub(*at) < self.lifetime);
+        match held.iter().position(|(s, t, _)| s == session_id && t == tool) {
+            Some(i) => {
+                held.remove(i);
+                true
+            }
+            None => false,
+        }
+    }
 }
 
 /// Which agent the owner has let use which connection. The session says who is asking; the record works out which agent that is.
