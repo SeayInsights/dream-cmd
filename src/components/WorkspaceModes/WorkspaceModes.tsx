@@ -1,0 +1,55 @@
+import "./WorkspaceModes.css";
+
+export type WorkspaceMode = "command" | "ide" | "analytics" | "zen" | "timeline";
+export type AvailableWorkspaceMode = Extract<WorkspaceMode, "command" | "ide">;
+
+const modes: { id: WorkspaceMode; label: string; available: boolean }[] = [
+  { id: "command", label: "Command Center", available: true },
+  { id: "ide", label: "Modern IDE", available: true },
+  { id: "analytics", label: "Analytics", available: false },
+  { id: "zen", label: "Minimalist Zen", available: false },
+  { id: "timeline", label: "Timeline", available: false }
+];
+
+export function WorkspaceModes({
+  mode,
+  defaultMode,
+  onChange,
+  onSetDefault
+}: {
+  mode: AvailableWorkspaceMode;
+  defaultMode: AvailableWorkspaceMode;
+  onChange: (mode: AvailableWorkspaceMode) => void;
+  onSetDefault: (mode: AvailableWorkspaceMode) => void;
+}) {
+  return (
+    <div className="workspace-modes">
+      <label htmlFor="workspace-mode">Workspace</label>
+      <select
+        id="workspace-mode"
+        value={mode}
+        onChange={(event) => onChange(event.target.value as AvailableWorkspaceMode)}
+        aria-describedby="workspace-mode-help"
+      >
+        {modes.map((item) => (
+          <option key={item.id} value={item.id} disabled={!item.available}>
+            {item.label}{item.available ? "" : " · In development"}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className="workspace-modes-default"
+        disabled={mode === defaultMode}
+        onClick={() => onSetDefault(mode)}
+        aria-label={mode === defaultMode ? "Current default workspace" : `Make ${modes.find((item) => item.id === mode)?.label} the default workspace`}
+        title={mode === defaultMode ? "Opens in this workspace" : "Open in this workspace next time"}
+      >
+        {mode === defaultMode ? "Default" : "Set default"}
+      </button>
+      <span id="workspace-mode-help" className="sr-only">
+        Control Alt 1 opens Command Center. Control Alt 2 opens Modern IDE. Other workspaces are in development.
+      </span>
+    </div>
+  );
+}

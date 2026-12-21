@@ -1,4 +1,5 @@
 import { Bot, Cable, Files, ListChecks, MessageSquare, Moon, Plug, ScrollText, Sun } from "lucide-react";
+import { WorkspaceModes, type AvailableWorkspaceMode } from "../WorkspaceModes";
 import "./TopBar.css";
 
 export type PanelId = "files" | "sessions" | "agents" | "connections" | "tasks" | "audit" | "connectors";
@@ -10,15 +11,23 @@ export interface TopBarProps {
   onToggle: (panel: PanelId) => void;
   theme?: "dark" | "light";
   onThemeChange?: () => void;
+  mode?: AvailableWorkspaceMode;
+  defaultMode?: AvailableWorkspaceMode;
+  onModeChange?: (mode: AvailableWorkspaceMode) => void;
+  onSetDefaultMode?: (mode: AvailableWorkspaceMode) => void;
+  projectName?: string;
 }
 
 /** Where the owner is, and the panels that open beside it. */
-export function TopBar({ panel, onToggle, theme, onThemeChange }: TopBarProps) {
+export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, projectName }: TopBarProps) {
   return (
     <header className="top-bar">
       <nav aria-label="Breadcrumb">
-        <span aria-current="page">Main</span>
+        <span aria-current="page" title={projectName}>{projectName ?? "Main"}</span>
       </nav>
+      {mode && defaultMode && onModeChange && onSetDefaultMode ? (
+        <WorkspaceModes mode={mode} defaultMode={defaultMode} onChange={onModeChange} onSetDefault={onSetDefaultMode} />
+      ) : null}
       <div className="tb-buttons">
         <button type="button" aria-pressed={panel === "files"} onClick={() => onToggle("files")}>
           <Files size={15} aria-hidden="true" />

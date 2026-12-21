@@ -223,6 +223,67 @@ describe("App shell", () => {
     expect(screen.getByRole("button", { name: /use dark theme/i })).toBeTruthy();
   });
 
+  it("opens in Command Center by default and restores a chosen default workspace", async () => {
+    const { unmount } = await loaded();
+    expect(document.querySelector(".app-shell")?.classList.contains("mode-command")).toBe(true);
+    const selector = screen.getByRole("combobox", { name: "Workspace" });
+    fireEvent.change(selector, { target: { value: "ide" } });
+    expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
+    expect(storage.getItem("dream-command.default-workspace-mode")).toBeNull();
+    press(/make modern ide the default workspace/i);
+    expect(storage.getItem("dream-command.default-workspace-mode")).toBe("ide");
+
+    unmount();
+    const view = render(<App workspace={stands()} />);
+    await waitFor(() => expect(view.container.querySelector(".ide-inspector h2")).not.toBeNull());
+    expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
+    expect(screen.getByRole("button", { name: /current default workspace/i })).toBeTruthy();
+  });
+
+  it("switches available workspaces by shortcut without taking keys from a text field", async () => {
+    await loaded();
+    fireEvent.keyDown(window, { key: "2", ctrlKey: true, altKey: true });
+    expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
+    const folder = screen.getByRole("textbox", { name: /folder/i });
+    fireEvent.keyDown(folder, { key: "1", ctrlKey: true, altKey: true });
+    expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
+    fireEvent.keyDown(window, { key: "1", ctrlKey: true, altKey: true });
+    expect(document.querySelector(".app-shell")?.classList.contains("mode-command")).toBe(true);
+  });
+
+  it("keeps the live editor, unsaved text and terminal across mode switches", async () => {
+    storage.setItem("dream-command.workspace-root", "C:/last");
+    const { container, workspace } = await loaded();
+    press(/^files$/i);
+    await settle();
+    fireEvent.click(screen.getAllByRole("treeitem").find((el) => el.getAttribute("data-name") === "README.md")!);
+    await settle();
+    const editor = EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement) as EditorView;
+    act(() => editor.dispatch({ changes: { from: 0, insert: "UNSAVED " } }));
+    fireEvent.click(screen.getByRole("tab", { name: /^terminal$/i }));
+    await settle();
+    expect(workspace.pty.spawns).toHaveLength(1);
+    const slot = container.querySelector(".workspace-slot");
+    const project = container.querySelector("main h2")?.textContent;
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "ide" } });
+    await settle();
+    expect(container.querySelector(".workspace-slot")).toBe(slot);
+    expect((slot as HTMLElement).hidden).toBe(false);
+    expect((EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement) as EditorView)).toBe(editor);
+    expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
+    expect(workspace.pty.spawns).toHaveLength(1);
+    expect(workspace.pty.handles[0].kills).toBe(0);
+    expect(screen.getByRole("main", { name: "Development workspace" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "Project inspector" }).textContent).toContain(project);
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "command" } });
+    await settle();
+    expect(container.querySelector(".workspace-slot")).toBe(slot);
+    expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
+    expect(workspace.pty.handles[0].kills).toBe(0);
+  });
+
   it("reads no work orders until the owner presses Tasks, then reads the selected project's", async () => {
     const id = await defaultProjectId();
     const tasks = new FakeWorkOrderGraphClient({ [id]: taskGraph(id, [["a", "First one"]]) });

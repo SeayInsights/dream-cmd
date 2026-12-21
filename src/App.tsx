@@ -44,6 +44,7 @@ import type { WorkOrderGraphClient } from "./components/TasksPanel/workOrderGrap
 import { Sidebar } from "./components/Sidebar";
 import { TopBar, type PanelId } from "./components/TopBar";
 import { WorkspacePanel, type WorkspacePanelProps } from "./components/WorkspacePanel";
+import type { AvailableWorkspaceMode } from "./components/WorkspaceModes";
 
 const client = createDreamCommandClient();
 
@@ -103,14 +104,6 @@ export function ProjectSelector({
         <Sidebar />
       </div>
 
-      <div className="rail-section compact">
-        <div className="section-label">Modes</div>
-        <div className="mode-stack">
-          <span className="mode-pill is-active">Observe</span>
-          <span className="mode-pill is-disabled">Assist</span>
-          <span className="mode-pill is-disabled">Operate</span>
-        </div>
-      </div>
     </aside>
   );
 }
@@ -354,11 +347,57 @@ function CommandBar({ data }: { data: DreamCommandDashboardData }) {
   );
 }
 
+function IdeInspector({ data, selectedProject }: { data: DreamCommandDashboardData; selectedProject: DreamProject }) {
+  const queue = roomQueue(data.workOrders.workOrders, selectedProject.id);
+  const latest = latestOpenWork(data.workOrders.workOrders, selectedProject.id);
+  return (
+    <aside className="ide-inspector" aria-label="Project inspector">
+      <span className="section-label">Project context</span>
+      <h2>{selectedProject.name}</h2>
+      <p>{selectedProject.summary}</p>
+      <div className="ide-inspector-section">
+        <span className="section-label">Current signals</span>
+        {selectedProject.signals.length ? (
+          selectedProject.signals.map((signal) => <div key={signal} className="ide-signal">{signal}</div>)
+        ) : (
+          <p>No project signals available.</p>
+        )}
+      </div>
+      <div className="ide-inspector-section">
+        <span className="section-label">Next work</span>
+        {latest ? (
+          <p>
+            <strong>{latest.title}</strong>
+            <br />
+            {latest.status}
+          </p>
+        ) : (
+          <p>No open work orders for this project.</p>
+        )}
+        {queue.hidden > 0 ? <small>{queue.hidden} more open work orders</small> : null}
+      </div>
+      <div className="ide-inspector-section">
+        <span className="section-label">Source</span>
+        <p>{data.status.authority.canonicalSource}</p>
+      </div>
+    </aside>
+  );
+}
+
 // The folder the workspace opened last, kept so the next launch opens it again. It belongs to the window, not to a
 // project: Dream Studio's project read carries no folder, and a panel keyed to the project would lose unsaved text
 // when the owner clicked another room.
 const ROOT_KEY = "dream-command.workspace-root";
 const THEME_KEY = "dream-command.theme";
+const DEFAULT_MODE_KEY = "dream-command.default-workspace-mode";
+
+function readDefaultMode(): AvailableWorkspaceMode {
+  try {
+    return window.localStorage.getItem(DEFAULT_MODE_KEY) === "ide" ? "ide" : "command";
+  } catch {
+    return "command";
+  }
+}
 
 function readTheme(): "dark" | "light" {
   try {
@@ -400,14 +439,17 @@ export interface AppProps {
 }
 
 export function App({ workspace, tasks, audit, sessions, agents, connections }: AppProps = {}) {
+  const [defaultMode, setDefaultMode] = useState(readDefaultMode);
+  const [mode, setMode] = useState(defaultMode);
   const [theme, setTheme] = useState(readTheme);
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [panel, setPanel] = useState<PanelId | null>(null);
+  const [modePanels, setModePanels] = useState<{ command: PanelId | null; ide: PanelId | null }>({ command: null, ide: "files" });
+  const panel = modePanels[mode];
   // The workspace is built the first time it is opened and kept after, shown or not: closing the panel must not end
   // the shell session or drop a file's unsaved text. Until then it costs nothing: no folder is read, nothing runs.
-  const [workspaceBuilt, setWorkspaceBuilt] = useState(false);
+  const [workspaceBuilt, setWorkspaceBuilt] = useState(defaultMode === "ide");
   const [initialRoot] = useState(readRoot);
   // The folder the workspace has open, for the sessions panel to start a session in. It is what the workspace last reported,
   // else the one remembered from the last launch.
@@ -428,6 +470,21 @@ export function App({ workspace, tasks, audit, sessions, agents, connections }: 
       // the choice lasts for this window when storage is unavailable
     }
   }, [theme]);
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || !event.altKey || event.shiftKey || event.repeat || event.defaultPrevented) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']"))) return;
+      const next = event.key === "1" ? "command" : event.key === "2" ? "ide" : null;
+      if (!next) return;
+      event.preventDefault();
+      if (next === "ide") setWorkspaceBuilt(true);
+      setMode(next);
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -470,12 +527,15 @@ export function App({ workspace, tasks, audit, sessions, agents, connections }: 
     if (next === "sessions") setSessionsBuilt(true);
     if (next === "agents") setAgentsBuilt(true);
     if (next === "connections") setConnectionsBuilt(true);
-    setPanel((current) => (current === next ? null : next));
+    setModePanels((current) => ({
+      ...current,
+      [mode]: current[mode] === next ? (mode === "ide" ? "files" : null) : next
+    }));
   };
   const openChat = (sessionId: string) => {
     setSessionsBuilt(true);
     setShowSession((held) => ({ sessionId, ask: (held?.ask ?? 0) + 1 }));
-    setPanel("sessions");
+    setModePanels((current) => ({ ...current, [mode]: "sessions" }));
   };
   const changeRoot = (next: string) => {
     writeRoot(next);
@@ -484,13 +544,26 @@ export function App({ workspace, tasks, audit, sessions, agents, connections }: 
   const adaptersError = data.errors.find((routeError) => routeError.route === "adapters")?.message ?? null;
   // the project the screen is showing, as AppView picks it: the selected one, else the first
   const shownProject = data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
+  const changeMode = (next: AvailableWorkspaceMode) => {
+    if (next === "ide") setWorkspaceBuilt(true);
+    setMode(next);
+  };
+  const setDefaultWorkspace = (next: AvailableWorkspaceMode) => {
+    setDefaultMode(next);
+    try {
+      window.localStorage.setItem(DEFAULT_MODE_KEY, next);
+    } catch {
+      // the choice lasts for this window when storage is unavailable
+    }
+  };
 
   return (
     <AppView
       data={data}
       selectedId={selectedId}
       onSelect={setSelectedId}
-      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} />}
+      mode={mode}
+      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} projectName={shownProject?.name} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "connectors" || panel === "tasks" || panel === "audit" ? (
           <>
@@ -521,6 +594,7 @@ export function AppView({
   data,
   selectedId,
   onSelect,
+  mode = "command",
   topBar,
   panel,
   panelOpen = panel !== undefined
@@ -528,6 +602,7 @@ export function AppView({
   data: DreamCommandDashboardData;
   selectedId: string;
   onSelect: (id: string) => void;
+  mode?: AvailableWorkspaceMode;
   /** A bar across the top of the screen. Without one there is none. */
   topBar?: ReactNode;
   /** What fills the right side while it is open, in place of the operational rail. Keep it the same element to keep its state. */
@@ -541,7 +616,7 @@ export function AppView({
   const panelShown = panel !== undefined && panelOpen;
   const slot =
     panel !== undefined ? (
-      <aside className="panel-slot" aria-label="Panel" hidden={!panelOpen}>
+      <aside className="panel-slot" role={mode === "ide" ? "main" : undefined} aria-label={mode === "ide" ? "Development workspace" : "Panel"} hidden={!panelOpen}>
         {panel}
       </aside>
     ) : null;
@@ -560,7 +635,7 @@ export function AppView({
     // The workspace does not depend on a project, so with none the top bar and its panels are still there.
     if (!topBar && panel === undefined) return none;
     return (
-      <div className={`app-shell no-project${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}`}>
+      <div className={`app-shell mode-${mode} no-project${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}`}>
         {topBar}
         <div className="empty-centre">{none}</div>
         {slot}
@@ -569,10 +644,10 @@ export function AppView({
   }
 
   return (
-    <div className={`app-shell${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}`}>
+    <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}`}>
       {topBar}
       <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
-      <CommandSurface data={data} selectedProject={selectedProject} />
+      {mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : <CommandSurface data={data} selectedProject={selectedProject} />}
       {slot}
       {panelShown ? null : <RightRail data={data} selectedProject={selectedProject} />}
       <CommandBar data={data} />

@@ -12,6 +12,16 @@
       "scenario": "files"
     },
     {
+      "id": "workspace-mode-switch",
+      "area": "Shell",
+      "covers": ["component:WorkspaceModes"],
+      "reached": "Choose Command Center or Modern IDE from the Workspace selector; choose Set default, then reopen the app",
+      "fixture": null,
+      "evidence": ["screenshot", "text", "a11y"],
+      "risk": "medium",
+      "scenario": null
+    },
+    {
       "id": "files-open-folder",
       "area": "Files",
       "covers": ["command:fs_list", "component:FileTree", "component:FilesPanel", "component:WorkspacePanel"],

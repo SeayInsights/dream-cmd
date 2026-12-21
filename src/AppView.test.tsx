@@ -43,7 +43,7 @@ describe("AppView", () => {
     const closed = renderToStaticMarkup(
       <AppView data={data} selectedId="" onSelect={() => {}} topBar={<div id="the-top-bar" />} panel={<div id="the-panel" />} panelOpen={false} />
     );
-    expect(closed).toContain('class="app-shell no-project has-top-bar"');
+    expect(closed).toContain('class="app-shell mode-command no-project has-top-bar"');
     expect(closed).toContain('class="empty-centre"');
     expect(closed).toContain("No projects found in Dream Studio.");
     expect(closed).not.toContain("has-panel");
@@ -51,7 +51,7 @@ describe("AppView", () => {
     const open = renderToStaticMarkup(
       <AppView data={data} selectedId="" onSelect={() => {}} topBar={<div id="the-top-bar" />} panel={<div id="the-panel" />} panelOpen />
     );
-    expect(open).toContain('class="app-shell no-project has-top-bar has-panel"');
+    expect(open).toContain('class="app-shell mode-command no-project has-top-bar has-panel"');
     expect(open).not.toMatch(/<aside class="panel-slot"[^>]* hidden=""/);
     expect(open.indexOf("the-top-bar")).toBeLessThan(open.indexOf("empty-centre"));
     expect(open.indexOf("empty-centre")).toBeLessThan(open.indexOf("the-panel"));
