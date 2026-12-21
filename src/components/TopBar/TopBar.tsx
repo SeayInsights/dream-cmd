@@ -15,18 +15,19 @@ export interface TopBarProps {
   defaultMode?: AvailableWorkspaceMode;
   onModeChange?: (mode: AvailableWorkspaceMode) => void;
   onSetDefaultMode?: (mode: AvailableWorkspaceMode) => void;
+  defaultSaveError?: string | null;
   projectName?: string;
 }
 
 /** Where the owner is, and the panels that open beside it. */
-export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, projectName }: TopBarProps) {
+export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, projectName }: TopBarProps) {
   return (
     <header className="top-bar">
       <nav aria-label="Breadcrumb">
         <span aria-current="page" title={projectName}>{projectName ?? "Main"}</span>
       </nav>
       {mode && defaultMode && onModeChange && onSetDefaultMode ? (
-        <WorkspaceModes mode={mode} defaultMode={defaultMode} onChange={onModeChange} onSetDefault={onSetDefaultMode} />
+        <WorkspaceModes mode={mode} defaultMode={defaultMode} saveError={defaultSaveError} onChange={onModeChange} onSetDefault={onSetDefaultMode} />
       ) : null}
       <div className="tb-buttons">
         <button type="button" aria-pressed={panel === "files"} onClick={() => onToggle("files")}>

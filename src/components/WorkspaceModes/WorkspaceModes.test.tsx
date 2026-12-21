@@ -21,6 +21,9 @@ describe("WorkspaceModes", () => {
     expect(options.map((option) => option.disabled)).toEqual([false, false, true, true, true]);
     fireEvent.change(select, { target: { value: "ide" } });
     expect(onChange).toHaveBeenCalledWith("ide");
+    onChange.mockClear();
+    fireEvent.change(select, { target: { value: "timeline" } });
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("offers a separate default preference for the current live workspace", () => {
@@ -28,5 +31,19 @@ describe("WorkspaceModes", () => {
     render(<WorkspaceModes mode="ide" defaultMode="command" onChange={vi.fn()} onSetDefault={onSetDefault} />);
     fireEvent.click(screen.getByRole("button", { name: "Make Modern IDE the default workspace" }));
     expect(onSetDefault).toHaveBeenCalledWith("ide");
+  });
+
+  it("announces a failed preference save without claiming this is the default", () => {
+    render(
+      <WorkspaceModes
+        mode="ide"
+        defaultMode="command"
+        saveError="Could not save the default workspace. Try again."
+        onChange={vi.fn()}
+        onSetDefault={vi.fn()}
+      />
+    );
+    expect(screen.getByRole("alert").textContent).toMatch(/could not save/i);
+    expect(screen.getByRole("button", { name: "Make Modern IDE the default workspace" })).toBeTruthy();
   });
 });

@@ -240,6 +240,21 @@ describe("App shell", () => {
     expect(screen.getByRole("button", { name: /current default workspace/i })).toBeTruthy();
   });
 
+  it("does not claim a default was saved when storage fails, and can retry", async () => {
+    await loaded();
+    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "ide" } });
+    storage.failing = true;
+    press(/make modern ide the default workspace/i);
+    expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(/could not save/i);
+    expect(screen.getByRole("button", { name: /make modern ide the default workspace/i })).toBeTruthy();
+
+    storage.failing = false;
+    press(/make modern ide the default workspace/i);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(storage.getItem("dream-command.default-workspace-mode")).toBe("ide");
+  });
+
   it("switches available workspaces by shortcut without taking keys from a text field", async () => {
     await loaded();
     fireEvent.keyDown(window, { key: "2", ctrlKey: true, altKey: true });

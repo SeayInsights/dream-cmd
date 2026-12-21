@@ -14,11 +14,13 @@ const modes: { id: WorkspaceMode; label: string; available: boolean }[] = [
 export function WorkspaceModes({
   mode,
   defaultMode,
+  saveError,
   onChange,
   onSetDefault
 }: {
   mode: AvailableWorkspaceMode;
   defaultMode: AvailableWorkspaceMode;
+  saveError?: string | null;
   onChange: (mode: AvailableWorkspaceMode) => void;
   onSetDefault: (mode: AvailableWorkspaceMode) => void;
 }) {
@@ -28,7 +30,10 @@ export function WorkspaceModes({
       <select
         id="workspace-mode"
         value={mode}
-        onChange={(event) => onChange(event.target.value as AvailableWorkspaceMode)}
+        onChange={(event) => {
+          const value = event.target.value;
+          if (value === "command" || value === "ide") onChange(value);
+        }}
         aria-describedby="workspace-mode-help"
       >
         {modes.map((item) => (
@@ -47,6 +52,7 @@ export function WorkspaceModes({
       >
         {mode === defaultMode ? "Default" : "Set default"}
       </button>
+      {saveError ? <span className="workspace-modes-error" role="alert">{saveError}</span> : null}
       <span id="workspace-mode-help" className="sr-only">
         Control Alt 1 opens Command Center. Control Alt 2 opens Modern IDE. Other workspaces are in development.
       </span>

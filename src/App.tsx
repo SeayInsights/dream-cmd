@@ -440,6 +440,7 @@ export interface AppProps {
 
 export function App({ workspace, tasks, audit, sessions, agents, connections }: AppProps = {}) {
   const [defaultMode, setDefaultMode] = useState(readDefaultMode);
+  const [defaultSaveError, setDefaultSaveError] = useState<string | null>(null);
   const [mode, setMode] = useState(defaultMode);
   const [theme, setTheme] = useState(readTheme);
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
@@ -549,11 +550,12 @@ export function App({ workspace, tasks, audit, sessions, agents, connections }: 
     setMode(next);
   };
   const setDefaultWorkspace = (next: AvailableWorkspaceMode) => {
-    setDefaultMode(next);
     try {
       window.localStorage.setItem(DEFAULT_MODE_KEY, next);
+      setDefaultMode(next);
+      setDefaultSaveError(null);
     } catch {
-      // the choice lasts for this window when storage is unavailable
+      setDefaultSaveError("Could not save the default workspace. Try again.");
     }
   };
 
@@ -563,7 +565,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections }: 
       selectedId={selectedId}
       onSelect={setSelectedId}
       mode={mode}
-      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} projectName={shownProject?.name} />}
+      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} projectName={shownProject?.name} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "connectors" || panel === "tasks" || panel === "audit" ? (
           <>
