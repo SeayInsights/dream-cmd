@@ -145,10 +145,17 @@ fn runtime() -> &'static tokio::runtime::Runtime {
 
 /// Run async work from the synchronous side. A `spawn_blocking` thread may do it (the shipped app does); a thread that is polling an
 /// async task may not, and tokio panics there, so that panic is caught and refused. (A guard that refused every thread with a runtime
-/// handle refused the blocking thread too, and "Read tools" never worked in the app: found 2026-12-20.)
+/// handle refused the blocking thread too, and "Read tools" never worked in the app: found 2026-12-20.) Any other panic is the
+/// adapter's own, and is said so: it is not a thread problem.
 pub(crate) fn run<F: Future>(work: F) -> Result<F::Output, AdapterError> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime().block_on(work)))
-        .map_err(|_| AdapterError::Refused("an adapter could not run on this thread: call it from a thread that is not running async code (use spawn_blocking)".to_string()))
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime().block_on(work))).map_err(|payload| {
+        let said = payload.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+        if said.contains("Cannot start a runtime from within a runtime") {
+            AdapterError::Refused("an adapter could not run on this thread: call it from a thread that is not running async code (use spawn_blocking)".to_string())
+        } else {
+            AdapterError::Server("the adapter stopped unexpectedly".to_string())
+        }
+    })
 }
 
 pub(crate) fn spawn<F: Future<Output = ()> + Send + 'static>(work: F) {
@@ -222,5 +229,13 @@ mod tests {
             assert_eq!(tokio::task::spawn_blocking(|| run(async { 7 })).await.unwrap().unwrap(), 7);
             assert!(matches!(tokio::spawn(async { run(async { 7 }) }).await.unwrap(), Err(AdapterError::Refused(_))));
         });
+    }
+
+    // review of PR 55: a panic inside the adapter's own future is not a thread problem and must not send the owner to "use spawn_blocking".
+    #[test]
+    fn a_panic_inside_the_adapters_own_work_is_not_reported_as_a_thread_problem() {
+        let outcome = std::thread::spawn(|| run(async { panic!("the adapter broke") })).join().unwrap();
+        let said = outcome.map(|_: ()| ()).unwrap_err().to_string();
+        assert!(!said.contains("spawn_blocking"), "{said}");
     }
 }
