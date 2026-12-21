@@ -1,0 +1,64 @@
+.workspace-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-width: 0;
+}
+
+.workspace-modes label {
+  color: var(--ui-foreground-muted);
+  font-size: var(--ui-type-small);
+  font-weight: 600;
+}
+
+.workspace-modes select,
+.workspace-modes-default {
+  min-height: 34px;
+  padding: 5px var(--ui-space-2);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+  color: var(--ui-foreground);
+  font: inherit;
+}
+
+.workspace-modes select {
+  max-width: 190px;
+  cursor: pointer;
+}
+
+.workspace-modes-default {
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.workspace-modes-default:disabled {
+  color: var(--ui-foreground-muted);
+  background: var(--ui-raised);
+  cursor: default;
+}
+
+.workspace-modes-error {
+  flex-basis: 100%;
+  color: var(--ui-danger);
+  font-size: var(--ui-type-small);
+}
+
+.workspace-modes select:focus-visible,
+.workspace-modes-default:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
