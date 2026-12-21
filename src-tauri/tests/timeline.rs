@@ -20,7 +20,8 @@ fn db() -> Connection {
          INSERT INTO business_canonical_events VALUES
              ('a','task.started','2026-12-21T10:00:00.123456+00:00','2026-12-21T10:01:00Z',NULL,NULL,NULL,'t1','corr-1','private text'),
              ('b','task.completed','2026-12-21T10:00:00.123456+00:00','2026-12-21T10:01:01Z','p1',NULL,'w1','t1','corr-1','other private text'),
-             ('c','project.created','2026-12-20T10:00:00+00:00','2026-12-20T10:01:00Z','p2',NULL,NULL,NULL,NULL,'private');",
+             ('c','project.created','2026-12-20T10:00:00+00:00','2026-12-20T10:01:00Z','p2',NULL,NULL,NULL,NULL,'private'),
+             ('d','task.started','2026-12-19T10:00:00+00:00','2026-12-19T10:01:00Z','',NULL,NULL,'t1','corr-2','private');",
     ).unwrap();
     db
 }
@@ -41,7 +42,8 @@ fn timeline_scopes_links_and_pages_without_projecting_payload() {
     let after_due = read_timeline(&db, TimelineQuery { project_id: Some("p1".into()), cursor: due_page.next_cursor, limit: Some(1), ..TimelineQuery::default() }).unwrap();
     assert_eq!(after_due.records[0].id, "b");
     let rest = read_timeline(&db, TimelineQuery { project_id: Some("p1".into()), cursor: page.next_cursor, limit: Some(2), ..TimelineQuery::default() }).unwrap();
-    assert_eq!(rest.records.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), vec!["a"]);
+    assert_eq!(rest.records.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), vec!["a", "d"]);
+    assert_eq!(rest.records[1].project_id.as_deref(), Some("p1"));
     assert!(rest.next_cursor.is_none());
     let all = read_timeline(&db, TimelineQuery::default()).unwrap();
     assert!(all.records.iter().any(|r| r.id == "c" && r.project_id.as_deref() == Some("p2")));

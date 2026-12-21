@@ -139,8 +139,9 @@ pub fn read_timeline(db: &Connection, query: TimelineQuery) -> Result<TimelineRe
     // The canonical payload is deliberately excluded. It can contain arbitrary tool or owner
     // text; the timeline needs provenance and links, while detail readers remain source-owned.
     let event_scope = if query.project_id.is_some() {
-        "WHERE (e.project_id = ?1 OR (e.project_id IS NULL
-           AND (t.project_id = ?1 OR w.project_id = ?1 OR m.project_id = ?1)))"
+        "WHERE (e.project_id = ?1
+           OR (e.project_id IS NULL AND (t.project_id = ?1 OR w.project_id = ?1 OR m.project_id = ?1))
+           OR (e.project_id = '' AND (t.project_id = ?1 OR w.project_id = ?1 OR m.project_id = ?1)))"
     } else {
         ""
     };
