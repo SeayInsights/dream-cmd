@@ -171,6 +171,12 @@ describe("App shell", () => {
     return { ...view, workspace };
   };
   const press = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+  const openSecondary = (panel: "audit" | "connectors") => {
+    fireEvent.click(screen.getByRole("button", { name: "More sections" }));
+    fireEvent.click(screen.getByRole("button", { name: panel === "audit" ? "Audit log" : "Studio adapters" }));
+  };
+  const workspaceNames = { command: "Command Center", ide: "Modern IDE", analytics: "Analytics", zen: "Minimalist Zen", timeline: "Timeline" } as const;
+  const switchWorkspace = (mode: keyof typeof workspaceNames) => fireEvent.click(screen.getByRole("button", { name: `Open ${workspaceNames[mode]} workspace` }));
   const open = () => screen.queryByRole("tablist", { name: /workspace/i });
 
   const taskWo = (id: string, title: string, dependsOn: string[] = []): GraphWorkOrder => ({
@@ -325,8 +331,7 @@ describe("App shell", () => {
   it("opens in Command Center by default and restores a chosen default workspace", async () => {
     const { unmount } = await loaded();
     expect(document.querySelector(".app-shell")?.classList.contains("mode-command")).toBe(true);
-    const selector = screen.getByRole("combobox", { name: "Workspace" });
-    fireEvent.change(selector, { target: { value: "ide" } });
+    switchWorkspace("ide");
     expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
     expect(storage.getItem("dream-command.default-workspace-mode")).toBeNull();
     press(/make modern ide the default workspace/i);
@@ -341,8 +346,7 @@ describe("App shell", () => {
 
   it("resizes and hides IDE project context while saving the layout across mode switches", async () => {
     await loaded();
-    const workspace = screen.getByRole("combobox", { name: "Workspace" });
-    fireEvent.change(workspace, { target: { value: "ide" } });
+    switchWorkspace("ide");
     const inspector = screen.getByRole("complementary", { name: "Project inspector" });
     const separator = screen.getByRole("separator", { name: "Resize project inspector" });
     fireEvent.keyDown(separator, { key: "ArrowLeft" });
@@ -351,15 +355,15 @@ describe("App shell", () => {
     expect(inspector.querySelector("#ide-inspector-content")?.hasAttribute("hidden")).toBe(true);
     expect(screen.getByRole("button", { name: "Show project inspector" }).getAttribute("aria-expanded")).toBe("false");
     expect(JSON.parse(storage.getItem("dream-command.ide.project-inspector") ?? "null")).toEqual({ width: 300, collapsed: true });
-    fireEvent.change(workspace, { target: { value: "command" } });
-    fireEvent.change(workspace, { target: { value: "ide" } });
+    switchWorkspace("command");
+    switchWorkspace("ide");
     fireEvent.click(screen.getByRole("button", { name: "Show project inspector" }));
     expect(screen.getByRole("separator", { name: "Resize project inspector" }).getAttribute("aria-valuenow")).toBe("300");
   });
 
   it("does not claim a default was saved when storage fails, and can retry", async () => {
     await loaded();
-    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "ide" } });
+    switchWorkspace("ide");
     storage.failing = true;
     press(/make modern ide the default workspace/i);
     expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
@@ -388,13 +392,13 @@ describe("App shell", () => {
 
   it("keeps the Timeline time range when switching to another workspace and back", async () => {
     await loaded();
-    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "timeline" } });
+    switchWorkspace("timeline");
     await screen.findByText(/no live timeline source is connected/i);
     const range = screen.getByRole("combobox", { name: "Range" }) as HTMLSelectElement;
     fireEvent.change(range, { target: { value: "month" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "command" } });
+    switchWorkspace("command");
     expect(screen.queryByRole("main", { name: "Timeline workspace" })).toBeNull();
-    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "timeline" } });
+    switchWorkspace("timeline");
     expect(screen.getByRole("combobox", { name: "Range" })).toBe(range);
     expect(range.value).toBe("month");
   });
@@ -415,8 +419,8 @@ describe("App shell", () => {
     const range = screen.getByRole("combobox", { name: "Range" }) as HTMLSelectElement;
     fireEvent.change(range, { target: { value: "90" } });
     await waitFor(() => expect(reader.read).toHaveBeenLastCalledWith(expect.any(String), 90));
-    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "command" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "analytics" } });
+    switchWorkspace("command");
+    switchWorkspace("analytics");
     expect(screen.getByRole("combobox", { name: "Range" })).toBe(range);
     expect(range.value).toBe("90");
     press(/make analytics the default workspace/i);
@@ -441,7 +445,7 @@ describe("App shell", () => {
     const slot = container.querySelector(".workspace-slot");
     const project = container.querySelector(".hero-strip h2")?.textContent;
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "ide" } });
+    switchWorkspace("ide");
     await settle();
     expect(container.querySelector(".workspace-slot")).toBe(slot);
     expect((slot as HTMLElement).hidden).toBe(false);
@@ -452,7 +456,7 @@ describe("App shell", () => {
     expect(screen.getByRole("main", { name: "Development workspace" })).toBeTruthy();
     expect(screen.getByRole("complementary", { name: "Project inspector" }).textContent).toContain(project);
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "command" } });
+    switchWorkspace("command");
     await settle();
     expect(container.querySelector(".workspace-slot")).toBe(slot);
     expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
@@ -465,7 +469,7 @@ describe("App shell", () => {
     const workspace = stands();
     const { container } = render(<App workspace={workspace} sessions={sessions} />);
     await waitFor(() => expect(container.querySelector(".hero-strip h2")).not.toBeNull());
-    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "ide" } });
+    switchWorkspace("ide");
     await settle();
     fireEvent.click(screen.getAllByRole("treeitem").find((el) => el.getAttribute("data-name") === "README.md")!);
     await settle();
@@ -501,12 +505,12 @@ describe("App shell", () => {
     await settle();
     expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "ide" } });
+    switchWorkspace("ide");
     expect(container.querySelector(".ide-inspector h2")?.textContent).toBe(selected);
     expect(sessionSlot.hidden).toBe(true);
     expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "command" } });
+    switchWorkspace("command");
     expect(container.querySelector(".hero-strip h2")?.textContent).toBe(selected);
     expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
     expect(sessionSlot.hidden).toBe(false);
@@ -521,7 +525,7 @@ describe("App shell", () => {
     fireEvent.click(other);
     await waitFor(() => expect(other.classList.contains("is-active")).toBe(true));
     const name = other.querySelector(".room-copy strong")?.textContent;
-    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "zen" } });
+    switchWorkspace("zen");
     await settle();
     expect(screen.getByRole("main", { name: "Zen focus workspace" }).querySelector("h2")?.textContent).toBe(name);
     const first = (await new FixtureDreamCommandClient().getProjects()).projects[0];
@@ -536,9 +540,9 @@ describe("App shell", () => {
     press(/individual sessions/i);
     await settle();
     expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
-    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "command" } });
+    switchWorkspace("command");
     expect(slot.hidden).toBe(true);
-    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "zen" } });
+    switchWorkspace("zen");
     expect(container.querySelector(".sessions-slot")).toBe(slot);
     expect(slot.hidden).toBe(false);
     expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
@@ -564,11 +568,10 @@ describe("App shell", () => {
     const sessions = new FakeSessionsClient();
     const { container } = render(<App workspace={stands()} sessions={sessions} />);
     await waitFor(() => expect(container.querySelector(".hero-strip h2")).not.toBeNull());
-    const mode = screen.getByRole("combobox", { name: "Workspace" });
-    fireEvent.change(mode, { target: { value: "zen" } });
+    switchWorkspace("zen");
     fireEvent.change(screen.getByRole("textbox", { name: "What would you like to work on?" }), { target: { value: "Investigate the failing build" } });
-    fireEvent.change(mode, { target: { value: "command" } });
-    fireEvent.change(mode, { target: { value: "zen" } });
+    switchWorkspace("command");
+    switchWorkspace("zen");
     expect((screen.getByRole("textbox", { name: "What would you like to work on?" }) as HTMLTextAreaElement).value).toBe("Investigate the failing build");
     fireEvent.click(screen.getByRole("button", { name: "Continue in Sessions" }));
     expect((screen.getByRole("textbox", { name: "What would you like to work on?" }) as HTMLTextAreaElement).value).toBe("");
@@ -586,9 +589,8 @@ describe("App shell", () => {
     expect(continueButton.hasAttribute("disabled")).toBe(true);
     fireEvent.change(input, { target: { value: "  Investigate the failing build  " } });
     expect(continueButton.hasAttribute("disabled")).toBe(false);
-    const mode = screen.getByRole("combobox", { name: "Workspace" });
-    fireEvent.change(mode, { target: { value: "ide" } });
-    fireEvent.change(mode, { target: { value: "command" } });
+    switchWorkspace("ide");
+    switchWorkspace("command");
     expect((screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement).value).toBe("  Investigate the failing build  ");
     fireEvent.submit(input.closest("form")!);
     expect((screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement).value).toBe("");
@@ -653,12 +655,12 @@ describe("App shell", () => {
     await settle();
     expect(screen.getByRole("region", { name: /^work orders$/i })).toBeTruthy();
     expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
-    press(/^connectors$/i);
+    openSecondary("connectors");
     expect(screen.queryByRole("region", { name: /^work orders$/i })).toBeNull();
-    expect(screen.getByRole("region", { name: /connectors/i })).toBeTruthy();
+    expect(screen.getByRole("region", { name: /studio adapters/i })).toBeTruthy();
     press(/^tasks$/i);
     await settle();
-    expect(screen.queryByRole("region", { name: /connectors/i })).toBeNull();
+    expect(screen.queryByRole("region", { name: /studio adapters/i })).toBeNull();
     expect(screen.getByRole("region", { name: /^work orders$/i })).toBeTruthy();
   });
 
@@ -690,15 +692,15 @@ describe("App shell", () => {
     await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     await settle();
     expect(audit.calls).toEqual([]);
-    press(/^audit$/i);
+    openSecondary("audit");
     await settle();
     expect(audit.calls).toEqual([null]);
     expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
     expect(screen.getByText(/no audit records yet/i)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^audit$/i }).getAttribute("aria-pressed")).toBe("true");
-    press(/^audit$/i);
+    expect(screen.getByRole("button", { name: "More sections" }).getAttribute("aria-pressed")).toBe("true");
+    openSecondary("audit");
     expect(screen.queryByRole("region", { name: /^audit log$/i })).toBeNull();
-    press(/^audit$/i);
+    openSecondary("audit");
     await settle();
     expect(audit.calls).toEqual([null, null]);
   });
@@ -742,7 +744,7 @@ describe("App shell", () => {
     await settle();
     press(/start a claude session/i);
     await settle();
-    press(/^audit$/i);
+    openSecondary("audit");
     await settle();
     expect(screen.queryByRole("region", { name: /agent sessions/i })).toBeNull();
     expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
@@ -903,20 +905,20 @@ describe("App shell", () => {
     await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     press(/^tasks$/i);
     await settle();
-    press(/^audit$/i);
+    openSecondary("audit");
     await settle();
     expect(screen.queryByRole("region", { name: /^work orders$/i })).toBeNull();
     expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
-    press(/^connectors$/i);
+    openSecondary("connectors");
     expect(screen.queryByRole("region", { name: /^audit log$/i })).toBeNull();
-    expect(screen.getByRole("region", { name: /connectors/i })).toBeTruthy();
+    expect(screen.getByRole("region", { name: /studio adapters/i })).toBeTruthy();
   });
 
   it("says why the audit log could not be read, in the panel, when the read fails", async () => {
     const audit = new FakeAuditLogClient(new Error("the audit log could not be read: access denied"));
     const view = render(<App workspace={stands()} audit={audit} />);
     await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
-    press(/^audit$/i);
+    openSecondary("audit");
     await settle();
     expect(within(screen.getByRole("region", { name: /^audit log$/i })).getByRole("alert").textContent).toContain("access denied");
   });
@@ -945,7 +947,7 @@ describe("App shell", () => {
   it("starts with no panel open, and the operational rail where it was", async () => {
     await loaded();
     expect(open()).toBeNull();
-    expect(screen.queryByRole("region", { name: /connectors/i })).toBeNull();
+    expect(screen.queryByRole("region", { name: /studio adapters/i })).toBeNull();
     expect(screen.getByText("Latest open work")).toBeTruthy();
   });
 
@@ -963,11 +965,11 @@ describe("App shell", () => {
   it("shows the adapters the authority returned under Connectors, and switches between the two panels", async () => {
     const adapters = await new FixtureDreamCommandClient().getAdapterStatuses();
     await loaded();
-    press(/^connectors$/i);
-    const connectors = screen.getByRole("region", { name: /connectors/i });
+    openSecondary("connectors");
+    const connectors = screen.getByRole("region", { name: /studio adapters/i });
     for (const adapter of adapters) expect(within(connectors).getByText(adapter.name)).toBeTruthy();
     press(/^files$/i);
-    expect(screen.queryByRole("region", { name: /connectors/i })).toBeNull();
+    expect(screen.queryByRole("region", { name: /studio adapters/i })).toBeNull();
     expect(open()).not.toBeNull();
   });
 
@@ -976,8 +978,8 @@ describe("App shell", () => {
       getAdapterStatuses: () => Promise.reject(new Error("no such table: adapter_authority_profiles"))
     }) as DreamCommandClient;
     await loaded();
-    press(/^connectors$/i);
-    const connectors = screen.getByRole("region", { name: /connectors/i });
+    openSecondary("connectors");
+    const connectors = screen.getByRole("region", { name: /studio adapters/i });
     expect(within(connectors).getByRole("alert").textContent).toContain("no such table: adapter_authority_profiles");
     expect(within(connectors).queryByText(/no adapters registered/i)).toBeNull();
   });
@@ -989,7 +991,7 @@ describe("App shell", () => {
     await settle();
     expect(workspace.pty.spawns).toHaveLength(1);
     press(/^files$/i);
-    press(/^connectors$/i);
+    openSecondary("connectors");
     press(/^files$/i);
     await settle();
     expect(workspace.pty.spawns).toHaveLength(1);
@@ -1071,7 +1073,7 @@ describe("App shell", () => {
     expect(shell().classList.contains("has-panel")).toBe(false);
     expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(true);
     expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
-    press(/^connectors$/i);
+    openSecondary("connectors");
     expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
   });
@@ -1089,7 +1091,7 @@ describe("App shell", () => {
     press(/^files$/i);
     await settle();
     expect(workspace.git.watching).toBe(1);
-    press(/^connectors$/i);
+    openSecondary("connectors");
     await settle();
     expect(workspace.git.watching).toBe(0);
   });
@@ -1102,8 +1104,8 @@ describe("App shell", () => {
     await screen.findByText(/no projects found in dream studio/i);
     press(/^files$/i);
     expect(open()).not.toBeNull();
-    press(/^connectors$/i);
-    expect(screen.getByRole("region", { name: /connectors/i })).toBeTruthy();
+    openSecondary("connectors");
+    expect(screen.getByRole("region", { name: /studio adapters/i })).toBeTruthy();
     expect(screen.getByText(/no projects found in dream studio/i)).toBeTruthy();
   });
 });

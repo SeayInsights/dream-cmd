@@ -208,21 +208,9 @@ button {
   scrollbar-width: thin;
 }
 
-.brand-lockup {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-3);
-}
-
-.brand-mark {
-  display: grid;
-  width: 44px;
-  height: 44px;
-  place-items: center;
-  border: 1px solid var(--ui-accent-border);
-  background: var(--ui-accent-surface);
-  color: var(--ui-accent);
-  font-weight: 800;
+.rail-mode-picker {
+  padding-bottom: var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-border-faint);
 }
 
 h1,
@@ -250,7 +238,6 @@ h3 {
   letter-spacing: 0;
 }
 
-.brand-lockup span,
 small,
 .section-label,
 .eyebrow {

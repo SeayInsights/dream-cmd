@@ -1,48 +1,58 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TopBar } from "./TopBar";
 
 afterEach(() => cleanup());
 
 describe("TopBar", () => {
-  it("names where the owner is: Main, as the current place", () => {
-    render(<TopBar panel={null} onToggle={() => {}} />);
-    const crumb = screen.getByRole("navigation", { name: /breadcrumb/i });
-    expect(crumb.textContent).toBe("Main");
-    expect(crumb.querySelector("[aria-current='page']")?.textContent).toBe("Main");
+  it("names the current project once as the page heading", () => {
+    render(<TopBar panel={null} onToggle={() => {}} projectName="Dream Command" />);
+    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(crumb).getByRole("heading", { level: 1 }).textContent).toBe("Dream Command");
+    expect(crumb.querySelector("[aria-current='page']")?.textContent).toBe("Dream Command");
   });
 
-  it("has a Files, a Sessions, a Tasks, an Audit and a Connectors button, each pressed only while its panel is open", () => {
+  it("keeps primary destinations as labeled, hoverable icon buttons", () => {
     const { rerender } = render(<TopBar panel={null} onToggle={() => {}} />);
-    const pressed = (name: RegExp) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
-    const all = () => [pressed(/^files$/i), pressed(/^sessions$/i), pressed(/^tasks$/i), pressed(/^audit$/i), pressed(/^connectors$/i)];
-    expect(all()).toEqual(["false", "false", "false", "false", "false"]);
-    rerender(<TopBar panel="files" onToggle={() => {}} />);
-    expect(all()).toEqual(["true", "false", "false", "false", "false"]);
-    rerender(<TopBar panel="sessions" onToggle={() => {}} />);
-    expect(all()).toEqual(["false", "true", "false", "false", "false"]);
-    rerender(<TopBar panel="tasks" onToggle={() => {}} />);
-    expect(all()).toEqual(["false", "false", "true", "false", "false"]);
-    rerender(<TopBar panel="audit" onToggle={() => {}} />);
-    expect(all()).toEqual(["false", "false", "false", "true", "false"]);
-    rerender(<TopBar panel="connectors" onToggle={() => {}} />);
-    expect(all()).toEqual(["false", "false", "false", "false", "true"]);
+    const tools = screen.getByRole("navigation", { name: "Workspace tools" });
+    const names = ["Files", "Sessions", "Agents", "Connections", "Tasks"];
+    for (const name of names) {
+      const button = within(tools).getByRole("button", { name });
+      expect(button.textContent).toBe("");
+      expect(button.title.length).toBeGreaterThan(0);
+      expect(button.getAttribute("aria-pressed")).toBe("false");
+    }
+    rerender(<TopBar panel="agents" onToggle={() => {}} />);
+    expect(within(tools).getByRole("button", { name: "Agents" }).getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("lists its buttons in the order Files, Sessions, Agents, Connections, Tasks, Audit, Connectors", () => {
-    render(<TopBar panel={null} onToggle={() => {}} />);
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Files", "Sessions", "Agents", "Connections", "Tasks", "Audit", "Connectors"]);
-  });
-
-  it("asks for the panel whose button was pressed, whether or not it is already open", () => {
+  it("puts Audit and Studio adapters in More and closes it on selection or Escape", () => {
     const onToggle = vi.fn();
-    render(<TopBar panel="files" onToggle={onToggle} />);
-    fireEvent.click(screen.getByRole("button", { name: /^files$/i }));
-    fireEvent.click(screen.getByRole("button", { name: /^connectors$/i }));
-    fireEvent.click(screen.getByRole("button", { name: /^tasks$/i }));
-    fireEvent.click(screen.getByRole("button", { name: /^audit$/i }));
-    fireEvent.click(screen.getByRole("button", { name: /^sessions$/i }));
-    expect(onToggle.mock.calls).toEqual([["files"], ["connectors"], ["tasks"], ["audit"], ["sessions"]]);
+    render(<TopBar panel={null} onToggle={onToggle} />);
+    expect(screen.queryByRole("button", { name: "Studio adapters" })).toBeNull();
+    const more = screen.getByRole("button", { name: "More sections" });
+    fireEvent.click(more);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Studio adapters" }));
+    expect(onToggle).toHaveBeenCalledWith("connectors");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(more);
+    fireEvent.keyDown(screen.getByRole("group", { name: "More sections" }), { key: "Escape" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
+    expect(onToggle).toHaveBeenLastCalledWith("audit");
+  });
+
+  it("routes primary actions and keeps the theme control accessible", () => {
+    const onToggle = vi.fn();
+    const onThemeChange = vi.fn();
+    render(<TopBar panel="files" onToggle={onToggle} theme="dark" onThemeChange={onThemeChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "Files" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use light theme" }));
+    expect(onToggle.mock.calls).toEqual([["files"], ["tasks"]]);
+    expect(onThemeChange).toHaveBeenCalledOnce();
   });
 });

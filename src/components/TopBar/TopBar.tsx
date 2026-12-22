@@ -1,4 +1,5 @@
-import { Bot, Cable, Files, ListChecks, MessageSquare, Moon, Plug, ScrollText, Sun } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Bot, Cable, Ellipsis, Files, ListChecks, MessageSquare, Moon, Plug, ScrollText, Sun } from "lucide-react";
 import { WorkspaceModes, type AvailableWorkspaceMode } from "../WorkspaceModes";
 import "./TopBar.css";
 
@@ -17,53 +18,62 @@ export interface TopBarProps {
   onSetDefaultMode?: (mode: AvailableWorkspaceMode) => void;
   defaultSaveError?: string | null;
   projectName?: string;
+  /** Zen and an empty project list have no project rail for the mode buttons. */
+  showModePicker?: boolean;
 }
 
 /** Where the owner is, and the panels that open beside it. */
-export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, projectName }: TopBarProps) {
+export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, projectName, showModePicker = false }: TopBarProps) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const closeOutside = (event: PointerEvent) => { if (!moreRef.current?.contains(event.target as Node)) setMoreOpen(false); };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [moreOpen]);
+  const openSecondary = (next: PanelId) => { setMoreOpen(false); onToggle(next); };
   return (
     <header className="top-bar">
       <nav aria-label="Breadcrumb">
-        <span aria-current="page" title={projectName}>{projectName ?? "Main"}</span>
+        <h1 aria-current="page" title={projectName}>{projectName ?? "Main"}</h1>
       </nav>
-      {mode && defaultMode && onModeChange && onSetDefaultMode ? (
+      {showModePicker && mode && defaultMode && onModeChange && onSetDefaultMode ? (
         <WorkspaceModes mode={mode} defaultMode={defaultMode} saveError={defaultSaveError} onChange={onModeChange} onSetDefault={onSetDefaultMode} />
       ) : null}
-      <div className="tb-buttons">
-        <button type="button" aria-pressed={panel === "files"} title="Open file tree, editor, git changes, review, and terminal" onClick={() => onToggle("files")}>
-          <Files size={15} aria-hidden="true" />
-          Files
+      <nav className="tb-buttons" aria-label="Workspace tools">
+        <button type="button" aria-label="Files" aria-pressed={panel === "files"} title="Files, editor, changes and terminal" onClick={() => onToggle("files")}>
+          <Files size={17} aria-hidden="true" />
         </button>
-        <button type="button" aria-pressed={panel === "sessions"} title="Chat with live agent sessions and answer approvals" onClick={() => onToggle("sessions")}>
-          <MessageSquare size={15} aria-hidden="true" />
-          Sessions
+        <button type="button" aria-label="Sessions" aria-pressed={panel === "sessions"} title="Workspace conversations and agent sessions" onClick={() => onToggle("sessions")}>
+          <MessageSquare size={17} aria-hidden="true" />
         </button>
-        <button type="button" aria-pressed={panel === "agents"} title="Configure project agents and view hand-offs" onClick={() => onToggle("agents")}>
-          <Bot size={15} aria-hidden="true" />
-          Agents
+        <button type="button" aria-label="Agents" aria-pressed={panel === "agents"} title="Agents and provider setup" onClick={() => onToggle("agents")}>
+          <Bot size={17} aria-hidden="true" />
         </button>
-        <button type="button" aria-pressed={panel === "connections"} title="Manage MCP tool servers and per-agent tool permissions" onClick={() => onToggle("connections")}>
-          <Cable size={15} aria-hidden="true" />
-          Connections
+        <button type="button" aria-label="Connections" aria-pressed={panel === "connections"} title="Tool connections and agent access" onClick={() => onToggle("connections")}>
+          <Cable size={17} aria-hidden="true" />
         </button>
-        <button type="button" aria-pressed={panel === "tasks"} title="View open Dream Studio work orders in dependency order" onClick={() => onToggle("tasks")}>
-          <ListChecks size={15} aria-hidden="true" />
-          Tasks
+        <button type="button" aria-label="Tasks" aria-pressed={panel === "tasks"} title="Work orders and tasks" onClick={() => onToggle("tasks")}>
+          <ListChecks size={17} aria-hidden="true" />
         </button>
-        <button type="button" aria-pressed={panel === "audit"} title="Inspect Dream Command's hash-chained audit log" onClick={() => onToggle("audit")}>
-          <ScrollText size={15} aria-hidden="true" />
-          Audit
-        </button>
-        <button type="button" aria-pressed={panel === "connectors"} title="View Dream Studio adapter authority profiles" onClick={() => onToggle("connectors")}>
-          <Plug size={15} aria-hidden="true" />
-          Connectors
-        </button>
+        <div className="tb-more" ref={moreRef} onKeyDown={(event) => {
+          if (event.key === "Escape") { setMoreOpen(false); moreRef.current?.querySelector("button")?.focus(); }
+        }}>
+          <button type="button" aria-label="More sections" aria-expanded={moreOpen} aria-pressed={panel === "audit" || panel === "connectors"} title="More sections" onClick={() => setMoreOpen((open) => !open)}>
+            <Ellipsis size={18} aria-hidden="true" />
+          </button>
+          {moreOpen ? <div className="tb-more-popover" role="group" aria-label="More sections">
+            <button type="button" aria-pressed={panel === "audit"} title="Audit log" onClick={() => openSecondary("audit")}><ScrollText size={16} aria-hidden="true" />Audit log</button>
+            <button type="button" aria-pressed={panel === "connectors"} title="Studio adapters" onClick={() => openSecondary("connectors")}><Plug size={16} aria-hidden="true" />Studio adapters</button>
+          </div> : null}
+        </div>
         {onThemeChange && (
-          <button type="button" onClick={onThemeChange} aria-label={`Use ${theme === "light" ? "dark" : "light"} theme`}>
-            {theme === "light" ? <Moon size={15} aria-hidden="true" /> : <Sun size={15} aria-hidden="true" />}
+          <button type="button" onClick={onThemeChange} aria-label={`Use ${theme === "light" ? "dark" : "light"} theme`} title={`Use ${theme === "light" ? "dark" : "light"} theme`}>
+            {theme === "light" ? <Moon size={17} aria-hidden="true" /> : <Sun size={17} aria-hidden="true" />}
           </button>
         )}
-      </div>
+      </nav>
     </header>
   );
 }

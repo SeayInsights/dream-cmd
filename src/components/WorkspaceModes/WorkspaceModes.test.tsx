@@ -9,27 +9,16 @@ describe("WorkspaceModes", () => {
   it("names all five available workspaces", () => {
     const onChange = vi.fn();
     render(<WorkspaceModes mode="command" defaultMode="command" onChange={onChange} onSetDefault={vi.fn()} />);
-    const select = screen.getByRole("combobox", { name: "Workspace" }) as HTMLSelectElement;
-    const options = [...select.options];
-    expect(options.map((option) => option.textContent)).toEqual([
-      "Command Center",
-      "Modern IDE",
-      "Analytics",
-      "Minimalist Zen",
-      "Timeline"
+    const group = screen.getByRole("group", { name: "Workspace modes" });
+    const buttons = [...group.querySelectorAll("button")];
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Open Command Center workspace", "Open Modern IDE workspace", "Open Analytics workspace",
+      "Open Minimalist Zen workspace", "Open Timeline workspace"
     ]);
-    expect(options.map((option) => option.disabled)).toEqual([false, false, false, false, false]);
-    fireEvent.change(select, { target: { value: "ide" } });
-    expect(onChange).toHaveBeenCalledWith("ide");
-    onChange.mockClear();
-    fireEvent.change(select, { target: { value: "zen" } });
-    expect(onChange).toHaveBeenCalledWith("zen");
-    onChange.mockClear();
-    fireEvent.change(select, { target: { value: "timeline" } });
-    expect(onChange).toHaveBeenCalledWith("timeline");
-    onChange.mockClear();
-    fireEvent.change(select, { target: { value: "analytics" } });
-    expect(onChange).toHaveBeenCalledWith("analytics");
+    expect(buttons.map((button) => button.title)).toEqual(["Command Center", "Modern IDE", "Analytics", "Minimalist Zen", "Timeline"]);
+    expect(buttons[0].getAttribute("aria-pressed")).toBe("true");
+    for (const name of ["Modern IDE", "Minimalist Zen", "Timeline", "Analytics"]) fireEvent.click(screen.getByRole("button", { name: `Open ${name} workspace` }));
+    expect(onChange.mock.calls.map(([mode]) => mode)).toEqual(["ide", "zen", "timeline", "analytics"]);
   });
 
   it("offers a separate default preference for the current live workspace", () => {
