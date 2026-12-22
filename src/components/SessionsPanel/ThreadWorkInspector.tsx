@@ -1,0 +1,110 @@
+import { useEffect, useState } from "react";
+import type { Agent } from "../AgentsPanel/agents";
+import type { Handoff, HandoffsClient } from "../AgentsPanel/handoffs";
+import { tauriHandoffsClient } from "../AgentsPanel/tauriHandoffs";
+import type { SessionSummary, SessionState } from "./sessions";
+import type { ThreadMember } from "./threads";
+import "./ThreadWorkInspector.css";
+
+const PAGE_SIZE = 20;
+const STATE_WORDS: Record<SessionState, string> = {
+  idle: "Ready", running: "Working", waiting_approval: "Waiting for approval", suspended: "Paused", ended: "Ended"
+};
+const words = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+interface ScopedHandoffs { scope: string; rows: Handoff[]; error: string | null }
+interface ScopedDetail { scope: string; id: string; item: Handoff | null; error: string | null }
+
+export interface ThreadWorkInspectorProps {
+  folder: string;
+  threadId: string;
+  members: ThreadMember[];
+  agents: Agent[];
+  sessions: SessionSummary[];
+  client?: HandoffsClient;
+}
+
+/** Project hand-offs are shown near a conversation, but are never presented as thread messages without a thread link. */
+export function ThreadWorkInspector({ folder, threadId, members, agents, sessions, client = tauriHandoffsClient }: ThreadWorkInspectorProps) {
+  const scope = `${folder}\u0000${threadId}`;
+  const [loaded, setLoaded] = useState<ScopedHandoffs | null>(null);
+  const [selected, setSelected] = useState<{ scope: string; id: string } | null>(null);
+  const [detail, setDetail] = useState<ScopedDetail | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [shown, setShown] = useState(PAGE_SIZE);
+
+  useEffect(() => {
+    let active = true;
+    setLoaded(null);
+    setShown(PAGE_SIZE);
+    client.list(folder).then(
+      (rows) => { if (active) setLoaded({ scope, rows, error: null }); },
+      (error) => { if (active) setLoaded({ scope, rows: [], error: words(error) }); }
+    );
+    return () => { active = false; };
+  }, [client, folder, scope, refresh]);
+
+  const selectedId = selected?.scope === scope ? selected.id : null;
+  useEffect(() => {
+    if (!selectedId) return;
+    let active = true;
+    setDetail(null);
+    client.read(selectedId).then(
+      (item) => { if (active) setDetail({ scope, id: selectedId, item, error: null }); },
+      (error) => { if (active) setDetail({ scope, id: selectedId, item: null, error: words(error) }); }
+    );
+    return () => { active = false; };
+  }, [client, scope, selectedId, refresh]);
+
+  const sessionById = new Map(sessions.filter((session) => session.cwd === folder).map((session) => [session.session_id, session]));
+  const agentById = new Map(agents.map((agent) => [agent.id, agent]));
+  const participantAgentIds = new Set(members.map((member) => sessionById.get(member.session_id)?.agent_id).filter((id): id is string => !!id));
+  const agentName = (id: string) => agentById.get(id)?.name ?? "Unknown agent";
+  const currentRows = loaded?.scope === scope ? loaded.rows : null;
+  const currentError = loaded?.scope === scope ? loaded.error : null;
+  const involvingAgents = currentRows?.filter((item) => item.project === folder && (participantAgentIds.has(item.sender_id) || participantAgentIds.has(item.target_id))) ?? [];
+  const currentDetail = detail?.scope === scope && detail.id === selectedId ? detail : null;
+
+  return <aside className="tw-inspector" aria-label="Agent work and hand-offs">
+    <section className="tw-section" aria-labelledby="tw-participants-heading">
+      <h4 id="tw-participants-heading">Agents in this conversation</h4>
+      {members.length === 0 ? <p className="tw-muted">No agent sessions have joined yet.</p> : <ul className="tw-participants">
+        {members.map((member) => {
+          const session = sessionById.get(member.session_id);
+          const agent = session?.agent_id ? agentById.get(session.agent_id) : null;
+          return <li key={member.session_id}>
+            <strong>{agent?.name ?? session?.backend ?? "Unknown session"}</strong>
+            <span>{session ? STATE_WORDS[session.state] : "Session unavailable"}</span>
+            {session ? <small>{session.backend}{session.model ? ` · ${session.model}` : ""}</small> : null}
+          </li>;
+        })}
+      </ul>}
+    </section>
+    <section className="tw-section" aria-labelledby="tw-handoffs-heading">
+      <div className="tw-section-head"><h4 id="tw-handoffs-heading">Agent-to-agent work</h4><button type="button" onClick={() => setRefresh((value) => value + 1)}>Refresh</button></div>
+      <p className="tw-muted">Project hand-offs involving these agents. They are not linked to this conversation.</p>
+      {currentError ? <p className="tw-error" role="alert">Hand-offs could not be read: {currentError}</p>
+        : currentRows === null ? <p role="status">Loading hand-offs…</p> : participantAgentIds.size === 0 ? <p className="tw-muted">Add an agent session to see its project hand-offs.</p>
+        : involvingAgents.length === 0 ? <p className="tw-muted">No project hand-offs involve these agents.</p>
+          : <>
+            <ul className="tw-handoffs">{involvingAgents.slice(0, shown).map((item) => <li key={item.id}>
+              <button type="button" aria-expanded={selectedId === item.id} onClick={() => setSelected({ scope, id: item.id })}>
+                <span>{agentName(item.sender_id)} → {agentName(item.target_id)}</span>
+                <small>{item.status}</small>
+                <span className="tw-preview">{item.task.length > 100 ? `${item.task.slice(0, 100)}…` : item.task}</span>
+              </button>
+            </li>)}</ul>
+            {shown < involvingAgents.length ? <button type="button" onClick={() => setShown((value) => value + PAGE_SIZE)}>Show more hand-offs</button> : null}
+          </>}
+      {selectedId ? <section className="tw-detail" aria-label="Hand-off details">
+        <div className="tw-section-head"><h5>Hand-off details</h5><button type="button" onClick={() => setSelected(null)} aria-label="Close hand-off details">Close</button></div>
+        {currentDetail?.error ? <p className="tw-error" role="alert">{currentDetail.error}</p> : currentDetail?.item ? <>
+          <p><strong>{agentName(currentDetail.item.sender_id)} → {agentName(currentDetail.item.target_id)}</strong> · {currentDetail.item.status}</p>
+          <h6>Task</h6><pre>{currentDetail.item.task}</pre>
+          {currentDetail.item.reply !== null ? <><h6>Reply</h6><pre>{currentDetail.item.reply}</pre></> : null}
+          {currentDetail.item.failure !== null ? <><h6>Failure</h6><pre>{currentDetail.item.failure}</pre></> : null}
+        </> : <p role="status">Loading hand-off details…</p>}
+      </section> : null}
+    </section>
+  </aside>;
+}

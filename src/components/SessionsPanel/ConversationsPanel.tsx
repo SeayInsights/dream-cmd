@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { AgentsClient, Agent } from "../AgentsPanel/agents";
+import type { HandoffsClient } from "../AgentsPanel/handoffs";
 import { tauriAgentsClient } from "../AgentsPanel/tauriAgents";
 import type { SessionsClient, SessionSummary } from "./sessions";
 import { SessionCallError } from "./sessions";
 import { tauriSessionsClient } from "./tauriSessions";
 import { tauriThreadsClient } from "./tauriThreads";
 import type { ThreadEvent, ThreadMember, ThreadsClient, WorkspaceThread } from "./threads";
+import { ThreadWorkInspector } from "./ThreadWorkInspector";
 import "./ConversationsPanel.css";
 
 const errorWords = (error: unknown) => error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error);
@@ -20,10 +22,11 @@ export interface ConversationsPanelProps {
   client?: ThreadsClient;
   sessionsClient?: SessionsClient;
   agentsClient?: AgentsClient;
+  handoffsClient?: HandoffsClient;
 }
 
 /** A workspace thread is one view over several existing supervisor sessions. */
-export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient }: ConversationsPanelProps) {
+export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient, handoffsClient }: ConversationsPanelProps) {
   const [threads, setThreads] = useState<WorkspaceThread[] | null>(null);
   const [loadedFolder, setLoadedFolder] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -100,6 +103,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     const id = thread.thread_id;
     let active = true;
     let stop: (() => void) | null = null;
+    let sessionRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     lastId.current = 0;
     setRows([]);
     setMembers([]);
@@ -129,7 +133,14 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
         return next;
       });
     };
-    sessionsClient.subscribe(() => { void catchUp().catch((reason) => { if (active) setError(errorWords(reason)); }); }).then(
+    sessionsClient.subscribe(() => {
+      if (!active) return;
+      void catchUp().catch((reason) => { if (active) setError(errorWords(reason)); });
+      if (sessionRefreshTimer === null) sessionRefreshTimer = setTimeout(() => {
+        sessionRefreshTimer = null;
+        void sessionsClient.list().then((latest) => { if (active) setSessions(latest); }, (reason) => { if (active) setError(errorWords(reason)); });
+      }, 150);
+    }).then(
       (unsubscribe) => { if (active) stop = unsubscribe; else unsubscribe(); },
       (reason) => { if (active) setError(`Live replies are unavailable: ${errorWords(reason)}`); }
     );
@@ -143,7 +154,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
       },
       (reason) => { if (active) setError(`The conversation could not be read: ${errorWords(reason)}`); }
     );
-    return () => { active = false; stop?.(); };
+    return () => { active = false; if (sessionRefreshTimer !== null) clearTimeout(sessionRefreshTimer); stop?.(); };
   }, [thread?.thread_id, folder, client, sessionsClient]);
 
   const refreshAfterAction = async (threadId: string, cwd: string, scope: number) => {
@@ -264,6 +275,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
       <div className="wc-main">
         {thread ? <>
           <div className="wc-thread-head"><h3>{thread.title}</h3><span>{members.length} {members.length === 1 ? "session" : "sessions"}</span></div>
+          <div className="wc-thread-content"><div className="wc-thread-primary">
           <div className="wc-pager">
             <button type="button" onClick={older} disabled={!hasOlder || busy !== null}>Earlier messages</button>
             {historical ? <button type="button" onClick={newer} disabled={busy !== null}>{newerAvailable ? "New messages · Next" : "Newer messages"}</button> : null}
@@ -305,6 +317,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
             <button type="button" disabled={!attachChoice || busy !== null} onClick={attach}>Add session</button>
             <p>Only messages after attachment join this conversation. Earlier messages stay in Individual sessions.</p>
           </div> : null}
+          </div><ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={agents} sessions={sessions} client={handoffsClient} /></div>
         </> : <p className="wc-empty">Create or choose a conversation to begin.</p>}
       </div>
     </div> : null}

@@ -5,6 +5,7 @@ import { SessionCallError, type SessionEvent, type SessionsClient, type SessionS
 import { tauriSessionsClient } from "./tauriSessions";
 import type { ThreadsClient } from "./threads";
 import type { AgentsClient } from "../AgentsPanel/agents";
+import type { HandoffsClient } from "../AgentsPanel/handoffs";
 import { ConversationsPanel } from "./ConversationsPanel";
 import { contiguousThrough, mergeEvents, pendingApproval, STATE_WORDS, transcript } from "./transcript";
 
@@ -23,9 +24,10 @@ export interface SessionsPanelProps {
   prefill?: { text: string; ask: number } | null;
   threadsClient?: ThreadsClient;
   agentsClient?: AgentsClient;
+  handoffsClient?: HandoffsClient;
 }
 
-export function SessionsPanel({ threadsClient, agentsClient, ...props }: SessionsPanelProps) {
+export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, ...props }: SessionsPanelProps) {
   const [view, setView] = useState<"conversation" | "individual">(props.show || props.prefill ? "individual" : "conversation");
   useEffect(() => { if (props.show || props.prefill) setView("individual"); }, [props.show, props.prefill]);
   return <div className="sp-workspace">
@@ -33,7 +35,7 @@ export function SessionsPanel({ threadsClient, agentsClient, ...props }: Session
       <button type="button" aria-pressed={view === "conversation"} onClick={() => setView("conversation")}>Workspace conversations</button>
       <button type="button" aria-pressed={view === "individual"} onClick={() => setView("individual")}>Individual sessions</button>
     </nav>
-    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} /> : <IndividualSessionsPanel {...props} />}
+    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} /> : <IndividualSessionsPanel {...props} />}
   </div>;
 }
 

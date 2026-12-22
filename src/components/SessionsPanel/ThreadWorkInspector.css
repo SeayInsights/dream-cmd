@@ -1,0 +1,33 @@
+.tw-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--ui-space-2);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+}
+.tw-section { display: flex; flex-direction: column; gap: var(--ui-space-2); min-width: 0; }
+.tw-section + .tw-section { padding-top: var(--ui-space-3); border-top: 1px solid var(--ui-border); }
+.tw-section h4, .tw-detail h5, .tw-detail h6 { margin: 0; }
+.tw-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); }
+.tw-muted { margin: 0; color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
+.tw-error { margin: 0; color: var(--ui-danger); }
+.tw-participants, .tw-handoffs { display: flex; flex-direction: column; gap: var(--ui-space-1); margin: 0; padding: 0; list-style: none; }
+.tw-participants li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--ui-space-2); padding: var(--ui-space-2); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); }
+.tw-participants strong, .tw-participants small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-participants span, .tw-participants small, .tw-handoffs small { color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
+.tw-participants small { grid-column: 1 / -1; }
+.tw-handoffs button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ui-space-1) var(--ui-space-2); width: 100%; text-align: left; }
+.tw-handoffs button[aria-expanded="true"] { border-color: var(--ui-accent); background: var(--ui-accent-surface); }
+.tw-preview { grid-column: 1 / -1; color: var(--ui-foreground-secondary); overflow-wrap: anywhere; font-size: var(--ui-type-small); }
+.tw-detail { display: flex; flex-direction: column; gap: var(--ui-space-2); padding: var(--ui-space-2); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); }
+.tw-detail p { margin: 0; }
+.tw-detail pre { margin: 0; padding: var(--ui-space-2); white-space: pre-wrap; overflow-wrap: anywhere; font: var(--ui-type-small) var(--ui-font-code); background: var(--ui-raised); border-radius: var(--ui-radius-sm); }
+
+@media (max-width: 1100px) {
+  .tw-inspector { overflow: visible; }
+}
