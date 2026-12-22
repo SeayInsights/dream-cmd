@@ -39,6 +39,7 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
   const [availableBackends, setAvailableBackends] = useState<string[] | null>(null);
   const [backendChoice, setBackendChoice] = useState("");
   const [backendError, setBackendError] = useState<string | null>(null);
+  const [dispatchUncertain, setDispatchUncertain] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -172,7 +173,7 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
     refresh();
   }, [show, load, refresh]);
 
-  const run = <R,>(what: string, call: () => Promise<R>, then: (result: R) => void) => {
+  const run = <R,>(what: string, call: () => Promise<R>, then: (result: R) => void, onError?: (error: unknown) => void) => {
     if (busy !== null) return;
     setBusy(what);
     setActionError(null);
@@ -187,6 +188,7 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
         if (!alive.current) return;
         setBusy(null);
         setActionError(words(error));
+        onError?.(error);
         refresh();
       }
     );
@@ -232,6 +234,14 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
       setSelected(result.session_id);
       setDraft("");
       load(result.session_id);
+    }, (error) => {
+      if (error instanceof SessionCallError && error.code === "dispatch_send_failed") {
+        setDispatchUncertain(true);
+        if (error.sessionId) {
+          setSelected(error.sessionId);
+          load(error.sessionId);
+        }
+      }
     });
   };
 
@@ -334,9 +344,10 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
             </select>
             {backendError ? <p className="sp-error" role="alert">Could not load providers: {backendError}</p> : null}
             {availableBackends?.length === 0 ? <p className="sp-note">No session provider is available.</p> : null}
+            {dispatchUncertain ? <p className="sp-note">A session may have started. Choose it from the session list before sending again.</p> : null}
             <div className="sp-compose-foot">
               <span className="sp-note">Starts a new session and sends this message when you press the button.</span>
-              <button type="submit" disabled={!draft.trim() || !folder || !availableBackends?.includes(backendChoice) || busy !== null}>{busy === "dispatch" ? "Starting…" : "Start and send"}</button>
+              <button type="submit" disabled={!draft.trim() || !folder || !availableBackends?.includes(backendChoice) || busy !== null || dispatchUncertain}>{busy === "dispatch" ? "Starting…" : "Start and send"}</button>
             </div>
           </form> : null}
         </>

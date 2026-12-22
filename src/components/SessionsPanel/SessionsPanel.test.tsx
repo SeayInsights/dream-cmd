@@ -50,6 +50,31 @@ describe("SessionsPanel list", () => {
     expect((screen.getByRole("textbox", { name: "Review message" }) as HTMLTextAreaElement).value).toBe("Try this");
   });
 
+  it("selects a started session after its first send fails, retaining the draft without starting a duplicate", async () => {
+    const client = new FakeSessionsClient();
+    client.failNextDispatchSend = true;
+    render(<SessionsPanel client={client} folder="C:\\work" prefill={{ text: "Try this", ask: 1 }} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start and send" }));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toContain("message was refused");
+    expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("Try this");
+    expect(screen.queryByRole("button", { name: "Start and send" })).toBeNull();
+    expect(client.calls.filter((call) => call === "dispatch")).toHaveLength(1);
+  });
+
+  it("blocks a second dispatch when the failure does not identify whether a session started", async () => {
+    const client = new FakeSessionsClient();
+    client.failNext("dispatch", "dispatch_send_failed", "the result was lost");
+    render(<SessionsPanel client={client} folder="C:\\work" prefill={{ text: "Try this", ask: 1 }} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start and send" }));
+    await settle();
+    expect(screen.getByText(/A session may have started/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Start and send" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(client.calls.filter((call) => call === "dispatch")).toHaveLength(1);
+  });
+
   it("places a Zen draft in the existing composer without sending and preserves an unsent draft", async () => {
     const client = new FakeSessionsClient();
     client.seed("a", "idle");

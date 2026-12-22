@@ -53,10 +53,12 @@ export interface DispatchedCommand extends StartedSession {
 /** Why a call was refused or failed: `code` is for acting on (`bad_folder`, `wrong_state`, `log_unavailable` ...), the message is for showing. */
 export class SessionCallError extends Error {
   readonly code: string;
-  constructor(code: string, message: string) {
+  readonly sessionId: string | null;
+  constructor(code: string, message: string, sessionId: string | null = null) {
     super(message);
     this.name = "SessionCallError";
     this.code = code;
+    this.sessionId = sessionId;
   }
 }
 

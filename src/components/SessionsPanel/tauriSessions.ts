@@ -7,8 +7,8 @@ async function rethrow<T>(call: Promise<T>): Promise<T> {
     return await call;
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && "message" in error) {
-      const { code, message } = error as { code: unknown; message: unknown };
-      throw new SessionCallError(String(code), String(message));
+      const { code, message, session_id } = error as { code: unknown; message: unknown; session_id?: unknown };
+      throw new SessionCallError(String(code), String(message), typeof session_id === "string" ? session_id : null);
     }
     throw new SessionCallError("unexpected", error instanceof Error ? error.message : String(error));
   }

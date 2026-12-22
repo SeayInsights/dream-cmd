@@ -50,11 +50,13 @@ pub const MAX_LIVE_SESSIONS: usize = 16;
 pub struct SessionError {
     pub code: String,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
 }
 
 impl SessionError {
     pub fn new(code: &str, message: impl Into<String>) -> SessionError {
-        SessionError { code: code.to_string(), message: message.into() }
+        SessionError { code: code.to_string(), message: message.into(), session_id: None }
     }
 }
 
@@ -287,12 +289,8 @@ impl AppSupervisor {
             .map_err(route_refused)?;
         let model = route.agent_id.as_deref().and_then(|id| agents.iter().find(|agent| agent.id == id)).and_then(|agent| agent.model.clone());
         let started = self.start_on(&route.project, &route.backend, route.agent_id.clone(), model)?;
-        let sent = self.send(&started.session_id, &route.prompt).map_err(|error| {
-            SessionError::new("dispatch_send_failed", format!("session {} started, but the message was refused: {error}", started.session_id))
-        })?;
-        let mut events = started.events;
-        events.extend(sent);
-        Ok(DispatchedCommand { session_id: started.session_id, cwd: started.cwd, backend: route.backend, agent_id: route.agent_id, events })
+        let sent = self.send(&started.session_id, &route.prompt);
+        finish_dispatch(started, route.backend, route.agent_id, sent)
     }
 
     fn start_on(&self, cwd: &str, backend: &str, agent_id: Option<String>, model: Option<String>) -> Result<StartedSession, SessionError> {
@@ -470,6 +468,32 @@ impl Drop for Forwarder {
     }
 }
 
+fn finish_dispatch(started: StartedSession, backend: String, agent_id: Option<String>, sent: Result<Vec<Event>, SessionError>) -> Result<DispatchedCommand, SessionError> {
+    let sent = sent.map_err(|error| SessionError {
+        code: "dispatch_send_failed".to_string(),
+        message: format!("session {} started, but the message was refused: {error}. Review this session before trying again", started.session_id),
+        session_id: Some(started.session_id.clone()),
+    })?;
+    let mut events = started.events;
+    events.extend(sent);
+    Ok(DispatchedCommand { session_id: started.session_id, cwd: started.cwd, backend, agent_id, events })
+}
+
+#[cfg(test)]
+mod dispatch_failure_tests {
+    use super::{finish_dispatch, SessionError, StartedSession};
+
+    #[test]
+    fn a_send_failure_after_start_serializes_the_session_id_for_recovery() {
+        let started = StartedSession { session_id: "session-1".into(), cwd: "project".into(), events: vec![] };
+        let error = finish_dispatch(started, "claude".into(), None, Err(SessionError::new("wrong_state", "send refused"))).unwrap_err();
+        assert_eq!(error.code, "dispatch_send_failed");
+        assert_eq!(error.session_id.as_deref(), Some("session-1"));
+        let json = serde_json::to_value(error).unwrap();
+        assert_eq!(json["session_id"], "session-1");
+    }
+}
+
 fn route_refused(error: RouteError) -> SessionError {
     match error {
         RouteError::EmptyCommand => SessionError::new("empty_command", "write a command before sending"),
@@ -495,7 +519,7 @@ fn agent_refused(e: AgentError) -> SessionError {
 
 fn refused(code: RejectCode, message: String) -> SessionError {
     let code = serde_json::to_value(code).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "rejected".to_string());
-    SessionError { code, message }
+    SessionError { code, message, session_id: None }
 }
 
 /// The folder as the file system names it: it must exist and be a folder; `.` and `..` are resolved, the case is the real one,

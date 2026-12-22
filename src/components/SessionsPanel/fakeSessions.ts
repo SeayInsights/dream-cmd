@@ -15,6 +15,7 @@ export class FakeSessionsClient implements SessionsClient {
   private failures = new Map<string, SessionCallError>();
   private holds = new Map<string, Array<Promise<void>>>();
   private next = 1;
+  failNextDispatchSend = false;
   /** How many listeners are subscribed now. */
   get listening(): number {
     return this.listeners.size;
@@ -144,6 +145,11 @@ export class FakeSessionsClient implements SessionsClient {
     this.backends.set(id, backend);
     this.cwds.set(id, cwd);
     this.logs.set(id, []);
+    if (this.failNextDispatchSend) {
+      this.failNextDispatchSend = false;
+      this.append(id, { type: "session_started", backend, cwd, agent_id: agentId }, false);
+      throw new SessionCallError("dispatch_send_failed", `session ${id} started, but the message was refused`, id);
+    }
     const events = this.appended(id, [
       [{ type: "session_started", backend, cwd, agent_id: agentId }, undefined],
       [{ type: "message_sent", from: "owner", text }, "running"]

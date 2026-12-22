@@ -63,6 +63,13 @@ describe("tauriSessionsClient", () => {
     expect(error).toMatchObject({ code: "bad_folder", message: "the folder is not there" });
   });
 
+  it("preserves the started session id when dispatch starts a session but cannot send", async () => {
+    invoke.mockRejectedValueOnce({ code: "dispatch_send_failed", message: "send failed", session_id: "s1" });
+    await expect(tauriSessionsClient.dispatch("C:\\work", "Hello", "claude")).rejects.toMatchObject({
+      code: "dispatch_send_failed", message: "send failed", sessionId: "s1"
+    });
+  });
+
   it("gives anything else that fails as an error with the code `unexpected` and the words it carries", async () => {
     invoke.mockRejectedValueOnce("the command is not there");
     await expect(tauriSessionsClient.list()).rejects.toMatchObject({ code: "unexpected", message: "the command is not there" });
