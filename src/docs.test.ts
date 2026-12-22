@@ -312,10 +312,10 @@ describe("ADR 0017", () => {
     const core = count(supervisorCoreTestsRaw, "#[test]");
     const ignored = count(supervisorCoreTestsRaw, "#[ignore]");
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(13);
-    expect(count(supervisorLogTestsRaw, "#[test]")).toBe(23);
+    expect(count(supervisorLogTestsRaw, "#[test]")).toBe(27);
     expect(ignored).toBe(1); // the cost measurement, run by hand
     expect(adr).toContain("supervisor_protocol.rs` (13 tests: 11 when this was made, one added by work order 8aba9518 for the scope word of an allow always, and one by work order 46af24d5 for the agent and the model a start may name)");
-    expect(adr).toContain("supervisor_event_log.rs` (23, including");
+    expect(adr).toContain("supervisor_event_log.rs` (27, including");
     expect(adr).toContain(`supervisor_core.rs\` (${core - ignored}, through the loopback`);
     // the race it names: twenty rounds of two copies beginning one name
     expect(supervisorCoreTestsRaw).toContain("for round in 0..20 {");
