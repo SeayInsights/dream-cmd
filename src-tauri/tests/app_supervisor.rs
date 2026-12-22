@@ -1090,7 +1090,7 @@ fn the_agent_commands_are_the_fields_of_an_agent_and_an_id_and_each_is_registere
     // The window reaches the agents only through these: no command takes supervisor text, and one that is not registered in lib.rs is no command.
     let commands = code_of("src/commands/agents.rs");
     let handlers: Vec<&str> = commands.lines().filter_map(|l| l.trim().strip_prefix("pub async fn ")).filter_map(|l| l.split('(').next()).filter(|n| n.starts_with("agent_")).collect();
-    assert_eq!(handlers, ["agent_list", "agent_backends", "agent_create", "agent_update", "agent_models", "agent_set_orchestrator", "agent_remove", "agent_start"]);
+    assert_eq!(handlers, ["agent_list", "agent_backends", "agent_create", "agent_update", "agent_models", "agent_signed_in", "agent_set_orchestrator", "agent_remove", "agent_start"]);
     // registered in the handler list itself: the `use` line of lib.rs names them too, so it is the list that is read
     let lib = code_of("src/lib.rs");
     let list = &lib[lib.find("generate_handler![").expect("lib.rs has a handler list")..];
@@ -1105,6 +1105,7 @@ fn the_agent_commands_are_the_fields_of_an_agent_and_an_id_and_each_is_registere
         ("agent_create", "create_in(&state, project, name, backend, model, role, profile).await"),
         ("agent_update", "update_in(&state, id, name, backend, model, role, profile).await"),
         ("agent_models", "models_in(&state, backend).await"),
+        ("agent_signed_in", "signed_in_in(&state, backend).await"),
         ("agent_set_orchestrator", "set_orchestrator_in(&state, id, orchestrator).await"),
         ("agent_remove", "remove_in(&state, id).await"),
         ("agent_start", "start_in(&state, id).await"),
@@ -1114,6 +1115,14 @@ fn the_agent_commands_are_the_fields_of_an_agent_and_an_id_and_each_is_registere
         let body = &body[body.find('{').unwrap()..body.find("\n}").unwrap()];
         assert_eq!(body.trim_matches(|c: char| c == '{' || c.is_whitespace()), call, "{name} must be that one call");
     }
+}
+
+#[test]
+fn a_backend_other_than_grok_is_not_asked_whether_it_is_signed_in() {
+    let dir = Dir::new();
+    let app = open_in(dir.path(), false).unwrap();
+    assert_eq!(app.agent_signed_in("claude"), None);
+    assert_eq!(app.agent_signed_in("codex"), None);
 }
 
 fn block_on<T>(work: impl std::future::Future<Output = T>) -> T {

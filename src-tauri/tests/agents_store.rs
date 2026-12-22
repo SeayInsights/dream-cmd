@@ -94,8 +94,8 @@ fn a_name_is_taken_within_a_project_and_a_field_that_is_not_allowed_is_refused()
     }
     assert!(matches!(store.create(&new("", "a", "claude", None)), Err(AgentError::Invalid(_))), "an agent needs a project");
 
-    // reviewer, builder, and custom are stored and read back. Another word is refused and changes nothing.
-    for word in ["reviewer", "builder", "custom"] {
+    // reviewer, builder, research, and custom are stored and read back. Another word is refused and changes nothing.
+    for word in ["reviewer", "builder", "research", "custom"] {
         let made = store.create(&NewAgent { profile: Some(word.to_string()), ..new(PROJECT, &format!("p-{word}"), "claude", None) }).unwrap();
         assert_eq!(made.profile.as_deref(), Some(word));
         let padded = store.update(&made.id, &AgentChanges {
@@ -127,7 +127,7 @@ fn a_name_is_taken_within_a_project_and_a_field_that_is_not_allowed_is_refused()
         profile: Some("  ".into()),
     }).unwrap();
     assert_eq!(cleared.profile, None, "a blank profile is the app's profile");
-    assert_eq!(store.list(PROJECT).unwrap().len(), 5, "no refused agent was stored");
+    assert_eq!(store.list(PROJECT).unwrap().len(), 6, "no refused agent was stored");
 }
 
 #[test]

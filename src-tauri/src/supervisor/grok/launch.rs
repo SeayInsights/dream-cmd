@@ -187,13 +187,15 @@ pub fn arguments(holds: &[String]) -> Vec<String> {
 
 /// What the 2026-12-22 measurement of Grok 1.0.116 showed about tools that can finish without asking.
 /// `None` means that prompt was not seen to run the tool, so an Ask is left to the live gate.
-/// A Deny is always turned into a CLI flag. An Ask is turned into a flag only when the tool was seen
-/// to finish without `session/request_permission`.
+/// A Deny is always turned into a CLI flag. An Ask on a read or a web search is turned into a flag
+/// when that tool was seen to finish without `session/request_permission`.
+/// An Ask on a shell command is closed the same way as a Deny: Grok 1.0.116 does not ask about one.
 #[derive(Debug, Clone, Copy)]
 pub struct SilentFacts {
     pub read_asks: Option<bool>,
     pub web_asks: Option<bool>,
-    /// `echo` was the shell command that was measured. Other shell commands are not in this fact.
+    /// `echo` finished without `session/request_permission`. The shell is still closed on Ask,
+    /// because denying only `echo` would leave every other command open.
     pub echo_asks: Option<bool>,
 }
 
@@ -229,18 +231,13 @@ pub fn hold_arguments(decide: impl Fn(&str) -> Decision) -> Vec<String> {
         disallowed.extend(["web_search", "web_fetch", "search"]);
     }
     match decide("Bash") {
-        Decision::Deny => {
+        // Ask is the same flags as Deny. The CLI does not send session/request_permission for a shell command.
+        Decision::Deny | Decision::Ask => {
             disallowed.extend(["bash", "shell", "run_terminal_command"]);
             args.push("--deny".to_string());
             args.push("Bash(*)".to_string());
         }
-        Decision::Ask if facts.echo_asks == Some(false) => {
-            args.push("--deny".to_string());
-            args.push("Bash(echo)".to_string());
-            args.push("--deny".to_string());
-            args.push("Bash(echo *)".to_string());
-        }
-        _ => {}
+        Decision::Allow => {}
     }
     if !disallowed.is_empty() {
         args.push("--disallowed-tools".to_string());
@@ -385,8 +382,11 @@ mod tests {
         let asked = hold_arguments(|_| Decision::Ask);
         assert!(asked.iter().any(|flag| flag == "--disable-web-search"), "{asked:?}");
         assert!(asked.iter().any(|flag| flag == "Read(**)"), "{asked:?}");
-        assert!(asked.iter().any(|flag| flag == "Bash(echo)"), "{asked:?}");
-        assert!(!asked.iter().any(|flag| flag == "Bash(*)"), "{asked:?}");
+        assert!(asked.iter().any(|flag| flag == "Bash(*)"), "{asked:?}");
+        assert!(!asked.iter().any(|flag| flag == "Bash(echo)"), "{asked:?}");
+        let shell = asked.windows(2).find(|pair| pair[0] == "--disallowed-tools").map(|pair| pair[1].as_str()).unwrap_or("");
+        assert!(shell.split(',').any(|name| name == "run_terminal_command"), "{asked:?}");
+        assert_eq!(silent_facts().echo_asks, Some(false), "echo itself was seen to finish without asking");
         let allowed = hold_arguments(|_| Decision::Allow);
         assert!(allowed.is_empty(), "{allowed:?}");
     }

@@ -220,7 +220,7 @@ describe("Tauri hardening", () => {
     const threadCommands = ["thread_attach", "thread_create", "thread_events", "thread_list", "thread_members", "thread_send"];
     expect(sessions).toEqual(["session_answer", "session_dispatch", "session_end", "session_interrupt", "session_list", "session_replay", "session_resume", "session_send", "session_start", "session_watch", ...threadCommands]);
     // the agents of a project (work order b50b027b): the Agents panel calls every one of them
-    expect(agents).toEqual(["agent_backends", "agent_create", "agent_list", "agent_models", "agent_remove", "agent_set_orchestrator", "agent_start", "agent_update"]);
+    expect(agents).toEqual(["agent_backends", "agent_create", "agent_list", "agent_models", "agent_remove", "agent_set_orchestrator", "agent_signed_in", "agent_start", "agent_update"]);
     // the hand-offs of a project (work order b11768fb, ADR 0022): read only, and the Agents panel calls both
     expect(handoffs).toEqual(["handoff_list", "handoff_read"]);
     // the connections of ADR 0023 (work order 9b95afbf): they open connections.db and the agents file, never the Dream Studio database,

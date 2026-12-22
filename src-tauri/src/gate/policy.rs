@@ -167,6 +167,7 @@ impl ProfileSpec {
 pub enum ProfileName {
     Reviewer,
     Builder,
+    Research,
     Custom,
 }
 
@@ -175,6 +176,7 @@ impl ProfileName {
         match self {
             ProfileName::Reviewer => "reviewer",
             ProfileName::Builder => "builder",
+            ProfileName::Research => "research",
             ProfileName::Custom => "custom",
         }
     }
@@ -200,6 +202,27 @@ pub fn builder() -> ProfileSpec {
         [(ReadFiles, Allow), (EditFiles, Allow), (RunCommands, Ask), (Network, Ask), (GitCommit, Ask), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow), (Connections, Ask)],
         Ask,
     )
+}
+
+/// The built-in Research profile: read, search, and hand work on. Edits, commands, git, and connections are denied.
+/// Dream Studio is asked. A tool it does not know is denied.
+pub fn research() -> ProfileSpec {
+    use Capability::*;
+    use Decision::*;
+    ProfileSpec::of(
+        [(ReadFiles, Allow), (EditFiles, Deny), (RunCommands, Deny), (Network, Allow), (GitCommit, Deny), (GitPush, Deny), (DreamStudio, Ask), (AgentTools, Allow), (Handoffs, Allow), (Connections, Deny)],
+        Deny,
+    )
+}
+
+/// The spec for a stored profile name. `custom` is the spec in the rules file. The others are fixed.
+pub fn named_spec(name: ProfileName, custom: &ProfileSpec) -> ProfileSpec {
+    match name {
+        ProfileName::Reviewer => reviewer(),
+        ProfileName::Builder => builder(),
+        ProfileName::Research => research(),
+        ProfileName::Custom => custom.clone(),
+    }
 }
 
 /// What a Custom profile is until the owner changes it: everything asked.

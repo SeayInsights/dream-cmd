@@ -16,7 +16,7 @@ export interface Agent {
   role: string;
   /** The one agent of the same project it answers to, or null. */
   orchestrator_id: string | null;
-  /** `reviewer`, `builder`, `custom`, or null for the profile in the rules file. */
+  /** `reviewer`, `builder`, `research`, `custom`, or null for the profile in the rules file. */
   profile?: string | null;
 }
 
@@ -26,7 +26,7 @@ export interface AgentFields {
   backend: string;
   model: string | null;
   role: string;
-  /** `reviewer`, `builder`, `custom`, or null for the profile in the rules file. */
+  /** `reviewer`, `builder`, `research`, `custom`, or null for the profile in the rules file. */
   profile?: string | null;
 }
 
@@ -46,4 +46,6 @@ export interface AgentsClient {
   start(id: string): Promise<StartedSession>;
   /** Model ids the backend offers. Missing or empty: the panel uses its built-in list. */
   models?(backend: string): Promise<string[]>;
+  /** `true` or `false` for Grok. `null` for any other backend. Missing: the panel does not show a sign-in mark. */
+  signedIn?(backend: string): Promise<boolean | null>;
 }

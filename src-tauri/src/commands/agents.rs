@@ -32,6 +32,10 @@ pub async fn models_in(state: &SessionsState, backend: String) -> Result<Vec<Str
     with_supervisor(state, move |s| Ok(s.agent_models(&backend))).await
 }
 
+pub async fn signed_in_in(state: &SessionsState, backend: String) -> Result<Option<bool>, SessionError> {
+    with_supervisor(state, move |s| Ok(s.agent_signed_in(&backend))).await
+}
+
 pub async fn set_orchestrator_in(state: &SessionsState, id: String, orchestrator: Option<String>) -> Result<Agent, SessionError> {
     with_supervisor(state, move |s| s.set_agent_orchestrator(&id, orchestrator.as_deref())).await
 }
@@ -69,6 +73,13 @@ pub async fn agent_update(state: State<'_, SessionsState>, id: String, name: Str
 #[tauri::command]
 pub async fn agent_models(state: State<'_, SessionsState>, backend: String) -> Result<Vec<String>, SessionError> {
     models_in(&state, backend).await
+}
+
+/// `Some(true)` when Grok's `grok models` says the CLI is signed in. `Some(false)` when it does not.
+/// `None` for every other backend. The probe stores no token.
+#[tauri::command]
+pub async fn agent_signed_in(state: State<'_, SessionsState>, backend: String) -> Result<Option<bool>, SessionError> {
+    signed_in_in(&state, backend).await
 }
 
 #[tauri::command]

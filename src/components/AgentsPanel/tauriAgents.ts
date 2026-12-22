@@ -25,7 +25,8 @@ export function createTauriAgentsClient(): AgentsClient {
     setOrchestrator: (id, orchestrator) => rethrow(invoke("agent_set_orchestrator", { id, orchestrator })),
     remove: (id) => rethrow(invoke("agent_remove", { id })),
     start: (id) => rethrow(invoke("agent_start", { id })),
-    models: (backend) => rethrow(invoke("agent_models", { backend }))
+    models: (backend) => rethrow(invoke("agent_models", { backend })),
+    signedIn: (backend) => rethrow(invoke("agent_signed_in", { backend }))
   };
 }
 

@@ -414,6 +414,23 @@ impl AppSupervisor {
         self.backends.clone()
     }
 
+    /// Whether that backend's CLI is signed in. `None` except for Grok, which is asked with `grok models`.
+    /// A missing program or a failed probe is `Some(false)`. No token is read or stored.
+    pub fn agent_signed_in(&self, backend: &str) -> Option<bool> {
+        if backend != grok::BACKEND_NAME {
+            return None;
+        }
+        let program = grok::launch::default_program();
+        if !program.is_file() {
+            return Some(false);
+        }
+        let environment = grok::launch::environment(std::env::vars_os());
+        Some(match grok::launch::capture(&program, &["models"], &environment.kept, Duration::from_secs(20)) {
+            Ok((code, text)) => grok::launch::signed_in_text(&text, code),
+            Err(_) => false,
+        })
+    }
+
     /// Model ids the named backend offers. Grok asks `grok models` and falls back to the known list.
     /// Any other backend returns nothing, and the panel uses its own list.
     pub fn agent_models(&self, backend: &str) -> Vec<String> {

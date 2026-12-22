@@ -22,10 +22,10 @@ The code has moved since that record. This record says what moved, and records t
 
 ## Decision
 
-1. **An agent may store one gate profile:** `reviewer`, `builder`, `custom`, or none. None means the profile in the rules file. `custom` means that file's custom spec. There is no per-agent custom table. Any other word is refused when the agent is stored, and the row is left as it was. Space around a stored word is not kept.
-2. **The profile is bound on the gate before the process starts,** including when a session is resumed. The stored word is read from the agent. If that lookup fails, the session uses the file's profile. A word that is not one of the three clears the binding rather than being stored as a fourth profile.
+1. **An agent may store one gate profile:** `reviewer`, `builder`, `research`, `custom`, or none. None means the profile in the rules file. `custom` means that file's custom spec. `research` is a fixed spec: read files, network, agent tools, and hand-offs allow; Dream Studio ask; edit files, run commands, git commit, git push, and connections deny; a tool it does not know deny. There is no per-agent custom table. Any other word is refused when the agent is stored, and the row is left as it was. Space around a stored word is not kept.
+2. **The profile is bound on the gate before the process starts,** including when a session is resumed. The stored word is read from the agent. If that lookup fails, the session uses the file's profile. A word that is not one of those four clears the binding rather than being stored as another profile.
 3. **It is not a field of the session protocol and not a field of `StartSpec`.** A log written before this change still reads. The live gate answers a tool that asks, and that answer uses the bound profile when there is one.
-4. **The Agents panel can set it.** An empty choice is the app's profile. The row shows the word when one is stored.
+4. **The Agents panel can set it.** An empty choice is the app's profile. The row shows the word when one is stored. A new Grok agent starts on Builder in the form. The store does not rewrite a missing profile. Changing the choice does not change a session that is already running: Grok's flags stay as they were when that process started.
 
 ## What this does not change
 

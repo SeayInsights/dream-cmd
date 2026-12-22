@@ -8,6 +8,8 @@ export class FakeAgentsClient implements AgentsClient {
   agents: Agent[] = [];
   names = ["claude"];
   readonly calls: string[] = [];
+  /** Set by a test that wants the Grok sign-in mark. Left unset, the panel shows none. */
+  signedIn?: (backend: string) => Promise<boolean | null>;
   private failures = new Map<Call, SessionCallError>();
   private next = 1;
 

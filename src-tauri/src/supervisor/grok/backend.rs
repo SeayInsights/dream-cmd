@@ -67,8 +67,8 @@ impl BackendFactory for GrokFactory {
                 why: "Grok 1.0.116 on Windows reports that this build has no sandbox enforcement, so Dream Command does not pass --sandbox and a command the gate allows still runs with the owner's own rights (ADR 0027)",
             },
             GateLimit {
-                what: "a shell command other than echo that finishes without session/request_permission",
-                why: "read_file, web search, and echo were seen to finish without session/request_permission, and CLI flags stop those when the profile would deny or ask; a different shell command was not measured, so an Ask on commands does not disable every shell command (ADR 0027)",
+                what: "a shell command when the profile asks",
+                why: "Grok 1.0.116 does not ask about a shell command, so an Ask on commands is held closed with --deny Bash(*) and the shell tool names, the same flags as a Deny (ADR 0027)",
             },
         ]
     }
