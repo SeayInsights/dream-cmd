@@ -35,6 +35,7 @@ use crate::handoffs::roster::AgentRoster;
 use crate::handoffs::server::{HandoffServer, Tokens};
 use crate::handoffs::tools::{ConnectionTools, HandoffTools, Roster};
 use crate::handoffs::{Handoff, HandoffStore};
+use crate::supervisor::antigravity::{self, AntigravityFactory, AntigravityOptions, Approvals as AntigravityApprovals};
 use crate::supervisor::approval::{ApprovalGate, ApprovalRequest, Preview};
 use crate::supervisor::backend::StartSpec;
 use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, InstructionsOf, BACKEND_NAME};
@@ -184,6 +185,22 @@ impl AppSupervisor {
     /// Starts the same app supervisor with Codex registered when its own CLI is signed in.
     /// Tests supply a stand-in Codex program here; the shipped app probes before calling it.
     pub fn open_with_codex(app_data_dir: &Path, options: ClaudeOptions, codex: Option<CodexOptions>, gate: Arc<dyn ApprovalGate>) -> Result<AppSupervisor, SessionError> {
+        let antigravity = AntigravityOptions {
+            approvals: AntigravityApprovals::AskHost,
+            state_dir: Some(app_data_dir.join("sessions").join("antigravity")),
+            ..AntigravityOptions::default()
+        };
+        AppSupervisor::open_with_backends(app_data_dir, options, codex, Some(antigravity), gate)
+    }
+
+    /// Starts the app supervisor with optional Codex and Antigravity backend options (tests supply stand-in binaries).
+    pub fn open_with_backends(
+        app_data_dir: &Path,
+        options: ClaudeOptions,
+        codex: Option<CodexOptions>,
+        antigravity: Option<AntigravityOptions>,
+        gate: Arc<dyn ApprovalGate>,
+    ) -> Result<AppSupervisor, SessionError> {
         let folder = app_data_dir.join("sessions");
         std::fs::create_dir_all(&folder).map_err(|e| SessionError::new("log_unavailable", format!("the sessions folder {} could not be made: {e}", folder.display())))?;
         let agents = AgentStore::open(&app_data_dir.join("agents").join("agents.db"))
@@ -241,6 +258,13 @@ impl AppSupervisor {
         router = router.with(grok::BACKEND_NAME, Arc::new(grok));
         if let Some(codex) = codex {
             router = router.with(CODEX_BACKEND_NAME, Arc::new(CodexFactory::new(codex).with_instructions(instructions.clone())));
+        }
+        if let Some(antigravity_options) = antigravity {
+            let mut factory = AntigravityFactory::new(antigravity_options).with_instructions(instructions.clone());
+            if let Ok(h) = &handoffs {
+                factory = factory.with_tool_access(h.access.clone());
+            }
+            router = router.with(antigravity::BACKEND_NAME, Arc::new(factory));
         }
         let backends = router.backends();
         let session_log_path = folder.join("sessions.db");

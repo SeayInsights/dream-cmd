@@ -224,6 +224,8 @@
         "command:agent_backends",
         "command:agent_create",
         "command:agent_update",
+        "command:agent_models",
+        "command:agent_signed_in",
         "command:agent_set_orchestrator",
         "command:agent_remove",
         "command:agent_start",

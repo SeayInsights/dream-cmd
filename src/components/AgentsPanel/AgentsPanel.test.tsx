@@ -166,7 +166,7 @@ describe("AgentsPanel form", () => {
   it("adds an agent with a provider from the backends that exist, a model and a role, and shows it read back", async () => {
     const { client } = await open();
     press("New agent");
-    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "codex (not available yet)", "grok (not available yet)"]);
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
     field("Name", "  writer ");
     field("Model", "claude-sonnet-5-5[1m]");
     field("Gate profile", "reviewer");
@@ -208,7 +208,7 @@ describe("AgentsPanel form", () => {
       c.names = [];
     });
     press("New agent");
-    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude (not available yet)", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
   });
 
   it("starts a new Grok agent on Builder and says a running session keeps its flags", async () => {
@@ -251,7 +251,7 @@ describe("AgentsPanel form", () => {
       c.names = ["gemini", "claude"];
     });
     press("New agent");
-    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["gemini", "claude", "codex (not available yet)", "grok (not available yet)"]);
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["gemini", "claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
   });
 
   it("tells the owner what the model and instructions boxes are for, and does not spell-check or complete a model name", async () => {
@@ -288,7 +288,7 @@ describe("AgentsPanel form", () => {
   it("keeps the provider an agent already has in its Edit form even when the app lists neither it nor offers it", async () => {
     const { client } = await open((c) => void c.seed({ name: "scout", backend: "gemini" }));
     press("Edit scout");
-    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "codex (not available yet)", "grok (not available yet)", "gemini (not available yet)"]);
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)", "gemini (not available yet)"]);
     expect((screen.getByLabelText("Provider") as HTMLSelectElement).value).toBe("gemini");
     field("Instructions", "looks around");
     press("Save");
@@ -311,6 +311,8 @@ describe("AgentsPanel form", () => {
     const listed = () => Array.from(document.querySelectorAll("#ap-models option")).map((o) => (o as HTMLOptionElement).value);
     expect(listed()).toEqual(["opus", "sonnet", "haiku"]);
     expect(screen.getByLabelText("Model").getAttribute("list")).toBe("ap-models");
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "antigravity" } });
+    expect(listed()).toContain("gemini-4-neon-high");
     fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "grok" } });
     expect(listed()).toEqual(["grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"]);
     fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "codex" } });
@@ -403,11 +405,27 @@ describe("AgentsPanel form", () => {
     expect(screen.getByText("Codex is unavailable. Check sign-in with codex login status and restart Dream Command. The agent is kept and can be edited.")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Chat with reviewer" }) as HTMLButtonElement).disabled).toBe(true);
     press("Edit reviewer");
-    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "codex (not available yet)", "grok (not available yet)"]);
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
     field("Instructions", "reads the diff");
     press("Save");
     await settle();
     expect(client.agents[0]).toMatchObject({ backend: "codex", role: "reads the diff" });
+  });
+
+  it("creates an antigravity agent with a Gemini model when the app reports antigravity available", async () => {
+    const { client } = await open((c) => {
+      c.names = ["antigravity", "claude"];
+    });
+    press("New agent");
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "antigravity" } });
+    const listed = Array.from(document.querySelectorAll("#ap-models option")).map((o) => (o as HTMLOptionElement).value);
+    expect(listed).toContain("gemini-4-hydrogen-low");
+    field("Name", "gemini-worker");
+    field("Model", "gemini-4-hydrogen-low");
+    field("Instructions", "use concise answers");
+    press("Add agent");
+    await settle();
+    expect(client.agents[0]).toMatchObject({ name: "gemini-worker", backend: "antigravity", model: "gemini-4-hydrogen-low", role: "use concise answers" });
   });
 });
 

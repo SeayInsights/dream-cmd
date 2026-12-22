@@ -13,13 +13,14 @@ use dream_command_lib::commands::audit_log::{log_path, read_log, AuditRecord};
 use dream_command_lib::gate::policy::{Decision, ProfileName, Rule, Scope, Target};
 use dream_command_lib::gate::store::{rules_path, save, Rules};
 use dream_command_lib::gate::Gate;
+use dream_command_lib::supervisor::antigravity::{AntigravityFactory, AntigravityOptions, Approvals as AntigravityApprovals};
 use dream_command_lib::supervisor::backend::{BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec};
 use dream_command_lib::supervisor::claude::{Approvals as ClaudeApprovals, ClaudeFactory, ClaudeOptions, Settings};
 use dream_command_lib::supervisor::codex::{Approvals as CodexApprovals, CodexFactory, CodexOptions};
 use dream_command_lib::supervisor::grok::{Approvals as GrokApprovals, GrokFactory, GrokOptions};
 use dream_command_lib::supervisor::protocol::{Event, EventKind, SessionState};
 use serde_json::json;
-use support::{count, fake_claude, fake_codex, fake_grok, words, Dir, Rig, WAIT};
+use support::{count, fake_agy, fake_claude, fake_codex, fake_grok, words, Dir, Rig, WAIT};
 
 /// The stand-in `codex` is given a home of its own, so that nothing of the owner's reaches it.
 fn hermetic_home() {
@@ -38,9 +39,10 @@ enum Backend {
     Claude,
     Codex,
     Grok,
+    Antigravity,
 }
 
-const BACKENDS: [Backend; 3] = [Backend::Claude, Backend::Codex, Backend::Grok];
+const BACKENDS: [Backend; 4] = [Backend::Claude, Backend::Codex, Backend::Grok, Backend::Antigravity];
 
 impl Backend {
     fn name(self) -> &'static str {
@@ -48,6 +50,7 @@ impl Backend {
             Backend::Claude => "claude",
             Backend::Codex => "codex",
             Backend::Grok => "grok",
+            Backend::Antigravity => "antigravity",
         }
     }
 
@@ -56,6 +59,7 @@ impl Backend {
             Backend::Claude => "s1",
             Backend::Codex => "c1",
             Backend::Grok => "g1",
+            Backend::Antigravity => "a1",
         }
     }
 
@@ -70,6 +74,11 @@ impl Backend {
                 options.program = fake_grok();
                 options.approvals = GrokApprovals::AskHost;
             }))),
+            Backend::Antigravity => Arc::new(AntigravityFactory::new(AntigravityOptions {
+                program: fake_agy(),
+                approvals: AntigravityApprovals::AskHost,
+                ..AntigravityOptions::default()
+            })),
         }
     }
 
@@ -79,6 +88,7 @@ impl Backend {
             Backend::Claude => format!("refused {tool}: The owner did not allow this."),
             Backend::Codex => format!("{tool} decline "),
             Backend::Grok => format!("{tool} deny "),
+            Backend::Antigravity => format!("{tool} deny "),
         }
     }
 
@@ -88,6 +98,7 @@ impl Backend {
             Backend::Claude => format!("ran {tool} input=echo hi"),
             Backend::Codex => format!("{tool} accept "),
             Backend::Grok => format!("{tool} allow "),
+            Backend::Antigravity => format!("{tool} allow "),
         }
     }
 }
@@ -289,4 +300,17 @@ fn what_the_gate_cannot_hold_is_said_by_each_backend_and_is_so_for_what_the_serv
     let log = world.turn_ended(2);
     assert_refused_and_logged(&world, &log, "Bash", "deny-bash", 0);
     assert_eq!(world.audit().len(), 1, "only the command the server asked about is in the log");
+
+    // And for Antigravity: workspace reads run without asking the host, leaving no gate record; Bash asks and is denied.
+    let agy_limits = BACKENDS[3].factory().gate_limits();
+    assert!(agy_limits.iter().any(|l| l.what.contains("reading files inside the workspace") && l.why.contains("never sees them")), "{agy_limits:?}");
+    let agy_world = World::new(Backend::Antigravity, ProfileName::Builder, vec![deny_rule("deny-read-and-bash", Target::Tool("Bash".into()))]);
+    agy_world.send("safe read.txt");
+    let log = agy_world.turn_ended(1);
+    assert!(words(&log).ends_with("safe read read.txt "), "{:?}", words(&log));
+    assert_eq!((count(&log, "approval_requested"), count(&log, "approval_decided")), (0, 0));
+    assert!(read_log(&agy_world.audit_file(), None).unwrap().records.is_empty());
+    agy_world.ask("Bash");
+    let log = agy_world.turn_ended(2);
+    assert_refused_and_logged(&agy_world, &log, "Bash", "deny-read-and-bash", 0);
 }

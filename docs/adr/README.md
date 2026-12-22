@@ -38,5 +38,6 @@ Each ADR records one decision: the context, what we chose, what we rejected and 
 | [0025](0025-workspace-conversations.md) | One workspace conversation can include multiple agent sessions without copying their messages | proposed |
 | [0026](0026-per-agent-gate-profile-and-record-drift.md) | An agent may name the gate profile its own sessions use | proposed |
 | [0027](0027-grok-backend-over-acp.md) | The Grok backend: one long-lived grok agent stdio process per session | proposed |
+| [0028](0028-antigravity-backend-over-acp.md) | The Antigravity backend: one long-lived `agy acp` process per session, over ACP JSON-RPC on stdio | proposed |
 
 Decided 2026-10-19. Source plan: Dream Studio docstore `workstreams/ide-direction/plan.md`.

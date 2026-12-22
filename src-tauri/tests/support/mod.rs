@@ -49,6 +49,12 @@ impl Drop for Dir {
     }
 }
 
+/// The stand-in `agy acp` server (`examples/fake_agy.rs`).
+pub fn fake_agy() -> PathBuf {
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    PATH.get_or_init(|| example("fake_agy")).clone()
+}
+
 /// The stand-in `codex app-server` (`examples/fake_codex.rs`).
 pub fn fake_codex() -> PathBuf {
     static PATH: OnceLock<PathBuf> = OnceLock::new();

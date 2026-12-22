@@ -1071,10 +1071,10 @@ fn dispatches_routed_command_through_the_existing_owner_message_path() {
     let project = a.work.to_string_lossy().to_string();
     assert_eq!(a.app.dispatch_command(&project, "  ", None, None).unwrap_err().code, "empty_command");
     assert!(a.app.list().unwrap().is_empty());
-    // Claude and Grok are both registered, so a command with no provider has to name one.
+    // Antigravity, Claude, and Grok are registered, so a command with no provider has to name one.
     let choose = a.app.dispatch_command(&project, "Review this", None, None).unwrap_err();
     assert_eq!(choose.code, "provider_required");
-    assert!(choose.message.contains("claude") && choose.message.contains("grok"), "{}", choose.message);
+    assert!(choose.message.contains("antigravity") && choose.message.contains("claude") && choose.message.contains("grok"), "{}", choose.message);
     let dispatched = a.app.dispatch_command(&project, "  Review this  ", Some("claude"), None).unwrap();
     assert_eq!(dispatched.backend, "claude");
     assert!(dispatched.events.iter().any(|event| matches!(&event.kind, EventKind::MessageSent { from, text } if from == "owner" && text == "  Review this  ")));
@@ -1201,7 +1201,7 @@ fn the_agent_commands_do_the_work_with_what_the_window_sends_and_hand_back_what_
     drop(a.app);
     let project = a.work.to_string_lossy().to_string();
 
-    assert_eq!(block_on(backends_in(&state)).unwrap(), vec!["claude".to_string(), "grok".to_string()]);
+    assert_eq!(block_on(backends_in(&state)).unwrap(), vec!["antigravity".to_string(), "claude".to_string(), "grok".to_string()]);
     assert!(block_on(models_in(&state, "claude".into())).unwrap().is_empty());
     // every field goes to its own place: the model and the role are not dropped or swapped
     let lead = block_on(create_in(&state, project.clone(), "lead".into(), "claude".into(), Some("claude-opus-5-5".into()), "plans the work".into(), None)).unwrap();
@@ -1265,10 +1265,63 @@ fn the_agent_commands_do_the_work_with_what_the_window_sends_and_hand_back_what_
 }
 
 #[test]
+fn an_antigravity_agent_starts_with_its_model_and_instructions_gates_approvals_and_resumes() {
+    use dream_command_lib::supervisor::antigravity::{AntigravityOptions, Approvals as AgyApprovals};
+    let dir = Dir::new();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let claude_opts = ClaudeOptions { program: fake_claude(), approvals: Approvals::AskHost, ..ClaudeOptions::default() };
+    let agy_opts = AntigravityOptions {
+        program: support::fake_agy(),
+        approvals: AgyApprovals::AskHost,
+        state_dir: Some(dir.path().join("sessions").join("antigravity")),
+        ..AntigravityOptions::default()
+    };
+    let open = || AppSupervisor::open_with_backends(dir.path(), claude_opts.clone(), None, Some(agy_opts.clone()), Arc::new(Gate::new(dir.path()))).unwrap();
+
+    let mut sup = open();
+    let project = work.to_string_lossy().to_string();
+    let agent = sup.create_agent(&project, "gemini", "antigravity", Some("gemini-4-hydrogen-low"), "answer tersely").unwrap();
+    let started = sup.start_agent(&agent.id).unwrap();
+    assert_eq!(
+        started.events[0].kind,
+        EventKind::SessionStarted {
+            backend: "antigravity".into(),
+            cwd: started.cwd.clone(),
+            agent_id: Some(agent.id.clone()),
+            model: Some("gemini-4-hydrogen-low".into()),
+        }
+    );
+    let sid = started.session_id;
+    let before = count(&sup.replay(&sid, 0).unwrap(), "turn_ended");
+    sup.send(&sid, "model").unwrap();
+    let mut log = Vec::new();
+    wait_until("model reply", LIMIT, || {
+        log = sup.replay(&sid, 0).unwrap();
+        count(&log, "turn_ended") > before
+    });
+    assert_eq!(words(&log), "gemini-4-hydrogen-low");
+
+    sup.shutdown();
+    drop(std::mem::replace(&mut sup, open()));
+    assert_eq!(sup.list().unwrap()[0].state, SessionState::Suspended);
+    sup.resume(&sid).unwrap();
+    let before = count(&sup.replay(&sid, 0).unwrap(), "turn_ended");
+    sup.send(&sid, "say back").unwrap();
+    wait_until("resumed reply", LIMIT, || {
+        log = sup.replay(&sid, 0).unwrap();
+        count(&log, "turn_ended") > before
+    });
+    assert!(words(&log).contains("back "));
+    assert!(!words(&log).contains("REPLAYED_HISTORY_SHOULD_NOT_APPEAR"));
+    sup.shutdown();
+}
+
+#[test]
 fn the_app_offers_the_backends_it_can_start_and_edits_orders_and_removes_agents_under_the_store_s_rules() {
     let a = app(false);
     let project = a.work.to_string_lossy().to_string();
-    assert_eq!(a.app.agent_backends(), vec!["claude".to_string(), "grok".to_string()], "Claude and Grok are registered; Codex still waits until it is signed in");
+    assert_eq!(a.app.agent_backends(), vec!["antigravity".to_string(), "claude".to_string(), "grok".to_string()], "Antigravity, Claude, and Grok are registered; Codex still waits until it is signed in");
 
     let lead = a.app.create_agent(&project, "lead", "claude", Some("claude-opus-5-5"), "plans").unwrap();
     let worker = a.app.create_agent(&project, "worker", "claude", None, "").unwrap();
