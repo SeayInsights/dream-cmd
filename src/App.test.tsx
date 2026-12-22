@@ -625,8 +625,7 @@ describe("App shell", () => {
     const tasks = new FakeWorkOrderGraphClient({ [first]: taskGraph(first, [["a", "In the first"]]), [other]: taskGraph(other, [["b", "In the other"]]) });
     await loadedWithTasks(tasks);
     press(/^tasks$/i);
-    await settle();
-    expect(screen.getByRole("list", { name: /open work orders/i }).textContent).toContain("In the first");
+    await waitFor(() => expect(screen.getByRole("list", { name: /open work orders/i }).textContent).toContain("In the first"));
     const rooms = [...document.querySelectorAll(".room-button")] as HTMLButtonElement[];
     const target = rooms.find((room) => !room.classList.contains("is-active"))!;
     // the room that is clicked is the one whose project the panel then reads
@@ -636,7 +635,7 @@ describe("App shell", () => {
     tasks.set(clicked.id, taskGraph(clicked.id, [["c", "In the clicked one"]]));
     fireEvent.click(target);
     await waitFor(() => expect(tasks.calls).toEqual([first, clicked.id]));
-    expect(screen.getByRole("list", { name: /open work orders/i }).textContent).toContain("In the clicked one");
+    await waitFor(() => expect(screen.getByRole("list", { name: /open work orders/i }).textContent).toContain("In the clicked one"));
     expect(screen.getByRole("heading", { name: /work orders/i }).textContent).toContain(clicked.name);
   });
 

@@ -9,6 +9,8 @@
 .analytics-controls button{cursor:pointer}.analytics-controls button:disabled{cursor:default;color:var(--ui-foreground-muted)}
 .analytics-controls :is(select,button):focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
 .analytics-notice{padding:var(--ui-space-4);border:1px solid var(--ui-info-border);border-radius:var(--ui-radius-lg);background:var(--ui-info-surface)}
+.analytics-notice button{display:block;margin-top:var(--ui-space-2);padding:var(--ui-space-2);border:1px solid var(--ui-border);border-radius:var(--ui-radius-md);background:var(--ui-surface);color:var(--ui-foreground);font:inherit;cursor:pointer}
+.analytics-notice button:focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
 .analytics-period{font-size:var(--ui-type-small)}
 .analytics-stat-grid,.analytics-execution-grid,.analytics-data-grid{display:grid;gap:var(--ui-space-3);grid-template-columns:repeat(3,minmax(0,1fr))}
 .analytics-stat,.analytics-card{min-width:0;padding:var(--ui-space-4);border:1px solid var(--ui-border-subtle);border-radius:var(--ui-radius-lg);background:var(--ui-surface)}
@@ -33,5 +35,26 @@
 .analytics-bar{width:100%;min-height:3px;border-radius:var(--ui-radius-sm) var(--ui-radius-sm) 0 0;background:var(--ui-accent)}
 .analytics-chart-range{display:flex;justify-content:space-between;gap:var(--ui-space-2);padding-top:var(--ui-space-2);font-size:var(--ui-type-small);color:var(--ui-foreground-muted)}
 .analytics-coverage{font-size:var(--ui-type-small);padding-bottom:var(--ui-space-3)}
+.analytics-investigation{display:flex;flex-direction:column;gap:var(--ui-space-3)}
+.analytics-work-status{margin:0;color:var(--ui-foreground-secondary);font-size:var(--ui-type-small)}
+.analytics-work-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--ui-space-3)}
+.analytics-work-column,.analytics-work-detail{min-width:0;padding:var(--ui-space-3);border:1px solid var(--ui-border-subtle);border-radius:var(--ui-radius-lg);background:var(--ui-surface)}
+.analytics-work-column{max-height:290px;overflow:auto;display:flex;flex-direction:column;gap:var(--ui-space-2)}
+.analytics-work-column h4,.analytics-work-detail h4{position:sticky;top:0;z-index:1;margin:0;padding-bottom:var(--ui-space-2);background:var(--ui-surface);font-size:var(--ui-type-title-small)}
+.analytics-work-column p,.analytics-work-detail p{margin:0;color:var(--ui-foreground-secondary);font-size:var(--ui-type-small)}
+.analytics-work-column button{display:flex;flex-direction:column;gap:2px;width:100%;padding:var(--ui-space-2);border:1px solid var(--ui-border-subtle);border-radius:var(--ui-radius-md);background:var(--ui-canvas);color:var(--ui-foreground);font:inherit;text-align:left;cursor:pointer}
+.analytics-work-column button:hover{border-color:var(--ui-border)}
+.analytics-work-column button[aria-pressed="true"]{border-color:var(--ui-accent);background:var(--ui-info-surface)}
+.analytics-work-column button:focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
+.analytics-work-column button strong{font-size:var(--ui-type-small);overflow-wrap:anywhere}
+.analytics-work-column button span{color:var(--ui-foreground-secondary);font-size:var(--ui-type-small)}
+.analytics-work-detail{grid-column:1/-1;display:flex;flex-direction:column;gap:var(--ui-space-3)}
+.analytics-work-detail dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--ui-space-2);margin:0}
+.analytics-work-detail dl div{padding:var(--ui-space-2);border:1px solid var(--ui-border-faint);border-radius:var(--ui-radius-md)}
+.analytics-work-detail dt{color:var(--ui-foreground-secondary);font-size:var(--ui-type-small)}
+.analytics-work-detail dd{margin:var(--ui-space-1) 0 0;font-size:var(--ui-type-title);font-variant-numeric:tabular-nums}
+.analytics-work-tokens{display:flex;flex-wrap:wrap;gap:var(--ui-space-2);align-items:center;font-size:var(--ui-type-small)}
+.analytics-work-tokens span{padding:var(--ui-space-1) var(--ui-space-2);border:1px solid var(--ui-border-subtle);border-radius:var(--ui-radius-md)}
 @media(max-width:1100px){.analytics-execution-grid{grid-template-columns:1fr 1fr}.analytics-execution-grid>:first-child{grid-column:1/-1}.analytics-data-grid{grid-template-columns:1fr}}
+@media(max-width:760px){.analytics-work-grid{grid-template-columns:1fr}.analytics-work-column{max-height:220px}.analytics-work-detail dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.analytics-workspace{padding:var(--ui-space-3)}.analytics-stat-grid,.analytics-execution-grid{grid-template-columns:1fr}.analytics-execution-grid>:first-child{grid-column:auto}}

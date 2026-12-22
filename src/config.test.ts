@@ -209,7 +209,7 @@ describe("Tauri hardening", () => {
     const calledWorkOrders = [...tauriWorkOrdersRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledAudit = [...tauriAuditLogRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect(dashboard.length).toBe(10);
-    expect(analytics).toEqual(["get_analytics"]);
+    expect(analytics).toEqual(["get_analytics", "get_analytics_work"]);
     expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
     expect(git).toEqual(["git_diff", "git_review_changes", "git_review_diff", "git_status", "git_unwatch", "git_watch", "git_worktrees"]);
     expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);

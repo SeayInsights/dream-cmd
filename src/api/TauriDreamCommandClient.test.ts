@@ -89,4 +89,19 @@ describe("tauriAnalyticsReader", () => {
     expect(data.usage.costs[0].amount).toBe("1.25000000");
     expect(data.usage.costs[0].recordCount).toBe(1);
   });
+
+  it("reads only the selected project work branch with stable Dream Studio IDs", async () => {
+    invoke.mockResolvedValueOnce({ schema_version: 1, project_id: "p1", from: "a", to: "b", days: 7,
+      milestones: [{ id: "m1", title: "Build", status: "active", work_order_count: 2 }],
+      work_orders: [{ id: "w1", title: "Work", status: "created", task_count: 1 }], tasks: [],
+      milestones_truncated: false, work_orders_truncated: false, tasks_truncated: false,
+      attribution: { execution_source: "execution_events", usage_source: "ai_usage_operational_records", execution_event_count: 1,
+        by_day: [], usage_record_count: 0, token_record_count: 0, cost_record_count: 0, tokens_by_visibility: [] } });
+    const selection = { projectId: "p1", days: 7, milestoneId: "m1", workOrderId: null, taskId: null };
+    const data = await tauriAnalyticsReader.readWork!(selection);
+    expect(invoke).toHaveBeenCalledWith("get_analytics_work", selection);
+    expect(data.milestones[0].workOrderCount).toBe(2);
+    expect(data.workOrders[0].taskCount).toBe(1);
+    expect(data.attribution?.executionEventCount).toBe(1);
+  });
 });

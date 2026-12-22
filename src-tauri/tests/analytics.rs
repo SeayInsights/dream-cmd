@@ -1,4 +1,4 @@
-use dream_command_lib::commands::analytics::read_analytics_at;
+use dream_command_lib::commands::analytics::{read_analytics_at, read_analytics_work_at};
 use rusqlite::Connection;
 
 fn db() -> Connection {
@@ -89,4 +89,94 @@ fn cost_groups_sum_decimal_values_without_binary_float_drift() {
             .amount,
         "0.20000000"
     );
+}
+
+fn hierarchy_db() -> Connection {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE business_projects (project_id TEXT, status TEXT);
+        CREATE TABLE business_milestones (milestone_id TEXT, project_id TEXT, title TEXT, status TEXT, order_index INTEGER);
+        CREATE TABLE business_work_orders (work_order_id TEXT, project_id TEXT, milestone_id TEXT, title TEXT, status TEXT, sequence_order INTEGER, created_at TEXT);
+        CREATE TABLE business_tasks (task_id TEXT, project_id TEXT, work_order_id TEXT, title TEXT, status TEXT, created_at TEXT);
+        CREATE TABLE execution_events (project_id TEXT, milestone_id TEXT, task_id TEXT, created_at TEXT);
+        CREATE TABLE ai_usage_operational_records (project_id TEXT, milestone_id TEXT, work_order_id TEXT, task_id TEXT, created_at TEXT,
+            total_tokens INTEGER, token_visibility TEXT, cost_amount REAL, cost_currency TEXT, cost_visibility TEXT, cost_source TEXT);
+        INSERT INTO business_projects VALUES ('p1','active'),('p2','active');
+        INSERT INTO business_milestones VALUES
+            ('m1','p1','First','active',1),('m2','p1','Empty','pending',2),('other','p2','Other','active',1);
+        INSERT INTO business_work_orders VALUES
+            ('w1','p1','m1','Build','in_review',1,'2026-12-01'),
+            ('w2','p1','m1','Plan','closed',2,'2026-12-02'),
+            ('foreign','p2','other','Foreign','active',1,'2026-12-01');
+        INSERT INTO business_tasks VALUES
+            ('t1','p1','w1','Implement','complete','2026-12-02'),
+            ('t2','p1','w1','Verify','pending','2026-12-03'),
+            ('foreign-task','p2','foreign','Other task','complete','2026-12-02');
+        INSERT INTO execution_events VALUES
+            (NULL,NULL,'t1','2026-12-20T10:00:00Z'),
+            ('p1','m1',NULL,'2026-12-20T11:00:00Z'),
+            ('p2','other','foreign-task','2026-12-20T12:00:00Z'),
+            ('p1','m1','t1','2026-12-01T10:00:00Z');
+        INSERT INTO ai_usage_operational_records VALUES
+            (NULL,NULL,'w1',NULL,'2026-12-20T10:00:00Z',100,'exact',1.2,'USD','provider_reported','provider'),
+            (NULL,NULL,NULL,'t1','2026-12-20T11:00:00Z',50,'partial',NULL,NULL,'unavailable','unknown'),
+            ('p1','m1',NULL,NULL,'2026-12-20T12:00:00Z',NULL,'unavailable',NULL,NULL,'unavailable','unknown'),
+            ('p2','other','foreign','foreign-task','2026-12-20T13:00:00Z',900,'exact',8,'USD','provider_reported','provider');").unwrap();
+    db
+}
+
+#[test]
+fn analytics_work_drills_from_milestone_to_order_to_task_including_closed_work() {
+    let db = hierarchy_db();
+    db.execute_batch("PRAGMA query_only = ON").unwrap();
+    let root = read_analytics_work_at(&db, "p1", None, None, None, 7, now(&db)).unwrap();
+    assert_eq!(root.milestones.len(), 2);
+    assert_eq!(root.milestones[0].work_order_count, 2);
+    assert!(root.work_orders.is_empty());
+    assert!(root.attribution.is_none());
+    let milestone = read_analytics_work_at(&db, "p1", Some("m1"), None, None, 7, now(&db)).unwrap();
+    assert_eq!(milestone.work_orders.iter().map(|w| w.status.as_str()).collect::<Vec<_>>(), ["in_review", "closed"]);
+    let measured = milestone.attribution.unwrap();
+    assert_eq!(measured.execution_event_count, 2);
+    assert_eq!(measured.usage_record_count, 3);
+    assert_eq!(measured.token_record_count, 2);
+    assert_eq!(measured.cost_record_count, 1);
+    let order = read_analytics_work_at(&db, "p1", Some("m1"), Some("w1"), None, 7, now(&db)).unwrap();
+    assert_eq!(order.tasks.iter().map(|t| t.status.as_str()).collect::<Vec<_>>(), ["complete", "pending"]);
+    let measured = order.attribution.unwrap();
+    assert_eq!(measured.execution_event_count, 1);
+    assert_eq!(measured.usage_record_count, 2);
+    assert_eq!(measured.tokens_by_visibility.iter().map(|b| b.count).collect::<Vec<_>>(), [100, 50]);
+    let task = read_analytics_work_at(&db, "p1", Some("m1"), Some("w1"), Some("t1"), 7, now(&db)).unwrap();
+    let measured = task.attribution.unwrap();
+    assert_eq!(measured.execution_event_count, 1);
+    assert_eq!(measured.usage_record_count, 1);
+    assert_eq!(measured.tokens_by_visibility[0].label, "partial");
+}
+
+#[test]
+fn analytics_work_rejects_cross_project_and_invalid_nested_selections() {
+    let db = hierarchy_db();
+    assert!(read_analytics_work_at(&db, "p1", Some("other"), None, None, 7, now(&db)).is_err());
+    assert!(read_analytics_work_at(&db, "p1", Some("m1"), Some("foreign"), None, 7, now(&db)).is_err());
+    assert!(read_analytics_work_at(&db, "p1", Some("m1"), Some("w1"), Some("foreign-task"), 7, now(&db)).is_err());
+    assert!(read_analytics_work_at(&db, "p1", None, Some("w1"), None, 7, now(&db)).is_err());
+    assert!(read_analytics_work_at(&db, "p1", None, None, None, 91, now(&db)).is_err());
+    let empty = read_analytics_work_at(&db, "p1", Some("m2"), None, None, 7, now(&db)).unwrap();
+    assert!(empty.work_orders.is_empty());
+    assert_eq!(empty.attribution.unwrap().usage_record_count, 0);
+}
+
+#[test]
+fn analytics_work_bounds_large_child_lists_and_reports_the_cut() {
+    let db = hierarchy_db();
+    for number in 0..500 {
+        db.execute(
+            "INSERT INTO business_work_orders VALUES (?1,'p1','m1','Extra','created',NULL,'2026-12-03')",
+            [format!("extra-{number:03}")],
+        ).unwrap();
+    }
+    let result = read_analytics_work_at(&db, "p1", Some("m1"), None, None, 7, now(&db)).unwrap();
+    assert_eq!(result.milestones[0].work_order_count, 502);
+    assert_eq!(result.work_orders.len(), 500);
+    assert!(result.work_orders_truncated);
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AnalyticsReader, AnalyticsResponse } from "../../api/analytics";
+import { WorkInvestigation } from "./WorkInvestigation";
 import "./AnalyticsWorkspace.css";
 
 const ranges = [7, 30, 90] as const;
@@ -97,6 +98,7 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
       {!reader ? <div className="analytics-notice" role="status">Measured Analytics is available in the desktop app. This browser source has no Analytics reader.</div> : null}
       {loading ? <p role="status">Reading Analytics records…</p> : null}
       {error ? <div className="analytics-notice" role="alert">Analytics could not be read: {error}</div> : null}
+      <WorkInvestigation reader={reader} projectId={projectId} days={range} revision={revision} active={scope === "project" && !!projectId} />
       {data ? (
         <>
           <p className="analytics-period">{date(data.scope.from)} – {date(data.scope.to)} · {data.scope.days} days · {data.scope.projectId ? projectName || "Selected project" : "All projects"}</p>
