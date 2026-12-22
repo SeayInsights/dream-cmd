@@ -170,3 +170,45 @@ it("drops old hand-off detail and list responses when the thread or folder chang
   expect(screen.getByRole("button", { name: "Other folder" })).toBeTruthy();
   expect(screen.queryByText("Project task")).toBeNull();
 });
+
+it("interrupts a working agent explicitly and keeps the reply unsent until its turn ends", async () => {
+  const { agents, sessions, threads, handoffs, alpha } = fixture();
+  threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:\\work", created_ms: 1 });
+  threads.memberRows.push({ session_id: "s-alpha", attached_after_event_id: 0 });
+  sessions.push("s-alpha", { type: "agent_text", text: "Working on it" }, "running", false);
+  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  await settle();
+  fireEvent.change(screen.getByRole("combobox", { name: "Send to agent" }), { target: { value: alpha.id } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Please check the edge case" } });
+  expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Interrupt to reply" }));
+  await settle();
+  expect(sessions.calls).toContain("interrupt");
+  expect(threads.calls).toEqual([]);
+  expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("Please check the edge case");
+  expect(screen.getByText(/Your reply is still a draft/)).toBeTruthy();
+
+  act(() => { sessions.push("s-alpha", { type: "turn_ended", ok: false, reason: "interrupted" }, "idle"); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 180)); });
+  expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await settle();
+  expect(threads.calls).toEqual([`${alpha.id}:Please check the edge case`]);
+});
+
+it("keeps the draft and reports a refused interrupt", async () => {
+  const { agents, sessions, threads, handoffs, alpha } = fixture();
+  threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:\\work", created_ms: 1 });
+  threads.memberRows.push({ session_id: "s-alpha", attached_after_event_id: 0 });
+  sessions.push("s-alpha", { type: "agent_text", text: "Working on it" }, "running", false);
+  sessions.failNext("interrupt", "wrong_state", "The turn already ended");
+  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  await settle();
+  fireEvent.change(screen.getByRole("combobox", { name: "Send to agent" }), { target: { value: alpha.id } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Do not lose this" } });
+  fireEvent.click(screen.getByRole("button", { name: "Interrupt to reply" }));
+  await settle();
+  expect(screen.getByRole("alert").textContent).toContain("The interrupt was not confirmed");
+  expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("Do not lose this");
+  expect(threads.calls).toEqual([]);
+});

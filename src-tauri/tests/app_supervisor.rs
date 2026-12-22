@@ -107,6 +107,33 @@ fn thread_command_sends_only_to_member_in_workspace() {
 }
 
 #[test]
+fn a_running_thread_agent_can_be_interrupted_then_replied_to_without_a_second_session() {
+    let a = app(false);
+    let cwd = a.work.to_string_lossy().to_string();
+    let agent = a.app.create_agent(&cwd, "Builder", "claude", None, "builds").unwrap();
+    let thread = a.app.create_thread(&cwd, "A shared conversation").unwrap();
+    let first = a.app.send_thread_message(&thread.thread_id, &cwd, &agent.id, "hang").unwrap();
+    a.wait_log(&first.session_id, "the turn to be running", |events| words(events).contains("working"));
+
+    assert_eq!(a.app.send_thread_message(&thread.thread_id, &cwd, &agent.id, "say reply delivered").unwrap_err().code, "agent_busy");
+    assert_eq!(count(&a.app.replay(&first.session_id, 0).unwrap(), "message_sent"), 1, "a busy refusal never records the draft as sent");
+    let interrupted = a.app.interrupt(&first.session_id).unwrap();
+    assert!(matches!(interrupted[0].kind, EventKind::Interrupted {}));
+    a.wait_log(&first.session_id, "the interrupted turn to end", |events| count(events, "turn_ended") == 1);
+
+    let reply = a.app.send_thread_message(&thread.thread_id, &cwd, &agent.id, "say reply delivered").unwrap();
+    assert_eq!(reply.session_id, first.session_id);
+    assert!(!reply.created_session);
+    a.wait_log(&first.session_id, "the reply turn to end", |events| count(events, "turn_ended") == 2);
+    let addressed: Vec<_> = a.app.thread_events(&thread.thread_id, &cwd, 0, None).unwrap().iter().filter_map(|row| match &row.event.kind {
+        EventKind::MessageSent { text, .. } => Some(text.clone()),
+        _ => None,
+    }).collect();
+    assert_eq!(addressed, ["hang", "say reply delivered"]);
+    assert_eq!(a.app.thread_members(&thread.thread_id, &cwd, None).unwrap().len(), 1);
+}
+
+#[test]
 fn thread_commands_recheck_folder_scope_and_validity() {
     let a = app(false);
     let cwd = a.work.to_string_lossy().to_string();
