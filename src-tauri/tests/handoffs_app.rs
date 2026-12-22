@@ -154,6 +154,37 @@ impl App {
 }
 
 #[test]
+fn a_handoff_from_a_thread_session_is_linked_only_to_that_thread() {
+    let a = app();
+    let folder = a.folder();
+    let first = a.app.create_thread(&folder, "First conversation").unwrap();
+    let second = a.app.create_thread(&folder, "Second conversation").unwrap();
+    let boss_first = a.start(&a.boss);
+    a.app.attach_thread_session(&first.thread_id, &folder, &boss_first).unwrap();
+    let first_token = a.token(&boss_first);
+    let (error, words) = a.tool(&first_token, "send_task", json!({"agent": "writer", "text": "first task"}));
+    assert!(!error, "{words}");
+    assert_eq!(a.handoffs()[0].thread_id.as_deref(), Some(first.thread_id.as_str()));
+
+    let (error, _) = a.tool(&first_token, "send_task", json!({"agent": "writer", "text": "forged link", "thread_id": second.thread_id.clone()}));
+    assert!(error, "the model cannot choose the conversation id");
+    assert_eq!(a.handoffs().len(), 1);
+
+    let boss_second = a.start(&a.boss);
+    a.app.attach_thread_session(&second.thread_id, &folder, &boss_second).unwrap();
+    let second_token = a.token(&boss_second);
+    let (error, words) = a.tool(&second_token, "send_task", json!({"agent": "writer", "text": "second task"}));
+    assert!(!error, "{words}");
+    assert_eq!(a.handoffs()[0].thread_id.as_deref(), Some(second.thread_id.as_str()));
+
+    let standalone = a.start(&a.boss);
+    let standalone_token = a.token(&standalone);
+    let (error, words) = a.tool(&standalone_token, "send_task", json!({"agent": "writer", "text": "standalone task"}));
+    assert!(!error, "{words}");
+    assert_eq!(a.handoffs()[0].thread_id, None, "a shared folder does not invent a conversation link");
+}
+
+#[test]
 fn a_task_reaches_an_agent_that_has_no_session_as_a_fixed_sentence_and_what_comes_of_it_comes_back_to_the_sender() {
     let a = app();
     let boss = a.start(&a.boss);

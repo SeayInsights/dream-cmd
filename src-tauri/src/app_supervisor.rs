@@ -135,7 +135,11 @@ fn open_handoffs(app_data_dir: &Path, agents: &Arc<Mutex<AgentStore>>) -> Result
     let store = Arc::new(Mutex::new(HandoffStore::open(&folder.join("handoffs.db")).map_err(|e| unavailable("the hand-off store could not be opened", e.to_string()))?));
     let roster: Arc<dyn Roster> = Arc::new(AgentRoster(agents.clone()));
     let delivery = Delivery::new(store.clone(), roster.clone());
-    let tools = Arc::new(HandoffTools::new(store.clone(), roster, delivery.clone()));
+    let log_path = app_data_dir.join("sessions").join("sessions.db");
+    let thread_lookup = Arc::new(move |session: &str| {
+        EventLog::open(&log_path).and_then(|log| log.thread_of_session(session)).map_err(|error| error.to_string())
+    });
+    let tools = Arc::new(HandoffTools::new(store.clone(), roster, delivery.clone()).with_thread_lookup(thread_lookup));
     let tokens = Arc::new(Tokens::new());
     let server = HandoffServer::start(tools, tokens.clone()).map_err(|e| unavailable("the hand-off server could not be started", e.to_string()))?;
     let access = Arc::new(HandoffAccess::new(server.url(), tokens.clone()).with_connections(server.connections()));

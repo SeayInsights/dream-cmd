@@ -42,6 +42,34 @@ fn file(dir: &Dir) -> std::path::PathBuf {
 }
 
 #[test]
+fn a_v1_handoffs_file_migrates_without_inventing_a_thread() {
+    let dir = Dir::new();
+    let team = team(&dir);
+    let conn = Connection::open(file(&dir)).unwrap();
+    conn.execute_batch(&format!("PRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 1;
+        CREATE TABLE handoffs (
+            id TEXT PRIMARY KEY, project TEXT NOT NULL, sender_id TEXT NOT NULL, target_id TEXT NOT NULL,
+            task TEXT NOT NULL, status TEXT NOT NULL, reply TEXT, failure TEXT,
+            sender_seen INTEGER NOT NULL DEFAULT 0, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL
+        );")).unwrap();
+    conn.execute("INSERT INTO handoffs (id, project, sender_id, target_id, task, status, created_ms, updated_ms) VALUES (?1, ?2, ?3, ?4, 'old work', 'replied', 1, 2)",
+        rusqlite::params!["legacy", PROJECT, team.boss.id, team.writer.id]).unwrap();
+    drop(conn);
+
+    let mut store = HandoffStore::open(&file(&dir)).unwrap();
+    let old = store.get("legacy").unwrap().unwrap();
+    assert_eq!((old.task.as_str(), old.status, old.thread_id), ("old work", Status::Replied, None));
+    let linked = store.send_in_thread(&team.boss, &team.writer, "new work", Some("thread-1")).unwrap();
+    assert_eq!(linked.thread_id.as_deref(), Some("thread-1"));
+    drop(store);
+    let reopened = HandoffStore::open(&file(&dir)).unwrap();
+    assert_eq!(reopened.get("legacy").unwrap().unwrap().thread_id, None);
+    assert_eq!(reopened.get(&linked.id).unwrap().unwrap().thread_id.as_deref(), Some("thread-1"));
+    let conn = Connection::open(file(&dir)).unwrap();
+    assert_eq!(conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0)).unwrap(), 2);
+}
+
+#[test]
 fn a_task_is_stored_read_by_its_two_ends_and_by_nobody_else_and_survives_a_reopen() {
     let dir = Dir::new();
     let t = team(&dir);
@@ -302,18 +330,18 @@ fn the_file_is_marked_synced_and_a_file_that_is_not_ours_is_refused_and_left_as_
     drop(store);
     let conn = Connection::open(&path).unwrap();
     let (mark, layout): (i64, i64) = conn.query_row("SELECT a.application_id, u.user_version FROM pragma_application_id a, pragma_user_version u", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
-    assert_eq!((mark, layout), (0x4443_4848, 1));
+    assert_eq!((mark, layout), (0x4443_4848, 2));
     drop(conn);
 
     // a newer layout of ours, and the very next number
-    for (name, layout) in [("newer.db", 99), ("next.db", 2)] {
+    for (name, layout) in [("newer.db", 99), ("next.db", 3)] {
         let p = dir.path().join(name);
         {
             let conn = Connection::open(&p).unwrap();
             conn.execute_batch(&format!("CREATE TABLE handoffs (id TEXT); PRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = {layout};")).unwrap();
         }
         let before = std::fs::read(&p).unwrap();
-        assert_eq!(HandoffStore::open(&p).err(), Some(HandoffError::UnsupportedLayout { found: layout, supported: 1 }));
+        assert_eq!(HandoffStore::open(&p).err(), Some(HandoffError::UnsupportedLayout { found: layout, supported: 2 }));
         assert_eq!(std::fs::read(&p).unwrap(), before, "{name} is left byte for byte");
     }
 

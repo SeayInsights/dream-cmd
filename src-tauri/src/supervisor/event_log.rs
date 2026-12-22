@@ -383,6 +383,16 @@ impl EventLog {
         rows.collect::<Result<Vec<_>, _>>().map_err(sql)
     }
 
+    /// The single conversation this session explicitly joined, if any. Hand-off attribution uses
+    /// this membership; a shared folder or agent name alone cannot establish a thread link.
+    pub fn thread_of_session(&self, session_id: &str) -> Result<Option<(String, String)>, LogError> {
+        self.conn.query_row(
+            "SELECT t.thread_id, t.workspace_cwd FROM thread_sessions AS m JOIN threads AS t ON t.thread_id = m.thread_id WHERE m.session_id = ?1",
+            [session_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        ).optional().map_err(sql)
+    }
+
     /// Reads a bounded page of the actual event rows, in their commit order. The caller's workspace is checked for
     /// every read, rather than trusting a thread ID supplied by the webview.
     pub fn read_thread(&self, thread_id: &str, workspace: &Path, after_id: u64, limit: usize) -> Result<Vec<ThreadEvent>, LogError> {

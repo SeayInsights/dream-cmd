@@ -12,7 +12,7 @@
 }
 .tw-section { display: flex; flex-direction: column; gap: var(--ui-space-2); min-width: 0; }
 .tw-section + .tw-section { padding-top: var(--ui-space-3); border-top: 1px solid var(--ui-border); }
-.tw-section h4, .tw-detail h5, .tw-detail h6 { margin: 0; }
+.tw-section h4, .tw-section h5, .tw-detail h5, .tw-detail h6 { margin: 0; }
 .tw-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); }
 .tw-muted { margin: 0; color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
 .tw-error { margin: 0; color: var(--ui-danger); }
