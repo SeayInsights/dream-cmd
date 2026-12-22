@@ -37,5 +37,5 @@ export function ResizeHandle({ label, value, min, max, onChange, reverse = false
     drag.current = null;
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
-  return <div className={`resize-handle ${className}`.trim()} role="separator" aria-label={label} aria-orientation="vertical" aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} tabIndex={0} onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} />;
+  return <div className={`resize-handle ${className}`.trim()} role="separator" aria-label={label} aria-description="Drag or use the left and right arrow keys to resize." title={`${label} · drag or use arrow keys`} aria-orientation="vertical" aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} tabIndex={0} onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} />;
 }
