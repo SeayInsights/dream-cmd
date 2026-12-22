@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeFsClient } from "../../fs/fakeFs";
@@ -85,6 +85,60 @@ describe("FilesPanel", () => {
     await settle();
     expect(treeItem("README.md")).toBeTruthy();
     expect(folderInput().value).toBe("C:/work");
+  });
+
+  it("validates a requested project folder before opening it", async () => {
+    const client = files();
+    const result = vi.fn();
+    const view = render(<FilesPanel client={client} initialRoot="C:/one" onRootRequestResult={result} />);
+    await settle();
+    client.failNext("list:", new FsError("notFound", "registered path is missing"));
+    view.rerender(<FilesPanel client={client} initialRoot="C:/one" requestedRoot={{ path: "C:/missing", sequence: 1 }} onRootRequestResult={result} />);
+    await waitFor(() => expect(result).toHaveBeenCalledWith(1, false, expect.stringContaining("registered path is missing")));
+    expect(folderInput().value).toBe("C:/one");
+    view.rerender(<FilesPanel client={client} initialRoot="C:/one" requestedRoot={{ path: "C:/two", sequence: 2 }} onRootRequestResult={result} />);
+    await waitFor(() => expect(result).toHaveBeenCalledWith(2, true));
+    expect(folderInput().value).toBe("C:/two");
+    expect(client.listCalls.some((call) => call.root === "C:/two" && call.dir === "")).toBe(true);
+  });
+
+  it("waits for a decision before switching away from unsaved project files", async () => {
+    const result = vi.fn();
+    const client = files();
+    const view = render(<FilesPanel client={client} initialRoot="C:/one" onRootRequestResult={result} />);
+    await settle();
+    fireEvent.click(treeItem("README.md"));
+    await settle();
+    typeInEditor("unsaved ");
+    view.rerender(<FilesPanel client={client} initialRoot="C:/one" requestedRoot={{ path: "C:/two", sequence: 1 }} onRootRequestResult={result} />);
+    await waitFor(() => expect(screen.getByRole("alertdialog", { name: "Unsaved changes" })).toBeTruthy());
+    expect(result).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(result).toHaveBeenCalledWith(1, false);
+    expect(folderInput().value).toBe("C:/one");
+    view.rerender(<FilesPanel client={client} initialRoot="C:/one" requestedRoot={{ path: "C:/three", sequence: 2 }} onRootRequestResult={result} />);
+    await waitFor(() => expect(screen.getByRole("alertdialog", { name: "Unsaved changes" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(result).toHaveBeenCalledWith(2, true);
+    expect(folderInput().value).toBe("C:/three");
+  });
+
+  it("replaces an old unsaved-change decision when a project request is superseded", async () => {
+    const result = vi.fn();
+    const client = files();
+    const view = render(<FilesPanel client={client} initialRoot="C:/one" onRootRequestResult={result} />);
+    await settle();
+    fireEvent.click(treeItem("README.md"));
+    await settle();
+    typeInEditor("unsaved ");
+    view.rerender(<FilesPanel client={client} initialRoot="C:/one" requestedRoot={{ path: "C:/two", sequence: 1 }} onRootRequestResult={result} />);
+    await waitFor(() => expect(screen.getByRole("alertdialog", { name: "Unsaved changes" }).textContent).toContain("C:/two"));
+    view.rerender(<FilesPanel client={client} initialRoot="C:/one" requestedRoot={{ path: "C:/three", sequence: 2 }} onRootRequestResult={result} />);
+    await waitFor(() => expect(screen.getByRole("alertdialog", { name: "Unsaved changes" }).textContent).toContain("C:/three"));
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(result).toHaveBeenCalledWith(2, true);
+    expect(result).not.toHaveBeenCalledWith(1, true);
+    expect(folderInput().value).toBe("C:/three");
   });
 
   it("opens a typed folder, then a file from its tree in the editor, and saves it back", async () => {

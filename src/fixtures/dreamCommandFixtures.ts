@@ -18,6 +18,7 @@ export const projectsFixture: DreamCommandProjectsResponse = {
     {
       id: "dream-studio",
       name: "Dream Studio",
+      path: "C:/dream-studio",
       room: "Canonical Authority",
       phase: "worked separately",
       posture: "watch",
@@ -28,6 +29,7 @@ export const projectsFixture: DreamCommandProjectsResponse = {
     {
       id: "dream-command",
       name: "Dream Command",
+      path: "C:/dream-command",
       room: "Operator Environment",
       phase: "read-only shell foundation",
       posture: "nominal",
@@ -38,6 +40,7 @@ export const projectsFixture: DreamCommandProjectsResponse = {
     {
       id: "dream-room-prototype",
       name: "Dream Room Prototype",
+      path: "C:/dream-room-prototype",
       room: "Workspace Mode",
       phase: "placeholder",
       posture: "action",

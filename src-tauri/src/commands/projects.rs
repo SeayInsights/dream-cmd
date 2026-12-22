@@ -6,6 +6,7 @@ use super::db::open_db;
 pub struct DreamProject {
     pub id: String,
     pub name: String,
+    pub path: Option<String>,
     pub room: String,
     pub phase: String,
     pub posture: String,
@@ -75,6 +76,16 @@ pub fn get_approvals() -> Result<ApprovalsResponse, String> {
 }
 
 pub fn list_projects(db: &Connection) -> Result<ProjectsResponse, String> {
+    // Older Dream Studio fixtures and installs may predate project_path. A missing
+    // path stays absent; this bridge never invents or stores another mapping.
+    let has_project_path: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('business_projects') WHERE name = 'project_path')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let path_column = if has_project_path { "p.project_path" } else { "NULL" };
     let sql = format!(
         "SELECT p.project_id, p.name, p.description, p.status, p.updated_at,
                 (SELECT m.title FROM business_milestones m
@@ -83,7 +94,8 @@ pub fn list_projects(db: &Connection) -> Result<ProjectsResponse, String> {
                 (SELECT COUNT(*) FROM business_work_orders w
                   WHERE w.project_id = p.project_id AND w.status IN ({OPEN_STATUSES})),
                 (SELECT COUNT(*) FROM business_work_orders w
-                  WHERE w.project_id = p.project_id AND w.status = 'blocked')
+                  WHERE w.project_id = p.project_id AND w.status = 'blocked'),
+                {path_column}
          FROM business_projects p
          WHERE p.status != 'deleted'
          ORDER BY COALESCE(julianday(p.updated_at), 0) DESC, p.name"
@@ -98,6 +110,7 @@ pub fn list_projects(db: &Connection) -> Result<ProjectsResponse, String> {
             Ok(DreamProject {
                 id: row.get(0)?,
                 name: row.get(1)?,
+                path: row.get(8)?,
                 room: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
                 phase: status.clone(),
                 // Posture is assessed for active projects only; a paused or archived project has no

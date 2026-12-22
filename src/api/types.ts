@@ -30,6 +30,8 @@ export interface DreamCommandStatusResponse {
 export interface DreamProject {
   id: string;
   name: string;
+  /** Registered Dream Studio project_path; absent on older read sources. */
+  path?: string | null;
   room: string;
   phase: string;
   posture: AttentionLevel;

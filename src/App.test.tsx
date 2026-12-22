@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EditorView } from "@codemirror/view";
 import { FakeFsClient } from "./fs/fakeFs";
+import { FsError } from "./fs/fsClient";
 import { FakeGitClient } from "./components/GitPanel/fakeGit";
 import { FakeSessionsClient } from "./components/SessionsPanel/fakeSessions";
 import { FakeAgentsClient } from "./components/AgentsPanel/fakeAgents";
@@ -18,7 +19,7 @@ import type { AnalyticsResponse } from "./api/analytics";
 import type { DreamCommandClient } from "./api/types";
 
 // App builds its client once at import; route every call to whatever the test installs.
-const current = vi.hoisted(() => ({ client: null as DreamCommandClient | null }));
+const current = vi.hoisted(() => ({ client: null as DreamCommandClient | null, mode: "fixture" as "fixture" | "tauri" }));
 vi.mock("./api/client", async (importOriginal) => {
   const real = await importOriginal<typeof import("./api/client")>();
   const proxy = new Proxy(
@@ -27,6 +28,7 @@ vi.mock("./api/client", async (importOriginal) => {
   );
   return {
     ...real,
+    getConfiguredDataMode: () => current.mode,
     // App must let the factory pick the mode; forcing one would show fixture data in the desktop app.
     createDreamCommandClient: (...args: unknown[]) => {
       if (args.length > 0) throw new Error("App must call createDreamCommandClient() with no mode");
@@ -99,7 +101,7 @@ describe("App load wiring", () => {
     const projects = (await fixture.getProjects()).projects;
     const target = projects[projects.length - 1];
 
-    const { container, findByText } = render(<App />);
+    const { container, findByText } = render(<App workspace={{ fs: new FakeFsClient() }} />);
     await waitFor(() => expect(container.querySelector(".hero-strip h2")).not.toBeNull());
     const roomButton = (await findByText(target.name, { selector: ".room-copy strong" })).closest("button");
     expect(roomButton).not.toBeNull();
@@ -154,6 +156,7 @@ describe("App shell", () => {
     storage = new MemoryStorage();
     vi.stubGlobal("localStorage", storage);
     current.client = new FixtureDreamCommandClient();
+    current.mode = "fixture";
   });
 
   const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
@@ -201,6 +204,101 @@ describe("App shell", () => {
     await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     return view;
   };
+
+  it("waits for the registered folder before changing the selected project", async () => {
+    current.mode = "tauri";
+    const workspace = stands();
+    const release = workspace.fs.holdNext("list:");
+    const { container } = await loaded(workspace);
+    const active = container.querySelector(".room-button.is-active") as HTMLButtonElement;
+    const target = [...container.querySelectorAll(".room-button")].find((room) => room !== active) as HTMLButtonElement;
+    const name = target.querySelector(".room-copy strong")?.textContent;
+    const project = (await new FixtureDreamCommandClient().getProjects()).projects.find((item) => item.name === name)!;
+    fireEvent.click(target);
+    await waitFor(() => expect(workspace.fs.listCalls.some((call) => call.root === project.path)).toBe(true));
+    expect(active.classList.contains("is-active")).toBe(true);
+    release();
+    await waitFor(() => expect(target.classList.contains("is-active")).toBe(true));
+    expect((screen.getByRole("textbox", { name: "Folder" }) as HTMLInputElement).value).toBe(project.path);
+    expect(storage.getItem("dream-command.workspace-root")).toBe(project.path);
+  });
+
+  it("keeps the current project and unsaved file when a requested folder switch is cancelled", async () => {
+    current.mode = "tauri";
+    const { container } = await loaded();
+    press(/^files$/i);
+    fireEvent.change(screen.getByRole("textbox", { name: "Folder" }), { target: { value: "C:/current" } });
+    press(/^open$/i);
+    await waitFor(() => expect(screen.getAllByRole("treeitem").some((item) => item.getAttribute("data-name") === "README.md")).toBe(true));
+    fireEvent.click(screen.getAllByRole("treeitem").find((item) => item.getAttribute("data-name") === "README.md")!);
+    await settle();
+    const editor = EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement) as EditorView;
+    act(() => editor.dispatch({ changes: { from: 0, insert: "UNSAVED " } }));
+    const active = container.querySelector(".room-button.is-active") as HTMLButtonElement;
+    const target = [...container.querySelectorAll(".room-button")].find((room) => room !== active) as HTMLButtonElement;
+    fireEvent.click(target);
+    await waitFor(() => expect(screen.getByRole("alertdialog", { name: "Unsaved changes" })).toBeTruthy());
+    expect(active.classList.contains("is-active")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(active.classList.contains("is-active")).toBe(true);
+    expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
+  });
+
+  it("invalidates a pending folder confirmation when a newer project choice has no path", async () => {
+    current.mode = "tauri";
+    const fixture = new FixtureDreamCommandClient();
+    const response = await fixture.getProjects();
+    const unavailable = response.projects.filter((project) => project.id !== pickDefaultProjectId(response.projects))[1];
+    unavailable.path = null;
+    current.client = Object.assign(Object.create(fixture), { getProjects: async () => response }) as DreamCommandClient;
+    const view = await loaded();
+    press(/^files$/i);
+    fireEvent.change(screen.getByRole("textbox", { name: "Folder" }), { target: { value: "C:/current" } });
+    press(/^open$/i);
+    await waitFor(() => expect(screen.getAllByRole("treeitem").some((item) => item.getAttribute("data-name") === "README.md")).toBe(true));
+    fireEvent.click(screen.getAllByRole("treeitem").find((item) => item.getAttribute("data-name") === "README.md")!);
+    await settle();
+    const editor = EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement) as EditorView;
+    act(() => editor.dispatch({ changes: { from: 0, insert: "UNSAVED " } }));
+    const buttons = [...view.container.querySelectorAll(".room-button")] as HTMLButtonElement[];
+    const first = buttons.find((button) => button.querySelector(".room-copy strong")?.textContent !== unavailable.name && !button.classList.contains("is-active"))!;
+    const second = buttons.find((button) => button.querySelector(".room-copy strong")?.textContent === unavailable.name)!;
+    fireEvent.click(first);
+    await waitFor(() => expect(screen.getByRole("alertdialog", { name: "Unsaved changes" })).toBeTruthy());
+    fireEvent.click(second);
+    await waitFor(() => expect(screen.queryByRole("alertdialog", { name: "Unsaved changes" })).toBeNull());
+    expect(screen.getByRole("alert").textContent).toContain("no registered folder path");
+    expect((view.container.querySelector(".room-button.is-active") as HTMLButtonElement).textContent).not.toContain(unavailable.name);
+    expect((screen.getByRole("textbox", { name: "Folder" }) as HTMLInputElement).value).toBe("C:/current");
+    expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
+  });
+
+  it("explains a project with no registered folder and leaves the current context selected", async () => {
+    current.mode = "tauri";
+    const fixture = new FixtureDreamCommandClient();
+    const response = await fixture.getProjects();
+    response.projects[1].path = null;
+    current.client = Object.assign(Object.create(fixture), { getProjects: async () => response }) as DreamCommandClient;
+    const { container } = await loaded();
+    const active = container.querySelector(".room-button.is-active") as HTMLButtonElement;
+    const target = [...container.querySelectorAll(".room-button")].find((room) => room.textContent?.includes(response.projects[1].name)) as HTMLButtonElement;
+    fireEvent.click(target);
+    expect(screen.getByRole("alert").textContent).toContain("no registered folder path");
+    expect(active.classList.contains("is-active")).toBe(true);
+  });
+
+  it("keeps the current project when its registered folder is unreadable", async () => {
+    current.mode = "tauri";
+    const workspace = stands();
+    workspace.fs.failNext("list:", new FsError("notFound", "folder was removed"));
+    const { container } = await loaded(workspace);
+    const active = container.querySelector(".room-button.is-active") as HTMLButtonElement;
+    const target = [...container.querySelectorAll(".room-button")].find((room) => room !== active) as HTMLButtonElement;
+    fireEvent.click(target);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("folder was removed"));
+    expect(active.classList.contains("is-active")).toBe(true);
+    expect(storage.getItem("dream-command.workspace-root")).toBeNull();
+  });
 
   it("switches the light and dark theme without dropping an open workspace", async () => {
     const { container } = await loaded();
@@ -392,6 +490,7 @@ describe("App shell", () => {
     await waitFor(() => expect(container.querySelector(".hero-strip h2")).not.toBeNull());
     const other = [...container.querySelectorAll(".room-button")].find((room) => !room.classList.contains("is-active")) as HTMLButtonElement;
     fireEvent.click(other);
+    await waitFor(() => expect(other.classList.contains("is-active")).toBe(true));
     const selected = container.querySelector(".hero-strip h2")?.textContent;
 
     press(/^sessions$/i);
@@ -418,13 +517,14 @@ describe("App shell", () => {
     await waitFor(() => expect(container.querySelector("main h2")).not.toBeNull());
     const other = [...container.querySelectorAll(".room-button")].find((room) => !room.classList.contains("is-active")) as HTMLButtonElement;
     fireEvent.click(other);
+    await waitFor(() => expect(other.classList.contains("is-active")).toBe(true));
     const name = other.querySelector(".room-copy strong")?.textContent;
     fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "zen" } });
     await settle();
     expect(screen.getByRole("main", { name: "Zen focus workspace" }).querySelector("h2")?.textContent).toBe(name);
     const first = (await new FixtureDreamCommandClient().getProjects()).projects[0];
     fireEvent.change(screen.getByRole("combobox", { name: "Project" }), { target: { value: first.id } });
-    expect(screen.getByRole("main", { name: "Zen focus workspace" }).querySelector("h2")?.textContent).toBe(first.name);
+    await waitFor(() => expect(screen.getByRole("main", { name: "Zen focus workspace" }).querySelector("h2")?.textContent).toBe(first.name));
     expect(container.querySelector(".sessions-slot")).toBeNull();
     expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(0);
     press(/open sessions/i);
@@ -535,8 +635,7 @@ describe("App shell", () => {
     const clicked = projects.find((p) => p.name === nameOf(target))!;
     tasks.set(clicked.id, taskGraph(clicked.id, [["c", "In the clicked one"]]));
     fireEvent.click(target);
-    await settle();
-    expect(tasks.calls).toEqual([first, clicked.id]);
+    await waitFor(() => expect(tasks.calls).toEqual([first, clicked.id]));
     expect(screen.getByRole("list", { name: /open work orders/i }).textContent).toContain("In the clicked one");
     expect(screen.getByRole("heading", { name: /work orders/i }).textContent).toContain(clicked.name);
   });

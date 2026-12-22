@@ -31,6 +31,25 @@ button {
   height: 100vh;
 }
 
+.project-switch-error {
+  position: fixed;
+  z-index: 20;
+  right: var(--ui-space-4);
+  bottom: var(--ui-space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  max-width: min(480px, calc(100vw - 32px));
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border: 1px solid var(--ui-warning-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-warning-surface);
+  color: var(--ui-warning);
+  box-shadow: 0 8px 28px var(--ui-shadow);
+}
+
+.project-switch-error button { color: inherit; background: none; border: 0; cursor: pointer; }
+
 .app-shell.has-top-bar {
   grid-template-rows: auto minmax(0, 1fr) 58px;
 }

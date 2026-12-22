@@ -13,6 +13,9 @@ export interface FilesPanelProps {
   initialRoot?: string;
   /** Told the folder that is open, each time it changes. A folder the panel is still asking about is not open. */
   onRootChange?: (root: string) => void;
+  /** A project navigation request. The file panel decides whether its unsaved edits permit the switch. */
+  requestedRoot?: { path: string; sequence: number } | null;
+  onRootRequestResult?: (sequence: number, accepted: boolean, reason?: string) => void;
 }
 
 const FILE_NAVIGATION_KEY = "dream-command.ide.file-navigation";
@@ -33,7 +36,7 @@ function savedNavigation(): FileNavigationLayout {
  * A folder's files: the tree on the left, the open files in tabs on the right. The folder is named by a path
  * typed in, which is all the app has until it has a window to choose one from.
  */
-export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootChange }: FilesPanelProps) {
+export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootChange, requestedRoot = null, onRootRequestResult }: FilesPanelProps) {
   const [navigation, setNavigation] = useState(savedNavigation);
   const [layoutSaveError, setLayoutSaveError] = useState(false);
   const changeNavigation = (next: FileNavigationLayout) => {
@@ -48,6 +51,8 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
   const [root, setRoot] = useState(initialRoot.trim());
   const report = useRef(onRootChange);
   report.current = onRootChange;
+  const reportRequest = useRef(onRootRequestResult);
+  reportRequest.current = onRootRequestResult;
   useEffect(() => {
     if (root !== "") report.current?.(root);
   }, [root]);
@@ -55,14 +60,53 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
   const [openRequest, setOpenRequest] = useState<{ path: string; nonce: number } | null>(null);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [pending, setPending] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ path: string; sequence?: number } | null>(null);
   const nonce = useRef(0);
+  const currentRoot = useRef(root);
+  currentRoot.current = root;
+  const currentDirty = useRef(dirty);
+  currentDirty.current = dirty;
+
+  useEffect(() => {
+    // A confirmation belongs to one request. A newer selection, including one
+    // rejected before a folder read, must make the older action unusable.
+    setPending(null);
+    setTyped(currentRoot.current);
+  }, [requestedRoot?.path, requestedRoot?.sequence]);
+
+  useEffect(() => {
+    if (!requestedRoot) return;
+    const { path, sequence } = requestedRoot;
+    const next = path.trim();
+    if (next === currentRoot.current) {
+      reportRequest.current?.(sequence, true);
+      return;
+    }
+    const previous = currentRoot.current;
+    let active = true;
+    void client.list(next, "", false).then(() => {
+      if (!active) return;
+      if (currentRoot.current !== previous) {
+        reportRequest.current?.(sequence, false, "The open folder changed while this project was loading. Choose the project again.");
+        return;
+      }
+      setTyped(next);
+      if (currentDirty.current) setPending({ path: next, sequence });
+      else {
+        setRoot(next);
+        reportRequest.current?.(sequence, true);
+      }
+    }).catch((error) => {
+      if (active) reportRequest.current?.(sequence, false, `The registered folder could not be opened: ${error instanceof Error ? error.message : String(error)}`);
+    });
+    return () => { active = false; };
+  }, [client, requestedRoot?.path, requestedRoot?.sequence]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const next = typed.trim();
     if (next === "" || next === root) return;
-    if (dirty) setPending(next);
+    if (dirty) setPending({ path: next });
     else setRoot(next);
   };
 
@@ -85,11 +129,12 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
 
       {pending !== null ? (
         <div role="alertdialog" aria-label="Unsaved changes" className="fp-confirm">
-          <span>Some open files have unsaved changes. Open {pending} and lose them?</span>
+          <span>Some open files have unsaved changes. Open {pending.path} and lose them?</span>
           <button
             type="button"
             onClick={() => {
-              setRoot(pending);
+              setRoot(pending.path);
+              if (pending.sequence !== undefined) reportRequest.current?.(pending.sequence, true);
               setPending(null);
             }}
           >
@@ -100,6 +145,7 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
             onClick={() => {
               setPending(null);
               setTyped(root);
+              if (pending.sequence !== undefined) reportRequest.current?.(pending.sequence, false);
             }}
           >
             Keep editing

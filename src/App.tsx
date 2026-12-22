@@ -519,6 +519,8 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   const [theme, setTheme] = useState(readTheme);
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
   const [selectedId, setSelectedId] = useState("");
+  const [projectRequest, setProjectRequest] = useState<{ projectId: string; path: string; sequence: number; mode: AvailableWorkspaceMode; returnPanel: PanelId | null; afterPanel?: PanelId } | null>(null);
+  const [projectSwitchError, setProjectSwitchError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [modePanels, setModePanels] = useState<Record<AvailableWorkspaceMode, PanelId | null>>({ command: null, ide: "files", analytics: null, zen: null, timeline: null });
   const panel = modePanels[mode];
@@ -649,6 +651,37 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   const adaptersError = data.errors.find((routeError) => routeError.route === "adapters")?.message ?? null;
   // the project the screen is showing, as AppView picks it: the selected one, else the first
   const shownProject = data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
+  const requestProject = (projectId: string, afterPanel?: PanelId) => {
+    const project = data.projects.projects.find((candidate) => candidate.id === projectId);
+    if (!project) return;
+    // Browser fixtures and API projections have no local file-system bridge.
+    if (getConfiguredDataMode() !== "tauri") {
+      setSelectedId(projectId);
+      if (afterPanel) setModePanels((current) => ({ ...current, [mode]: afterPanel }));
+      return;
+    }
+    const path = project.path?.trim();
+    if (!path) {
+      setProjectRequest(null);
+      setProjectSwitchError(`${project.name} has no registered folder path in Dream Studio.`);
+      return;
+    }
+    setProjectSwitchError(null);
+    setWorkspaceBuilt(true);
+    setModePanels((current) => ({ ...current, [mode]: "files" }));
+    setProjectRequest((current) => ({ projectId, path, sequence: (current?.sequence ?? 0) + 1, mode, returnPanel: panel, afterPanel }));
+  };
+  const finishProjectRequest = (sequence: number, accepted: boolean, reason?: string) => {
+    if (!projectRequest || projectRequest.sequence !== sequence) return;
+    if (accepted) {
+      setSelectedId(projectRequest.projectId);
+      changeRoot(projectRequest.path);
+      const returnPanel = projectRequest.afterPanel ?? projectRequest.returnPanel;
+      if (returnPanel) setModePanels((current) => ({ ...current, [projectRequest.mode]: returnPanel }));
+      setProjectSwitchError(null);
+    } else if (reason) setProjectSwitchError(reason);
+    setProjectRequest(null);
+  };
   const changeMode = (next: AvailableWorkspaceMode) => {
     if (next === "ide") setWorkspaceBuilt(true);
     if (next === "timeline") setTimelineBuilt(true);
@@ -665,15 +698,15 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     }
   };
   const openTimelineTasks = (projectId: string) => {
-    setSelectedId(projectId);
-    setModePanels((current) => ({ ...current, timeline: "tasks" }));
+    requestProject(projectId, "tasks");
   };
 
   return (
+    <>
     <AppView
       data={data}
       selectedId={selectedId}
-      onSelect={setSelectedId}
+      onSelect={requestProject}
       onOpenPanel={mode === "zen" ? openPanel : toggle}
       zenDraft={zenDraft}
       onZenDraftChange={setZenDraft}
@@ -689,7 +722,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
           projectId={shownProject?.id ?? null}
           projectName={shownProject?.name}
           projects={data.projects.projects}
-          onOpenProject={setSelectedId}
+          onOpenProject={requestProject}
           onOpenTasks={openTimelineTasks}
         />
       ) : undefined}
@@ -699,7 +732,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
         workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "connectors" || panel === "tasks" || panel === "audit" ? (
           <>
             <div className="workspace-slot" hidden={panel !== "files" && mode !== "ide"}>
-              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} /> : null}
+              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} /> : null}
             </div>
             <div className="sessions-slot" hidden={panel !== "sessions"}>
               {sessionsBuilt ? <SessionsPanel client={sessions} folder={root} show={showSession} prefill={sessionPrefill} /> : null}
@@ -718,6 +751,8 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       }
       panelOpen={panel !== null}
     />
+    {projectSwitchError ? <div className="project-switch-error" role="alert">{projectSwitchError}<button type="button" onClick={() => setProjectSwitchError(null)} aria-label="Dismiss project folder error">×</button></div> : null}
+    </>
   );
 }
 
