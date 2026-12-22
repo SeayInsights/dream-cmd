@@ -992,8 +992,8 @@ describe("ADR 0019, decision 13: the shipped app creates the supervisor", () => 
       expect(commandsSrc, name).toContain(`pub async fn ${name}(`);
       expect(libSrc, name).toContain(`${name},`);
     }
-    // no eleventh command is added without the record being changed
-    expect([...commandsSrc.matchAll(/pub async fn (\w+)\(/g)].map((m) => m[1])).toEqual(names);
+    // ADR 0019 records the original session commands; ADR 0025 adds the workspace thread commands.
+    expect([...commandsSrc.matchAll(/pub async fn (\w+)\(/g)].map((m) => m[1]).filter((name) => name.startsWith("session_"))).toEqual(names);
     for (const part of [
       "13. **The shipped app creates the supervisor, and the window reaches it through typed commands only",
       "None takes a supervisor request as text and none gives an \"allow always\"",

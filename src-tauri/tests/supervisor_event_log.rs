@@ -126,6 +126,8 @@ fn thread_store_pages_members_in_global_order() {
     assert_eq!(second.len(), 1);
     assert_eq!(second[0].event, c);
     assert!(second[0].id > first[1].id && first[1].id > first[0].id);
+    assert_eq!(log.read_thread_before("thread-1", &workspace, None, 2).unwrap(), vec![first[1].clone(), second[0].clone()]);
+    assert_eq!(log.read_thread_before("thread-1", &workspace, Some(first[1].id), 2).unwrap(), vec![first[0].clone()]);
     assert!(log.read_thread("thread-1", &workspace, second[0].id, 2).unwrap().is_empty());
     assert!(matches!(log.read_thread("thread-1", &other, 0, 2), Err(LogError::WorkspaceMismatch)));
     log.create_thread("thread-2", "Another", &workspace, 9).unwrap();

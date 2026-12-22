@@ -2,7 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { SessionCallError, type SessionEvent, type SessionsClient } from "./sessions";
 
 // A refusal arrives as `{ code, message }`; anything else (a string, an Error) is kept as the words it carries.
-async function rethrow<T>(call: Promise<T>): Promise<T> {
+export async function rethrow<T>(call: Promise<T>): Promise<T> {
   try {
     return await call;
   } catch (error) {

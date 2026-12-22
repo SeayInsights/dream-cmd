@@ -7,7 +7,7 @@ import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeSessionsClient } from "./fakeSessions";
-import { SessionsPanel } from "./SessionsPanel";
+import { IndividualSessionsPanel } from "./SessionsPanel";
 import type { SessionSummary } from "./sessions";
 
 afterEach(() => cleanup());
@@ -20,7 +20,7 @@ const rows = () => within(screen.getByRole("list", { name: "Sessions" })).getAll
 async function open(setup: (client: FakeSessionsClient) => void = () => {}, folder = "C:\\work") {
   const client = new FakeSessionsClient();
   setup(client);
-  const view = render(<SessionsPanel client={client} folder={folder} />);
+  const view = render(<IndividualSessionsPanel client={client} folder={folder} />);
   await settle();
   return { client, view };
 }
@@ -129,7 +129,7 @@ describe("SessionsPanel: the right session, the live feed and the races", () => 
   it("a feed that subscribes after the panel went away is stopped", async () => {
     const client = new FakeSessionsClient();
     const release = client.holdNext("subscribe");
-    const view = render(<SessionsPanel client={client} folder="C:\\work" />);
+    const view = render(<IndividualSessionsPanel client={client} folder="C:\\work" />);
     await settle();
     view.unmount();
     release();
@@ -153,7 +153,7 @@ describe("SessionsPanel: the right session, the live feed and the races", () => 
     }
     const client = new Stale();
     client.seed("a", "idle");
-    render(<SessionsPanel client={client} folder="C:\\work" />);
+    render(<IndividualSessionsPanel client={client} folder="C:\\work" />);
     await settle();
     client.holdFirst = true;
     // first refresh (old state: idle) is held; a later refresh sees running
@@ -172,7 +172,7 @@ describe("SessionsPanel: the right session, the live feed and the races", () => 
     const client = new FakeSessionsClient();
     const view = render(
       <StrictMode>
-        <SessionsPanel client={client} folder="C:\\work" />
+        <IndividualSessionsPanel client={client} folder="C:\\work" />
       </StrictMode>
     );
     await settle();

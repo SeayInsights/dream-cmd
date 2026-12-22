@@ -13,6 +13,7 @@ import tauriHandoffsRaw from "./components/AgentsPanel/tauriHandoffs.ts?raw";
 import tauriConnectionsRaw from "./components/ConnectionsPanel/tauriConnections.ts?raw";
 import tauriAuditLogRaw from "./components/AuditLogPanel/tauriAuditLog.ts?raw";
 import tauriSessionsRaw from "./components/SessionsPanel/tauriSessions.ts?raw";
+import tauriThreadsRaw from "./components/SessionsPanel/tauriThreads.ts?raw";
 import dbRaw from "../src-tauri/src/commands/db.rs?raw";
 import dsWriteRaw from "../src-tauri/src/commands/ds_write.rs?raw";
 import libRaw from "../src-tauri/src/lib.rs?raw";
@@ -216,7 +217,8 @@ describe("Tauri hardening", () => {
     expect(workOrders).toEqual(["get_work_order_graph"]);
     expect(audit).toEqual(["audit_log_read", "audit_log_repair"]);
     // the agent sessions (work order 2e5a9944): the Sessions panel (work orders d6ab2673 and 8aeb4465) calls every one of them
-    expect(sessions).toEqual(["session_answer", "session_dispatch", "session_end", "session_interrupt", "session_list", "session_replay", "session_resume", "session_send", "session_start", "session_watch"]);
+    const threadCommands = ["thread_attach", "thread_create", "thread_events", "thread_list", "thread_members", "thread_send"];
+    expect(sessions).toEqual(["session_answer", "session_dispatch", "session_end", "session_interrupt", "session_list", "session_replay", "session_resume", "session_send", "session_start", "session_watch", ...threadCommands]);
     // the agents of a project (work order b50b027b): the Agents panel calls every one of them
     expect(agents).toEqual(["agent_backends", "agent_create", "agent_list", "agent_remove", "agent_set_orchestrator", "agent_start", "agent_update"]);
     // the hand-offs of a project (work order b11768fb, ADR 0022): read only, and the Agents panel calls both
@@ -236,7 +238,9 @@ describe("Tauri hardening", () => {
     expect(tauriSessionsRaw).not.toMatch(/api\/event/);
     const calledSessions = [...tauriSessionsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     // Sessions reads the same registered provider roster as Agents; it does not keep a second list.
-    expect([...new Set(calledSessions)].sort()).toEqual([...sessions, "agent_backends"].sort());
+    expect([...new Set(calledSessions)].sort()).toEqual([...sessions.filter((name) => name.startsWith("session_")), "agent_backends"].sort());
+    const calledThreads = [...tauriThreadsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect([...new Set(calledThreads)].sort()).toEqual(threadCommands);
     const calledAgents = [...tauriAgentsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect([...new Set(calledAgents)].sort()).toEqual(agents);
     // the window has no permission to listen to a Tauri event; the agent commands carry the fields of an agent and an id, never request text

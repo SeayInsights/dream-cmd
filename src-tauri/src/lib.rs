@@ -25,6 +25,7 @@ use commands::intelligence::{get_capabilities, get_contract_atlas, get_evidence,
 use commands::projects::{get_approvals, get_projects, get_work_orders};
 use commands::sessions::{
     session_answer, session_dispatch, session_end, session_interrupt, session_list, session_replay, session_resume, session_send, session_start, session_watch, SessionsState,
+    thread_attach, thread_create, thread_events, thread_list, thread_members, thread_send,
 };
 use commands::status::{get_adapters, get_status};
 use commands::timeline::get_timeline;
@@ -113,6 +114,12 @@ pub fn run() {
             session_resume,
             session_replay,
             session_watch,
+            thread_list,
+            thread_create,
+            thread_members,
+            thread_events,
+            thread_attach,
+            thread_send,
             agent_list,
             agent_backends,
             agent_create,

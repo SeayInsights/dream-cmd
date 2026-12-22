@@ -70,6 +70,43 @@ impl App {
 }
 
 #[test]
+fn thread_command_sends_only_to_member_in_workspace() {
+    let a = app(false);
+    let cwd = a.work.to_string_lossy().to_string();
+    let other = a.dir.path().join("other-workspace");
+    std::fs::create_dir(&other).unwrap();
+    let alpha = a.app.create_agent(&cwd, "Alpha", "claude", None, "plans").unwrap();
+    let beta = a.app.create_agent(&cwd, "Beta", "claude", None, "builds").unwrap();
+    let foreign = a.app.create_agent(&other.to_string_lossy(), "Foreign", "claude", None, "elsewhere").unwrap();
+    let thread = a.app.create_thread(&cwd, "One workspace conversation").unwrap();
+    assert_eq!(a.app.list_threads(&cwd).unwrap(), vec![thread.clone()]);
+    assert!(a.app.list_threads(&other.to_string_lossy()).unwrap().is_empty());
+    assert_eq!(a.app.send_thread_message(&thread.thread_id, &cwd, &foreign.id, "do work").unwrap_err().code, "wrong_workspace");
+    assert_eq!(a.app.thread_events(&thread.thread_id, &other.to_string_lossy(), 0, None).unwrap_err().code, "wrong_workspace");
+
+    let first = a.app.send_thread_message(&thread.thread_id, &cwd, &alpha.id, "say alpha").unwrap();
+    assert!(first.created_session);
+    a.wait_log(&first.session_id, "Alpha's turn", |events| events.iter().any(|e| matches!(e.kind, EventKind::TurnEnded { .. })));
+    let second = a.app.send_thread_message(&thread.thread_id, &cwd, &beta.id, "say beta").unwrap();
+    assert!(second.created_session);
+    a.wait_log(&second.session_id, "Beta's turn", |events| events.iter().any(|e| matches!(e.kind, EventKind::TurnEnded { .. })));
+    let again = a.app.send_thread_message(&thread.thread_id, &cwd, &alpha.id, "say again").unwrap();
+    assert_eq!(again.session_id, first.session_id);
+    assert!(!again.created_session);
+    let rows = a.app.thread_events(&thread.thread_id, &cwd, 0, None).unwrap();
+    let addressed: Vec<_> = rows.iter().filter_map(|row| match &row.event.kind {
+        EventKind::MessageSent { text, .. } => Some((row.event.session_id.as_str(), text.as_str())),
+        _ => None,
+    }).collect();
+    assert_eq!(addressed, vec![(first.session_id.as_str(), "say alpha"), (second.session_id.as_str(), "say beta"), (first.session_id.as_str(), "say again")]);
+    let members = a.app.thread_members(&thread.thread_id, &cwd, None).unwrap();
+    assert_eq!(members.len(), 2);
+    assert!(members.iter().any(|member| member.session_id == first.session_id));
+    assert!(members.iter().any(|member| member.session_id == second.session_id));
+    assert_eq!(a.app.thread_events(&thread.thread_id, &cwd, rows.last().unwrap().id, None).unwrap().len(), 0);
+}
+
+#[test]
 fn a_session_started_in_the_app_replies_and_is_found_suspended_and_resumable_after_a_restart() {
     let mut a = app(false);
     let id = a.start();

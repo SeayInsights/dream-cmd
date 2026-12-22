@@ -10,7 +10,8 @@ use std::sync::{Arc, OnceLock};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
-use crate::app_supervisor::{AppSupervisor, DispatchedCommand, Forwarder, SessionError, StartedSession};
+use crate::app_supervisor::{AppSupervisor, DispatchedCommand, Forwarder, SessionError, StartedSession, ThreadDispatch};
+use crate::supervisor::event_log::{Thread, ThreadEvent, ThreadMember};
 use crate::supervisor::protocol::{Event, SessionSummary};
 
 pub struct SessionsState {
@@ -142,6 +143,36 @@ pub async fn session_resume(state: State<'_, SessionsState>, session_id: String)
 #[tauri::command]
 pub async fn session_replay(state: State<'_, SessionsState>, session_id: String, after_seq: u64) -> Result<Vec<Event>, SessionError> {
     with_supervisor(&state, move |s| s.replay(&session_id, after_seq)).await
+}
+
+#[tauri::command]
+pub async fn thread_list(state: State<'_, SessionsState>, cwd: String) -> Result<Vec<Thread>, SessionError> {
+    with_supervisor(&state, move |s| s.list_threads(&cwd)).await
+}
+
+#[tauri::command]
+pub async fn thread_create(state: State<'_, SessionsState>, cwd: String, title: String) -> Result<Thread, SessionError> {
+    with_supervisor(&state, move |s| s.create_thread(&cwd, &title)).await
+}
+
+#[tauri::command]
+pub async fn thread_members(state: State<'_, SessionsState>, thread_id: String, cwd: String, after_session_id: Option<String>) -> Result<Vec<ThreadMember>, SessionError> {
+    with_supervisor(&state, move |s| s.thread_members(&thread_id, &cwd, after_session_id.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn thread_events(state: State<'_, SessionsState>, thread_id: String, cwd: String, after_id: u64, before_id: Option<u64>) -> Result<Vec<ThreadEvent>, SessionError> {
+    with_supervisor(&state, move |s| s.thread_events(&thread_id, &cwd, after_id, before_id)).await
+}
+
+#[tauri::command]
+pub async fn thread_attach(state: State<'_, SessionsState>, thread_id: String, cwd: String, session_id: String) -> Result<u64, SessionError> {
+    with_supervisor(&state, move |s| s.attach_thread_session(&thread_id, &cwd, &session_id)).await
+}
+
+#[tauri::command]
+pub async fn thread_send(state: State<'_, SessionsState>, thread_id: String, cwd: String, agent_id: String, text: String) -> Result<ThreadDispatch, SessionError> {
+    with_supervisor(&state, move |s| s.send_thread_message(&thread_id, &cwd, &agent_id, &text)).await
 }
 
 /// The window asks for every session event from now on, sent down a channel it opens (as the terminal and the git watch do, so
