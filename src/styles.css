@@ -25,7 +25,8 @@ button {
 
 .app-shell {
   display: grid;
-  grid-template-columns: 292px minmax(0, 1fr) 344px;
+  position: relative;
+  grid-template-columns: var(--shell-project-width, 292px) minmax(0, 1fr) var(--shell-detail-width, 344px);
   grid-template-rows: minmax(0, 1fr) 58px;
   height: 100vh;
 }
@@ -60,8 +61,24 @@ button {
 
 /* The panel takes the place of the operational rail, wide enough for a tree beside an editor. */
 .app-shell.has-panel {
-  grid-template-columns: 292px minmax(0, 1fr) minmax(480px, 50%);
+  grid-template-columns: var(--shell-project-width, 292px) minmax(0, 1fr) var(--shell-detail-width, 50%);
 }
+
+.app-shell > .shell-handle-project,
+.app-shell > .shell-handle-detail {
+  position: absolute;
+  z-index: 4;
+  top: 64px;
+  bottom: 58px;
+  height: auto;
+  width: 9px;
+}
+
+.app-shell > .shell-handle-project { left: calc(var(--shell-project-width) - 5px); }
+.app-shell > .shell-handle-detail { right: calc(var(--shell-detail-width) - 5px); }
+.app-shell.mode-analytics > .shell-handle-project,
+.app-shell.mode-analytics > .shell-handle-detail,
+.app-shell.mode-zen > .shell-handle-detail { bottom: 0; }
 
 /* The centre is about a third of the window while a panel is open: its grids go to one column, and its heading shrinks. */
 .app-shell.has-panel .command-surface {
@@ -749,6 +766,8 @@ small,
 }
 
 @media (max-width: 1180px) {
+  .app-shell > .shell-handle-project,
+  .app-shell > .shell-handle-detail { display: none; }
   body {
     overflow: auto;
   }
@@ -989,7 +1008,7 @@ small,
 
 @media (min-width: 961px) {
   .app-shell.mode-ide.has-panel {
-    grid-template-columns: 250px minmax(0, 1fr) auto;
+    grid-template-columns: var(--shell-project-width, 250px) minmax(0, 1fr) auto;
   }
 
   .app-shell.mode-ide .panel-slot {
@@ -1067,7 +1086,7 @@ small,
 }
 
 .app-shell.mode-zen.has-panel {
-  grid-template-columns: minmax(300px, 1fr) minmax(480px, 1fr);
+  grid-template-columns: minmax(300px, 1fr) var(--shell-detail-width, 50%);
 }
 
 .mode-zen .left-rail { display: none; }

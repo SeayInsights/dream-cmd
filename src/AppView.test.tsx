@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadDreamCommandDashboard } from "./api/client";
 import { FixtureDreamCommandClient } from "./api/FixtureDreamCommandClient";
 import type { DreamCommandDashboardData, WorkOrder } from "./api/types";
@@ -19,6 +21,48 @@ const wo = (id: string, over: Partial<WorkOrder> = {}): WorkOrder => ({
 async function baseData(): Promise<DreamCommandDashboardData> {
   return loadDreamCommandDashboard(new FixtureDreamCommandClient());
 }
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe("workspace widths", () => {
+  it("resizes the project and right rails with keyboard and pointer, then restores their widths", async () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("innerWidth", 1600);
+    vi.stubGlobal("localStorage", { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) });
+    const data = await baseData();
+    const props = { data, selectedId: data.projects.projects[0].id, onSelect: () => {}, topBar: <div>Top</div> };
+    const first = render(<AppView {...props} />);
+    const shell = first.container.querySelector(".app-shell") as HTMLElement;
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Resize project rail" }), { key: "ArrowRight" });
+    expect(shell.style.getPropertyValue("--shell-project-width")).toBe("312px");
+    const detail = screen.getByRole("separator", { name: "Resize right rail" });
+    fireEvent.pointerDown(detail, { button: 0, pointerId: 1, clientX: 700 });
+    fireEvent.pointerMove(detail, { pointerId: 1, clientX: 680 });
+    fireEvent.pointerUp(detail, { pointerId: 1 });
+    expect(shell.style.getPropertyValue("--shell-detail-width")).toBe("364px");
+    first.unmount();
+    const second = render(<AppView {...props} />);
+    expect((second.container.querySelector(".app-shell") as HTMLElement).style.getPropertyValue("--shell-project-width")).toBe("312px");
+    expect((second.container.querySelector(".app-shell") as HTMLElement).style.getPropertyValue("--shell-detail-width")).toBe("364px");
+  });
+
+  it("keeps the detail panel width separate and has no handle in Zen for a hidden project rail", async () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("innerWidth", 1600);
+    vi.stubGlobal("localStorage", { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) });
+    const data = await baseData();
+    const props = { data, selectedId: data.projects.projects[0].id, onSelect: () => {}, topBar: <div>Top</div>, panel: <div>Details</div>, panelOpen: true };
+    const view = render(<AppView {...props} mode="timeline" />);
+    const detail = screen.getByRole("separator", { name: "Resize detail panel" });
+    fireEvent.keyDown(detail, { key: "ArrowLeft" });
+    expect((view.container.querySelector(".app-shell") as HTMLElement).style.getPropertyValue("--shell-detail-width")).toBe("820px");
+    expect(saved.get("dream-command.detail-panel-width")).toBe("820");
+    expect(saved.has("dream-command.right-rail-width")).toBe(false);
+    view.rerender(<AppView {...props} mode="zen" />);
+    expect(screen.queryByRole("separator", { name: "Resize project rail" })).toBeNull();
+    expect(screen.getByRole("separator", { name: "Resize detail panel" })).not.toBeNull();
+  });
+});
 
 describe("AppView", () => {
   it("puts a top bar above the screen and a panel in place of the operational rail, when it is given them", async () => {
