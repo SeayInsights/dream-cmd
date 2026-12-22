@@ -61,18 +61,24 @@ pub struct ApprovalsResponse {
 pub const OPEN_STATUSES: &str = "'created','in_progress','blocked','in_review','pushed','ci_issues'";
 
 #[tauri::command]
-pub fn get_projects() -> Result<ProjectsResponse, String> {
-    list_projects(&open_db()?)
+pub async fn get_projects() -> Result<ProjectsResponse, String> {
+    tauri::async_runtime::spawn_blocking(|| list_projects(&open_db()?))
+        .await
+        .map_err(|e| format!("reading projects did not finish: {e}"))?
 }
 
 #[tauri::command]
-pub fn get_work_orders() -> Result<WorkOrdersResponse, String> {
-    list_work_orders(&open_db()?)
+pub async fn get_work_orders() -> Result<WorkOrdersResponse, String> {
+    tauri::async_runtime::spawn_blocking(|| list_work_orders(&open_db()?))
+        .await
+        .map_err(|e| format!("reading work orders did not finish: {e}"))?
 }
 
 #[tauri::command]
-pub fn get_approvals() -> Result<ApprovalsResponse, String> {
-    list_approvals(&open_db()?)
+pub async fn get_approvals() -> Result<ApprovalsResponse, String> {
+    tauri::async_runtime::spawn_blocking(|| list_approvals(&open_db()?))
+        .await
+        .map_err(|e| format!("reading approvals did not finish: {e}"))?
 }
 
 pub fn list_projects(db: &Connection) -> Result<ProjectsResponse, String> {

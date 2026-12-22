@@ -77,8 +77,10 @@ pub struct ContractAtlasResponse {
 }
 
 #[tauri::command]
-pub fn get_capabilities() -> Result<CapabilitiesResponse, String> {
-    list_capabilities(&open_db()?)
+pub async fn get_capabilities() -> Result<CapabilitiesResponse, String> {
+    tauri::async_runtime::spawn_blocking(|| list_capabilities(&open_db()?))
+        .await
+        .map_err(|e| format!("reading capabilities did not finish: {e}"))?
 }
 
 /// Capabilities would be the registered skills, but Dream Studio's database has no skills table
@@ -98,8 +100,10 @@ pub fn list_capabilities(_db: &rusqlite::Connection) -> Result<CapabilitiesRespo
 }
 
 #[tauri::command]
-pub fn get_freshness() -> Result<FreshnessResponse, String> {
-    list_freshness(&open_db()?, now_epoch_secs())
+pub async fn get_freshness() -> Result<FreshnessResponse, String> {
+    tauri::async_runtime::spawn_blocking(|| list_freshness(&open_db()?, now_epoch_secs()))
+        .await
+        .map_err(|e| format!("reading freshness did not finish: {e}"))?
 }
 
 /// Freshness signals from sources that exist in Dream Studio today: the latest session
@@ -158,8 +162,10 @@ pub fn list_freshness(db: &rusqlite::Connection, now_epoch: i64) -> Result<Fresh
 }
 
 #[tauri::command]
-pub fn get_evidence() -> Result<EvidenceResponse, String> {
-    list_evidence(&open_db()?)
+pub async fn get_evidence() -> Result<EvidenceResponse, String> {
+    tauri::async_runtime::spawn_blocking(|| list_evidence(&open_db()?))
+        .await
+        .map_err(|e| format!("reading evidence did not finish: {e}"))?
 }
 
 /// The three most recent session handoffs per project (a global newest-ten left most projects with
@@ -203,8 +209,10 @@ pub fn list_evidence(db: &rusqlite::Connection) -> Result<EvidenceResponse, Stri
 }
 
 #[tauri::command]
-pub fn get_contract_atlas() -> Result<ContractAtlasResponse, String> {
-    build_contract_atlas(&open_db()?)
+pub async fn get_contract_atlas() -> Result<ContractAtlasResponse, String> {
+    tauri::async_runtime::spawn_blocking(|| build_contract_atlas(&open_db()?))
+        .await
+        .map_err(|e| format!("reading contract atlas did not finish: {e}"))?
 }
 
 pub fn build_contract_atlas(db: &rusqlite::Connection) -> Result<ContractAtlasResponse, String> {
