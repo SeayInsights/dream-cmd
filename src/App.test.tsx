@@ -264,6 +264,22 @@ describe("App shell", () => {
     expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
     fireEvent.keyDown(window, { key: "1", ctrlKey: true, altKey: true });
     expect(document.querySelector(".app-shell")?.classList.contains("mode-command")).toBe(true);
+    fireEvent.keyDown(window, { key: "5", ctrlKey: true, altKey: true });
+    expect(document.querySelector(".app-shell")?.classList.contains("mode-timeline")).toBe(true);
+    expect(screen.getByRole("main", { name: "Timeline workspace" })).toBeTruthy();
+  });
+
+  it("keeps the Timeline time range when switching to another workspace and back", async () => {
+    await loaded();
+    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "timeline" } });
+    await screen.findByText(/no live timeline source is connected/i);
+    const range = screen.getByRole("combobox", { name: "Range" }) as HTMLSelectElement;
+    fireEvent.change(range, { target: { value: "month" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "command" } });
+    expect(screen.queryByRole("main", { name: "Timeline workspace" })).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "timeline" } });
+    expect(screen.getByRole("combobox", { name: "Range" })).toBe(range);
+    expect(range.value).toBe("month");
   });
 
   it("keeps the live editor, unsaved text and terminal across mode switches", async () => {

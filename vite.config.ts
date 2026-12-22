@@ -6,7 +6,8 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    host: false
+    host: false,
+    watch: { ignored: ["**/src-tauri/target/**"] }
   },
   build: {
     target: "esnext"
