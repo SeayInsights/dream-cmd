@@ -15,12 +15,15 @@ describe("WorkspaceModes", () => {
       "Command Center",
       "Modern IDE",
       "Analytics · In development",
-      "Minimalist Zen · In development",
+      "Minimalist Zen",
       "Timeline"
     ]);
-    expect(options.map((option) => option.disabled)).toEqual([false, false, true, true, false]);
+    expect(options.map((option) => option.disabled)).toEqual([false, false, true, false, false]);
     fireEvent.change(select, { target: { value: "ide" } });
     expect(onChange).toHaveBeenCalledWith("ide");
+    onChange.mockClear();
+    fireEvent.change(select, { target: { value: "zen" } });
+    expect(onChange).toHaveBeenCalledWith("zen");
     onChange.mockClear();
     fireEvent.change(select, { target: { value: "timeline" } });
     expect(onChange).toHaveBeenCalledWith("timeline");

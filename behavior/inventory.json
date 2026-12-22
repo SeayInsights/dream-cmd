@@ -15,7 +15,17 @@
       "id": "workspace-mode-switch",
       "area": "Shell",
       "covers": ["component:WorkspaceModes"],
-      "reached": "Choose Command Center, Modern IDE or Timeline from the Workspace selector; choose Set default, then reopen the app",
+      "reached": "Choose Command Center, Modern IDE, Minimalist Zen, or Timeline from the Workspace selector; choose Set default, then reopen the app",
+      "fixture": null,
+      "evidence": ["screenshot", "text", "a11y"],
+      "risk": "medium",
+      "scenario": null
+    },
+    {
+      "id": "zen-focus-workspace",
+      "area": "Shell",
+      "covers": ["component:Zen"],
+      "reached": "Choose Minimalist Zen; select a project, draft a request and continue it in the existing Sessions composer without sending automatically; switch modes while the draft and live panels are retained",
       "fixture": null,
       "evidence": ["screenshot", "text", "a11y"],
       "risk": "medium",

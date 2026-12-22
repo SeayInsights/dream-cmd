@@ -970,3 +970,51 @@ small,
     display: none;
   }
 }
+
+/* Zen is a sparse focus surface beside the existing live panel. The panel stays mounted across modes. */
+.app-shell.mode-zen.has-top-bar {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.app-shell.mode-zen.has-panel {
+  grid-template-columns: minmax(300px, 1fr) minmax(480px, 1fr);
+}
+
+.mode-zen .left-rail { display: none; }
+.mode-zen .zen-surface { grid-column: 1; grid-row: 2; }
+.mode-zen:not(.has-panel) .zen-surface { grid-column: 1 / -1; }
+.mode-zen .panel-slot { grid-column: 2; grid-row: 2; }
+.mode-zen .empty-centre { grid-column: 1 / -1; }
+.mode-zen.has-panel .empty-centre { grid-column: 1; }
+
+@media (min-width: 821px) and (max-width: 1180px) {
+  .app-shell.mode-zen.has-panel {
+    grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.2fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .mode-zen.has-panel .zen-surface { display: grid; padding: var(--ui-space-4); }
+  .mode-zen.has-panel .panel-slot { grid-column: 2; grid-row: 2; height: auto; }
+}
+
+@media (max-width: 820px) {
+  .app-shell.mode-zen.has-top-bar { display: flex; flex-direction: column; height: 100vh; }
+  .mode-zen .zen-surface { flex: 1 1 0; min-height: 0; }
+  .mode-zen.has-panel .left-rail,
+  .mode-zen.has-panel .zen-summary,
+  .mode-zen.has-panel .zen-project-picker,
+  .mode-zen.has-panel .zen-prompt,
+  .mode-zen.has-panel .zen-actions,
+  .mode-zen.has-panel .zen-work,
+  .mode-zen.has-panel .zen-context { display: none; }
+  .mode-zen.has-panel .zen-surface {
+    display: grid;
+    flex: none;
+    padding: var(--ui-space-3) var(--ui-space-4);
+    border-bottom: 1px solid var(--ui-border-faint);
+  }
+  .mode-zen.has-panel .zen-content { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--ui-space-2); margin: 0; }
+  .mode-zen.has-panel .zen-eyebrow { font-size: var(--ui-type-small); }
+  .mode-zen.has-panel .zen-content h2 { font-size: var(--ui-type-title); }
+  .mode-zen.has-panel .panel-slot { flex: 1 1 0; min-height: 0; }
+}

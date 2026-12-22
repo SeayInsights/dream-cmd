@@ -15,6 +15,8 @@ export interface SessionsPanelProps {
   folder: string;
   /** A session the caller started (as an agent) and wants shown: its chat is selected and its log read. Asking again for the same session selects it again. */
   show?: { sessionId: string; ask: number } | null;
+  /** A draft handed from another workspace. It is placed in this existing composer and never sent automatically. */
+  prefill?: { text: string; ask: number } | null;
 }
 
 const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
@@ -26,7 +28,7 @@ const words = (error: unknown) => (error instanceof SessionCallError ? `${error.
  * for an approval shows the tool and two buttons, Allow and Deny, for that one request (work order 8aeb4465); a refused allow leaves
  * the request waiting, and the refusal says why. There is no "allow always" here: a rule that outlives the request is the agent panel's.
  */
-export function SessionsPanel({ client = tauriSessionsClient, folder, show = null }: SessionsPanelProps) {
+export function SessionsPanel({ client = tauriSessionsClient, folder, show = null, prefill = null }: SessionsPanelProps) {
   const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   // kept apart from the list's: a list that was read well does not mean the feed works
@@ -36,6 +38,10 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (prefill !== null) setDraft((current) => current.trim() ? `${current}\n\n${prefill.text}` : prefill.text);
+  }, [prefill]);
 
   // What the live feed handler needs to read without being made again each time.
   const eventsRef = useRef(events);
@@ -284,7 +290,10 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
       ) : null}
 
       {current === null ? (
-        selected === null && sessions !== null && sessions.length > 0 ? <p className="sp-note">Choose a session to read its chat.</p> : null
+        <>
+          {selected === null && sessions !== null && sessions.length > 0 ? <p className="sp-note">Choose a session to read its chat.</p> : null}
+          {draft ? <p className="sp-note" role="status">Your draft is saved here. Start or choose a session to review and send it.</p> : null}
+        </>
       ) : (
         <div className="sp-chat">
           <div className="sp-chat-head">
