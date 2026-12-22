@@ -1,0 +1,92 @@
+import { Activity, ArrowUpRight, Bot, Cable, ClipboardCheck, ScrollText } from "lucide-react";
+import { newestFirst } from "../../api/time";
+import type { DreamCommandDashboardData } from "../../api/types";
+import type { PanelId } from "../TopBar";
+import "./CommandCenterOverview.css";
+
+interface Props {
+  data: DreamCommandDashboardData;
+  selectedProjectId: string;
+  onSelectProject: (id: string) => void;
+  onOpenPanel?: (panel: PanelId) => void;
+}
+
+export function CommandCenterOverview({ data, selectedProjectId, onSelectProject, onOpenPanel }: Props) {
+  const failed = (route: string) => data.errors.some((error) => error.route === route);
+  const openWork = data.workOrders.workOrders.filter((work) => work.state !== "approved_placeholder");
+  const blocked = openWork.filter((work) => work.state === "blocked");
+  const approvals = data.approvals.approvals.filter((approval) => approval.state === "pending" || approval.state === "held");
+  const hiddenAttention = Math.max(0, blocked.length - 3) + Math.max(0, approvals.length - 3);
+  const recent = [...openWork].sort((a, b) => newestFirst(a.updatedAt, b.updatedAt)).slice(0, 4);
+  const onlineAdapters = data.adapters.filter((adapter) => adapter.state === "online").length;
+  const projects = data.projects.projects;
+  const actions: { label: string; panel: PanelId; icon: typeof Bot }[] = [
+    { label: "Open agents", panel: "agents", icon: Bot },
+    { label: "Open sessions", panel: "sessions", icon: Activity },
+    { label: "Open tasks", panel: "tasks", icon: ClipboardCheck },
+    { label: "Open connections", panel: "connections", icon: Cable },
+    { label: "Open audit log", panel: "audit", icon: ScrollText }
+  ];
+
+  return (
+    <section className="command-overview" aria-labelledby="command-overview-title">
+      <div className="command-overview-heading">
+        <div>
+          <span className="section-label">Operations / all projects</span>
+          <h2 id="command-overview-title">Command Center</h2>
+          <p>Projects, blockers, and connected runtimes from the current Dream Studio projection.</p>
+        </div>
+        <span className="command-overview-source">Read only · {data.status.authority.canonicalSource}</span>
+      </div>
+
+      <div className="command-overview-metrics" role="region" aria-label="Operational totals">
+        <div className="command-overview-metric"><span>Projects</span><strong>{failed("projects") ? "Unavailable" : projects.length}</strong></div>
+        <div className="command-overview-metric"><span>Open work orders</span><strong>{failed("work-orders") ? "Unavailable" : openWork.length}</strong></div>
+        <div className="command-overview-metric"><span>Blocked work orders</span><strong>{failed("work-orders") ? "Unavailable" : blocked.length}</strong></div>
+        <div className="command-overview-metric"><span>Pending or held approvals</span><strong>{failed("approvals") ? "Unavailable" : approvals.length}</strong></div>
+        <div className="command-overview-metric"><span>Online adapters</span><strong>{failed("adapters") ? "Unavailable" : `${onlineAdapters} / ${data.adapters.length}`}</strong></div>
+      </div>
+
+      <div className="command-overview-sections">
+        <section className="command-overview-block" aria-labelledby="command-projects-title">
+          <div className="command-overview-block-heading"><h3 id="command-projects-title">Project health</h3><span>{failed("projects") ? "Source unavailable" : `${projects.length} projects`}</span></div>
+          {failed("projects") ? <p className="command-overview-empty">Project status could not be loaded.</p> : projects.length === 0 ? <p className="command-overview-empty">No projects recorded.</p> : (
+            <div className="command-project-list">
+              {projects.map((project) => (
+                <button type="button" className="command-project-row" aria-current={project.id === selectedProjectId ? "true" : undefined} key={project.id} onClick={() => onSelectProject(project.id)}>
+                  <span><strong>{project.name}</strong><small>{project.phase}</small></span>
+                  <span className={`state state-${project.posture}`}>{project.posture}</span>
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="command-overview-block" aria-labelledby="command-attention-title">
+          <div className="command-overview-block-heading"><h3 id="command-attention-title">Needs attention</h3><span>Across projects</span></div>
+          {failed("work-orders") || failed("approvals") ? <p className="command-overview-empty">Some attention sources could not be loaded. See the data warning below.</p> : blocked.length === 0 && approvals.length === 0 ? <p className="command-overview-empty">No blocked work orders or pending approvals recorded.</p> : (
+            <div className="command-attention-list">
+              {blocked.slice(0, 3).map((work) => <div key={work.id} className="command-attention-row"><span className="state state-blocked">Blocked</span><div><strong>{work.title}</strong><small>{work.nextAction}</small></div></div>)}
+              {approvals.slice(0, 3).map((approval) => <div key={approval.id} className="command-attention-row"><span className="state state-watch">{approval.state}</span><div><strong>{approval.title}</strong><small>{approval.note || `Work order ${approval.workOrderId}`}</small></div></div>)}
+              {hiddenAttention > 0 ? <p className="command-overview-more">{hiddenAttention} more attention items</p> : null}
+            </div>
+          )}
+        </section>
+
+        <section className="command-overview-block command-overview-recent" aria-labelledby="command-recent-title">
+          <div className="command-overview-block-heading"><h3 id="command-recent-title">Recent work order updates</h3><span>Recorded state</span></div>
+          {failed("work-orders") ? <p className="command-overview-empty">Work order updates could not be loaded.</p> : recent.length === 0 ? <p className="command-overview-empty">No open work orders recorded.</p> : (
+            <div className="command-recent-list">{recent.map((work) => <div className="command-recent-row" key={work.id}><strong>{work.title}</strong><span>{work.status} · {work.updatedAt}</span></div>)}</div>
+          )}
+        </section>
+
+        <section className="command-overview-block command-overview-actions" aria-labelledby="command-actions-title">
+          <div className="command-overview-block-heading"><h3 id="command-actions-title">Open workspace tools</h3><span>View and manage</span></div>
+          <div className="command-action-list">{actions.map(({ label, panel, icon: Icon }) => <button key={panel} type="button" onClick={() => onOpenPanel?.(panel)} disabled={!onOpenPanel}><Icon size={16} aria-hidden="true" />{label}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div>
+          <p className="command-overview-readonly">Global commands are unavailable while the Dream Studio projection is read only.</p>
+        </section>
+      </div>
+    </section>
+  );
+}

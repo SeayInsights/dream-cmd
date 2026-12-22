@@ -22,6 +22,16 @@
       "scenario": null
     },
     {
+      "id": "command-center-overview",
+      "area": "Command Center",
+      "covers": ["component:CommandCenterOverview"],
+      "reached": "Choose Command Center; inspect project health, work orders, blockers, approvals, adapter counts and open Agents, Sessions or Tasks from its action buttons",
+      "fixture": "dream-studio-database",
+      "evidence": ["screenshot", "text", "a11y"],
+      "risk": "medium",
+      "scenario": null
+    },
+    {
       "id": "timeline-investigation",
       "area": "Timeline",
       "covers": ["command:get_timeline", "component:Timeline"],
