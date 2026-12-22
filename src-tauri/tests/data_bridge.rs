@@ -758,11 +758,11 @@ fn the_command_wrappers_read_the_home_database_and_use_the_current_time() {
     std::env::set_var("USERPROFILE", &home);
     std::env::set_var("HOME", &home);
 
-    let fresh = get_freshness().expect("freshness through the wrapper");
+    let fresh = tauri::async_runtime::block_on(get_freshness()).expect("freshness through the wrapper");
     let handoff = fresh.freshness.iter().find(|s| s.id == "last-handoff:p").expect("handoff");
     assert_eq!(handoff.state, "stale", "a 40 day old handoff is stale against the real clock");
 
-    let status = get_status().expect("status through the wrapper");
+    let status = tauri::async_runtime::block_on(get_status()).expect("status through the wrapper");
     let stamped = parse_epoch_secs(&status.generated_at).expect("generated_at parses");
     assert!((stamped - now_epoch_secs()).abs() <= 5, "generated_at is now: {}", status.generated_at);
     let conn = dream_command_lib::commands::db::open_db().expect("open_db resolves the home database");

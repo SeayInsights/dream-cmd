@@ -54,6 +54,7 @@ pub fn run() {
             if let tauri::webview::PageLoadEvent::Started = payload.event() {
                 webview.state::<PtyState>().0.kill_owned_by(webview.label());
                 webview.state::<GitWatchState>().0.stop_owned_by(webview.label());
+                webview.state::<SessionsState>().stop_watch();
             }
         })
         .setup(|app| {

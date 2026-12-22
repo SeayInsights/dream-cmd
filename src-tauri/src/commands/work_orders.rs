@@ -63,8 +63,10 @@ pub struct WorkOrderGraph {
 }
 
 #[tauri::command]
-pub fn get_work_order_graph(project_id: String) -> Result<WorkOrderGraph, String> {
-    work_order_graph(&open_db()?, &project_id)
+pub async fn get_work_order_graph(project_id: String) -> Result<WorkOrderGraph, String> {
+    tauri::async_runtime::spawn_blocking(move || work_order_graph(&open_db()?, &project_id))
+        .await
+        .map_err(|e| format!("reading work order graph did not finish: {e}"))?
 }
 
 /// One project's open work orders with what each waits on, its milestones in stored order, the work orders those

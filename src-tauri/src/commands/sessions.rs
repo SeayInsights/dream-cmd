@@ -61,6 +61,12 @@ impl SessionsState {
         Ok(())
     }
 
+    /// Stops the active event forwarder without ending running sessions (called on webview reload).
+    pub fn stop_watch(&self) {
+        let earlier = self.forwarder.lock().unwrap_or_else(|e| e.into_inner()).take();
+        drop(earlier);
+    }
+
     /// Ends every session's process and the thread that hands events to the window. Called when the window is destroyed.
     pub fn stop(&self) {
         if let Some(Ok(supervisor)) = self.supervisor.get() {

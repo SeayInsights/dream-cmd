@@ -35,8 +35,10 @@ pub struct StatusResponse {
 }
 
 #[tauri::command]
-pub fn get_status() -> Result<StatusResponse, String> {
-    build_status(&open_db()?, now_epoch_secs())
+pub async fn get_status() -> Result<StatusResponse, String> {
+    tauri::async_runtime::spawn_blocking(|| build_status(&open_db()?, now_epoch_secs()))
+        .await
+        .map_err(|e| format!("reading status did not finish: {e}"))?
 }
 
 pub fn build_status(db: &rusqlite::Connection, now_epoch: i64) -> Result<StatusResponse, String> {
@@ -64,9 +66,10 @@ pub fn build_status(db: &rusqlite::Connection, now_epoch: i64) -> Result<StatusR
 }
 
 #[tauri::command]
-pub fn get_adapters() -> Result<Vec<AdapterStatus>, String> {
-    let db = open_db()?;
-    load_adapters(&db)
+pub async fn get_adapters() -> Result<Vec<AdapterStatus>, String> {
+    tauri::async_runtime::spawn_blocking(|| load_adapters(&open_db()?))
+        .await
+        .map_err(|e| format!("reading adapters did not finish: {e}"))?
 }
 
 fn load_adapters(db: &rusqlite::Connection) -> Result<Vec<AdapterStatus>, String> {
