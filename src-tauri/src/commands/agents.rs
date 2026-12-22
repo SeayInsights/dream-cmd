@@ -28,6 +28,10 @@ pub async fn update_in(state: &SessionsState, id: String, name: String, backend:
     with_supervisor(state, move |s| s.update_agent_with_profile(&id, &name, &backend, model.as_deref(), &role, profile.as_deref())).await
 }
 
+pub async fn models_in(state: &SessionsState, backend: String) -> Result<Vec<String>, SessionError> {
+    with_supervisor(state, move |s| Ok(s.agent_models(&backend))).await
+}
+
 pub async fn set_orchestrator_in(state: &SessionsState, id: String, orchestrator: Option<String>) -> Result<Agent, SessionError> {
     with_supervisor(state, move |s| s.set_agent_orchestrator(&id, orchestrator.as_deref())).await
 }
@@ -59,6 +63,12 @@ pub async fn agent_create(state: State<'_, SessionsState>, project: String, name
 #[tauri::command]
 pub async fn agent_update(state: State<'_, SessionsState>, id: String, name: String, backend: String, model: Option<String>, role: String, profile: Option<String>) -> Result<Agent, SessionError> {
     update_in(&state, id, name, backend, model, role, profile).await
+}
+
+/// Model ids for one backend. Grok reads `grok models` and falls back to a known list. Other backends return nothing.
+#[tauri::command]
+pub async fn agent_models(state: State<'_, SessionsState>, backend: String) -> Result<Vec<String>, SessionError> {
+    models_in(&state, backend).await
 }
 
 #[tauri::command]

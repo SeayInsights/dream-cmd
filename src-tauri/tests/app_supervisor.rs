@@ -971,7 +971,7 @@ fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_un
     // a provider the app cannot start is refused, with the one it can, and nothing was started for it
     let refused = a.app.start_agent(&codex.id).unwrap_err();
     assert_eq!(refused.code, "provider_unavailable");
-    assert!(refused.message.contains("codex") && refused.message.contains("claude"), "{}", refused.message);
+    assert!(refused.message.contains("codex") && refused.message.contains("claude") && refused.message.contains("grok"), "{}", refused.message);
     assert_eq!(a.app.list().unwrap().len(), before, "no session was made for the refused agent");
     // no such agent
     assert_eq!(a.app.start_agent("nobody").unwrap_err().code, "unknown_agent");
@@ -1012,7 +1012,11 @@ fn dispatches_routed_command_through_the_existing_owner_message_path() {
     let project = a.work.to_string_lossy().to_string();
     assert_eq!(a.app.dispatch_command(&project, "  ", None, None).unwrap_err().code, "empty_command");
     assert!(a.app.list().unwrap().is_empty());
-    let dispatched = a.app.dispatch_command(&project, "  Review this  ", None, None).unwrap();
+    // Claude and Grok are both registered, so a command with no provider has to name one.
+    let choose = a.app.dispatch_command(&project, "Review this", None, None).unwrap_err();
+    assert_eq!(choose.code, "provider_required");
+    assert!(choose.message.contains("claude") && choose.message.contains("grok"), "{}", choose.message);
+    let dispatched = a.app.dispatch_command(&project, "  Review this  ", Some("claude"), None).unwrap();
     assert_eq!(dispatched.backend, "claude");
     assert!(dispatched.events.iter().any(|event| matches!(&event.kind, EventKind::MessageSent { from, text } if from == "owner" && text == "  Review this  ")));
     let log = a.wait_log(&dispatched.session_id, "the dispatched turn to end", |events| events.iter().any(|event| matches!(event.kind, EventKind::TurnEnded { .. })));
@@ -1086,7 +1090,7 @@ fn the_agent_commands_are_the_fields_of_an_agent_and_an_id_and_each_is_registere
     // The window reaches the agents only through these: no command takes supervisor text, and one that is not registered in lib.rs is no command.
     let commands = code_of("src/commands/agents.rs");
     let handlers: Vec<&str> = commands.lines().filter_map(|l| l.trim().strip_prefix("pub async fn ")).filter_map(|l| l.split('(').next()).filter(|n| n.starts_with("agent_")).collect();
-    assert_eq!(handlers, ["agent_list", "agent_backends", "agent_create", "agent_update", "agent_set_orchestrator", "agent_remove", "agent_start"]);
+    assert_eq!(handlers, ["agent_list", "agent_backends", "agent_create", "agent_update", "agent_models", "agent_set_orchestrator", "agent_remove", "agent_start"]);
     // registered in the handler list itself: the `use` line of lib.rs names them too, so it is the list that is read
     let lib = code_of("src/lib.rs");
     let list = &lib[lib.find("generate_handler![").expect("lib.rs has a handler list")..];
@@ -1100,6 +1104,7 @@ fn the_agent_commands_are_the_fields_of_an_agent_and_an_id_and_each_is_registere
         ("agent_backends", "backends_in(&state).await"),
         ("agent_create", "create_in(&state, project, name, backend, model, role, profile).await"),
         ("agent_update", "update_in(&state, id, name, backend, model, role, profile).await"),
+        ("agent_models", "models_in(&state, backend).await"),
         ("agent_set_orchestrator", "set_orchestrator_in(&state, id, orchestrator).await"),
         ("agent_remove", "remove_in(&state, id).await"),
         ("agent_start", "start_in(&state, id).await"),
@@ -1123,12 +1128,13 @@ fn state_of(a: App) -> (SessionsState, App) {
 
 #[test]
 fn the_agent_commands_do_the_work_with_what_the_window_sends_and_hand_back_what_the_store_holds() {
-    use dream_command_lib::commands::agents::{backends_in, create_in, list_in, remove_in, set_orchestrator_in, start_in, update_in};
+    use dream_command_lib::commands::agents::{backends_in, create_in, list_in, models_in, remove_in, set_orchestrator_in, start_in, update_in};
     let (state, a) = state_of(app(false));
     drop(a.app);
     let project = a.work.to_string_lossy().to_string();
 
-    assert_eq!(block_on(backends_in(&state)).unwrap(), vec!["claude".to_string()]);
+    assert_eq!(block_on(backends_in(&state)).unwrap(), vec!["claude".to_string(), "grok".to_string()]);
+    assert!(block_on(models_in(&state, "claude".into())).unwrap().is_empty());
     // every field goes to its own place: the model and the role are not dropped or swapped
     let lead = block_on(create_in(&state, project.clone(), "lead".into(), "claude".into(), Some("claude-opus-5-5".into()), "plans the work".into(), None)).unwrap();
     assert_eq!((lead.name.as_str(), lead.backend.as_str(), lead.model.as_deref(), lead.role.as_str(), lead.profile.as_deref()), ("lead", "claude", Some("claude-opus-5-5"), "plans the work", None));
@@ -1194,7 +1200,7 @@ fn the_agent_commands_do_the_work_with_what_the_window_sends_and_hand_back_what_
 fn the_app_offers_the_backends_it_can_start_and_edits_orders_and_removes_agents_under_the_store_s_rules() {
     let a = app(false);
     let project = a.work.to_string_lossy().to_string();
-    assert_eq!(a.app.agent_backends(), vec!["claude".to_string()], "Claude is the one backend registered (Codex waits for sign-in detection, d505509d)");
+    assert_eq!(a.app.agent_backends(), vec!["claude".to_string(), "grok".to_string()], "Claude and Grok are registered; Codex still waits until it is signed in");
 
     let lead = a.app.create_agent(&project, "lead", "claude", Some("claude-opus-5-5"), "plans").unwrap();
     let worker = a.app.create_agent(&project, "worker", "claude", None, "").unwrap();
