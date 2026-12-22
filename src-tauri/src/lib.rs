@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod app_supervisor;
+pub mod command_routing;
 pub mod commands;
 pub mod connections;
 pub mod gate;
