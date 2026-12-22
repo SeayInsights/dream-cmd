@@ -91,6 +91,60 @@ fn thread_layout_migrates_v1_without_losing_events() {
 }
 
 #[test]
+fn child_migrates_v1_until_it_is_killed() {
+    let Ok(path) = std::env::var("DC_MIGRATION_CHILD") else { return };
+    EventLog::open(Path::new(&path)).unwrap();
+}
+
+#[test]
+fn migration_v1_to_v2_is_atomic_under_process_crash() {
+    let dir = Dir::new();
+    let old = {
+        let mut log = EventLog::open(&dir.file()).unwrap();
+        log.append("old", 1, &started()).unwrap()
+    };
+    let conn = raw(&dir.file());
+    conn.execute_batch("DROP TABLE thread_sessions; DROP TABLE threads; PRAGMA user_version = 1; PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;").unwrap();
+    drop(conn);
+
+    // A reader holds a shared lock in rollback-journal mode. The migrating child can begin
+    // its transaction and write the schema, but cannot commit it while this reader is open.
+    let reader = raw(&dir.file());
+    reader.execute_batch("BEGIN DEFERRED").unwrap();
+    assert_eq!(reader.query_row("SELECT count(*) FROM events", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "child_migrates_v1_until_it_is_killed", "--nocapture", "--test-threads=1"])
+        .env("DC_MIGRATION_CHILD", dir.file())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let journal = dir.0.join("sessions.db-journal");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !journal.exists() {
+        assert!(Instant::now() < deadline, "migration never entered its write transaction");
+        assert!(child.try_wait().unwrap().is_none(), "migration ended before the held reader allowed a commit");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(child.try_wait().unwrap().is_none(), "migration committed despite the held reader");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    reader.execute_batch("ROLLBACK").unwrap();
+    drop(reader);
+
+    let before = raw(&dir.file());
+    assert_eq!(before.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    assert_eq!(before.query_row("SELECT count(*) FROM sqlite_master WHERE name = 'threads' OR name = 'thread_sessions'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    drop(before);
+    let mut recovered = EventLog::open(&dir.file()).unwrap();
+    assert_eq!(recovered.read("old", 0).unwrap(), vec![old]);
+    assert_eq!(raw(&dir.file()).query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+    recovered.append("old", 2, &said("after recovery")).unwrap();
+}
+
+#[test]
 fn thread_store_pages_members_in_global_order() {
     let dir = Dir::new();
     let workspace = dir.0.join("workspace");
@@ -195,6 +249,95 @@ fn thread_store_concurrent_attach_has_one_membership() {
     assert_eq!(results.iter().filter(|result| matches!(result, Err(LogError::AlreadyAttached(_)))).count(), 1);
     let log = EventLog::open(&dir.file()).unwrap();
     assert_eq!(log.thread_members("one", &workspace, None, 200).unwrap().len() + log.thread_members("two", &workspace, None, 200).unwrap().len(), 1);
+    let stored_thread: String = raw(&dir.file()).query_row(
+        "SELECT thread_id FROM thread_sessions WHERE session_id = 'agent'",
+        [],
+        |r| r.get(0),
+    ).unwrap();
+    let other = if stored_thread == "one" { "two" } else { "one" };
+    assert!(raw(&dir.file()).execute(
+        "INSERT INTO thread_sessions (session_id, thread_id, attached_after_event_id) VALUES ('agent', ?1, 0)",
+        [other],
+    ).is_err(), "the database itself refuses a second membership");
+}
+
+#[test]
+fn attach_boundary_is_atomic_with_a_racing_event() {
+    for round in 0..20 {
+        let dir = Dir::new();
+        let workspace = dir.0.join("workspace");
+        std::fs::create_dir(&workspace).unwrap();
+        let mut setup = EventLog::open(&dir.file()).unwrap();
+        setup.append("agent", 1, &started_in(&workspace)).unwrap();
+        setup.create_thread("room", "Shared", &workspace, 2).unwrap();
+        drop(setup);
+
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let mut writer = EventLog::open(&dir.file()).unwrap();
+        let mut attacher = EventLog::open(&dir.file()).unwrap();
+        let write_barrier = barrier.clone();
+        let write = std::thread::spawn(move || {
+            write_barrier.wait();
+            writer.append("agent", 3, &said("racing message")).unwrap();
+        });
+        let attach = std::thread::spawn(move || {
+            barrier.wait();
+            attacher.attach_session("room", "agent", &workspace).unwrap()
+        });
+        write.join().unwrap();
+        let boundary = attach.join().unwrap();
+        let conn = raw(&dir.file());
+        let message_id: u64 = conn.query_row(
+            "SELECT id FROM events WHERE session_id = 'agent' AND seq = 2",
+            [],
+            |r| r.get::<_, i64>(0),
+        ).unwrap() as u64;
+        let log = EventLog::open(&dir.file()).unwrap();
+        let visible = log.read_thread("room", &dir.0.join("workspace"), 0, 200).unwrap();
+        assert_eq!(visible.iter().map(|row| row.id).collect::<Vec<_>>(), if message_id > boundary { vec![message_id] } else { vec![] }, "round {round}: attachment must include only events committed after its boundary");
+        assert_eq!(log.thread_members("room", &dir.0.join("workspace"), None, 200).unwrap()[0].attached_after_event_id, boundary);
+    }
+}
+
+#[test]
+fn attach_rejects_other_folder_even_with_equivalent_path_spellings() {
+    let dir = Dir::new();
+    let workspace = dir.0.join("workspace");
+    let other = dir.0.join("other");
+    let prefix = dir.0.join("workspace-other");
+    std::fs::create_dir_all(workspace.join("child")).unwrap();
+    std::fs::create_dir_all(other.join("child")).unwrap();
+    std::fs::create_dir(&prefix).unwrap();
+    let mut log = EventLog::open(&dir.file()).unwrap();
+    log.append("same", 1, &started_in(&workspace.join("."))).unwrap();
+    log.append("foreign", 2, &started_in(&other.join("."))).unwrap();
+    log.create_thread("room", "Shared", &workspace, 3).unwrap();
+
+    let trailing_separator = PathBuf::from(format!("{}{}", workspace.display(), std::path::MAIN_SEPARATOR));
+    for equivalent in [workspace.clone(), workspace.join("."), workspace.join("child").join(".."), trailing_separator] {
+        assert_eq!(log.list_threads(&equivalent, 10).unwrap().len(), 1);
+        assert!(matches!(log.attach_session("room", "foreign", &equivalent), Err(LogError::WorkspaceMismatch)));
+    }
+    log.attach_session("room", "same", &workspace.join("child").join("..")).unwrap();
+    for equivalent_other in [other.clone(), other.join("."), other.join("child").join("..")] {
+        assert!(log.list_threads(&equivalent_other, 10).unwrap().is_empty());
+        assert!(matches!(log.thread_members("room", &equivalent_other, None, 10), Err(LogError::WorkspaceMismatch)));
+        assert!(matches!(log.read_thread("room", &equivalent_other, 0, 10), Err(LogError::WorkspaceMismatch)));
+    }
+    assert!(matches!(log.thread_members("room", &prefix, None, 10), Err(LogError::WorkspaceMismatch)), "a shared path prefix is not the same folder");
+
+    #[cfg(windows)]
+    assert_eq!(log.list_threads(&workspace.with_file_name("WORKSPACE"), 10).unwrap().len(), 1, "Windows folder spelling is case-insensitive");
+
+    let alias = dir.0.join("workspace-alias");
+    #[cfg(windows)]
+    let alias_created = std::os::windows::fs::symlink_dir(&workspace, &alias).is_ok();
+    #[cfg(unix)]
+    let alias_created = std::os::unix::fs::symlink(&workspace, &alias).is_ok();
+    if alias_created {
+        assert_eq!(log.list_threads(&alias, 10).unwrap().len(), 1, "an alias to the same folder resolves to its canonical path");
+        assert_eq!(log.thread_members("room", &alias, None, 10).unwrap().len(), 1);
+    }
 }
 
 #[test]
