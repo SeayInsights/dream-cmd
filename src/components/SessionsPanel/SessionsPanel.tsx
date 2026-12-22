@@ -36,12 +36,31 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
   const [events, setEvents] = useState<Record<string, SessionEvent[]>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [availableBackends, setAvailableBackends] = useState<string[] | null>(null);
+  const [backendChoice, setBackendChoice] = useState("");
+  const [backendError, setBackendError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     if (prefill !== null) setDraft((current) => current.trim() ? `${current}\n\n${prefill.text}` : prefill.text);
   }, [prefill]);
+
+  const needsDispatchChoice = selected === null && draft.trim() !== "";
+  useEffect(() => {
+    if (!needsDispatchChoice) return;
+    let active = true;
+    client.registeredBackends().then(
+      (backends) => {
+        if (!active) return;
+        setAvailableBackends(backends);
+        setBackendChoice((choice) => backends.includes(choice) ? choice : backends.length === 1 ? backends[0] : "");
+        setBackendError(null);
+      },
+      (error) => { if (active) { setAvailableBackends(null); setBackendError(words(error)); } }
+    );
+    return () => { active = false; };
+  }, [client, needsDispatchChoice]);
 
   // What the live feed handler needs to read without being made again each time.
   const eventsRef = useRef(events);
@@ -204,6 +223,18 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
     );
   };
 
+  const dispatch = (event: FormEvent) => {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || !folder || !availableBackends?.includes(backendChoice) || busy !== null) return;
+    run("dispatch", () => client.dispatch(folder, text, backendChoice), (result) => {
+      take(result.session_id, result.events);
+      setSelected(result.session_id);
+      setDraft("");
+      load(result.session_id);
+    });
+  };
+
   const act = (what: "interrupt" | "end" | "resume") => {
     if (selected === null) return;
     const id = selected;
@@ -293,6 +324,21 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
         <>
           {selected === null && sessions !== null && sessions.length > 0 ? <p className="sp-note">Choose a session to read its chat.</p> : null}
           {draft ? <p className="sp-note" role="status">Your draft is saved here. Start or choose a session to review and send it.</p> : null}
+          {draft && selected === null ? <form className="sp-compose" onSubmit={dispatch}>
+            <label htmlFor="sp-new-message">Review message</label>
+            <textarea id="sp-new-message" value={draft} rows={3} onChange={(event) => setDraft(event.target.value)} />
+            <label htmlFor="sp-new-backend">Provider</label>
+            <select id="sp-new-backend" value={backendChoice} onChange={(event) => setBackendChoice(event.target.value)} disabled={availableBackends === null || availableBackends.length === 0}>
+              <option value="">Choose provider</option>
+              {availableBackends?.map((backend) => <option key={backend} value={backend}>{backend}</option>)}
+            </select>
+            {backendError ? <p className="sp-error" role="alert">Could not load providers: {backendError}</p> : null}
+            {availableBackends?.length === 0 ? <p className="sp-note">No session provider is available.</p> : null}
+            <div className="sp-compose-foot">
+              <span className="sp-note">Starts a new session and sends this message when you press the button.</span>
+              <button type="submit" disabled={!draft.trim() || !folder || !availableBackends?.includes(backendChoice) || busy !== null}>{busy === "dispatch" ? "Starting…" : "Start and send"}</button>
+            </div>
+          </form> : null}
         </>
       ) : (
         <div className="sp-chat">

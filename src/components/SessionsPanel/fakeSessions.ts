@@ -1,10 +1,11 @@
-import { SessionCallError, type EventKind, type SessionEvent, type SessionState, type SessionsClient, type SessionSummary, type StartedSession } from "./sessions";
+import { SessionCallError, type DispatchedCommand, type EventKind, type SessionEvent, type SessionState, type SessionsClient, type SessionSummary, type StartedSession } from "./sessions";
 
 // A stand-in for the Rust commands, used by the panel's tests. It keeps sessions and their logs in memory and refuses what the
 // supervisor refuses (a message to a session that is not idle, a resume of one that is not suspended), records what the
 // panel asked for, hands events to whoever subscribed (as the window's event feed does), and lets a test hold a call open.
 export class FakeSessionsClient implements SessionsClient {
   readonly calls: string[] = [];
+  availableBackends = ["claude"];
   private logs = new Map<string, SessionEvent[]>();
   private states = new Map<string, SessionState>();
   private backends = new Map<string, string>();
@@ -125,6 +126,29 @@ export class FakeSessionsClient implements SessionsClient {
     const events = this.appended(id, [[{ type: "session_started", backend: "claude", cwd }, undefined]]);
     for (const [kind, state] of this.duringStart.splice(0)) this.push(id, kind, state);
     return { session_id: id, cwd, events };
+  }
+
+  async registeredBackends(): Promise<string[]> {
+    await this.enter("backends");
+    return [...this.availableBackends];
+  }
+
+  async dispatch(cwd: string, text: string, backend: string, agentId: string | null = null): Promise<DispatchedCommand> {
+    await this.enter("dispatch");
+    if (cwd.trim() === "") throw new SessionCallError("bad_folder", "a session needs a folder to run in");
+    if (!text.trim()) throw new SessionCallError("empty_command", "write a command before sending");
+    if (!this.availableBackends.includes(backend)) throw new SessionCallError("provider_unavailable", `${backend} is unavailable`);
+    const id = `s${this.next++}`;
+    this.order.push(id);
+    this.states.set(id, "idle");
+    this.backends.set(id, backend);
+    this.cwds.set(id, cwd);
+    this.logs.set(id, []);
+    const events = this.appended(id, [
+      [{ type: "session_started", backend, cwd, agent_id: agentId }, undefined],
+      [{ type: "message_sent", from: "owner", text }, "running"]
+    ]);
+    return { session_id: id, cwd, backend, agent_id: agentId, events };
   }
 
   async send(sessionId: string, text: string): Promise<SessionEvent[]> {

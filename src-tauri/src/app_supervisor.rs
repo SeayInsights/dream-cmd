@@ -1,7 +1,7 @@
 //! The session supervisor as the shipped app holds it (work order 2e5a9944; ADR 0005, 0017, 0018 and 0019).
 //!
 //! `AppSupervisor` builds the supervisor from the app's data directory (its event log, the Claude backend asking the host
-//! for approvals, and the approval gate) and offers what the webview may do as plain functions: list, start, send, interrupt,
+//! for approvals, and the approval gate) and offers what the webview may do as plain functions: list, start, dispatch, send, interrupt,
 //! answer, end, resume and replay. The Tauri commands (`commands::sessions`) call these one for one, so every one is tested
 //! without a window.
 //!
@@ -24,6 +24,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use crate::agents::{Agent, AgentChanges, AgentError, AgentStore, NewAgent};
+use crate::command_routing::{decide_route, RouteContext, RouteError, RouteSelection};
 use crate::gate::Gate;
 use crate::handoffs::access::{AgentConnectionUse, HandoffAccess};
 use crate::handoffs::delivery::{Delivery, DeliveryHost, FROM};
@@ -68,6 +69,16 @@ impl std::fmt::Display for SessionError {
 pub struct StartedSession {
     pub session_id: String,
     pub cwd: String,
+    pub events: Vec<Event>,
+}
+
+/// A reviewed instruction sent to a new session through the ordinary supervisor message path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DispatchedCommand {
+    pub session_id: String,
+    pub cwd: String,
+    pub backend: String,
+    pub agent_id: Option<String>,
     pub events: Vec<Event>,
 }
 
@@ -267,6 +278,23 @@ impl AppSupervisor {
         self.start_on(&agent.project, &agent.backend, Some(agent.id.clone()), agent.model.clone())
     }
 
+    /// Starts the selected registered backend, then sends the owner's reviewed text through the
+    /// same message path as Sessions. A send failure names the session that was already started.
+    pub fn dispatch_command(&self, cwd: &str, text: &str, backend: Option<&str>, agent_id: Option<&str>) -> Result<DispatchedCommand, SessionError> {
+        let project = canonical_folder(cwd)?;
+        let agents = if agent_id.is_some() { self.with_agents(|store| store.list(&project))? } else { Vec::new() };
+        let route = decide_route(text, RouteSelection { backend, agent_id }, &RouteContext { project: &project, backends: &self.backends, agents: &agents })
+            .map_err(route_refused)?;
+        let model = route.agent_id.as_deref().and_then(|id| agents.iter().find(|agent| agent.id == id)).and_then(|agent| agent.model.clone());
+        let started = self.start_on(&route.project, &route.backend, route.agent_id.clone(), model)?;
+        let sent = self.send(&started.session_id, &route.prompt).map_err(|error| {
+            SessionError::new("dispatch_send_failed", format!("session {} started, but the message was refused: {error}", started.session_id))
+        })?;
+        let mut events = started.events;
+        events.extend(sent);
+        Ok(DispatchedCommand { session_id: started.session_id, cwd: started.cwd, backend: route.backend, agent_id: route.agent_id, events })
+    }
+
     fn start_on(&self, cwd: &str, backend: &str, agent_id: Option<String>, model: Option<String>) -> Result<StartedSession, SessionError> {
         let cwd = canonical_folder(cwd)?;
         let _one_at_a_time = self.starting.lock().unwrap_or_else(|e| e.into_inner());
@@ -439,6 +467,18 @@ impl Forwarder {
 impl Drop for Forwarder {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+fn route_refused(error: RouteError) -> SessionError {
+    match error {
+        RouteError::EmptyCommand => SessionError::new("empty_command", "write a command before sending"),
+        RouteError::NoProject => SessionError::new("bad_folder", "open a project folder before sending"),
+        RouteError::NoBackends => SessionError::new("provider_unavailable", "no session backend is registered"),
+        RouteError::AmbiguousBackends(available) => SessionError::new("provider_required", format!("choose a provider: {}", available.join(", "))),
+        RouteError::BackendUnavailable { requested, available } => SessionError::new("provider_unavailable", format!("{requested:?} is unavailable (available: {})", available.join(", "))),
+        RouteError::BackendConflict { selected, agent_backend } => SessionError::new("provider_conflict", format!("selected {selected:?}, but the agent uses {agent_backend:?}")),
+        RouteError::AgentUnavailable(id) => SessionError::new("unknown_agent", format!("there is no agent {id:?} in this project")),
     }
 }
 

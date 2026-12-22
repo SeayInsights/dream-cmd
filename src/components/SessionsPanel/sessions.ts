@@ -45,6 +45,11 @@ export interface StartedSession {
   events: SessionEvent[];
 }
 
+export interface DispatchedCommand extends StartedSession {
+  backend: string;
+  agent_id: string | null;
+}
+
 /** Why a call was refused or failed: `code` is for acting on (`bad_folder`, `wrong_state`, `log_unavailable` ...), the message is for showing. */
 export class SessionCallError extends Error {
   readonly code: string;
@@ -60,6 +65,10 @@ export interface SessionsClient {
   list(): Promise<SessionSummary[]>;
   /** Starts a Claude session in a folder. */
   start(cwd: string): Promise<StartedSession>;
+  /** Backends the supervisor can start now, from the existing agent provider roster. */
+  registeredBackends(): Promise<string[]>;
+  /** An explicit owner action: start a selected backend and send reviewed text through the session supervisor. */
+  dispatch(cwd: string, text: string, backend: string, agentId?: string | null): Promise<DispatchedCommand>;
   /** The events each of these calls appended to the log. */
   send(sessionId: string, text: string): Promise<SessionEvent[]>;
   interrupt(sessionId: string): Promise<SessionEvent[]>;

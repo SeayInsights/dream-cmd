@@ -20,6 +20,36 @@ async function open(setup: (client: FakeSessionsClient) => void = () => {}, fold
 }
 
 describe("SessionsPanel list", () => {
+  it("reviews a handed draft and dispatches only after choosing a registered provider and pressing send", async () => {
+    const client = new FakeSessionsClient();
+    client.availableBackends = ["claude", "codex"];
+    render(<SessionsPanel client={client} folder="C:\\work" prefill={{ text: "Review this", ask: 1 }} />);
+    await settle();
+    expect(client.calls).not.toContain("dispatch");
+    const provider = screen.getByRole("combobox", { name: "Provider" }) as HTMLSelectElement;
+    expect(provider.value).toBe("");
+    expect((screen.getByRole("button", { name: "Start and send" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox", { name: "Review message" }), { target: { value: "Review this carefully" } });
+    fireEvent.change(provider, { target: { value: "codex" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start and send" }));
+    await settle();
+    expect(client.calls).toContain("dispatch");
+    expect(client.log("s1").map((event) => event.kind)).toContainEqual({ type: "message_sent", from: "owner", text: "Review this carefully" });
+    expect(screen.getByText(/Working · codex/i)).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("keeps a reviewed draft when dispatch is refused", async () => {
+    const client = new FakeSessionsClient();
+    client.failNext("dispatch", "provider_unavailable", "provider unavailable");
+    render(<SessionsPanel client={client} folder="C:\\work" prefill={{ text: "Try this", ask: 1 }} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start and send" }));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toContain("provider unavailable");
+    expect((screen.getByRole("textbox", { name: "Review message" }) as HTMLTextAreaElement).value).toBe("Try this");
+  });
+
   it("places a Zen draft in the existing composer without sending and preserves an unsent draft", async () => {
     const client = new FakeSessionsClient();
     client.seed("a", "idle");
