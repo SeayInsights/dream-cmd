@@ -207,6 +207,16 @@
       "scenario": null
     },
     {
+      "id": "workspace-conversations",
+      "area": "Sessions",
+      "covers": ["command:thread_attach", "command:thread_create", "command:thread_events", "command:thread_list", "command:thread_members", "command:thread_send"],
+      "reached": "Open Sessions, create a workspace conversation, choose a registered agent, send a message, and inspect replies from attached agent sessions in the same thread",
+      "fixture": "agent-backend",
+      "evidence": ["screenshot", "text", "calls", "datadir"],
+      "risk": "high",
+      "scenario": null
+    },
+    {
       "id": "agents-panel",
       "area": "Agents",
       "covers": [

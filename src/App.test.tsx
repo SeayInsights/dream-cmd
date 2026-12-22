@@ -497,6 +497,8 @@ describe("App shell", () => {
     await settle();
     const sessionSlot = container.querySelector(".sessions-slot") as HTMLElement;
     expect(sessionSlot.hidden).toBe(false);
+    press(/individual sessions/i);
+    await settle();
     expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
 
     fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "ide" } });
@@ -531,6 +533,8 @@ describe("App shell", () => {
     await settle();
     const slot = container.querySelector(".sessions-slot") as HTMLElement;
     expect(slot.hidden).toBe(false);
+    press(/individual sessions/i);
+    await settle();
     expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
     fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "command" } });
     expect(slot.hidden).toBe(true);
@@ -708,7 +712,10 @@ describe("App shell", () => {
     expect(sessions.calls).toEqual([]);
     press(/^sessions$/i);
     await settle();
-    expect(sessions.calls).toEqual(["subscribe", "list"]);
+    expect(screen.getByRole("region", { name: "Workspace conversations" })).toBeTruthy();
+    press(/individual sessions/i);
+    await settle();
+    expect(sessions.calls.slice(-2)).toEqual(["subscribe", "list"]);
     expect(screen.getByRole("region", { name: /agent sessions/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^sessions$/i }).getAttribute("aria-pressed")).toBe("true");
     press(/start a claude session/i);
@@ -730,6 +737,8 @@ describe("App shell", () => {
     const view = render(<App workspace={stands()} sessions={sessions} />);
     await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     press(/^sessions$/i);
+    await settle();
+    press(/individual sessions/i);
     await settle();
     press(/start a claude session/i);
     await settle();
@@ -867,6 +876,8 @@ describe("App shell", () => {
     await settle();
     press(/^sessions$/i);
     await settle();
+    press(/individual sessions/i);
+    await settle();
     press(/start a claude session/i);
     await settle();
     expect(sessions.log("s1")[0].kind).toMatchObject({ cwd: "C:/next" });
@@ -877,6 +888,8 @@ describe("App shell", () => {
     const view = render(<App workspace={stands()} sessions={sessions} />);
     await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     press(/^sessions$/i);
+    await settle();
+    press(/individual sessions/i);
     await settle();
     expect((screen.getByRole("button", { name: /start a claude session/i }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/open a folder in files first/i)).toBeTruthy();

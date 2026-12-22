@@ -386,6 +386,15 @@ impl EventLog {
     /// Reads a bounded page of the actual event rows, in their commit order. The caller's workspace is checked for
     /// every read, rather than trusting a thread ID supplied by the webview.
     pub fn read_thread(&self, thread_id: &str, workspace: &Path, after_id: u64, limit: usize) -> Result<Vec<ThreadEvent>, LogError> {
+        self.thread_page(thread_id, workspace, after_id, limit, false)
+    }
+
+    /// The newest page, or the page immediately older than `before_id`. Results still arrive oldest first for display.
+    pub fn read_thread_before(&self, thread_id: &str, workspace: &Path, before_id: Option<u64>, limit: usize) -> Result<Vec<ThreadEvent>, LogError> {
+        self.thread_page(thread_id, workspace, before_id.unwrap_or(i64::MAX as u64), limit, true)
+    }
+
+    fn thread_page(&self, thread_id: &str, workspace: &Path, cursor: u64, limit: usize, newest: bool) -> Result<Vec<ThreadEvent>, LogError> {
         let cwd = canonical_workspace(workspace)?;
         let thread_cwd: Option<String> = self.conn.query_row(
             "SELECT workspace_cwd FROM threads WHERE thread_id = ?1", params![thread_id], |r| r.get(0)
@@ -395,13 +404,19 @@ impl EventLog {
             Some(value) if value != cwd => return Err(LogError::WorkspaceMismatch),
             _ => {}
         }
-        let mut stmt = self.conn.prepare(
+        let query = if newest {
+            "SELECT e.id, e.session_id, e.seq, e.v, e.at_ms, e.kind_json FROM events e \
+             JOIN thread_sessions m ON m.session_id = e.session_id \
+             WHERE m.thread_id = ?1 AND e.id > m.attached_after_event_id AND e.id < ?2 \
+             ORDER BY e.id DESC LIMIT ?3"
+        } else {
             "SELECT e.id, e.session_id, e.seq, e.v, e.at_ms, e.kind_json FROM events e \
              JOIN thread_sessions m ON m.session_id = e.session_id \
              WHERE m.thread_id = ?1 AND e.id > m.attached_after_event_id AND e.id > ?2 \
              ORDER BY e.id LIMIT ?3"
-        ).map_err(sql)?;
-        let rows = stmt.query_map(params![thread_id, after_id.min(i64::MAX as u64) as i64, limit.min(200) as i64], |r| {
+        };
+        let mut stmt = self.conn.prepare(query).map_err(sql)?;
+        let rows = stmt.query_map(params![thread_id, cursor.min(i64::MAX as u64) as i64, limit.min(200) as i64], |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?, r.get::<_, String>(5)?))
         }).map_err(sql)?;
         let mut out = Vec::new();
@@ -414,6 +429,7 @@ impl EventLog {
             let kind = serde_json::from_str(&json).map_err(|e| corrupt(format!("the stored event does not read: {e}")))?;
             out.push(ThreadEvent { id: id as u64, event: Event { v: v as u32, session_id, seq: seq as u64, at_ms: at_ms as u64, kind } });
         }
+        if newest { out.reverse(); }
         Ok(out)
     }
 }

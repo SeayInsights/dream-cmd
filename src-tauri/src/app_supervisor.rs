@@ -15,6 +15,7 @@
 //! No folder is trusted, so a session reads none of its folder's own settings (the owner's decision of 2026-11-24).
 
 use std::path::{Path, PathBuf};
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
@@ -37,6 +38,7 @@ use crate::supervisor::approval::ApprovalGate;
 use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, InstructionsOf, BACKEND_NAME};
 use crate::supervisor::codex::{CodexFactory, CodexOptions};
 use crate::supervisor::codex::BACKEND_NAME as CODEX_BACKEND_NAME;
+use crate::supervisor::event_log::{EventLog, LogError, Thread, ThreadEvent, ThreadMember};
 use crate::supervisor::protocol::{Command, Event, Outcome, RejectCode, Request, SessionState, SessionSummary, PROTOCOL_VERSION};
 use crate::supervisor::router::RouterFactory;
 use crate::supervisor::{system_clock, Supervisor};
@@ -87,8 +89,15 @@ pub struct DispatchedCommand {
     pub events: Vec<Event>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ThreadDispatch {
+    pub session_id: String,
+    pub created_session: bool,
+}
+
 pub struct AppSupervisor {
     supervisor: Supervisor,
+    session_log_path: PathBuf,
     /// The agents of the projects (ADR 0021), or why there are none: the app still starts, and sessions without an agent still run.
     agents: Result<Arc<Mutex<AgentStore>>, SessionError>,
     /// What an agent hands another and the tools it does it with (ADR 0022), or why there are none: sessions then run without the tools.
@@ -101,6 +110,7 @@ pub struct AppSupervisor {
     max_live: usize,
     /// Held from the count of live sessions to the start of the new one, so that two starts at once cannot both pass the limit.
     starting: Mutex<()>,
+    thread_sending: Mutex<()>,
 }
 
 /// The hand-off store, the loopback server that carries the tools, and the delivery of what they commit (ADR 0022).
@@ -209,8 +219,9 @@ impl AppSupervisor {
             router = router.with(CODEX_BACKEND_NAME, Arc::new(CodexFactory::new(codex).with_instructions(instructions.clone())));
         }
         let backends = router.backends();
-        let supervisor = Supervisor::open_with_gate(&folder.join("sessions.db"), Arc::new(router), system_clock(), gate.clone()).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
-        Ok(AppSupervisor { supervisor, agents, handoffs, gate, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()) })
+        let session_log_path = folder.join("sessions.db");
+        let supervisor = Supervisor::open_with_gate(&session_log_path, Arc::new(router), system_clock(), gate.clone()).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
+        Ok(AppSupervisor { supervisor, session_log_path, agents, handoffs, gate, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()), thread_sending: Mutex::new(()) })
     }
 
     /// Serves the owner's connections' tools to the agents' sessions from now on (ADR 0023 decision 6): the server is started before
@@ -369,6 +380,88 @@ impl AppSupervisor {
         let store = self.agents.as_ref().map_err(|why| why.clone())?;
         let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
         work(&mut store).map_err(agent_refused)
+    }
+
+    fn thread_log(&self) -> Result<EventLog, SessionError> {
+        EventLog::open(&self.session_log_path).map_err(thread_error)
+    }
+
+    pub fn create_thread(&self, cwd: &str, title: &str) -> Result<Thread, SessionError> {
+        let cwd = canonical_folder(cwd)?;
+        let id = format!("t{}", &self.new_session_id()[1..]);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        self.thread_log()?.create_thread(&id, title, Path::new(&cwd), now).map_err(thread_error)
+    }
+
+    pub fn list_threads(&self, cwd: &str) -> Result<Vec<Thread>, SessionError> {
+        let cwd = canonical_folder(cwd)?;
+        self.thread_log()?.list_threads(Path::new(&cwd), 200).map_err(thread_error)
+    }
+
+    pub fn thread_members(&self, thread_id: &str, cwd: &str, after_session_id: Option<&str>) -> Result<Vec<ThreadMember>, SessionError> {
+        let cwd = canonical_folder(cwd)?;
+        self.thread_log()?.thread_members(thread_id, Path::new(&cwd), after_session_id, 200).map_err(thread_error)
+    }
+
+    pub fn thread_events(&self, thread_id: &str, cwd: &str, after_id: u64, before_id: Option<u64>) -> Result<Vec<ThreadEvent>, SessionError> {
+        let cwd = canonical_folder(cwd)?;
+        let log = self.thread_log()?;
+        match before_id {
+            Some(id) => log.read_thread_before(thread_id, Path::new(&cwd), Some(id), 200),
+            None if after_id == 0 => log.read_thread_before(thread_id, Path::new(&cwd), None, 200),
+            None => log.read_thread(thread_id, Path::new(&cwd), after_id, 200),
+        }.map_err(thread_error)
+    }
+
+    /// A legacy session joins only by an explicit owner action. The store checks its start folder and captures the
+    /// event boundary atomically, leaving its earlier transcript in the individual session view.
+    pub fn attach_thread_session(&self, thread_id: &str, cwd: &str, session_id: &str) -> Result<u64, SessionError> {
+        let cwd = canonical_folder(cwd)?;
+        self.thread_log()?.attach_session(thread_id, session_id, Path::new(&cwd)).map_err(thread_error)
+    }
+
+    /// Address one registered agent in this workspace. A new session is attached before the owner message is sent;
+    /// existing busy sessions are reported as busy instead of silently starting another session for the same agent.
+    pub fn send_thread_message(&self, thread_id: &str, cwd: &str, agent_id: &str, text: &str) -> Result<ThreadDispatch, SessionError> {
+        if text.trim().is_empty() {
+            return Err(SessionError::new("empty_message", "write a message before sending"));
+        }
+        let cwd = canonical_folder(cwd)?;
+        let agent = self.with_agents(|store| store.get(agent_id))?.ok_or_else(|| SessionError::new("unknown_agent", "the selected agent no longer exists"))?;
+        if agent.project != cwd {
+            return Err(SessionError::new("wrong_workspace", "the selected agent belongs to another workspace"));
+        }
+        let _one_send = self.thread_sending.lock().unwrap_or_else(|e| e.into_inner());
+        let log = self.thread_log()?;
+        let mut members = HashSet::new();
+        let mut after: Option<String> = None;
+        loop {
+            let page = log.thread_members(thread_id, Path::new(&cwd), after.as_deref(), 200).map_err(thread_error)?;
+            for member in &page { members.insert(member.session_id.clone()); }
+            if page.len() < 200 { break; }
+            after = page.last().map(|member| member.session_id.clone());
+        }
+        let current = self.list()?.into_iter().rev().find(|s| s.agent_id.as_deref() == Some(agent_id) && s.cwd == cwd && members.contains(&s.session_id) && s.state != SessionState::Ended);
+        let (session_id, created_session) = if let Some(session) = current {
+            match session.state {
+                SessionState::Idle => {},
+                SessionState::Suspended => { self.resume(&session.session_id)?; },
+                SessionState::Running => return Err(SessionError::new("agent_busy", "the agent is still working; wait for its reply or interrupt it in Individual sessions")),
+                SessionState::WaitingApproval => return Err(SessionError::new("approval_waiting", "the agent is waiting for an approval in Individual sessions")),
+                SessionState::Ended => unreachable!(),
+            }
+            (session.session_id, false)
+        } else {
+            let started = self.start_agent(agent_id)?;
+            if let Err(error) = self.thread_log()?.attach_session(thread_id, &started.session_id, Path::new(&cwd)) {
+                return Err(SessionError { code: "thread_attach_failed".into(), message: format!("session {} started but could not join the conversation: {error}", started.session_id), session_id: Some(started.session_id) });
+            }
+            (started.session_id, true)
+        };
+        self.send(&session_id, text).map_err(|error| SessionError {
+            code: "thread_send_failed".into(), message: format!("the message was not confirmed for session {session_id}: {error}"), session_id: Some(session_id.clone())
+        })?;
+        Ok(ThreadDispatch { session_id, created_session })
     }
 
     pub fn send(&self, session_id: &str, text: &str) -> Result<Vec<Event>, SessionError> {
@@ -541,6 +634,17 @@ fn agent_refused(e: AgentError) -> SessionError {
 fn refused(code: RejectCode, message: String) -> SessionError {
     let code = serde_json::to_value(code).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "rejected".to_string());
     SessionError { code, message, session_id: None }
+}
+
+fn thread_error(error: LogError) -> SessionError {
+    let code = match &error {
+        LogError::ThreadNotFound(_) => "unknown_thread",
+        LogError::WorkspaceMismatch => "wrong_workspace",
+        LogError::AlreadyAttached(_) => "already_attached",
+        LogError::InvalidThread(_) => "bad_thread",
+        _ => "thread_unavailable",
+    };
+    SessionError::new(code, error.to_string())
 }
 
 /// The folder as the file system names it: it must exist and be a folder; `.` and `..` are resolved, the case is the real one,

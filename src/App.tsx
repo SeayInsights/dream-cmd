@@ -747,7 +747,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} /> : null}
             </div>
             <div className="sessions-slot" hidden={panel !== "sessions"}>
-              {sessionsBuilt ? <SessionsPanel client={sessions} folder={root} show={showSession} prefill={sessionPrefill} /> : null}
+              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} /> : null}
             </div>
             <div className="agents-slot" hidden={panel !== "agents"}>
               {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} shown={panel === "agents"} onAgentsChange={() => setAgentsVersion((v) => v + 1)} /> : null}

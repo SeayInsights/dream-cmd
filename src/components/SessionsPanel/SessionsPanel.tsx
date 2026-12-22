@@ -3,6 +3,9 @@ import "./SessionsPanel.css";
 import { Markdown } from "./Markdown";
 import { SessionCallError, type SessionEvent, type SessionsClient, type SessionSummary } from "./sessions";
 import { tauriSessionsClient } from "./tauriSessions";
+import type { ThreadsClient } from "./threads";
+import type { AgentsClient } from "../AgentsPanel/agents";
+import { ConversationsPanel } from "./ConversationsPanel";
 import { contiguousThrough, mergeEvents, pendingApproval, STATE_WORDS, transcript } from "./transcript";
 
 
@@ -18,6 +21,20 @@ export interface SessionsPanelProps {
   show?: { sessionId: string; ask: number } | null;
   /** A draft handed from another workspace. It is placed in this existing composer and never sent automatically. */
   prefill?: { text: string; ask: number } | null;
+  threadsClient?: ThreadsClient;
+  agentsClient?: AgentsClient;
+}
+
+export function SessionsPanel({ threadsClient, agentsClient, ...props }: SessionsPanelProps) {
+  const [view, setView] = useState<"conversation" | "individual">(props.show || props.prefill ? "individual" : "conversation");
+  useEffect(() => { if (props.show || props.prefill) setView("individual"); }, [props.show, props.prefill]);
+  return <div className="sp-workspace">
+    <nav className="sp-view-tabs" aria-label="Session views">
+      <button type="button" aria-pressed={view === "conversation"} onClick={() => setView("conversation")}>Workspace conversations</button>
+      <button type="button" aria-pressed={view === "individual"} onClick={() => setView("individual")}>Individual sessions</button>
+    </nav>
+    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} /> : <IndividualSessionsPanel {...props} />}
+  </div>;
 }
 
 const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
@@ -29,7 +46,7 @@ const words = (error: unknown) => (error instanceof SessionCallError ? `${error.
  * for an approval shows the tool and two buttons, Allow and Deny, for that one request (work order 8aeb4465); a refused allow leaves
  * the request waiting, and the refusal says why. There is no "allow always" here: a rule that outlives the request is the agent panel's.
  */
-export function SessionsPanel({ client = tauriSessionsClient, folder, show = null, prefill = null }: SessionsPanelProps) {
+export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, show = null, prefill = null }: SessionsPanelProps) {
   const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   // kept apart from the list's: a list that was read well does not mean the feed works

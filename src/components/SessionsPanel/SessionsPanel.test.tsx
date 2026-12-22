@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeSessionsClient } from "./fakeSessions";
-import { SessionsPanel } from "./SessionsPanel";
+import { IndividualSessionsPanel } from "./SessionsPanel";
 
 afterEach(() => cleanup());
 
@@ -14,7 +14,7 @@ const type = (text: string) => fireEvent.change(screen.getByRole("textbox", { na
 async function open(setup: (client: FakeSessionsClient) => void = () => {}, folder = "C:\\work") {
   const client = new FakeSessionsClient();
   setup(client);
-  const view = render(<SessionsPanel client={client} folder={folder} />);
+  const view = render(<IndividualSessionsPanel client={client} folder={folder} />);
   await settle();
   return { client, view };
 }
@@ -23,7 +23,7 @@ describe("SessionsPanel list", () => {
   it("reviews a handed draft and dispatches only after choosing a registered provider and pressing send", async () => {
     const client = new FakeSessionsClient();
     client.availableBackends = ["claude", "codex"];
-    render(<SessionsPanel client={client} folder="C:\\work" prefill={{ text: "Review this", ask: 1 }} />);
+    render(<IndividualSessionsPanel client={client} folder="C:\\work" prefill={{ text: "Review this", ask: 1 }} />);
     await settle();
     expect(client.calls).not.toContain("dispatch");
     const provider = screen.getByRole("combobox", { name: "Provider" }) as HTMLSelectElement;
@@ -42,7 +42,7 @@ describe("SessionsPanel list", () => {
   it("keeps a reviewed draft when dispatch is refused", async () => {
     const client = new FakeSessionsClient();
     client.failNext("dispatch", "provider_unavailable", "provider unavailable");
-    render(<SessionsPanel client={client} folder="C:\\work" prefill={{ text: "Try this", ask: 1 }} />);
+    render(<IndividualSessionsPanel client={client} folder="C:\\work" prefill={{ text: "Try this", ask: 1 }} />);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Start and send" }));
     await settle();
@@ -53,7 +53,7 @@ describe("SessionsPanel list", () => {
   it("selects a started session after its first send fails, retaining the draft without starting a duplicate", async () => {
     const client = new FakeSessionsClient();
     client.failNextDispatchSend = true;
-    render(<SessionsPanel client={client} folder="C:\\work" prefill={{ text: "Try this", ask: 1 }} />);
+    render(<IndividualSessionsPanel client={client} folder="C:\\work" prefill={{ text: "Try this", ask: 1 }} />);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Start and send" }));
     await settle();
@@ -66,7 +66,7 @@ describe("SessionsPanel list", () => {
   it("blocks a second dispatch when the failure does not identify whether a session started", async () => {
     const client = new FakeSessionsClient();
     client.failNext("dispatch", "dispatch_send_failed", "the result was lost");
-    render(<SessionsPanel client={client} folder="C:\\work" prefill={{ text: "Try this", ask: 1 }} />);
+    render(<IndividualSessionsPanel client={client} folder="C:\\work" prefill={{ text: "Try this", ask: 1 }} />);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Start and send" }));
     await settle();
@@ -78,14 +78,14 @@ describe("SessionsPanel list", () => {
   it("places a Zen draft in the existing composer without sending and preserves an unsent draft", async () => {
     const client = new FakeSessionsClient();
     client.seed("a", "idle");
-    const view = render(<SessionsPanel client={client} folder="C:\\work" prefill={{ text: "First idea", ask: 1 }} />);
+    const view = render(<IndividualSessionsPanel client={client} folder="C:\\work" prefill={{ text: "First idea", ask: 1 }} />);
     await settle();
     press(/idle/i);
     await settle();
     const message = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
     expect(message.value).toBe("First idea");
     type("My unsent edits");
-    view.rerender(<SessionsPanel client={client} folder="C:\\work" prefill={{ text: "Second idea", ask: 2 }} />);
+    view.rerender(<IndividualSessionsPanel client={client} folder="C:\\work" prefill={{ text: "Second idea", ask: 2 }} />);
     expect(message.value).toBe("My unsent edits\n\nSecond idea");
     expect(client.calls.some((call) => call.startsWith("send"))).toBe(false);
   });

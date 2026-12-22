@@ -1,0 +1,312 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { AgentsClient, Agent } from "../AgentsPanel/agents";
+import { tauriAgentsClient } from "../AgentsPanel/tauriAgents";
+import type { SessionsClient, SessionSummary } from "./sessions";
+import { SessionCallError } from "./sessions";
+import { tauriSessionsClient } from "./tauriSessions";
+import { tauriThreadsClient } from "./tauriThreads";
+import type { ThreadEvent, ThreadMember, ThreadsClient, WorkspaceThread } from "./threads";
+import "./ConversationsPanel.css";
+
+const errorWords = (error: unknown) => error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error);
+const draftKey = (folder: string, threadId: string) => `${folder}\u0000${threadId}`;
+const timeOf = (at: number) => {
+  const date = new Date(at);
+  return Number.isNaN(date.valueOf()) ? null : date;
+};
+
+export interface ConversationsPanelProps {
+  folder: string;
+  client?: ThreadsClient;
+  sessionsClient?: SessionsClient;
+  agentsClient?: AgentsClient;
+}
+
+/** A workspace thread is one view over several existing supervisor sessions. */
+export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient }: ConversationsPanelProps) {
+  const [threads, setThreads] = useState<WorkspaceThread[] | null>(null);
+  const [loadedFolder, setLoadedFolder] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [backends, setBackends] = useState<string[]>([]);
+  const [members, setMembers] = useState<ThreadMember[]>([]);
+  const [rows, setRows] = useState<ThreadEvent[]>([]);
+  const [recipient, setRecipient] = useState("");
+  const [attachChoice, setAttachChoice] = useState("");
+  const [title, setTitle] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<"create" | "send" | "attach" | "older" | "newer" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [historical, setHistorical] = useState(false);
+  const [newerAvailable, setNewerAvailable] = useState(false);
+  const lastId = useRef(0);
+  const historicalRef = useRef(false);
+  historicalRef.current = historical;
+  const folderRef = useRef(folder);
+  folderRef.current = folder;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const scopeRef = useRef(0);
+
+  const visibleThreads = loadedFolder === folder ? threads : null;
+  const thread = visibleThreads?.find((item) => item.thread_id === selected) ?? null;
+  const key = thread ? draftKey(folder, thread.thread_id) : "";
+  const draft = drafts[key] ?? "";
+  const memberIds = new Set(members.map((member) => member.session_id));
+  const agentOfSession = (sessionId: string) => {
+    const session = sessions.find((item) => item.session_id === sessionId);
+    return agents.find((agent) => agent.id === session?.agent_id)?.name ?? session?.backend ?? "Agent";
+  };
+  const recipientAgent = agents.find((agent) => agent.id === recipient) ?? null;
+  const recipientSession = [...sessions].reverse().find((session) => session.agent_id === recipient && memberIds.has(session.session_id) && session.state !== "ended") ?? null;
+  const sendBlock = recipientSession?.state === "running" ? "This agent is working. Wait for its reply or interrupt it in Individual sessions."
+    : recipientSession?.state === "waiting_approval" ? "This agent needs an approval in Individual sessions."
+      : recipientAgent && !backends.includes(recipientAgent.backend) ? `${recipientAgent.backend} is unavailable on this machine.` : null;
+
+  useEffect(() => {
+    ++scopeRef.current;
+    setBusy(null);
+    setThreads(null);
+    setLoadedFolder("");
+    setSelected(null);
+    setRows([]);
+    setMembers([]);
+    setRecipient("");
+    setAttachChoice("");
+    setError(null);
+    if (!folder) return;
+    let active = true;
+    Promise.all([client.list(folder), agentsClient.list(folder), sessionsClient.list(), sessionsClient.registeredBackends()]).then(
+      ([threadList, agentList, sessionList, backendList]) => {
+        if (!active) return;
+        setThreads(threadList);
+        setLoadedFolder(folder);
+        setSelected(threadList[0]?.thread_id ?? null);
+        setAgents(agentList);
+        setSessions(sessionList);
+        setBackends(backendList);
+      },
+      (reason) => { if (active) { setError(`The workspace conversation could not be opened: ${errorWords(reason)}`); setThreads([]); setLoadedFolder(folder); } }
+    );
+    return () => { active = false; };
+  }, [folder, client, agentsClient, sessionsClient]);
+
+  useEffect(() => {
+    if (!thread || !folder) return;
+    ++scopeRef.current;
+    setBusy(null);
+    const id = thread.thread_id;
+    let active = true;
+    let stop: (() => void) | null = null;
+    lastId.current = 0;
+    setRows([]);
+    setMembers([]);
+    setHistorical(false);
+    setHasOlder(false);
+    setNewerAvailable(false);
+    setRecipient("");
+    setAttachChoice("");
+    const refreshMembers = async () => {
+      const all: ThreadMember[] = [];
+      let after: string | null = null;
+      do {
+        const page = await client.members(id, folder, after);
+        all.push(...page);
+        after = page.length === 200 ? page[page.length - 1].session_id : null;
+      } while (after !== null && active);
+      if (active) setMembers(all);
+    };
+    const catchUp = async () => {
+      if (historicalRef.current) { if (active) setNewerAvailable(true); return; }
+      const page = await client.events(id, folder, lastId.current);
+      if (!active || page.length === 0) return;
+      setRows((held) => {
+        const byId = new Map([...held, ...page].map((item) => [item.id, item]));
+        const next = [...byId.values()].sort((a, b) => a.id - b.id).slice(-200);
+        lastId.current = next.at(-1)?.id ?? 0;
+        return next;
+      });
+    };
+    sessionsClient.subscribe(() => { void catchUp().catch((reason) => { if (active) setError(errorWords(reason)); }); }).then(
+      (unsubscribe) => { if (active) stop = unsubscribe; else unsubscribe(); },
+      (reason) => { if (active) setError(`Live replies are unavailable: ${errorWords(reason)}`); }
+    );
+    Promise.all([client.events(id, folder, 0), refreshMembers()]).then(
+      ([page]) => {
+        if (!active) return;
+        setRows(page);
+        lastId.current = page.at(-1)?.id ?? 0;
+        setHasOlder(page.length === 200);
+        void catchUp().catch((reason) => { if (active) setError(errorWords(reason)); });
+      },
+      (reason) => { if (active) setError(`The conversation could not be read: ${errorWords(reason)}`); }
+    );
+    return () => { active = false; stop?.(); };
+  }, [thread?.thread_id, folder, client, sessionsClient]);
+
+  const refreshAfterAction = async (threadId: string, cwd: string, scope: number) => {
+    const [page, memberPage, sessionList] = await Promise.all([client.events(threadId, cwd, 0), client.members(threadId, cwd), sessionsClient.list()]);
+    if (scopeRef.current !== scope || folderRef.current !== cwd || selectedRef.current !== threadId) return;
+    setRows(page);
+    lastId.current = page.at(-1)?.id ?? 0;
+    setHasOlder(page.length === 200);
+    setHistorical(false);
+    setNewerAvailable(false);
+    setMembers(memberPage);
+    setSessions(sessionList);
+  };
+
+  const create = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!folder || !title.trim() || busy) return;
+    const cwd = folder;
+    const scope = scopeRef.current;
+    setBusy("create");
+    setError(null);
+    try {
+      const made = await client.create(cwd, title.trim());
+      if (scopeRef.current !== scope || folderRef.current !== cwd) return;
+      setThreads((held) => [made, ...(held ?? [])]);
+      setSelected(made.thread_id);
+      setTitle("");
+    } catch (reason) { if (scopeRef.current === scope && folderRef.current === cwd) setError(errorWords(reason)); }
+    finally { if (scopeRef.current === scope && folderRef.current === cwd) setBusy(null); }
+  };
+
+  const send = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!thread || !recipient || !draft.trim() || busy || sendBlock) return;
+    const id = thread.thread_id;
+    const cwd = folder;
+    const scope = scopeRef.current;
+    const text = draft.trim();
+    setBusy("send");
+    setError(null);
+    try {
+      await client.send(id, cwd, recipient, text);
+      if (scopeRef.current === scope) setDrafts((held) => held[draftKey(cwd, id)]?.trim() === text ? { ...held, [draftKey(cwd, id)]: "" } : held);
+      await refreshAfterAction(id, cwd, scope);
+    } catch (reason) { if (scopeRef.current === scope && folderRef.current === cwd) setError(errorWords(reason)); }
+    finally { if (scopeRef.current === scope && folderRef.current === cwd) setBusy(null); }
+  };
+
+  const attach = async () => {
+    if (!thread || !attachChoice || busy) return;
+    const id = thread.thread_id;
+    const cwd = folder;
+    const scope = scopeRef.current;
+    setBusy("attach");
+    setError(null);
+    try {
+      await client.attach(id, cwd, attachChoice);
+      await refreshAfterAction(id, cwd, scope);
+      if (scopeRef.current === scope && folderRef.current === cwd) setAttachChoice("");
+    } catch (reason) { if (scopeRef.current === scope && folderRef.current === cwd) setError(errorWords(reason)); }
+    finally { if (scopeRef.current === scope && folderRef.current === cwd) setBusy(null); }
+  };
+
+  const older = async () => {
+    if (!thread || rows.length === 0 || busy) return;
+    const scope = scopeRef.current;
+    setBusy("older");
+    try {
+      const page = await client.events(thread.thread_id, folder, 0, rows[0].id);
+      if (scopeRef.current !== scope) return;
+      if (page.length) { setRows(page); setHasOlder(page.length === 200); setHistorical(true); }
+      else setHasOlder(false);
+    } catch (reason) { if (scopeRef.current === scope) setError(errorWords(reason)); }
+    finally { if (scopeRef.current === scope) setBusy(null); }
+  };
+
+  const newer = async () => {
+    if (!thread || busy) return;
+    const scope = scopeRef.current;
+    setBusy("newer");
+    try {
+      const page = await client.events(thread.thread_id, folder, rows.at(-1)?.id ?? 0);
+      if (scopeRef.current !== scope) return;
+      if (page.length === 0 || page.length < 200) {
+        const latest = await client.events(thread.thread_id, folder, 0);
+        if (scopeRef.current !== scope) return;
+        setRows(latest);
+        lastId.current = latest.at(-1)?.id ?? 0;
+        setHistorical(false);
+        setNewerAvailable(false);
+        setHasOlder(latest.length === 200);
+      } else { setRows(page); setHasOlder(true); }
+    } catch (reason) { if (scopeRef.current === scope) setError(errorWords(reason)); }
+    finally { if (scopeRef.current === scope) setBusy(null); }
+  };
+
+  const attachable = sessions.filter((session) => session.cwd === folder && session.state !== "ended" && !memberIds.has(session.session_id));
+
+  return <section className="wc-panel" aria-label="Workspace conversations">
+    <header className="wc-head">
+      <div><h2>Workspace conversations</h2><p>Talk with different agents in one thread for this folder.</p></div>
+      <span className="wc-folder" title={folder}>{folder || "No folder open"}</span>
+    </header>
+    {!folder ? <p role="status">Open a project folder to start a conversation.</p> : null}
+    {error ? <p className="wc-error" role="alert">{error}</p> : null}
+    {folder ? <div className="wc-layout">
+      <aside className="wc-sidebar" aria-label="Conversation threads">
+        <form onSubmit={create} className="wc-create">
+          <label htmlFor="wc-title">New conversation</label>
+          <input id="wc-title" value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} placeholder="Name this conversation" />
+          <button type="submit" disabled={!title.trim() || busy !== null}>Create</button>
+        </form>
+        {visibleThreads === null ? <p role="status">Loading conversations…</p> : visibleThreads.length === 0 ? <p>No conversation in this folder yet.</p> :
+          <ul className="wc-thread-list">{visibleThreads.map((item) => <li key={item.thread_id}>
+            <button type="button" aria-current={item.thread_id === thread?.thread_id ? "page" : undefined} onClick={() => setSelected(item.thread_id)}>{item.title}</button>
+          </li>)}</ul>}
+      </aside>
+      <div className="wc-main">
+        {thread ? <>
+          <div className="wc-thread-head"><h3>{thread.title}</h3><span>{members.length} {members.length === 1 ? "session" : "sessions"}</span></div>
+          <div className="wc-pager">
+            <button type="button" onClick={older} disabled={!hasOlder || busy !== null}>Earlier messages</button>
+            {historical ? <button type="button" onClick={newer} disabled={busy !== null}>{newerAvailable ? "New messages · Next" : "Newer messages"}</button> : null}
+          </div>
+          <div className="wc-log" role="log" aria-label="Workspace conversation" aria-live={historical ? "off" : "polite"} tabIndex={0}>
+            {rows.length === 0 ? <p className="wc-empty">No messages in this conversation yet.</p> : null}
+            {rows.map((row) => {
+              const kind = row.event.kind;
+              const agent = agentOfSession(row.event.session_id);
+              const text = kind.type === "message_sent" ? kind.text : kind.type === "agent_text" ? kind.text
+                : kind.type === "approval_requested" ? `${agent} needs approval for ${kind.tool}. Open Individual sessions to respond.`
+                  : kind.type === "backend_failed" ? `${agent} stopped: ${kind.reason}` : null;
+              if (text === null) return null;
+              const who = kind.type === "message_sent" ? (kind.from === "owner" ? `You → ${agent}` : `${kind.from} → ${agent}`) : agent;
+              const time = timeOf(row.event.at_ms);
+              return <article key={row.id} className={`wc-message ${kind.type === "message_sent" && kind.from === "owner" ? "wc-message-owner" : ""}`}>
+                <div className="wc-message-meta"><strong>{who}</strong>{time ? <time dateTime={time.toISOString()}>{time.toLocaleTimeString()}</time> : null}</div>
+                <p>{text}</p>
+              </article>;
+            })}
+          </div>
+          <form className="wc-compose" onSubmit={send}>
+            <label htmlFor="wc-recipient">Send to agent</label>
+            <select id="wc-recipient" value={recipient} onChange={(event) => setRecipient(event.target.value)}>
+              <option value="">Choose an agent</option>
+              {agents.map((agent) => <option key={agent.id} value={agent.id} disabled={!backends.includes(agent.backend)}>{agent.name} · {agent.backend}{agent.model ? ` / ${agent.model}` : ""}</option>)}
+            </select>
+            {agents.length === 0 ? <p>No agents are registered in this folder. Create one in Agents first.</p> : null}
+            <label htmlFor="wc-message">Message</label>
+            <textarea id="wc-message" value={draft} rows={3} onChange={(event) => setDrafts((held) => ({ ...held, [key]: event.target.value }))} />
+            <div className="wc-compose-foot"><span>{sendBlock ?? (recipientSession?.state === "suspended" ? "This agent's session will resume when you send." : recipient ? "The agent's session will be opened here when needed." : "Choose who should receive this message.")}</span>
+              <button type="submit" disabled={!draft.trim() || !recipient || busy !== null || !!sendBlock}>{busy === "send" ? "Sending…" : "Send"}</button></div>
+          </form>
+          {attachable.length ? <div className="wc-attach"><label htmlFor="wc-existing">Add an existing session</label>
+            <select id="wc-existing" value={attachChoice} onChange={(event) => setAttachChoice(event.target.value)}>
+              <option value="">Choose a session in this folder</option>
+              {attachable.map((session) => <option key={session.session_id} value={session.session_id}>{agents.find((agent) => agent.id === session.agent_id)?.name ?? session.backend} · {session.state}</option>)}
+            </select>
+            <button type="button" disabled={!attachChoice || busy !== null} onClick={attach}>Add session</button>
+            <p>Only messages after attachment join this conversation. Earlier messages stay in Individual sessions.</p>
+          </div> : null}
+        </> : <p className="wc-empty">Create or choose a conversation to begin.</p>}
+      </div>
+    </div> : null}
+  </section>;
+}
