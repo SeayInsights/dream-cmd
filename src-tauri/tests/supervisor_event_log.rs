@@ -304,14 +304,17 @@ fn attach_rejects_other_folder_even_with_equivalent_path_spellings() {
     let dir = Dir::new();
     let workspace = dir.0.join("workspace");
     let other = dir.0.join("other");
+    let prefix = dir.0.join("workspace-other");
     std::fs::create_dir_all(workspace.join("child")).unwrap();
     std::fs::create_dir_all(other.join("child")).unwrap();
+    std::fs::create_dir(&prefix).unwrap();
     let mut log = EventLog::open(&dir.file()).unwrap();
     log.append("same", 1, &started_in(&workspace.join("."))).unwrap();
     log.append("foreign", 2, &started_in(&other.join("."))).unwrap();
     log.create_thread("room", "Shared", &workspace, 3).unwrap();
 
-    for equivalent in [workspace.clone(), workspace.join("."), workspace.join("child").join("..")] {
+    let trailing_separator = PathBuf::from(format!("{}{}", workspace.display(), std::path::MAIN_SEPARATOR));
+    for equivalent in [workspace.clone(), workspace.join("."), workspace.join("child").join(".."), trailing_separator] {
         assert_eq!(log.list_threads(&equivalent, 10).unwrap().len(), 1);
         assert!(matches!(log.attach_session("room", "foreign", &equivalent), Err(LogError::WorkspaceMismatch)));
     }
@@ -320,6 +323,20 @@ fn attach_rejects_other_folder_even_with_equivalent_path_spellings() {
         assert!(log.list_threads(&equivalent_other, 10).unwrap().is_empty());
         assert!(matches!(log.thread_members("room", &equivalent_other, None, 10), Err(LogError::WorkspaceMismatch)));
         assert!(matches!(log.read_thread("room", &equivalent_other, 0, 10), Err(LogError::WorkspaceMismatch)));
+    }
+    assert!(matches!(log.thread_members("room", &prefix, None, 10), Err(LogError::WorkspaceMismatch)), "a shared path prefix is not the same folder");
+
+    #[cfg(windows)]
+    assert_eq!(log.list_threads(&workspace.with_file_name("WORKSPACE"), 10).unwrap().len(), 1, "Windows folder spelling is case-insensitive");
+
+    let alias = dir.0.join("workspace-alias");
+    #[cfg(windows)]
+    let alias_created = std::os::windows::fs::symlink_dir(&workspace, &alias).is_ok();
+    #[cfg(unix)]
+    let alias_created = std::os::unix::fs::symlink(&workspace, &alias).is_ok();
+    if alias_created {
+        assert_eq!(log.list_threads(&alias, 10).unwrap().len(), 1, "an alias to the same folder resolves to its canonical path");
+        assert_eq!(log.thread_members("room", &alias, None, 10).unwrap().len(), 1);
     }
 }
 
