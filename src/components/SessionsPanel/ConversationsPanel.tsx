@@ -39,7 +39,8 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const [attachChoice, setAttachChoice] = useState("");
   const [title, setTitle] = useState("");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<"create" | "send" | "attach" | "older" | "newer" | null>(null);
+  const [busy, setBusy] = useState<"create" | "send" | "interrupt" | "attach" | "older" | "newer" | null>(null);
+  const [interruptRequestedId, setInterruptRequestedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasOlder, setHasOlder] = useState(false);
   const [historical, setHistorical] = useState(false);
@@ -64,9 +65,11 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   };
   const recipientAgent = agents.find((agent) => agent.id === recipient) ?? null;
   const recipientSession = [...sessions].reverse().find((session) => session.agent_id === recipient && memberIds.has(session.session_id) && session.state !== "ended") ?? null;
-  const sendBlock = recipientSession?.state === "running" ? "This agent is working. Wait for its reply or interrupt it in Individual sessions."
+  const sendBlock = recipientSession?.state === "running" ? "This agent is working. Write your reply, then interrupt its turn or wait until it finishes."
     : recipientSession?.state === "waiting_approval" ? "This agent needs an approval in Individual sessions."
       : recipientAgent && !backends.includes(recipientAgent.backend) ? `${recipientAgent.backend} is unavailable on this machine.` : null;
+
+  useEffect(() => { if (recipientSession?.state !== "running") setInterruptRequestedId(null); }, [recipientSession?.state, recipientSession?.session_id]);
 
   useEffect(() => {
     ++scopeRef.current;
@@ -77,6 +80,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     setRows([]);
     setMembers([]);
     setRecipient("");
+    setInterruptRequestedId(null);
     setAttachChoice("");
     setError(null);
     if (!folder) return;
@@ -111,6 +115,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     setHasOlder(false);
     setNewerAvailable(false);
     setRecipient("");
+    setInterruptRequestedId(null);
     setAttachChoice("");
     const refreshMembers = async () => {
       const all: ThreadMember[] = [];
@@ -218,6 +223,30 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     finally { if (scopeRef.current === scope && folderRef.current === cwd) setBusy(null); }
   };
 
+  const interruptForReply = async () => {
+    if (!thread || !recipientSession || recipientSession.state !== "running" || !draft.trim() || busy) return;
+    const cwd = folder;
+    const threadId = thread.thread_id;
+    const sessionId = recipientSession.session_id;
+    const scope = scopeRef.current;
+    setBusy("interrupt");
+    setError(null);
+    try {
+      await sessionsClient.interrupt(sessionId);
+      if (scopeRef.current === scope && folderRef.current === cwd && selectedRef.current === threadId) setInterruptRequestedId(sessionId);
+    } catch (reason) {
+      if (scopeRef.current === scope && folderRef.current === cwd && selectedRef.current === threadId) setError(`The interrupt was not confirmed: ${errorWords(reason)}`);
+    } finally {
+      try {
+        const latest = await sessionsClient.list();
+        if (scopeRef.current === scope && folderRef.current === cwd && selectedRef.current === threadId) setSessions(latest);
+      } catch (reason) {
+        if (scopeRef.current === scope && folderRef.current === cwd && selectedRef.current === threadId) setError(`Session status could not be refreshed: ${errorWords(reason)}`);
+      }
+      if (scopeRef.current === scope && folderRef.current === cwd && selectedRef.current === threadId) setBusy(null);
+    }
+  };
+
   const older = async () => {
     if (!thread || rows.length === 0 || busy) return;
     const scope = scopeRef.current;
@@ -306,7 +335,10 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
             {agents.length === 0 ? <p>No agents are registered in this folder. Create one in Agents first.</p> : null}
             <label htmlFor="wc-message">Message</label>
             <textarea id="wc-message" value={draft} rows={3} onChange={(event) => setDrafts((held) => ({ ...held, [key]: event.target.value }))} />
-            <div className="wc-compose-foot"><span>{sendBlock ?? (recipientSession?.state === "suspended" ? "This agent's session will resume when you send." : recipient ? "The agent's session will be opened here when needed." : "Choose who should receive this message.")}</span>
+            <div className="wc-compose-foot"><span>{recipientSession?.state === "running" && interruptRequestedId === recipientSession.session_id
+              ? "Interrupt requested. Your reply is still a draft; send it when this turn ends."
+              : sendBlock ?? (recipientSession?.state === "suspended" ? "This agent's session will resume when you send." : recipient ? "The agent's session will be opened here when needed." : "Choose who should receive this message.")}</span>
+              {recipientSession?.state === "running" && interruptRequestedId !== recipientSession.session_id ? <button type="button" title="Stops this agent's current turn. The reply remains a draft." disabled={!draft.trim() || busy !== null} onClick={interruptForReply}>{busy === "interrupt" ? "Interrupting…" : "Interrupt to reply"}</button> : null}
               <button type="submit" disabled={!draft.trim() || !recipient || busy !== null || !!sendBlock}>{busy === "send" ? "Sending…" : "Send"}</button></div>
           </form>
           {attachable.length ? <div className="wc-attach"><label htmlFor="wc-existing">Add an existing session</label>
