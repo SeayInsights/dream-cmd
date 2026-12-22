@@ -20,6 +20,20 @@ async function open(setup: (client: FakeSessionsClient) => void = () => {}, fold
 }
 
 describe("SessionsPanel list", () => {
+  it("places a Zen draft in the existing composer without sending and preserves an unsent draft", async () => {
+    const client = new FakeSessionsClient();
+    client.seed("a", "idle");
+    const view = render(<SessionsPanel client={client} folder="C:\\work" prefill={{ text: "First idea", ask: 1 }} />);
+    await settle();
+    press(/idle/i);
+    await settle();
+    const message = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+    expect(message.value).toBe("First idea");
+    type("My unsent edits");
+    view.rerender(<SessionsPanel client={client} folder="C:\\work" prefill={{ text: "Second idea", ask: 2 }} />);
+    expect(message.value).toBe("My unsent edits\n\nSecond idea");
+    expect(client.calls.some((call) => call.startsWith("send"))).toBe(false);
+  });
   it("listens first and then reads the sessions, and says when there are none", async () => {
     const { client } = await open();
     expect(client.calls).toEqual(["subscribe", "list"]);

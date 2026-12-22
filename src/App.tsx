@@ -50,6 +50,7 @@ import { WorkspacePanel, type WorkspacePanelProps } from "./components/Workspace
 import { ResizeHandle } from "./components/ResizeHandle/ResizeHandle";
 import type { AvailableWorkspaceMode } from "./components/WorkspaceModes";
 import { TimelineWorkspace, type TimelineReader } from "./components/Timeline";
+import { ZenSurface } from "./components/Zen";
 
 const client = createDreamCommandClient();
 
@@ -436,7 +437,7 @@ const DEFAULT_MODE_KEY = "dream-command.default-workspace-mode";
 function readDefaultMode(): AvailableWorkspaceMode {
   try {
     const saved = window.localStorage.getItem(DEFAULT_MODE_KEY);
-    return saved === "ide" || saved === "timeline" ? saved : "command";
+    return saved === "ide" || saved === "zen" || saved === "timeline" ? saved : "command";
   } catch {
     return "command";
   }
@@ -491,7 +492,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [modePanels, setModePanels] = useState<{ command: PanelId | null; ide: PanelId | null; timeline: PanelId | null }>({ command: null, ide: "files", timeline: null });
+  const [modePanels, setModePanels] = useState<Record<AvailableWorkspaceMode, PanelId | null>>({ command: null, ide: "files", zen: null, timeline: null });
   const panel = modePanels[mode];
   // The workspace is built the first time it is opened and kept after, shown or not: closing the panel must not end
   // the shell session or drop a file's unsaved text. Until then it costs nothing: no folder is read, nothing runs.
@@ -509,6 +510,8 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   const [connectionsBuilt, setConnectionsBuilt] = useState(false);
   // The session an agent's chat button started, for the sessions panel to select. `ask` counts, so asking for the same one again still selects it.
   const [showSession, setShowSession] = useState<{ sessionId: string; ask: number } | null>(null);
+  const [zenDraft, setZenDraft] = useState("");
+  const [zenCompose, setZenCompose] = useState<{ text: string; ask: number } | null>(null);
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -524,7 +527,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       if (!event.ctrlKey || !event.altKey || event.shiftKey || event.repeat || event.defaultPrevented) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']"))) return;
-      const next = event.key === "1" ? "command" : event.key === "2" ? "ide" : event.key === "5" ? "timeline" : null;
+      const next = event.key === "1" ? "command" : event.key === "2" ? "ide" : event.key === "4" ? "zen" : event.key === "5" ? "timeline" : null;
       if (!next) return;
       event.preventDefault();
       if (next === "ide") setWorkspaceBuilt(true);
@@ -571,15 +574,29 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     );
   }
 
-  const toggle = (next: PanelId) => {
+  const preparePanel = (next: PanelId) => {
     if (next === "files") setWorkspaceBuilt(true);
     if (next === "sessions") setSessionsBuilt(true);
     if (next === "agents") setAgentsBuilt(true);
     if (next === "connections") setConnectionsBuilt(true);
+  };
+  const toggle = (next: PanelId) => {
+    preparePanel(next);
     setModePanels((current) => ({
       ...current,
       [mode]: current[mode] === next ? (mode === "ide" ? "files" : null) : next
     }));
+  };
+  const openPanel = (next: PanelId) => {
+    preparePanel(next);
+    setModePanels((current) => ({ ...current, [mode]: next }));
+  };
+  const continueZen = () => {
+    const text = zenDraft.trim();
+    if (!text) return;
+    setZenCompose((current) => ({ text, ask: (current?.ask ?? 0) + 1 }));
+    setZenDraft("");
+    openPanel("sessions");
   };
   const openChat = (sessionId: string) => {
     setSessionsBuilt(true);
@@ -617,7 +634,10 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       data={data}
       selectedId={selectedId}
       onSelect={setSelectedId}
-      onOpenPanel={toggle}
+      onOpenPanel={mode === "zen" ? openPanel : toggle}
+      zenDraft={zenDraft}
+      onZenDraftChange={setZenDraft}
+      onZenContinue={continueZen}
       mode={mode}
       ideSidecar={mode === "ide" && panel !== null && panel !== "files"}
       timeline={timelineBuilt ? (
@@ -638,7 +658,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} /> : null}
             </div>
             <div className="sessions-slot" hidden={panel !== "sessions"}>
-              {sessionsBuilt ? <SessionsPanel client={sessions} folder={root} show={showSession} /> : null}
+              {sessionsBuilt ? <SessionsPanel client={sessions} folder={root} show={showSession} prefill={zenCompose} /> : null}
             </div>
             <div className="agents-slot" hidden={panel !== "agents"}>
               {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} /> : null}
@@ -662,6 +682,9 @@ export function AppView({
   selectedId,
   onSelect,
   onOpenPanel,
+  zenDraft = "",
+  onZenDraftChange,
+  onZenContinue,
   mode = "command",
   ideSidecar = false,
   timeline,
@@ -673,6 +696,9 @@ export function AppView({
   selectedId: string;
   onSelect: (id: string) => void;
   onOpenPanel?: (panel: PanelId) => void;
+  zenDraft?: string;
+  onZenDraftChange?: (draft: string) => void;
+  onZenContinue?: () => void;
   mode?: AvailableWorkspaceMode;
   /** In IDE mode, a secondary panel sits beside the persistent editor. */
   ideSidecar?: boolean;
@@ -722,11 +748,11 @@ export function AppView({
     <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}`}>
       {topBar}
       <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
-      {mode === "timeline" ? null : mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} />}
+      {mode === "timeline" ? null : mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : mode === "zen" ? <ZenSurface project={selectedProject} projects={data.projects.projects} onSelectProject={onSelect} recentWork={latestOpenWork(data.workOrders.workOrders, selectedProject.id)} errors={data.errors} onOpenPanel={onOpenPanel} draft={zenDraft} onDraftChange={onZenDraftChange} onContinue={onZenContinue} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} />}
       {timeline ? <div className="timeline-slot" hidden={mode !== "timeline"}>{timeline}</div> : null}
       {slot}
-      {panelShown || mode === "timeline" ? null : <RightRail data={data} selectedProject={selectedProject} />}
-      <CommandBar data={data} />
+      {panelShown || mode === "timeline" || mode === "zen" ? null : <RightRail data={data} selectedProject={selectedProject} />}
+      {mode === "zen" ? null : <CommandBar data={data} />}
     </div>
   );
 }
