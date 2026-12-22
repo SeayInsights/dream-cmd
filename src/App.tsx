@@ -38,7 +38,7 @@ import { AuditLogPanel } from "./components/AuditLogPanel";
 import type { AuditLogClient } from "./components/AuditLogPanel/auditLog";
 import { AgentsPanel } from "./components/AgentsPanel";
 import type { AgentsClient } from "./components/AgentsPanel/agents";
-import { ConnectionsPanel } from "./components/ConnectionsPanel";
+import { ConnectionsPanel, type AgentToolTarget } from "./components/ConnectionsPanel";
 import { CommandCenterOverview } from "./components/CommandCenterOverview/CommandCenterOverview";
 import { CommandInput } from "./components/CommandInput";
 import { AnalyticsWorkspace } from "./components/Analytics";
@@ -514,6 +514,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   // Built the first time it is opened and kept after: a form half filled in is not lost by closing the panel.
   const [agentsBuilt, setAgentsBuilt] = useState(false);
   const [connectionsBuilt, setConnectionsBuilt] = useState(false);
+  const [toolTarget, setToolTarget] = useState<AgentToolTarget | null>(null);
   // The session an agent's chat button started, for the sessions panel to select. `ask` counts, so asking for the same one again still selects it.
   const [showSession, setShowSession] = useState<{ sessionId: string; ask: number } | null>(null);
   const [zenDraft, setZenDraft] = useState("");
@@ -613,9 +614,14 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     setShowSession((held) => ({ sessionId, ask: (held?.ask ?? 0) + 1 }));
     setModePanels((current) => ({ ...current, [mode]: "sessions" }));
   };
+  const openTools = (agentId: string) => {
+    setToolTarget((held) => ({ id: agentId, folder: root, sequence: (held?.sequence ?? 0) + 1 }));
+    openPanel("connections");
+  };
   const changeRoot = (next: string) => {
     writeRoot(next);
     setRoot(next);
+    setToolTarget(null);
   };
   const adaptersError = data.errors.find((routeError) => routeError.route === "adapters")?.message ?? null;
   // the project the screen is showing, as AppView picks it: the selected one, else the first
@@ -676,10 +682,10 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
               {sessionsBuilt ? <SessionsPanel client={sessions} folder={root} show={showSession} prefill={sessionPrefill} /> : null}
             </div>
             <div className="agents-slot" hidden={panel !== "agents"}>
-              {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} /> : null}
+              {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} /> : null}
             </div>
             <div className="connections-slot" hidden={panel !== "connections"}>
-              {connectionsBuilt ? <ConnectionsPanel client={connections} agents={agents} folder={root} /> : null}
+              {connectionsBuilt ? <ConnectionsPanel client={connections} agents={agents} folder={root} requestedAgent={toolTarget} onOpenAgents={() => openPanel("agents")} /> : null}
             </div>
             {panel === "tasks" ? <TasksPanel projectId={shownProject?.id ?? null} projectName={shownProject?.name} client={tasks} /> : null}
             {panel === "audit" ? <AuditLogPanel client={audit} /> : null}

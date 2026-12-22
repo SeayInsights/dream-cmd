@@ -700,6 +700,34 @@ describe("App shell", () => {
     expect(connections.calls.filter((c) => c === "list")).toHaveLength(reads);
   });
 
+  it("moves from an agent to that agent's tool grants and back without losing an unfinished connection", async () => {
+    storage.setItem("dream-command.workspace-root", "C:/last");
+    const agents = new FakeAgentsClient();
+    agents.seed({ name: "writer" }, "C:/last");
+    const reviewer = agents.seed({ name: "reviewer" }, "C:/last");
+    const connections = new FakeConnectionsClient();
+    const notion = connections.seed({ name: "notion" }, [{ name: "search", description: "Finds pages", input_schema: { type: "object" } }]);
+    connections.seedStored(notion);
+    const view = render(<App workspace={stands()} agents={agents} connections={connections} />);
+    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    press(/^agents$/i);
+    await settle();
+    press(/configure tools for reviewer/i);
+    await settle();
+    expect(screen.getByRole("region", { name: /^connections$/i })).toBeTruthy();
+    expect((screen.getByRole("combobox", { name: "Agent" }) as HTMLSelectElement).value).toBe(reviewer.id);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Allow search of notion" }));
+    await settle();
+    expect(connections.calls).toContain(`allow ${reviewer.id} ${notion.id} search`);
+    press(/new connection/i);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "unfinished" } });
+    press(/back to agents/i);
+    expect(screen.getByRole("region", { name: /^agents$/i })).toBeTruthy();
+    press(/configure tools for reviewer/i);
+    await settle();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("unfinished");
+  });
+
   it("opens the chat of an agent in the Sessions panel: the session the agent started is the one selected", async () => {
     storage.setItem("dream-command.workspace-root", "C:/last");
     const agents = new FakeAgentsClient();

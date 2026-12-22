@@ -74,6 +74,36 @@
   overflow-wrap: anywhere;
 }
 
+.ap-next-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-raised);
+}
+
+.ap-next-step button {
+  border-color: var(--ui-accent);
+}
+
+.ap-empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-4);
+  border: 1px dashed var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-raised);
+}
+
+.ap-empty p {
+  margin: 0;
+}
+
 .ap-list {
   display: flex;
   flex-direction: column;

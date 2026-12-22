@@ -65,6 +65,41 @@
   overflow-wrap: anywhere;
 }
 
+.cp-setup {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-3);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-raised);
+}
+
+.cp-setup > div {
+  display: grid;
+  gap: var(--ui-space-1);
+  min-width: 0;
+}
+
+.cp-setup strong {
+  overflow-wrap: anywhere;
+}
+
+.cp-step {
+  color: var(--ui-foreground-quiet);
+  font-size: var(--ui-type-small);
+}
+
+.cp-empty-agent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
+
 .cp-error {
   margin: 0;
   padding: var(--ui-space-2) 10px;

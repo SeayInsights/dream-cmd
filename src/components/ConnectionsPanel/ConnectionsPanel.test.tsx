@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeAgentsClient } from "../AgentsPanel/fakeAgents";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { FakeConnectionsClient } from "./fakeConnections";
@@ -23,6 +23,52 @@ async function open(setup: (c: FakeConnectionsClient, agents: FakeAgentsClient) 
 }
 
 describe("ConnectionsPanel", () => {
+  it("grants tools to the requested agent and never falls back to another agent when that target disappears", async () => {
+    const client = new FakeConnectionsClient();
+    const agents = new FakeAgentsClient();
+    agents.seed({ name: "writer" });
+    const reviewer = agents.seed({ name: "reviewer" });
+    const connection = client.seed({ name: "notion" }, [SEARCH]);
+    client.seedStored(connection);
+    const onOpenAgents = vi.fn();
+    const view = render(<ConnectionsPanel client={client} agents={agents} folder={"C:\\work"} requestedAgent={{ id: reviewer.id, folder: "C:\\work", sequence: 1 }} onOpenAgents={onOpenAgents} />);
+    await settle();
+    expect((screen.getByRole("combobox", { name: "Agent" }) as HTMLSelectElement).value).toBe(reviewer.id);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Allow search of notion" }));
+    await settle();
+    expect(client.calls).toContain(`allow ${reviewer.id} ${connection.id} search`);
+    press("Back to agents");
+    expect(onOpenAgents).toHaveBeenCalledOnce();
+
+    view.rerender(<ConnectionsPanel client={client} agents={agents} folder={"C:\\work"} requestedAgent={{ id: "removed-agent", folder: "C:\\work", sequence: 2 }} onOpenAgents={onOpenAgents} />);
+    await settle();
+    expect((screen.getByRole("combobox", { name: "Agent" }) as HTMLSelectElement).value).toBe("");
+    expect(screen.getByText(/The requested agent is no longer in this project/)).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "Allow search of notion" })).toBeNull();
+  });
+
+  it("opens agent creation from the empty tool setup state", async () => {
+    const onOpenAgents = vi.fn();
+    render(<ConnectionsPanel client={new FakeConnectionsClient()} agents={new FakeAgentsClient()} folder={"C:\\work"} onOpenAgents={onOpenAgents} />);
+    await settle();
+    press("Create an agent");
+    expect(onOpenAgents).toHaveBeenCalledOnce();
+  });
+
+  it("does not offer a grant that the Codex backend cannot carry into a session", async () => {
+    const client = new FakeConnectionsClient();
+    const agents = new FakeAgentsClient();
+    const codex = agents.seed({ name: "reviewer", backend: "codex" });
+    const connection = client.seed({ name: "notion" }, [SEARCH]);
+    client.seedStored(connection);
+    render(<ConnectionsPanel client={client} agents={agents} folder={"C:\\work"} requestedAgent={{ id: codex.id, folder: "C:\\work", sequence: 1 }} />);
+    await settle();
+    expect(screen.getByText("Dream Command connection tools do not reach codex sessions yet. This agent can still chat.")).toBeTruthy();
+    expect((screen.getByRole("checkbox", { name: "Allow search of notion" }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByRole("checkbox", { name: /Only the gateway/ })).toBeNull();
+    expect(client.calls.some((call) => call.startsWith("allow "))).toBe(false);
+  });
+
   it("lists each connection with what it runs and where its secrets are kept, and says whether each secret is found, without ever holding a value", async () => {
     await open((c) => {
       c.seed({ name: "notion", address: ["npx", "-y", "notion-server"], secrets: [{ name: "NOTION_TOKEN", reference: "keychain:notion" }, { name: "OTHER", reference: "env:OTHER_TOKEN" }] });
