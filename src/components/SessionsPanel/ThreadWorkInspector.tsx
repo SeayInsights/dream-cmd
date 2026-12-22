@@ -21,11 +21,14 @@ export interface ThreadWorkInspectorProps {
   members: ThreadMember[];
   agents: Agent[];
   sessions: SessionSummary[];
+  availableBackends?: string[];
+  onChooseAgent?: (agentId: string) => void;
+  agentSelectionDisabled?: boolean;
   client?: HandoffsClient;
 }
 
 /** Project hand-offs are shown near a conversation, but are never presented as thread messages without a thread link. */
-export function ThreadWorkInspector({ folder, threadId, members, agents, sessions, client = tauriHandoffsClient }: ThreadWorkInspectorProps) {
+export function ThreadWorkInspector({ folder, threadId, members, agents, sessions, availableBackends = [], onChooseAgent, agentSelectionDisabled = false, client = tauriHandoffsClient }: ThreadWorkInspectorProps) {
   const scope = `${folder}\u0000${threadId}`;
   const [loaded, setLoaded] = useState<ScopedHandoffs | null>(null);
   const [selected, setSelected] = useState<{ scope: string; id: string } | null>(null);
@@ -56,7 +59,8 @@ export function ThreadWorkInspector({ folder, threadId, members, agents, session
     return () => { active = false; };
   }, [client, scope, selectedId, refresh]);
 
-  const sessionById = new Map(sessions.filter((session) => session.cwd === folder).map((session) => [session.session_id, session]));
+  const memberIds = new Set(members.map((member) => member.session_id));
+  const sessionById = new Map(sessions.filter((session) => memberIds.has(session.session_id)).map((session) => [session.session_id, session]));
   const agentById = new Map(agents.map((agent) => [agent.id, agent]));
   const participantAgentIds = new Set(members.map((member) => sessionById.get(member.session_id)?.agent_id).filter((id): id is string => !!id));
   const agentName = (id: string) => agentById.get(id)?.name ?? "Unknown agent";
@@ -76,6 +80,7 @@ export function ThreadWorkInspector({ folder, threadId, members, agents, session
             <strong>{agent?.name ?? session?.backend ?? "Unknown session"}</strong>
             <span>{session ? STATE_WORDS[session.state] : "Session unavailable"}</span>
             {session ? <small>{session.backend}{session.model ? ` · ${session.model}` : ""}</small> : null}
+            {agent && availableBackends.includes(agent.backend) && onChooseAgent ? <button type="button" title={`Message ${agent.name}`} disabled={agentSelectionDisabled} onClick={() => onChooseAgent(agent.id)}>Message {agent.name}</button> : null}
           </li>;
         })}
       </ul>}

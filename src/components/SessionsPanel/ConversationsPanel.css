@@ -53,7 +53,10 @@
 .wc-log { display: flex; flex-direction: column; gap: var(--ui-space-2); flex: 1; min-height: 120px; overflow: auto; padding: var(--ui-space-2); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-surface); }
 .wc-message { max-width: 85%; padding: var(--ui-space-2); background: var(--ui-raised); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); }
 .wc-message-owner { align-self: flex-end; border-color: var(--ui-accent); }
-.wc-message-meta { display: flex; justify-content: space-between; gap: var(--ui-space-3); color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
+.wc-message-meta { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--ui-space-1) var(--ui-space-3); color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
+.wc-message-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ui-space-2); }
+.wc-panel .wc-message-actions button { padding: 2px var(--ui-space-1); background: transparent; color: var(--ui-accent-strong); border-color: transparent; font-size: var(--ui-type-small); }
+.wc-panel .wc-message-actions button:hover:not(:disabled) { background: var(--ui-accent-surface); }
 .wc-message p { margin: var(--ui-space-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .wc-compose-foot { align-items: flex-start; }
 .wc-compose-foot span { max-width: 75%; }

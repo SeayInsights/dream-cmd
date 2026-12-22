@@ -86,6 +86,42 @@ it("keeps one workspace thread and its draft while switching recipient agents", 
   expect(within(screen.getByRole("log", { name: "Workspace conversation" })).getAllByText(/^You →/)).toHaveLength(2);
 });
 
+it("targets_an_agent_from_its_reply", async () => {
+  const { agents, sessions, threads, handoffs, beta } = fixture();
+  threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:\\work", created_ms: 1 });
+  threads.memberRows.push({ session_id: "s-beta", attached_after_event_id: 0 });
+  threads.rows.push({ id: 1, event: { v: 1, session_id: "s-beta", seq: 2, at_ms: 1, kind: { type: "agent_text", text: "I found the parser issue" } } });
+  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  const reply = await screen.findByRole("button", { name: "Reply to Beta" });
+  const message = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+  fireEvent.change(message, { target: { value: "Please fix it" } });
+  fireEvent.click(reply);
+  expect((screen.getByRole("combobox", { name: "Send to agent" }) as HTMLSelectElement).value).toBe(beta.id);
+  expect(document.activeElement).toBe(message);
+  expect(message.value).toBe("Please fix it");
+  expect(threads.calls).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await settle();
+  expect(threads.calls).toEqual([`${beta.id}:Please fix it`]);
+});
+
+it("targets_a_thread_participant", async () => {
+  const { agents, sessions, threads, handoffs, alpha } = fixture();
+  sessions.availableBackends = ["claude"];
+  threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:\\work", created_ms: 1 });
+  threads.memberRows.push({ session_id: "s-alpha", attached_after_event_id: 0 }, { session_id: "s-beta", attached_after_event_id: 0 }, { session_id: "unknown", attached_after_event_id: 0 });
+  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  const participant = await screen.findByRole("button", { name: "Message Alpha" });
+  expect(screen.queryByRole("button", { name: "Message Beta" })).toBeNull();
+  const message = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+  fireEvent.change(message, { target: { value: "Keep this draft" } });
+  fireEvent.click(participant);
+  expect((screen.getByRole("combobox", { name: "Send to agent" }) as HTMLSelectElement).value).toBe(alpha.id);
+  expect(document.activeElement).toBe(message);
+  expect(message.value).toBe("Keep this draft");
+  expect(threads.calls).toEqual([]);
+});
+
 it("retains a failed send draft and scopes conversations to the selected folder", async () => {
   const { agents, sessions, threads, handoffs, alpha } = fixture();
   threads.threads.push({ thread_id: "thread-1", title: "Workspace A", workspace_cwd: "C:\\work", created_ms: 1 });

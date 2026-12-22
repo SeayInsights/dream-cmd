@@ -53,21 +53,35 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const scopeRef = useRef(0);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
 
   const visibleThreads = loadedFolder === folder ? threads : null;
   const thread = visibleThreads?.find((item) => item.thread_id === selected) ?? null;
   const key = thread ? draftKey(folder, thread.thread_id) : "";
   const draft = drafts[key] ?? "";
   const memberIds = new Set(members.map((member) => member.session_id));
+  const sessionById = new Map(sessions.map((session) => [session.session_id, session]));
+  const agentById = new Map(agents.map((agent) => [agent.id, agent]));
+  const agentForSession = (sessionId: string) => {
+    if (!memberIds.has(sessionId)) return null;
+    const id = sessionById.get(sessionId)?.agent_id;
+    return id ? agentById.get(id) ?? null : null;
+  };
   const agentOfSession = (sessionId: string) => {
-    const session = sessions.find((item) => item.session_id === sessionId);
-    return agents.find((agent) => agent.id === session?.agent_id)?.name ?? session?.backend ?? "Agent";
+    const id = sessionById.get(sessionId)?.agent_id;
+    return (id ? agentById.get(id)?.name : null) ?? sessionById.get(sessionId)?.backend ?? "Agent";
   };
   const recipientAgent = agents.find((agent) => agent.id === recipient) ?? null;
   const recipientSession = [...sessions].reverse().find((session) => session.agent_id === recipient && memberIds.has(session.session_id) && session.state !== "ended") ?? null;
   const sendBlock = recipientSession?.state === "running" ? "This agent is working. Write your reply, then interrupt its turn or wait until it finishes."
     : recipientSession?.state === "waiting_approval" ? "This agent needs an approval in Individual sessions."
       : recipientAgent && !backends.includes(recipientAgent.backend) ? `${recipientAgent.backend} is unavailable on this machine.` : null;
+
+  const chooseAgent = (agentId: string) => {
+    if (busy || !agentById.has(agentId)) return;
+    setRecipient(agentId);
+    composerRef.current?.focus();
+  };
 
   useEffect(() => { if (recipientSession?.state !== "running") setInterruptRequestedId(null); }, [recipientSession?.state, recipientSession?.session_id]);
 
@@ -314,6 +328,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
             {rows.map((row) => {
               const kind = row.event.kind;
               const agent = agentOfSession(row.event.session_id);
+              const replyAgent = kind.type === "agent_text" ? agentForSession(row.event.session_id) : null;
               const text = kind.type === "message_sent" ? kind.text : kind.type === "agent_text" ? kind.text
                 : kind.type === "approval_requested" ? `${agent} needs approval for ${kind.tool}. Open Individual sessions to respond.`
                   : kind.type === "backend_failed" ? `${agent} stopped: ${kind.reason}` : null;
@@ -321,20 +336,20 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
               const who = kind.type === "message_sent" ? (kind.from === "owner" ? `You → ${agent}` : `${kind.from} → ${agent}`) : agent;
               const time = timeOf(row.event.at_ms);
               return <article key={row.id} className={`wc-message ${kind.type === "message_sent" && kind.from === "owner" ? "wc-message-owner" : ""}`}>
-                <div className="wc-message-meta"><strong>{who}</strong>{time ? <time dateTime={time.toISOString()}>{time.toLocaleTimeString()}</time> : null}</div>
+                <div className="wc-message-meta"><strong>{who}</strong><span className="wc-message-actions">{time ? <time dateTime={time.toISOString()}>{time.toLocaleTimeString()}</time> : null}{replyAgent && backends.includes(replyAgent.backend) ? <button type="button" disabled={busy !== null} onClick={() => chooseAgent(replyAgent.id)}>Reply to {replyAgent.name}</button> : null}</span></div>
                 <p>{text}</p>
               </article>;
             })}
           </div>
           <form className="wc-compose" onSubmit={send}>
             <label htmlFor="wc-recipient">Send to agent</label>
-            <select id="wc-recipient" value={recipient} onChange={(event) => setRecipient(event.target.value)}>
+            <select id="wc-recipient" value={recipient} disabled={busy !== null} onChange={(event) => setRecipient(event.target.value)}>
               <option value="">Choose an agent</option>
               {agents.map((agent) => <option key={agent.id} value={agent.id} disabled={!backends.includes(agent.backend)}>{agent.name} · {agent.backend}{agent.model ? ` / ${agent.model}` : ""}</option>)}
             </select>
             {agents.length === 0 ? <p>No agents are registered in this folder. Create one in Agents first.</p> : null}
             <label htmlFor="wc-message">Message</label>
-            <textarea id="wc-message" value={draft} rows={3} onChange={(event) => setDrafts((held) => ({ ...held, [key]: event.target.value }))} />
+            <textarea id="wc-message" ref={composerRef} value={draft} rows={3} onChange={(event) => setDrafts((held) => ({ ...held, [key]: event.target.value }))} />
             <div className="wc-compose-foot"><span>{recipientSession?.state === "running" && interruptRequestedId === recipientSession.session_id
               ? "Interrupt requested. Your reply is still a draft; send it when this turn ends."
               : sendBlock ?? (recipientSession?.state === "suspended" ? "This agent's session will resume when you send." : recipient ? "The agent's session will be opened here when needed." : "Choose who should receive this message.")}</span>
@@ -349,7 +364,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
             <button type="button" disabled={!attachChoice || busy !== null} onClick={attach}>Add session</button>
             <p>Only messages after attachment join this conversation. Earlier messages stay in Individual sessions.</p>
           </div> : null}
-          </div><ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={agents} sessions={sessions} client={handoffsClient} /></div>
+          </div><ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={agents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /></div>
         </> : <p className="wc-empty">Create or choose a conversation to begin.</p>}
       </div>
     </div> : null}
