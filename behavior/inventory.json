@@ -24,8 +24,8 @@
     {
       "id": "files-open-folder",
       "area": "Files",
-      "covers": ["command:fs_list", "component:FileTree", "component:FilesPanel", "component:WorkspacePanel"],
-      "reached": "Files button, type a folder in the Folder box, press Open; the tree lists the folder and expands a subfolder",
+      "covers": ["command:fs_list", "component:FileTree", "component:FilesPanel", "component:ResizeHandle", "component:WorkspacePanel"],
+      "reached": "Files button, type a folder in the Folder box, press Open; expand a subfolder, resize and hide the tree, then show it again",
       "fixture": "project-basic",
       "evidence": ["screenshot", "text", "a11y", "console", "calls", "datadir"],
       "risk": "medium",

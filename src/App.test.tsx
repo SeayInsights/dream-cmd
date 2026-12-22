@@ -240,6 +240,24 @@ describe("App shell", () => {
     expect(screen.getByRole("button", { name: /current default workspace/i })).toBeTruthy();
   });
 
+  it("resizes and hides IDE project context while saving the layout across mode switches", async () => {
+    await loaded();
+    const workspace = screen.getByRole("combobox", { name: "Workspace" });
+    fireEvent.change(workspace, { target: { value: "ide" } });
+    const inspector = screen.getByRole("complementary", { name: "Project inspector" });
+    const separator = screen.getByRole("separator", { name: "Resize project inspector" });
+    fireEvent.keyDown(separator, { key: "ArrowLeft" });
+    expect(separator.getAttribute("aria-valuenow")).toBe("300");
+    fireEvent.click(screen.getByRole("button", { name: "Hide project inspector" }));
+    expect(inspector.querySelector("#ide-inspector-content")?.hasAttribute("hidden")).toBe(true);
+    expect(screen.getByRole("button", { name: "Show project inspector" }).getAttribute("aria-expanded")).toBe("false");
+    expect(JSON.parse(storage.getItem("dream-command.ide.project-inspector") ?? "null")).toEqual({ width: 300, collapsed: true });
+    fireEvent.change(workspace, { target: { value: "command" } });
+    fireEvent.change(workspace, { target: { value: "ide" } });
+    fireEvent.click(screen.getByRole("button", { name: "Show project inspector" }));
+    expect(screen.getByRole("separator", { name: "Resize project inspector" }).getAttribute("aria-valuenow")).toBe("300");
+  });
+
   it("does not claim a default was saved when storage fails, and can retry", async () => {
     await loaded();
     fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "ide" } });
@@ -297,6 +315,31 @@ describe("App shell", () => {
     expect(container.querySelector(".workspace-slot")).toBe(slot);
     expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
     expect(workspace.pty.handles[0].kills).toBe(0);
+  });
+
+  it("keeps the IDE editor visible beside sessions without replacing its unsaved file", async () => {
+    storage.setItem("dream-command.workspace-root", "C:/last");
+    const sessions = new FakeSessionsClient();
+    const workspace = stands();
+    const { container } = render(<App workspace={workspace} sessions={sessions} />);
+    await waitFor(() => expect(container.querySelector("main h2")).not.toBeNull());
+    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "ide" } });
+    await settle();
+    fireEvent.click(screen.getAllByRole("treeitem").find((el) => el.getAttribute("data-name") === "README.md")!);
+    await settle();
+    const editor = EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement) as EditorView;
+    act(() => editor.dispatch({ changes: { from: 0, insert: "UNSAVED " } }));
+    press(/^sessions$/i);
+    await settle();
+    expect(container.querySelector(".app-shell")?.classList.contains("has-sidecar")).toBe(true);
+    expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
+    expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
+    expect(EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement)).toBe(editor);
+    expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
+    press(/^sessions$/i);
+    expect(container.querySelector(".app-shell")?.classList.contains("has-sidecar")).toBe(false);
+    expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(true);
+    expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
   });
 
   it("remembers each mode's open panel and the selected project when switching back and forth", async () => {

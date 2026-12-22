@@ -6,7 +6,16 @@ import { FakeFsClient } from "../../fs/fakeFs";
 import { FsError } from "../../fs/fsClient";
 import { FilesPanel } from "./FilesPanel";
 
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+function stubLayoutStorage() {
+  const values = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); }
+  });
+}
 
 const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
 
@@ -25,6 +34,44 @@ const openFolder = (path: string) => {
 const files = () => new FakeFsClient({ "README.md": "# one\n", "src/main.ts": "let a = 1;\n" });
 
 describe("FilesPanel", () => {
+  it("keeps unsaved editor text when file navigation is hidden and restored", async () => {
+    stubLayoutStorage();
+    render(<FilesPanel client={files()} initialRoot="C:/work" />);
+    await settle();
+    fireEvent.click(treeItem("README.md"));
+    await settle();
+    typeInEditor("unsaved ");
+    fireEvent.click(screen.getByRole("button", { name: "Hide files" }));
+    expect(screen.getByRole("button", { name: "Show files" }).getAttribute("aria-expanded")).toBe("false");
+    expect(live().state.doc.toString()).toBe("unsaved # one\n");
+    fireEvent.click(screen.getByRole("button", { name: "Show files" }));
+    expect(treeItem("README.md")).toBeTruthy();
+    expect(live().state.doc.toString()).toBe("unsaved # one\n");
+  });
+
+  it("resizes file navigation with the keyboard and restores its saved width", async () => {
+    stubLayoutStorage();
+    render(<FilesPanel client={files()} initialRoot="C:/work" />);
+    await settle();
+    const separator = screen.getByRole("separator", { name: "Resize file navigation" });
+    fireEvent.keyDown(separator, { key: "ArrowRight" });
+    expect(separator.getAttribute("aria-valuenow")).toBe("280");
+    cleanup();
+    render(<FilesPanel client={files()} initialRoot="C:/work" />);
+    expect(screen.getByRole("separator", { name: "Resize file navigation" }).getAttribute("aria-valuenow")).toBe("280");
+  });
+
+  it("resizes file navigation by dragging the separator", async () => {
+    stubLayoutStorage();
+    render(<FilesPanel client={files()} initialRoot="C:/work" />);
+    await settle();
+    const separator = screen.getByRole("separator", { name: "Resize file navigation" });
+    fireEvent.pointerDown(separator, { button: 0, pointerId: 1, clientX: 100 });
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 140 });
+    fireEvent.pointerUp(separator, { pointerId: 1, clientX: 140 });
+    expect(separator.getAttribute("aria-valuenow")).toBe("300");
+  });
+
   it("asks for a folder when none is open, and shows nothing of the tree or editor until one is", async () => {
     render(<FilesPanel client={files()} />);
     await settle();
