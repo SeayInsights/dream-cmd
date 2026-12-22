@@ -24,6 +24,7 @@ use commands::sessions::{
     session_answer, session_end, session_interrupt, session_list, session_replay, session_resume, session_send, session_start, session_watch, SessionsState,
 };
 use commands::status::{get_adapters, get_status};
+use commands::timeline::get_timeline;
 use commands::work_orders::get_work_order_graph;
 use pty::commands::{pty_ack, pty_kill, pty_resize, pty_spawn, pty_write, PtyState};
 use pty::session::PtyManager;
@@ -73,6 +74,7 @@ pub fn run() {
             get_projects,
             get_work_orders,
             get_work_order_graph,
+            get_timeline,
             audit_log_read,
             audit_log_repair,
             get_approvals,

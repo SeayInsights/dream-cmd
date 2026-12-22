@@ -9,7 +9,9 @@ import type {
   DreamCommandFreshnessResponse,
   DreamCommandProjectsResponse,
   DreamCommandStatusResponse,
-  DreamCommandWorkOrdersResponse
+  DreamCommandTimelineResponse,
+  DreamCommandWorkOrdersResponse,
+  TimelineQuery
 } from "./types";
 
 function camelCase(key: string): string {
@@ -31,9 +33,9 @@ export function camelizeKeys<T>(value: unknown): T {
 }
 
 export class TauriDreamCommandClient implements DreamCommandClient {
-  private async call<T>(command: string): Promise<T> {
+  private async call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
     try {
-      return camelizeKeys<T>(await invoke(command));
+      return camelizeKeys<T>(args === undefined ? await invoke(command) : await invoke(command, args));
     } catch (error) {
       // Tauri rejects with the Rust error string, not an Error.
       throw error instanceof Error ? error : new Error(String(error));
@@ -74,5 +76,9 @@ export class TauriDreamCommandClient implements DreamCommandClient {
 
   getAdapterStatuses(): Promise<AdapterStatus[]> {
     return this.call("get_adapters");
+  }
+
+  getTimeline(query: TimelineQuery): Promise<DreamCommandTimelineResponse> {
+    return this.call("get_timeline", { query });
   }
 }

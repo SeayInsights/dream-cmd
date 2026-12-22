@@ -8,7 +8,9 @@ import type {
   DreamCommandFreshnessResponse,
   DreamCommandProjectsResponse,
   DreamCommandStatusResponse,
-  DreamCommandWorkOrdersResponse
+  DreamCommandTimelineResponse,
+  DreamCommandWorkOrdersResponse,
+  TimelineQuery
 } from "./types";
 
 export class ApiDreamCommandClient implements DreamCommandClient {
@@ -62,5 +64,19 @@ export class ApiDreamCommandClient implements DreamCommandClient {
   async getAdapterStatuses(): Promise<AdapterStatus[]> {
     const status = await this.getStatus();
     return status.adapters;
+  }
+
+  getTimeline(query: TimelineQuery): Promise<DreamCommandTimelineResponse> {
+    const params = new URLSearchParams();
+    if (query.projectId !== undefined) params.set("projectId", query.projectId);
+    if (query.from !== undefined) params.set("from", query.from);
+    if (query.to !== undefined) params.set("to", query.to);
+    if (query.cursor !== undefined) {
+      params.set("cursorAt", query.cursor.at);
+      params.set("cursorId", query.cursor.id);
+    }
+    if (query.limit !== undefined) params.set("limit", String(query.limit));
+    const suffix = params.size ? `?${params}` : "";
+    return this.getJson(`/api/dream-command/timeline/v1${suffix}`);
   }
 }

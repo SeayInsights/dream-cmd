@@ -34,5 +34,6 @@ Each ADR records one decision: the context, what we chose, what we rejected and 
 | [0021](0021-agents-per-project.md) | Agents of a project: stored in a file of their own, started as a session on their backend and model | proposed |
 | [0022](0022-handoffs-between-agents.md) | Hand-offs between agents: a store of Dream Command's own, reached through tools Dream Command hosts for each session | proposed |
 | [0023](0023-connections-and-the-tool-gateway.md) | Connections and the tool gateway: the owner connects MCP servers and APIs, sees their tools, and chooses which tools each agent may use | proposed |
+| [0024](0024-timeline-read-contract.md) | Timeline reads source records with provenance | proposed |
 
 Decided 2026-10-19. Source plan: Dream Studio docstore `workstreams/ide-direction/plan.md`.

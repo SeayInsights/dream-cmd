@@ -211,5 +211,10 @@
       "scenario": null
     }
   ],
-  "excluded": []
+  "excluded": [
+    {
+      "target": "command:get_timeline",
+      "reason": "The versioned read command is implemented and tested, but the Timeline workspace work order has not connected a user-facing path yet."
+    }
+  ]
 }
