@@ -33,13 +33,56 @@ pub fn valid_model(model: &str) -> bool {
         && model.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':' | b'[' | b']' | b'/'))
 }
 
+/// Produces a concise, sanitized, secret-redacted preview of a tool's input JSON for operator approval prompts.
+/// Returns `None` when the input carries no meaningful preview (null, empty string, or empty object/array).
+pub fn summarize_tool_input(input: &serde_json::Value) -> Option<String> {
+    use serde_json::Value;
+
+    let raw = match input {
+        Value::Null => return None,
+        Value::String(s) => s.trim().to_string(),
+        Value::Object(map) if map.is_empty() => return None,
+        Value::Object(map) => {
+            let nested_args = map.get("args").or_else(|| map.get("rawInput")).and_then(Value::as_object);
+            let pick = |keys: &[&str]| -> Option<String> {
+                for key in keys {
+                    let val = map.get(*key).or_else(|| nested_args.and_then(|a| a.get(*key)));
+                    match val {
+                        Some(Value::String(s)) if !s.trim().is_empty() => return Some(s.trim().to_string()),
+                        Some(Value::Array(items)) if !items.is_empty() => {
+                            let joined: Vec<&str> = items.iter().filter_map(Value::as_str).collect();
+                            if !joined.is_empty() {
+                                return Some(joined.join(" "));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                None
+            };
+            pick(&["command", "cmd", "CommandLine", "file_path", "path", "TargetFile", "AbsolutePath", "DirectoryPath", "url", "Url", "query", "Query", "pattern", "Pattern", "title"])
+                .unwrap_or_else(|| serde_json::to_string(input).unwrap_or_default())
+        }
+        Value::Array(items) if items.is_empty() => return None,
+        other => serde_json::to_string(other).unwrap_or_default(),
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "{}" || trimmed == "[]" {
+        return None;
+    }
+    let clean = crate::supervisor::claude::stream::plain(trimmed);
+    let clipped = crate::supervisor::claude::stream::clip(&clean, crate::supervisor::claude::stream::MAX_REASON_BYTES);
+    let clipped = clipped.trim().to_string();
+    if clipped.is_empty() { None } else { Some(clipped) }
+}
+
 /// What a backend reports, from any thread, as it happens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BackendEvent {
     Text(String),
     /// The backend's own word that the turn is over. The supervisor does not guess it.
     TurnEnded { ok: bool, reason: Option<String> },
-    ApprovalRequested { request_id: String, tool: String },
+    ApprovalRequested { request_id: String, tool: String, detail: Option<String> },
     /// The backend's own word that a request it put to the owner is withdrawn (the CLI took it back). One that is not the
     /// request the log waits for any more (it was answered, or the turn ended) is dropped by the supervisor.
     ApprovalWithdrawn { request_id: String },

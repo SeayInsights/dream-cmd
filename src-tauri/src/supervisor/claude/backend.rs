@@ -26,7 +26,7 @@ use super::batch::TextBatcher;
 use super::launch::{arguments, is_trusted, scrub_environment, session_uuid, ClaudeOptions, Mode, Settings};
 use super::stream::{classify, clip, clip_end, drop_partial_start, plain, Frame, Incoming, LineFramer, MAX_LINE_BYTES};
 use crate::process_tree::ProcessTree;
-use crate::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec, ToolAccess, ToolAccessProvider};
+use crate::supervisor::backend::{summarize_tool_input, BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec, ToolAccess, ToolAccessProvider};
 
 /// The name a session gives to ask for this backend.
 pub const BACKEND_NAME: &str = "claude";
@@ -370,7 +370,7 @@ struct Proc {
 struct Approvals {
     inputs: HashMap<String, Value>,
     announced: Option<String>,
-    queued: VecDeque<(String, String)>,
+    queued: VecDeque<(String, String, Option<String>)>,
     /// Requests the CLI withdrew whose turn has not ended yet. The supervisor's log still shows the one it was told of as
     /// waiting, and the owner may answer it: that answer is moot, and is not an error.
     withdrawn: HashSet<String>,
@@ -386,7 +386,7 @@ impl Approvals {
 
     fn forget(&mut self, request_id: &str) {
         self.inputs.remove(request_id);
-        self.queued.retain(|(id, _)| id != request_id);
+        self.queued.retain(|(id, _, _)| id != request_id);
         if self.announced.as_deref() == Some(request_id) {
             self.announced = None;
         }
@@ -610,12 +610,12 @@ impl Pump {
             if approvals.announced.is_some() {
                 None
             } else {
-                approvals.queued.pop_front().inspect(|(id, _)| approvals.announced = Some(id.clone()))
+                approvals.queued.pop_front().inspect(|(id, _, _)| approvals.announced = Some(id.clone()))
             }
         };
-        if let Some((request_id, tool)) = next {
+        if let Some((request_id, tool, detail)) = next {
             self.flush_text();
-            self.say(BackendEvent::ApprovalRequested { request_id, tool });
+            self.say(BackendEvent::ApprovalRequested { request_id, tool, detail });
         }
     }
 
@@ -648,6 +648,7 @@ impl Pump {
                 self.say(BackendEvent::TurnEnded { ok, reason });
             }
             Incoming::PermissionRequest { request_id, tool, input } => {
+                let detail = summarize_tool_input(&input);
                 let announce = {
                     let mut approvals = lock(&self.shared.approvals);
                     approvals.inputs.insert(request_id.clone(), input);
@@ -655,13 +656,13 @@ impl Pump {
                         approvals.announced = Some(request_id.clone());
                         true
                     } else {
-                        approvals.queued.push_back((request_id.clone(), tool.clone()));
+                        approvals.queued.push_back((request_id.clone(), tool.clone(), detail.clone()));
                         false
                     }
                 };
                 if announce {
                     self.flush_text();
-                    self.say(BackendEvent::ApprovalRequested { request_id, tool });
+                    self.say(BackendEvent::ApprovalRequested { request_id, tool, detail });
                 }
             }
             Incoming::CancelRequest { request_id } => {

@@ -275,7 +275,7 @@ fn every_kind_of_event_is_stored_and_read_back_the_same() {
         EventKind::AgentText { text: "hello".into() },
         EventKind::TurnEnded { ok: true, reason: None },
         EventKind::TurnEnded { ok: false, reason: Some("boom".into()) },
-        EventKind::ApprovalRequested { request_id: "r1".into(), tool: "Bash".into() },
+        EventKind::ApprovalRequested { request_id: "r1".into(), tool: "Bash".into(), detail: None },
         EventKind::ApprovalAnswered { request_id: "r1".into(), allow: false },
         EventKind::Interrupted {},
         EventKind::Suspended { reason: "idle".into() },

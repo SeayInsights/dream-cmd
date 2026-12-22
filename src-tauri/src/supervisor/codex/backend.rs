@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use super::launch::{arguments, codex_home, environment, mcp_server_names, CodexOptions, McpServers, Sandbox, ThreadRecord};
 use super::protocol::{self, classify, Asked, Message};
 use crate::process_tree::ProcessTree;
-use crate::supervisor::backend::{AgentInstructions, BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec};
+use crate::supervisor::backend::{summarize_tool_input, AgentInstructions, BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec};
 use crate::supervisor::claude::batch::TextBatcher;
 use crate::supervisor::claude::stream::{clip, clip_end, drop_partial_start, plain, Frame, LineFramer, MAX_LINE_BYTES};
 
@@ -347,7 +347,7 @@ struct State {
     pending: HashMap<String, Pending>,
     /// The one the supervisor has been told of (its log holds one at a time), and those that wait their turn.
     announced: Option<String>,
-    queued: VecDeque<(String, String)>,
+    queued: VecDeque<(String, String, Option<String>)>,
     /// What was declined this turn because this backend does not handle it, for the words that end the turn.
     declined: Vec<String>,
     /// The commands and file changes the server has begun this turn and not ended (`item/started`, `item/completed`), and which
@@ -601,12 +601,12 @@ impl Pump {
             if state.announced.is_some() {
                 None
             } else {
-                state.queued.pop_front().inspect(|(id, _)| state.announced = Some(id.clone()))
+                state.queued.pop_front().inspect(|(id, _, _)| state.announced = Some(id.clone()))
             }
         };
-        if let Some((request_id, tool)) = next {
+        if let Some((request_id, tool, detail)) = next {
             self.flush_text();
-            self.say(BackendEvent::ApprovalRequested { request_id, tool });
+            self.say(BackendEvent::ApprovalRequested { request_id, tool, detail });
         }
     }
 
@@ -679,7 +679,7 @@ impl Pump {
                         let mut state = lock(&self.shared.state);
                         let was_announced = state.announced.as_deref() == Some(key.as_str());
                         state.pending.remove(&key);
-                        state.queued.retain(|(id, _)| *id != key);
+                        state.queued.retain(|(id, _, _)| *id != key);
                         if was_announced {
                             state.announced = None;
                         }
@@ -725,6 +725,7 @@ impl Pump {
             }
             asked => {
                 let tool = asked.tool().unwrap_or("Bash").to_string();
+                let detail = summarize_tool_input(params);
                 let key = request_key(&rpc_id);
                 let announce = {
                     let mut state = lock(&self.shared.state);
@@ -734,13 +735,13 @@ impl Pump {
                         state.announced = Some(key.clone());
                         true
                     } else {
-                        state.queued.push_back((key.clone(), tool.clone()));
+                        state.queued.push_back((key.clone(), tool.clone(), detail.clone()));
                         false
                     }
                 };
                 if announce {
                     self.flush_text();
-                    self.say(BackendEvent::ApprovalRequested { request_id: key, tool });
+                    self.say(BackendEvent::ApprovalRequested { request_id: key, tool, detail });
                 }
             }
         }
@@ -930,7 +931,7 @@ mod tests {
         {
             // B waits behind A, and A has just been answered: nothing is announced, and the promotion has not been handled yet
             let mut state = lock(&shared.state);
-            state.queued.push_back(("codex-20".to_string(), "Bash".to_string()));
+            state.queued.push_back(("codex-20".to_string(), "Bash".to_string(), None));
             state.pending.insert("codex-20".to_string(), Pending { rpc_id: json!(20), method: "item/commandExecution/requestApproval".to_string(), item_id: None });
         }
         let mut pump = Pump { shared: shared.clone(), sink, batcher: TextBatcher::new(), reported: false };

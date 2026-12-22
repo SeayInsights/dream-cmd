@@ -94,7 +94,7 @@ fn a_real_tool_asks_and_a_deny_stops_it_and_an_allow_runs_it() {
     bash_turn(&rig, "real-deny", &marker.to_string_lossy().replace('\\', "/"));
     let log = rig.wait_log("real-deny", "the request", TURN, |l| count(l, "approval_requested") == 1);
     let request_id = match &log.last().unwrap().kind {
-        EventKind::ApprovalRequested { request_id, tool } => {
+        EventKind::ApprovalRequested { request_id, tool, .. } => {
             assert_eq!(tool, "Bash");
             request_id.clone()
         }

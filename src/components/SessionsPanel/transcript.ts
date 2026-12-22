@@ -39,12 +39,12 @@ export function contiguousThrough(events: SessionEvent[]): number {
 }
 
 /** The request for an approval a session waits on, found in its events: the latest one with nothing after it that ended the wait. */
-export function pendingApproval(events: SessionEvent[]): { requestId: string; tool: string } | null {
+export function pendingApproval(events: SessionEvent[]): { requestId: string; tool: string; detail?: string } | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const { kind } = events[i];
     switch (kind.type) {
       case "approval_requested":
-        return { requestId: kind.request_id, tool: kind.tool };
+        return kind.detail ? { requestId: kind.request_id, tool: kind.tool, detail: kind.detail } : { requestId: kind.request_id, tool: kind.tool };
       // whatever ends the wait. The supervisor ends it by a rule on the state (engine.rs: any event that leaves waiting_approval, protocol.rs
       // `next_state`), and these are the events that leave it: an answer, the gate's decision, a withdrawal, words of the agent, the end of a
       // turn, a suspension, a failure or the end. An interruption does NOT: the state stays waiting_approval, the request stays answerable,
@@ -93,7 +93,12 @@ export function transcript(events: SessionEvent[]): TranscriptItem[] {
         break;
       case "approval_requested":
         tools.set(kind.request_id, kind.tool);
-        items.push({ kind: "notice", seq, tone: "warn", text: `The agent asks to use ${kind.tool}.` });
+        items.push({
+          kind: "notice",
+          seq,
+          tone: "warn",
+          text: kind.detail ? `The agent asks to use ${kind.tool}: ${kind.detail}` : `The agent asks to use ${kind.tool}.`
+        });
         break;
       case "approval_answered":
         items.push({ kind: "notice", seq, tone: "plain", text: `You ${allowed(kind.allow)} ${toolOf(kind.request_id)}.` });

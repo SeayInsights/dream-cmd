@@ -492,6 +492,12 @@ describe("SessionsPanel approvals", () => {
     expect(chat().getByText("You allowed Edit.")).toBeTruthy();
   });
 
+  it("shows the tool's detail arguments in the approval card when provided", async () => {
+    await open((c) => c.seed("a", "waiting_approval", [{ type: "approval_requested", request_id: "r1", tool: "Bash", detail: "git status --short" }]));
+    await choose();
+    expect(group().getByLabelText("Tool arguments").textContent).toBe("git status --short");
+  });
+
   it("keeps Allow and Deny after an interrupt, because the session still waits and the supervisor still takes an answer", async () => {
     const { client } = await open((c) => waiting(c));
     await choose();

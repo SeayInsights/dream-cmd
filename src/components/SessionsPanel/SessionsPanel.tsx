@@ -407,12 +407,19 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
           {current.state === "waiting_approval" ? (
             request !== null ? (
               <div className="sp-approval" role="group" aria-label="Approval">
-                <p className="sp-approval-text">
-                  The agent asks to use <code>{request.tool}</code> and waits for your answer.{" "}
-                  {connectionOf(request.tool) === null
-                    ? "It counts for this request only."
-                    : `If this is the agent's first call to ${connectionOf(request.tool)}, your Allow is remembered for this agent and ${connectionOf(request.tool)}: the first-call question is not asked again for any of its tools.`}
-                </p>
+                <div className="sp-approval-body">
+                  <p className="sp-approval-text">
+                    The agent asks to use <code>{request.tool}</code> and waits for your answer.{" "}
+                    {connectionOf(request.tool) === null
+                      ? "It counts for this request only."
+                      : `If this is the agent's first call to ${connectionOf(request.tool)}, your Allow is remembered for this agent and ${connectionOf(request.tool)}: the first-call question is not asked again for any of its tools.`}
+                  </p>
+                  {request.detail ? (
+                    <pre className="sp-approval-detail" aria-label="Tool arguments">
+                      {request.detail}
+                    </pre>
+                  ) : null}
+                </div>
                 <span className="sp-actions">
                   <button type="button" className="sp-allow" onClick={() => answer(true)} disabled={busy !== null}>
                     Allow
