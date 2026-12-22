@@ -4,6 +4,7 @@ const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 import { TauriDreamCommandClient } from "./TauriDreamCommandClient";
+import { tauriAnalyticsReader } from "./analytics";
 
 // The Rust commands serialize snake_case (see src-tauri/src/commands/status.rs);
 // the DreamCommandClient contract in types.ts is camelCase. The client owns that mapping.
@@ -66,5 +67,26 @@ describe("TauriDreamCommandClient", () => {
       id: "e1", temporalKind: "actual", source: "dream_studio.business_canonical_events", projectId: "p1"
     });
     expect(result.nextCursor?.id).toBe("e1");
+  });
+});
+
+describe("tauriAnalyticsReader", () => {
+  beforeEach(() => invoke.mockReset());
+
+  it("reads a scoped window and retains coverage and cost provenance", async () => {
+    invoke.mockResolvedValueOnce({
+      schema_version: 1,
+      scope: { project_id: "p1", from: "2026-12-14T00:00:00Z", to: "2026-12-21T00:00:00Z", days: 7 },
+      execution: { source: "execution_events", event_count: 2, by_day: [], by_type: [], by_outcome: [] },
+      usage: { source: "ai_usage_operational_records", record_count: 1, token_record_count: 0, cost_record_count: 1,
+        tokens: [], costs: [{ currency: "USD", billing_mode: "token_metered", visibility: "estimated", source: "estimate", amount: "1.25000000", record_count: 1 }] }
+    });
+    const data = await tauriAnalyticsReader.read("p1", 7);
+    expect(invoke).toHaveBeenCalledWith("get_analytics", { projectId: "p1", days: 7 });
+    expect(data.execution.eventCount).toBe(2);
+    expect(data.usage.tokenRecordCount).toBe(0);
+    expect(data.usage.costs[0].visibility).toBe("estimated");
+    expect(data.usage.costs[0].amount).toBe("1.25000000");
+    expect(data.usage.costs[0].recordCount).toBe(1);
   });
 });

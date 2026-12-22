@@ -241,5 +241,10 @@
       "scenario": null
     }
   ],
-  "excluded": []
+  "excluded": [
+    {
+      "target": "command:get_analytics",
+      "reason": "The measured Analytics read contract is implemented and tested, but the Analytics workspace that drives it is a separate dependent work order. No user action reaches this command yet."
+    }
+  ]
 }
