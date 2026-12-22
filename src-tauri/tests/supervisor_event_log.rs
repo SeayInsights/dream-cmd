@@ -59,6 +59,24 @@ impl Drop for DirectoryLink {
     }
 }
 
+#[cfg(windows)]
+fn create_test_symlink(target: &Path, link: &Path) -> bool {
+    match std::os::windows::fs::symlink_dir(target, link) {
+        Ok(()) => true,
+        Err(error) if error.raw_os_error() == Some(1314) => {
+            eprintln!("directory symlink case unavailable: Windows privilege 1314; the mandatory junction case still runs");
+            false
+        }
+        Err(error) => panic!("cannot create test directory symlink: {error}"),
+    }
+}
+
+#[cfg(unix)]
+fn create_test_symlink(target: &Path, link: &Path) -> bool {
+    std::os::unix::fs::symlink(target, link).expect("create test directory symlink");
+    true
+}
+
 fn started() -> EventKind {
     EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: None }
 }
@@ -347,28 +365,23 @@ fn attach_rejects_other_folder_even_with_equivalent_path_spellings() {
     }
 
     let alias = dir.0.join("workspace-alias");
-    #[cfg(windows)]
-    let alias_created = std::os::windows::fs::symlink_dir(&workspace, &alias).is_ok();
-    #[cfg(unix)]
-    let alias_created = std::os::unix::fs::symlink(&workspace, &alias).is_ok();
+    let alias_created = create_test_symlink(&workspace, &alias);
     if alias_created {
         #[cfg(windows)]
         let _alias_guard = DirectoryLink(alias.clone());
         assert_eq!(log.list_threads(&alias, 10).unwrap().len(), 1, "an alias to the same folder resolves to its canonical path");
         assert_eq!(log.thread_members("room", &alias, None, 10).unwrap().len(), 1);
+        assert!(log.read_thread("room", &alias, 0, 10).is_ok());
     }
 
     let foreign_alias = dir.0.join("other-alias");
-    #[cfg(windows)]
-    let foreign_alias_created = std::os::windows::fs::symlink_dir(&other, &foreign_alias).is_ok();
-    #[cfg(unix)]
-    let foreign_alias_created = std::os::unix::fs::symlink(&other, &foreign_alias).is_ok();
-    if foreign_alias_created {
+    if create_test_symlink(&other, &foreign_alias) {
         #[cfg(windows)]
         let _foreign_alias_guard = DirectoryLink(foreign_alias.clone());
         log.append("foreign-alias", 4, &started_in(&foreign_alias)).unwrap();
         assert!(matches!(log.attach_session("room", "foreign-alias", &workspace), Err(LogError::WorkspaceMismatch)));
         assert!(matches!(log.thread_members("room", &foreign_alias, None, 10), Err(LogError::WorkspaceMismatch)));
+        assert!(matches!(log.read_thread("room", &foreign_alias, 0, 10), Err(LogError::WorkspaceMismatch)));
     }
 
     #[cfg(windows)]
@@ -379,6 +392,7 @@ fn attach_rejects_other_folder_even_with_equivalent_path_spellings() {
         let _junction_guard = DirectoryLink(junction.clone());
         log.append("foreign-junction", 5, &started_in(&junction)).unwrap();
         assert!(matches!(log.attach_session("room", "foreign-junction", &workspace), Err(LogError::WorkspaceMismatch)));
+        assert!(matches!(log.thread_members("room", &junction, None, 10), Err(LogError::WorkspaceMismatch)));
         assert!(matches!(log.read_thread("room", &junction, 0, 10), Err(LogError::WorkspaceMismatch)));
     }
 }
