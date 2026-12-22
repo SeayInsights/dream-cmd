@@ -155,7 +155,10 @@ fn thread_commands_recheck_folder_scope_and_validity() {
     let moved = a.dir.path().join("moved-workspace");
     std::fs::rename(&a.work, &moved).unwrap();
     assert_eq!(a.app.list_threads(&cwd).unwrap_err().code, "bad_folder");
+    assert_eq!(a.app.create_thread(&cwd, "stale folder").unwrap_err().code, "bad_folder");
+    assert_eq!(a.app.thread_members(&thread.thread_id, &cwd, None).unwrap_err().code, "bad_folder");
     assert_eq!(a.app.thread_events(&thread.thread_id, &cwd, 0, None).unwrap_err().code, "bad_folder");
+    assert_eq!(a.app.attach_thread_session(&thread.thread_id, &cwd, "missing").unwrap_err().code, "bad_folder");
     assert_eq!(a.app.send_thread_message(&thread.thread_id, &cwd, &agent.id, "stale-folder").unwrap_err().code, "bad_folder");
     std::fs::rename(&moved, &a.work).unwrap();
     assert_eq!(a.app.list_threads(&cwd).unwrap(), vec![thread]);
