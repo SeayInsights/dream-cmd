@@ -1,14 +1,14 @@
 import "./WorkspaceModes.css";
 
 export type WorkspaceMode = "command" | "ide" | "analytics" | "zen" | "timeline";
-export type AvailableWorkspaceMode = Extract<WorkspaceMode, "command" | "ide">;
+export type AvailableWorkspaceMode = Extract<WorkspaceMode, "command" | "ide" | "timeline">;
 
 const modes: { id: WorkspaceMode; label: string; available: boolean }[] = [
   { id: "command", label: "Command Center", available: true },
   { id: "ide", label: "Modern IDE", available: true },
   { id: "analytics", label: "Analytics", available: false },
   { id: "zen", label: "Minimalist Zen", available: false },
-  { id: "timeline", label: "Timeline", available: false }
+  { id: "timeline", label: "Timeline", available: true }
 ];
 
 export function WorkspaceModes({
@@ -32,7 +32,7 @@ export function WorkspaceModes({
         value={mode}
         onChange={(event) => {
           const value = event.target.value;
-          if (value === "command" || value === "ide") onChange(value);
+          if (value === "command" || value === "ide" || value === "timeline") onChange(value);
         }}
         aria-describedby="workspace-mode-help"
       >
@@ -54,7 +54,7 @@ export function WorkspaceModes({
       </button>
       {saveError ? <span className="workspace-modes-error" role="alert">{saveError}</span> : null}
       <span id="workspace-mode-help" className="sr-only">
-        Control Alt 1 opens Command Center. Control Alt 2 opens Modern IDE. Other workspaces are in development.
+        Control Alt 1 opens Command Center. Control Alt 2 opens Modern IDE. Control Alt 5 opens Timeline. Analytics and Minimalist Zen are in development.
       </span>
     </div>
   );

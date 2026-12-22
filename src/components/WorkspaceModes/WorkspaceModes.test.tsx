@@ -16,14 +16,14 @@ describe("WorkspaceModes", () => {
       "Modern IDE",
       "Analytics · In development",
       "Minimalist Zen · In development",
-      "Timeline · In development"
+      "Timeline"
     ]);
-    expect(options.map((option) => option.disabled)).toEqual([false, false, true, true, true]);
+    expect(options.map((option) => option.disabled)).toEqual([false, false, true, true, false]);
     fireEvent.change(select, { target: { value: "ide" } });
     expect(onChange).toHaveBeenCalledWith("ide");
     onChange.mockClear();
     fireEvent.change(select, { target: { value: "timeline" } });
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenCalledWith("timeline");
   });
 
   it("offers a separate default preference for the current live workspace", () => {

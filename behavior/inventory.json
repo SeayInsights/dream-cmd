@@ -15,10 +15,20 @@
       "id": "workspace-mode-switch",
       "area": "Shell",
       "covers": ["component:WorkspaceModes"],
-      "reached": "Choose Command Center or Modern IDE from the Workspace selector; choose Set default, then reopen the app",
+      "reached": "Choose Command Center, Modern IDE or Timeline from the Workspace selector; choose Set default, then reopen the app",
       "fixture": null,
       "evidence": ["screenshot", "text", "a11y"],
       "risk": "medium",
+      "scenario": null
+    },
+    {
+      "id": "timeline-investigation",
+      "area": "Timeline",
+      "covers": ["command:get_timeline", "component:Timeline"],
+      "reached": "Choose Timeline from the Workspace selector; inspect source records for this project or all projects, change the time range and load an older page",
+      "fixture": "dream-studio-database",
+      "evidence": ["screenshot", "text", "a11y", "calls"],
+      "risk": "high",
       "scenario": null
     },
     {
@@ -211,10 +221,5 @@
       "scenario": null
     }
   ],
-  "excluded": [
-    {
-      "target": "command:get_timeline",
-      "reason": "The versioned read command is implemented and tested, but the Timeline workspace work order has not connected a user-facing path yet."
-    }
-  ]
+  "excluded": []
 }
