@@ -18,6 +18,8 @@ export interface ConnectionsPanelProps {
   /** A navigation request from an agent card; the project folder guards against stale selections. */
   requestedAgent?: AgentToolTarget | null;
   onOpenAgents?: () => void;
+  /** Incremented when agents change so the dropdown stays current while mounted. */
+  agentsVersion?: number;
 }
 
 const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
@@ -51,7 +53,7 @@ const addressOf = (c: Connection) => c.address.join(" ");
  * on, that agent sees no MCP server but the gateway. Everything on screen is what the store holds, read back after each change, and a
  * refusal is shown in the store's own words.
  */
-export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agentsClient = tauriAgentsClient, folder, requestedAgent = null, onOpenAgents }: ConnectionsPanelProps) {
+export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agentsClient = tauriAgentsClient, folder, requestedAgent = null, onOpenAgents, agentsVersion = 0 }: ConnectionsPanelProps) {
   const [connections, setConnections] = useState<Connection[] | null>(null);
   const [found, setFound] = useState<Record<string, boolean | null>>({});
   const [agents, setAgents] = useState<Agent[] | null>(null);
@@ -67,7 +69,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
   const [leftover, setLeftover] = useState<string[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{ kind: string; id?: string } | null>(null);
 
   const alive = useRef(true);
   const readRound = useRef(0);
@@ -117,22 +119,28 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
     if (failure !== null) setLoadError(failure);
   }, [client]);
 
-  // the agents of the project that is open; another project's agents are not this one's
+  // another project's agents are not this one's
   useEffect(() => {
     setAgents(null);
     setAgentId("");
     setAgentsError(null);
     setTargetMissing(false);
     agentRef.current = "";
+  }, [folder]);
+
+  // the agents of the project that is open; refreshes when agentsVersion advances while preserving selection if still present
+  useEffect(() => {
     if (folder === "") return;
     let stale = false;
     agentsClient.list(folder).then(
       (list) => {
         if (stale) return;
         setAgents(list);
+        setAgentsError(null);
         const target = requestedAgent?.folder === folder ? requestedAgent.id : null;
         const missing = target !== null && !list.some((agent) => agent.id === target);
-        const selected = missing ? "" : target ?? list[0]?.id ?? "";
+        const kept = agentRef.current !== "" && list.some((agent) => agent.id === agentRef.current) ? agentRef.current : null;
+        const selected = missing ? "" : target ?? kept ?? list[0]?.id ?? "";
         agentRef.current = selected;
         setAgentId(selected);
         setTargetMissing(missing);
@@ -142,15 +150,15 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
     return () => {
       stale = true;
     };
-  }, [agentsClient, folder, requestedAgent?.id, requestedAgent?.folder, requestedAgent?.sequence]);
+  }, [agentsClient, folder, requestedAgent?.id, requestedAgent?.folder, requestedAgent?.sequence, agentsVersion]);
 
   useEffect(() => {
     void read();
   }, [read, agentId]);
 
-  const run = async (what: string, work: () => Promise<void>) => {
+  const run = async (what: string, work: () => Promise<void>, id?: string) => {
     if (busy !== null) return;
-    setBusy(what);
+    setBusy({ kind: what, id });
     setActionError(null);
     try {
       await work();
@@ -349,7 +357,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
               Add a secret place
             </button>
             <button type="submit" disabled={busy !== null}>
-              {busy === "save" ? "Saving…" : "Save"}
+              {busy?.kind === "save" ? "Saving…" : "Save"}
             </button>
             <button type="button" onClick={() => setDraft(null)} disabled={busy !== null}>
               Cancel
@@ -417,8 +425,8 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
                   </div>
                 ) : null}
                 <span className="cp-actions">
-                  <button type="button" onClick={() => void run("refresh", async () => void (await client.refresh(c.id)))} disabled={busy !== null} aria-label={`Read tools of ${c.name}`}>
-                    {busy === "refresh" ? "Reading…" : "Read tools"}
+                  <button type="button" onClick={() => void run("refresh", async () => void (await client.refresh(c.id)), c.id)} disabled={busy !== null} aria-label={`Read tools of ${c.name}`}>
+                    {busy?.kind === "refresh" && busy.id === c.id ? "Reading…" : "Read tools"}
                   </button>
                   {confirming === c.id ? (
                     <>

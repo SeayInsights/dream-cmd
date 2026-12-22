@@ -24,10 +24,13 @@ const BY_EXTENSION: Record<string, () => Language> = {
   mjs: () => ({ name: "JavaScript", extension: javascript() }),
   cjs: () => ({ name: "JavaScript", extension: javascript() }),
   jsx: () => ({ name: "JavaScript (JSX)", extension: javascript({ jsx: true }) }),
+  json: () => ({ name: "JSON", extension: javascript() }),
+  jsonc: () => ({ name: "JSON", extension: javascript() }),
   rs: () => ({ name: "Rust", extension: rust() }),
   css: () => ({ name: "CSS", extension: css() }),
   md: () => ({ name: "Markdown", extension: markdown() }),
-  markdown: () => ({ name: "Markdown", extension: markdown() })
+  markdown: () => ({ name: "Markdown", extension: markdown() }),
+  mdx: () => ({ name: "Markdown", extension: markdown() })
 };
 
 export function languageFor(path: string): Language {

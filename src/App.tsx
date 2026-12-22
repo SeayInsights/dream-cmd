@@ -539,12 +539,24 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   // Built the first time it is opened and kept after: a form half filled in is not lost by closing the panel.
   const [agentsBuilt, setAgentsBuilt] = useState(false);
   const [connectionsBuilt, setConnectionsBuilt] = useState(false);
+  const [agentsVersion, setAgentsVersion] = useState(0);
+  const [workspaceDirty, setWorkspaceDirty] = useState(false);
   const [toolTarget, setToolTarget] = useState<AgentToolTarget | null>(null);
   // The session an agent's chat button started, for the sessions panel to select. `ask` counts, so asking for the same one again still selects it.
   const [showSession, setShowSession] = useState<{ sessionId: string; ask: number } | null>(null);
   const [zenDraft, setZenDraft] = useState("");
   const [commandDraft, setCommandDraft] = useState("");
   const [sessionPrefill, setSessionPrefill] = useState<{ text: string; ask: number } | null>(null);
+
+  useEffect(() => {
+    if (!workspaceDirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [workspaceDirty]);
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -732,16 +744,16 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
         workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "connectors" || panel === "tasks" || panel === "audit" ? (
           <>
             <div className="workspace-slot" hidden={panel !== "files" && mode !== "ide"}>
-              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} /> : null}
+              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} /> : null}
             </div>
             <div className="sessions-slot" hidden={panel !== "sessions"}>
               {sessionsBuilt ? <SessionsPanel client={sessions} folder={root} show={showSession} prefill={sessionPrefill} /> : null}
             </div>
             <div className="agents-slot" hidden={panel !== "agents"}>
-              {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} /> : null}
+              {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} shown={panel === "agents"} onAgentsChange={() => setAgentsVersion((v) => v + 1)} /> : null}
             </div>
             <div className="connections-slot" hidden={panel !== "connections"}>
-              {connectionsBuilt ? <ConnectionsPanel client={connections} agents={agents} folder={root} requestedAgent={toolTarget} onOpenAgents={() => openPanel("agents")} /> : null}
+              {connectionsBuilt ? <ConnectionsPanel client={connections} agents={agents} folder={root} requestedAgent={toolTarget} onOpenAgents={() => openPanel("agents")} agentsVersion={agentsVersion} /> : null}
             </div>
             {panel === "tasks" ? <TasksPanel projectId={shownProject?.id ?? null} projectName={shownProject?.name} client={tasks} /> : null}
             {panel === "audit" ? <AuditLogPanel client={audit} /> : null}

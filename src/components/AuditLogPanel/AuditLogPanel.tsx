@@ -221,7 +221,7 @@ export function AuditLogPanel({ client = tauriAuditLogClient }: AuditLogPanelPro
           {view.total === 0 && view.verification.unreadableLines > 0 ? (
             <p className="al-quiet">No record in the log could be read.</p>
           ) : view.total === 0 ? (
-            <p className="al-quiet">No audit records yet. Nothing in Dream Command writes to this log so far; policy changes and approval decisions will appear here once they exist.</p>
+            <p className="al-quiet">No audit records yet. Approval gate decisions and policy changes are written here as agents run tools.</p>
           ) : view.matched === 0 ? (
             <p className="al-quiet">{`No record matches "${asked ?? ""}". The log has ${count(view.total, "record", "records")}.`}</p>
           ) : (

@@ -27,6 +27,8 @@
   display: flex;
   gap: var(--ui-space-2);
   min-width: 0;
+  padding-left: var(--ui-space-3);
+  border-left: 1px solid var(--ui-border-faint);
   overflow-x: auto;
 }
 
