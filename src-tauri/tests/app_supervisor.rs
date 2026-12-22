@@ -12,7 +12,9 @@ use dream_command_lib::app_supervisor::{app_options, AppSupervisor, SessionError
 use dream_command_lib::commands::audit_log::log_path;
 use dream_command_lib::commands::sessions::{watch_into, SessionsState};
 use dream_command_lib::gate::Gate;
+use dream_command_lib::gate::policy::Decision;
 use dream_command_lib::supervisor::claude::{Approvals, ClaudeOptions, Settings};
+use dream_command_lib::supervisor::approval::ApprovalRequest;
 use dream_command_lib::supervisor::protocol::{Event, EventKind, SessionState};
 use support::{count, fake_claude, pid_in, process_alive, wait_gone, wait_until, words, Dir};
 
@@ -884,6 +886,33 @@ fn a_resume_in_the_app_that_stays_open_is_given_what_is_written_now() {
     assert!(resumed.iter().any(|x| x == "--resume"), "{resumed:?}");
     let given: Vec<String> = resumed.iter().filter(|x| x.starts_with("--append-system-prompt")).cloned().collect();
     assert_eq!(given, vec!["--append-system-prompt=second words".to_string()], "a resume is given what is written now, not what the session was started with: {resumed:?}");
+}
+
+#[test]
+fn resume_keeps_or_refuses_when_agent_profile_cannot_be_read() {
+    let dir = Dir::new();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let gate = Arc::new(Gate::new(dir.path()));
+    let app = AppSupervisor::open(dir.path(), ClaudeOptions { program: fake_claude(), approvals: Approvals::Refuse, ..ClaudeOptions::default() }, gate.clone()).unwrap();
+    let project = work.to_string_lossy().to_string();
+    let agent = app.create_agent_with_profile(&project, "builder", "claude", None, "builds", Some("builder")).unwrap();
+    let session = app.start_agent(&agent.id).unwrap().session_id;
+    let request = ApprovalRequest { session_id: session.clone(), cwd: project, request_id: "profile-check".into(), tool: "Edit".into() };
+    assert_eq!(gate.verdict(&request).decision, Decision::Allow, "the agent's Builder profile is bound at start");
+
+    app.send(&session, "exit-clean").unwrap();
+    wait_until("the agent session to suspend", LIMIT, || app.list().unwrap().iter().any(|item| item.session_id == session && item.state == SessionState::Suspended));
+    let starts_before = std::fs::read_to_string(work.join(".fake-claude").join("starts.log")).unwrap().lines().count();
+    // The store is still open, but its profile column becomes unreadable before the next resume.
+    let db = rusqlite::Connection::open(dir.path().join("agents").join("agents.db")).unwrap();
+    db.execute_batch("ALTER TABLE agents RENAME COLUMN profile TO profile_gone").unwrap();
+
+    let refused = app.resume(&session).unwrap_err();
+    assert_eq!(refused.code, "agents_unavailable");
+    assert_eq!(gate.verdict(&request).decision, Decision::Allow, "a failed read must not clear the Builder binding");
+    assert_eq!(app.list().unwrap().iter().find(|item| item.session_id == session).unwrap().state, SessionState::Suspended);
+    assert_eq!(std::fs::read_to_string(work.join(".fake-claude").join("starts.log")).unwrap().lines().count(), starts_before, "a failed read must not start the CLI");
 }
 
 #[test]

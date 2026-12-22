@@ -581,9 +581,14 @@ impl AppSupervisor {
     }
 
     pub fn resume(&self, session_id: &str) -> Result<Vec<Event>, SessionError> {
-        let profile = self.list().ok().and_then(|sessions| sessions.into_iter().find(|session| session.session_id == session_id).and_then(|session| session.agent_id)).and_then(|agent_id| {
-            self.with_agents(|store| store.get(&agent_id)).ok().flatten().and_then(|agent| agent.profile)
-        });
+        let summary = self.list()?.into_iter().find(|session| session.session_id == session_id)
+            .ok_or_else(|| SessionError::new("unknown_session", format!("there is no session {session_id:?}")))?;
+        let profile = match summary.agent_id {
+            Some(agent_id) => self.with_agents(|store| store.get(&agent_id))
+                .map_err(|error| SessionError::new(&error.code, format!("instructions of this agent could not be read: {error}")))?
+                .and_then(|agent| agent.profile),
+            None => None,
+        };
         self.gate.bind_session_profile(session_id, profile.as_deref());
         self.events(Command::Resume { session_id: session_id.to_string() })
     }
