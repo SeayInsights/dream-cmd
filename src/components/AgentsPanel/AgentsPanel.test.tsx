@@ -362,7 +362,7 @@ describe("AgentsPanel form", () => {
 
   it("keeps an agent whose provider is not one this app can start, offers it in the form as not available, and turns its chat off with the reason", async () => {
     const { client } = await open((c) => void c.seed({ name: "reviewer", backend: "codex", model: "gpt-5" }));
-    expect(screen.getByText("codex cannot be started by this app yet: it is kept, and can be edited.")).toBeTruthy();
+    expect(screen.getByText("Codex is unavailable. Check sign-in with codex login status and restart Dream Command. The agent is kept and can be edited.")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Chat with reviewer" }) as HTMLButtonElement).disabled).toBe(true);
     press("Edit reviewer");
     expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "codex (not available yet)"]);

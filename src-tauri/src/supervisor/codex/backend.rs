@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use super::launch::{arguments, codex_home, environment, mcp_server_names, CodexOptions, McpServers, Sandbox, ThreadRecord};
 use super::protocol::{self, classify, Asked, Message};
 use crate::process_tree::ProcessTree;
-use crate::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec};
+use crate::supervisor::backend::{AgentInstructions, BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec};
 use crate::supervisor::claude::batch::TextBatcher;
 use crate::supervisor::claude::stream::{clip, clip_end, drop_partial_start, plain, Frame, LineFramer, MAX_LINE_BYTES};
 
@@ -42,11 +42,17 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 pub struct CodexFactory {
     options: CodexOptions,
+    instructions: Option<AgentInstructions>,
 }
 
 impl CodexFactory {
     pub fn new(options: CodexOptions) -> CodexFactory {
-        CodexFactory { options }
+        CodexFactory { options, instructions: None }
+    }
+
+    pub fn with_instructions(mut self, of: AgentInstructions) -> CodexFactory {
+        self.instructions = Some(of);
+        self
     }
 }
 
@@ -77,6 +83,11 @@ impl BackendFactory for CodexFactory {
         if !std::path::Path::new(&spec.cwd).is_dir() {
             return Err(format!("the folder {:?} does not exist", spec.cwd));
         }
+        let instructions = match (spec.agent_id.as_deref(), self.instructions.as_ref()) {
+            (Some(id), Some(of)) => of(id).map_err(|why| format!("the instructions of this agent could not be read ({why}), so it was not started without them"))?,
+            (Some(_), None) => return Err("this factory has no way to read the instructions of an agent, so the agent was not started without them".to_string()),
+            (None, _) => None,
+        };
         // the record is read before anything is started, so a record that cannot be read stops a resume at once
         let record = self.options.state_dir.as_deref().map(ThreadRecord::new);
         let known_thread = match (&record, spec.resume) {
@@ -145,7 +156,7 @@ impl BackendFactory for CodexFactory {
         }
 
         let mut hello = Handshake { shared: shared.clone(), from_reader, framer: LineFramer::new(), held: Vec::new(), limit: self.options.handshake_timeout, tail: tail.clone() };
-        let thread_id = match self.handshake(&mut hello, spec, known_thread, record.as_ref()) {
+        let thread_id = match self.handshake(&mut hello, spec, known_thread, record.as_ref(), instructions.as_deref()) {
             Ok(id) => id,
             Err(e) => {
                 backend.stop();
@@ -177,7 +188,7 @@ impl CodexFactory {
     }
 
     /// `initialize`, `initialized`, the model, and the thread: the new one or the one the record names.
-    fn handshake(&self, hello: &mut Handshake, spec: &StartSpec, known_thread: Option<String>, record: Option<&ThreadRecord>) -> Result<String, String> {
+    fn handshake(&self, hello: &mut Handshake, spec: &StartSpec, known_thread: Option<String>, record: Option<&ThreadRecord>, instructions: Option<&str>) -> Result<String, String> {
         hello.call("initialize", |id| protocol::initialize(id))?;
         hello.shared.write(protocol::notification("initialized"), Some(CONTROL_WAIT)).map_err(|e| hello.explain(e))?;
         // the session's own model (an agent's, ADR 0021) before the factory's, and that one before the account's default
@@ -188,7 +199,10 @@ impl CodexFactory {
                 default_model(&models).ok_or("the server lists no model this account can use (`model/list` is empty): sign in with the Codex CLI, or name a model")?
             }
         };
-        let settings = json!({"cwd": spec.cwd, "model": model, "approvalPolicy": self.options.approvals.policy(), "sandbox": self.options.sandbox.word()});
+        let mut settings = json!({"cwd": spec.cwd, "model": model, "approvalPolicy": self.options.approvals.policy(), "sandbox": self.options.sandbox.word()});
+        if let Some(instructions) = instructions {
+            settings["developerInstructions"] = json!(instructions);
+        }
         if let Some(thread_id) = known_thread {
             let mut params = settings.clone();
             params["threadId"] = json!(thread_id);
