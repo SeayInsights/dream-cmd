@@ -48,6 +48,7 @@ import { TopBar, type PanelId } from "./components/TopBar";
 import { WorkspacePanel, type WorkspacePanelProps } from "./components/WorkspacePanel";
 import { ResizeHandle } from "./components/ResizeHandle/ResizeHandle";
 import type { AvailableWorkspaceMode } from "./components/WorkspaceModes";
+import { TimelineWorkspace, type TimelineReader } from "./components/Timeline";
 
 const client = createDreamCommandClient();
 
@@ -428,7 +429,8 @@ const DEFAULT_MODE_KEY = "dream-command.default-workspace-mode";
 
 function readDefaultMode(): AvailableWorkspaceMode {
   try {
-    return window.localStorage.getItem(DEFAULT_MODE_KEY) === "ide" ? "ide" : "command";
+    const saved = window.localStorage.getItem(DEFAULT_MODE_KEY);
+    return saved === "ide" || saved === "timeline" ? saved : "command";
   } catch {
     return "command";
   }
@@ -471,9 +473,11 @@ export interface AppProps {
   agents?: AgentsClient;
   /** Where the connections panel's connections come from. Defaults to the Rust commands; tests pass a stand-in. */
   connections?: ConnectionsClient;
+  /** Timeline reads source records through the shared client; tests can pass a stand-in. */
+  timeline?: TimelineReader;
 }
 
-export function App({ workspace, tasks, audit, sessions, agents, connections }: AppProps = {}) {
+export function App({ workspace, tasks, audit, sessions, agents, connections, timeline }: AppProps = {}) {
   const [defaultMode, setDefaultMode] = useState(readDefaultMode);
   const [defaultSaveError, setDefaultSaveError] = useState<string | null>(null);
   const [mode, setMode] = useState(defaultMode);
@@ -481,11 +485,13 @@ export function App({ workspace, tasks, audit, sessions, agents, connections }: 
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [modePanels, setModePanels] = useState<{ command: PanelId | null; ide: PanelId | null }>({ command: null, ide: "files" });
+  const [modePanels, setModePanels] = useState<{ command: PanelId | null; ide: PanelId | null; timeline: PanelId | null }>({ command: null, ide: "files", timeline: null });
   const panel = modePanels[mode];
   // The workspace is built the first time it is opened and kept after, shown or not: closing the panel must not end
   // the shell session or drop a file's unsaved text. Until then it costs nothing: no folder is read, nothing runs.
   const [workspaceBuilt, setWorkspaceBuilt] = useState(defaultMode === "ide");
+  // Build on first use, then keep Timeline's scope and range while another mode is open.
+  const [timelineBuilt, setTimelineBuilt] = useState(defaultMode === "timeline");
   const [initialRoot] = useState(readRoot);
   // The folder the workspace has open, for the sessions panel to start a session in. It is what the workspace last reported,
   // else the one remembered from the last launch.
@@ -512,10 +518,11 @@ export function App({ workspace, tasks, audit, sessions, agents, connections }: 
       if (!event.ctrlKey || !event.altKey || event.shiftKey || event.repeat || event.defaultPrevented) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']"))) return;
-      const next = event.key === "1" ? "command" : event.key === "2" ? "ide" : null;
+      const next = event.key === "1" ? "command" : event.key === "2" ? "ide" : event.key === "5" ? "timeline" : null;
       if (!next) return;
       event.preventDefault();
       if (next === "ide") setWorkspaceBuilt(true);
+      if (next === "timeline") setTimelineBuilt(true);
       setMode(next);
     };
     window.addEventListener("keydown", onShortcut);
@@ -582,6 +589,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections }: 
   const shownProject = data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
   const changeMode = (next: AvailableWorkspaceMode) => {
     if (next === "ide") setWorkspaceBuilt(true);
+    if (next === "timeline") setTimelineBuilt(true);
     setMode(next);
   };
   const setDefaultWorkspace = (next: AvailableWorkspaceMode) => {
@@ -593,6 +601,10 @@ export function App({ workspace, tasks, audit, sessions, agents, connections }: 
       setDefaultSaveError("Could not save the default workspace. Try again.");
     }
   };
+  const openTimelineTasks = (projectId: string) => {
+    setSelectedId(projectId);
+    setModePanels((current) => ({ ...current, timeline: "tasks" }));
+  };
 
   return (
     <AppView
@@ -601,6 +613,16 @@ export function App({ workspace, tasks, audit, sessions, agents, connections }: 
       onSelect={setSelectedId}
       mode={mode}
       ideSidecar={mode === "ide" && panel !== null && panel !== "files"}
+      timeline={timelineBuilt ? (
+        <TimelineWorkspace
+          client={timeline ?? client}
+          projectId={shownProject?.id ?? null}
+          projectName={shownProject?.name}
+          projects={data.projects.projects}
+          onOpenProject={setSelectedId}
+          onOpenTasks={openTimelineTasks}
+        />
+      ) : undefined}
       topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} projectName={shownProject?.name} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "connectors" || panel === "tasks" || panel === "audit" ? (
@@ -634,6 +656,7 @@ export function AppView({
   onSelect,
   mode = "command",
   ideSidecar = false,
+  timeline,
   topBar,
   panel,
   panelOpen = panel !== undefined
@@ -644,6 +667,8 @@ export function AppView({
   mode?: AvailableWorkspaceMode;
   /** In IDE mode, a secondary panel sits beside the persistent editor. */
   ideSidecar?: boolean;
+  /** Built Timeline content remains mounted while another workspace is selected. */
+  timeline?: ReactNode;
   /** A bar across the top of the screen. Without one there is none. */
   topBar?: ReactNode;
   /** What fills the right side while it is open, in place of the operational rail. Keep it the same element to keep its state. */
@@ -674,11 +699,11 @@ export function AppView({
       </div>
     );
     // The workspace does not depend on a project, so with none the top bar and its panels are still there.
-    if (!topBar && panel === undefined) return none;
+    if (!topBar && panel === undefined && !timeline) return none;
     return (
       <div className={`app-shell mode-${mode} no-project${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}`}>
         {topBar}
-        <div className="empty-centre">{none}</div>
+        {mode === "timeline" && timeline ? <div className="timeline-slot no-project-timeline">{timeline}</div> : <div className="empty-centre">{none}</div>}
         {slot}
       </div>
     );
@@ -688,9 +713,10 @@ export function AppView({
     <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}`}>
       {topBar}
       <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
-      {mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : <CommandSurface data={data} selectedProject={selectedProject} />}
+      {mode === "timeline" ? null : mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : <CommandSurface data={data} selectedProject={selectedProject} />}
+      {timeline ? <div className="timeline-slot" hidden={mode !== "timeline"}>{timeline}</div> : null}
       {slot}
-      {panelShown ? null : <RightRail data={data} selectedProject={selectedProject} />}
+      {panelShown || mode === "timeline" ? null : <RightRail data={data} selectedProject={selectedProject} />}
       <CommandBar data={data} />
     </div>
   );
