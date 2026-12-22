@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { FakeAgentsClient } from "../AgentsPanel/fakeAgents";
+import { FakeHandoffsClient } from "../AgentsPanel/fakeHandoffs";
 import { ConversationsPanel } from "./ConversationsPanel";
 import { FakeSessionsClient } from "./fakeSessions";
 import { SessionCallError } from "./sessions";
@@ -54,14 +55,15 @@ function fixture() {
   const baseList = sessions.list.bind(sessions);
   sessions.list = async () => (await baseList()).map((item) => ({ ...item, agent_id: item.session_id === "s-alpha" ? alpha.id : beta.id }));
   const threads = new FakeThreads();
+  const handoffs = new FakeHandoffsClient();
   threads.agents.set(alpha.id, "s-alpha");
   threads.agents.set(beta.id, "s-beta");
-  return { agents, sessions, threads, alpha, beta };
+  return { agents, sessions, threads, handoffs, alpha, beta };
 }
 
 it("keeps one workspace thread and its draft while switching recipient agents", async () => {
-  const { agents, sessions, threads, alpha, beta } = fixture();
-  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} />);
+  const { agents, sessions, threads, handoffs, alpha, beta } = fixture();
+  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
   await settle();
   fireEvent.change(screen.getByRole("textbox", { name: "New conversation" }), { target: { value: "Build review" } });
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -85,11 +87,11 @@ it("keeps one workspace thread and its draft while switching recipient agents", 
 });
 
 it("retains a failed send draft and scopes conversations to the selected folder", async () => {
-  const { agents, sessions, threads, alpha } = fixture();
+  const { agents, sessions, threads, handoffs, alpha } = fixture();
   threads.threads.push({ thread_id: "thread-1", title: "Workspace A", workspace_cwd: "C:\\work", created_ms: 1 });
   threads.threads.push({ thread_id: "thread-2", title: "Workspace B", workspace_cwd: "C:\\other", created_ms: 2 });
   threads.failSend = true;
-  const view = render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} />);
+  const view = render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
   await settle();
   fireEvent.change(screen.getByRole("combobox", { name: "Send to agent" }), { target: { value: alpha.id } });
   fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Keep this draft" } });
@@ -97,18 +99,74 @@ it("retains a failed send draft and scopes conversations to the selected folder"
   await settle();
   expect(screen.getByRole("alert").textContent).toContain("did not receive");
   expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("Keep this draft");
-  view.rerender(<ConversationsPanel folder="C:\other" client={threads} agentsClient={agents} sessionsClient={sessions} />);
+  view.rerender(<ConversationsPanel folder="C:\other" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
   await settle();
   expect(screen.queryByRole("button", { name: "Workspace A" })).toBeNull();
   expect(screen.getByRole("button", { name: "Workspace B" })).toBeTruthy();
 });
 
 it("offers the shared view and keeps individual session controls accessible", async () => {
-  const { agents, sessions, threads } = fixture();
-  render(<SessionsPanel folder="C:\work" client={sessions} agentsClient={agents} threadsClient={threads} />);
+  const { agents, sessions, threads, handoffs } = fixture();
+  render(<SessionsPanel folder="C:\work" client={sessions} agentsClient={agents} threadsClient={threads} handoffsClient={handoffs} />);
   await settle();
   expect(screen.getByRole("region", { name: "Workspace conversations" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Individual sessions" }));
   await settle();
   expect(screen.getByRole("region", { name: "Agent sessions" })).toBeTruthy();
+});
+
+it("shows participant work and project hand-offs without claiming a thread link", async () => {
+  const { agents, sessions, threads, handoffs, alpha, beta } = fixture();
+  const outsider = agents.seed({ name: "Outside agent", backend: "claude" });
+  threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:\\work", created_ms: 1 });
+  threads.memberRows.push({ session_id: "s-alpha", attached_after_event_id: 0 }, { session_id: "s-beta", attached_after_event_id: 0 });
+  handoffs.seed({ sender_id: alpha.id, target_id: beta.id, task: "Implement parser", status: "replied", reply: "Parser is ready" });
+  handoffs.seed({ sender_id: outsider.id, target_id: outsider.id, task: "Unrelated project work" });
+  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  await settle();
+  await settle();
+
+  const inspector = screen.getByRole("complementary", { name: "Agent work and hand-offs" });
+  expect(within(inspector).getByText("Agents in this conversation")).toBeTruthy();
+  expect(within(inspector).getByText(/They are not linked to this conversation/)).toBeTruthy();
+  expect(within(inspector).getAllByText("Ready")).toHaveLength(2);
+  act(() => { sessions.push("s-alpha", { type: "agent_text", text: "Work started" }, "running"); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 180)); });
+  expect(within(inspector).getByText("Working")).toBeTruthy();
+  expect(within(inspector).queryByText("Unrelated project work")).toBeNull();
+  fireEvent.click(within(inspector).getByRole("button", { name: /Alpha → Beta.*Implement parser/ }));
+  await settle();
+  const details = within(inspector).getByRole("region", { name: "Hand-off details" });
+  expect(within(details).getByText("Implement parser")).toBeTruthy();
+  expect(within(details).getByText("Parser is ready")).toBeTruthy();
+  expect(handoffs.calls).toContain("read h-1");
+});
+
+it("drops old hand-off detail and list responses when the thread or folder changes", async () => {
+  const { agents, sessions, threads, handoffs, alpha, beta } = fixture();
+  threads.threads.push(
+    { thread_id: "thread-1", title: "First conversation", workspace_cwd: "C:\\work", created_ms: 1 },
+    { thread_id: "thread-2", title: "Second conversation", workspace_cwd: "C:\\work", created_ms: 2 },
+    { thread_id: "thread-3", title: "Other folder", workspace_cwd: "C:\\other", created_ms: 3 }
+  );
+  threads.memberRows.push({ session_id: "s-alpha", attached_after_event_id: 0 });
+  handoffs.seed({ sender_id: alpha.id, target_id: beta.id, task: "Project task" });
+  const view = render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  await settle();
+  await settle();
+  const releaseRead = handoffs.holdNext("read");
+  fireEvent.click(screen.getByRole("button", { name: /Alpha → Beta.*Project task/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Second conversation" }));
+  await settle();
+  await act(async () => { releaseRead(); });
+  expect(screen.queryByRole("region", { name: "Hand-off details" })).toBeNull();
+
+  const releaseList = handoffs.holdNext("list");
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  view.rerender(<ConversationsPanel folder="C:\other" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  await settle();
+  await act(async () => { releaseList(); });
+  await settle();
+  expect(screen.getByRole("button", { name: "Other folder" })).toBeTruthy();
+  expect(screen.queryByText("Project task")).toBeNull();
 });
