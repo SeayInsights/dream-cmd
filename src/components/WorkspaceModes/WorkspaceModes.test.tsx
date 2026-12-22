@@ -6,7 +6,7 @@ import { WorkspaceModes } from "./WorkspaceModes";
 afterEach(cleanup);
 
 describe("WorkspaceModes", () => {
-  it("names all five workspaces and makes unfinished views unavailable", () => {
+  it("names all five available workspaces", () => {
     const onChange = vi.fn();
     render(<WorkspaceModes mode="command" defaultMode="command" onChange={onChange} onSetDefault={vi.fn()} />);
     const select = screen.getByRole("combobox", { name: "Workspace" }) as HTMLSelectElement;
@@ -14,11 +14,11 @@ describe("WorkspaceModes", () => {
     expect(options.map((option) => option.textContent)).toEqual([
       "Command Center",
       "Modern IDE",
-      "Analytics · In development",
+      "Analytics",
       "Minimalist Zen",
       "Timeline"
     ]);
-    expect(options.map((option) => option.disabled)).toEqual([false, false, true, false, false]);
+    expect(options.map((option) => option.disabled)).toEqual([false, false, false, false, false]);
     fireEvent.change(select, { target: { value: "ide" } });
     expect(onChange).toHaveBeenCalledWith("ide");
     onChange.mockClear();
@@ -27,6 +27,9 @@ describe("WorkspaceModes", () => {
     onChange.mockClear();
     fireEvent.change(select, { target: { value: "timeline" } });
     expect(onChange).toHaveBeenCalledWith("timeline");
+    onChange.mockClear();
+    fireEvent.change(select, { target: { value: "analytics" } });
+    expect(onChange).toHaveBeenCalledWith("analytics");
   });
 
   it("offers a separate default preference for the current live workspace", () => {

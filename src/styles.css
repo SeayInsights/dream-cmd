@@ -34,6 +34,10 @@ button {
   grid-template-rows: auto minmax(0, 1fr) 58px;
 }
 
+.app-shell.mode-analytics.has-top-bar {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
 /* No project means no rail, centre or command bar: the top bar, then the notice. */
 .app-shell.no-project.has-top-bar {
   grid-template-rows: auto minmax(0, 1fr);
@@ -87,7 +91,8 @@ button {
   background: var(--ui-canvas);
 }
 
-.timeline-slot {
+.timeline-slot,
+.analytics-slot {
   grid-column: 2 / -1;
   grid-row: 2;
   min-width: 0;
@@ -95,24 +100,29 @@ button {
   overflow: hidden;
 }
 
-.timeline-slot[hidden] {
+.timeline-slot[hidden],
+.analytics-slot[hidden] {
   display: none;
 }
 
-.app-shell.has-panel .timeline-slot {
+.app-shell.has-panel .timeline-slot,
+.app-shell.has-panel .analytics-slot {
   grid-column: 2;
 }
 
-.app-shell.mode-timeline.has-panel .panel-slot {
+.app-shell.mode-timeline.has-panel .panel-slot,
+.app-shell.mode-analytics.has-panel .panel-slot {
   grid-column: 3;
   grid-row: 2;
 }
 
-.app-shell.no-project .timeline-slot {
+.app-shell.no-project .timeline-slot,
+.app-shell.no-project .analytics-slot {
   grid-column: 1 / -1;
 }
 
-.app-shell.no-project.has-panel .timeline-slot {
+.app-shell.no-project.has-panel .timeline-slot,
+.app-shell.no-project.has-panel .analytics-slot {
   grid-column: 1 / 3;
 }
 
@@ -742,11 +752,14 @@ small,
   }
 
   .timeline-slot,
-  .app-shell.has-panel .timeline-slot {
+  .analytics-slot,
+  .app-shell.has-panel .timeline-slot,
+  .app-shell.has-panel .analytics-slot {
     grid-column: 2;
   }
 
-  .app-shell.no-project .timeline-slot {
+  .app-shell.no-project .timeline-slot,
+  .app-shell.no-project .analytics-slot {
     grid-column: 1 / -1;
   }
 }
@@ -761,6 +774,7 @@ small,
 
   .app-shell.has-panel .command-surface,
   .app-shell.has-panel .timeline-slot,
+  .app-shell.has-panel .analytics-slot,
   .app-shell.has-panel .empty-centre {
     display: none;
   }
@@ -829,6 +843,7 @@ small,
   .app-shell.has-panel .left-rail,
   .app-shell.has-panel .command-surface,
   .app-shell.has-panel .timeline-slot,
+  .app-shell.has-panel .analytics-slot,
   .app-shell.has-panel .empty-centre {
     display: none;
   }
