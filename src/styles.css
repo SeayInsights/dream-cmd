@@ -669,7 +669,7 @@ small,
 .command-bar {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: auto auto auto minmax(0, 1fr);
   align-items: center;
   gap: 18px;
   padding: 0 18px;
@@ -690,6 +690,52 @@ small,
   border-radius: var(--ui-radius-lg);
   background: var(--ui-raised);
   color: var(--ui-foreground-quiet);
+}
+
+.command-input {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--ui-space-2);
+}
+
+.command-input label {
+  color: var(--ui-foreground);
+  font-weight: 600;
+}
+
+.command-input input {
+  flex: 1 1 120px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 var(--ui-space-3);
+  border: 1px solid var(--ui-border-faint);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+  color: var(--ui-foreground);
+  font: inherit;
+}
+
+.command-input input:focus-visible,
+.command-input button:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.command-input-hint {
+  color: var(--ui-foreground-secondary);
+  white-space: nowrap;
+}
+
+.command-input button {
+  flex: none;
+  color: var(--ui-foreground);
+  white-space: nowrap;
+}
+
+.command-input button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .boot-screen {
@@ -766,6 +812,15 @@ small,
 
 /* A medium window with a panel open: the window stays the page, and the panel takes the centre's place. */
 @media (min-width: 821px) and (max-width: 1180px) {
+  .command-input-hint {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .app-shell.has-panel {
     grid-template-rows: auto minmax(0, 1fr) 58px;
     height: 100vh;
@@ -889,6 +944,25 @@ small,
   .command-bar {
     min-height: 72px;
     padding: var(--ui-space-3) 18px;
+  }
+
+  .command-input {
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .command-input {
+    flex-wrap: wrap;
+  }
+
+  .command-input input {
+    flex: 1 1 calc(100% - 90px);
+  }
+
+  .command-input-hint {
+    flex: 1 1 auto;
+    white-space: normal;
   }
 }
 

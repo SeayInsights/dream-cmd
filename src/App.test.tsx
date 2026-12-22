@@ -472,6 +472,29 @@ describe("App shell", () => {
     expect(sessions.calls.some((call) => call.startsWith("send"))).toBe(false);
   });
 
+  it("keeps a command draft across workspaces and opens it in Sessions without executing", async () => {
+    const sessions = new FakeSessionsClient();
+    sessions.seed("a", "idle");
+    const { container } = render(<App workspace={stands()} sessions={sessions} />);
+    await waitFor(() => expect(container.querySelector(".hero-strip h2")).not.toBeNull());
+    const input = screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement;
+    const continueButton = screen.getByRole("button", { name: "Continue in Sessions" });
+    expect(continueButton.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(input, { target: { value: "  Investigate the failing build  " } });
+    expect(continueButton.hasAttribute("disabled")).toBe(false);
+    const mode = screen.getByRole("combobox", { name: "Workspace" });
+    fireEvent.change(mode, { target: { value: "ide" } });
+    fireEvent.change(mode, { target: { value: "command" } });
+    expect((screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement).value).toBe("  Investigate the failing build  ");
+    fireEvent.submit(input.closest("form")!);
+    expect((screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement).value).toBe("");
+    await waitFor(() => expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false));
+    expect(sessions.calls.some((call) => call.startsWith("send"))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /idle/i }));
+    await waitFor(() => expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("Investigate the failing build"));
+    expect(sessions.calls.some((call) => call.startsWith("send"))).toBe(false);
+  });
+
   it("reads no work orders until the owner presses Tasks, then reads the selected project's", async () => {
     const id = await defaultProjectId();
     const tasks = new FakeWorkOrderGraphClient({ [id]: taskGraph(id, [["a", "First one"]]) });
