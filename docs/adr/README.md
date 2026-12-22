@@ -20,7 +20,7 @@ Each ADR records one decision: the context, what we chose, what we rejected and 
 | [0007](0007-layered-approval-gate.md) | Layered approval gate owned by Dream Command | accepted |
 | [0008](0008-deterministic-dag-scheduling.md) | Deterministic dependency-graph scheduling | accepted |
 | [0009](0009-agent-backends-on-open-protocols.md) | Agent backends on open stdio protocols behind one interface | accepted |
-| [0010](0010-conversations-operator-to-agents.md) | Conversations: owner to orchestrator with drill-down into agent work | proposed |
+| [0010](0010-conversations-operator-to-agents.md) | Conversations: owner to orchestrator with drill-down into agent work | superseded by 0025 |
 | [0011](0011-workspace-layout-and-navigation.md) | Workspace layout and navigation: thread tree, members, agent panel | accepted |
 | [0012](0012-writes-to-dream-studio-policy-and-context.md) | Writes to Dream Studio; tool policy and Context storage | accepted |
 | [0013](0013-terminal-gives-the-webview-a-shell.md) | The terminal gives the webview a shell; the webview's own content is the boundary | proposed |
@@ -35,5 +35,6 @@ Each ADR records one decision: the context, what we chose, what we rejected and 
 | [0022](0022-handoffs-between-agents.md) | Hand-offs between agents: a store of Dream Command's own, reached through tools Dream Command hosts for each session | proposed |
 | [0023](0023-connections-and-the-tool-gateway.md) | Connections and the tool gateway: the owner connects MCP servers and APIs, sees their tools, and chooses which tools each agent may use | proposed |
 | [0024](0024-timeline-read-contract.md) | Timeline reads source records with provenance | proposed |
+| [0025](0025-workspace-conversations.md) | One workspace conversation can include multiple agent sessions without copying their messages | proposed |
 
 Decided 2026-10-19. Source plan: Dream Studio docstore `workstreams/ide-direction/plan.md`.

@@ -1,6 +1,6 @@
 # 0010 — Conversations: you to the orchestrator, with drill-down into agent work
 
-Status: proposed (2026-10-19). Becomes accepted when the first Conversations work order starts and the model below survives a prototype.
+Status: superseded by 0025 (2026-12-22). The owner clarified that a workspace conversation must include multiple agents, rather than center on one orchestrator.
 
 ## Context
 The owner wants messaging inside Dream Command, modelled on the best parts of Slack, Discord and Teams, "unless someone has already done it". Research (secondary sources, mostly blogs and comparison pages) found no single product that combines them:
