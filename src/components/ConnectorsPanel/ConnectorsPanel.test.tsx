@@ -41,9 +41,10 @@ describe("ConnectorsPanel", () => {
     expect(screen.queryByText(/no adapters registered/i)).toBeNull();
   });
 
-  it("says where sign-in happens and that no token is kept here", () => {
+  it("distinguishes Studio adapters from provider sign-in and tool connections", () => {
     render(<ConnectorsPanel adapters={[]} error={null} />);
-    expect(screen.getByText(/sign in with each tool's own command line/i)).toBeTruthy();
-    expect(screen.getByText(/dream command stores no tokens/i)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Studio adapters" })).toBeTruthy();
+    expect(screen.getByText(/provider sign-in is checked by the provider CLI/i)).toBeTruthy();
+    expect(screen.getByText(/tool access in Connections/i)).toBeTruthy();
   });
 });
