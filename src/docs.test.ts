@@ -307,15 +307,15 @@ describe("ADR 0017", () => {
     expect(adr).toContain("A first list of 39 called two breakages equivalent and the review's first round showed that one of them, the generation count in `take_backend`, was not");
   });
 
-  it("gives the counts of tests and races it states, as the test files have them", () => {
+  it("keeps the validation snapshot while allowing later event-log tests", () => {
     const count = (raw: string, needle: string) => raw.split(needle).length - 1;
     const core = count(supervisorCoreTestsRaw, "#[test]");
     const ignored = count(supervisorCoreTestsRaw, "#[ignore]");
     expect(count(supervisorProtocolTestsRaw, "#[test]")).toBe(13);
-    expect(count(supervisorLogTestsRaw, "#[test]")).toBe(27);
+    expect(count(supervisorLogTestsRaw, "#[test]")).toBeGreaterThanOrEqual(27);
     expect(ignored).toBe(1); // the cost measurement, run by hand
     expect(adr).toContain("supervisor_protocol.rs` (13 tests: 11 when this was made, one added by work order 8aba9518 for the scope word of an allow always, and one by work order 46af24d5 for the agent and the model a start may name)");
-    expect(adr).toContain("supervisor_event_log.rs` (27, including");
+    expect(adr).toContain("supervisor_event_log.rs` (27 when this decision was validated; later conversation-store tests add to that count, including");
     expect(adr).toContain(`supervisor_core.rs\` (${core - ignored}, through the loopback`);
     // the race it names: twenty rounds of two copies beginning one name
     expect(supervisorCoreTestsRaw).toContain("for round in 0..20 {");
