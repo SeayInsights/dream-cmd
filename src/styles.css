@@ -90,11 +90,11 @@ button {
   top: 64px;
   bottom: 58px;
   height: auto;
-  width: 9px;
+  width: 16px;
 }
 
-.app-shell > .shell-handle-project { left: calc(var(--shell-project-width) - 5px); }
-.app-shell > .shell-handle-detail { right: calc(var(--shell-detail-width) - 5px); }
+.app-shell > .shell-handle-project { left: calc(var(--shell-project-width) - 8px); }
+.app-shell > .shell-handle-detail { right: calc(var(--shell-detail-width) - 8px); }
 .app-shell.mode-analytics > .shell-handle-project,
 .app-shell.mode-analytics > .shell-handle-detail,
 .app-shell.mode-zen > .shell-handle-detail { bottom: 0; }
