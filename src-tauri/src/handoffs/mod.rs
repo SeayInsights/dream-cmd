@@ -26,7 +26,7 @@ pub mod server;
 pub mod tools;
 
 /// The layout of the file, kept in SQLite's `user_version`.
-const LAYOUT_VERSION: i64 = 1;
+const LAYOUT_VERSION: i64 = 2;
 /// What marks the file as this one, kept in SQLite's `application_id` ("DCHH").
 pub const APPLICATION_ID: i64 = 0x4443_4848;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -128,13 +128,15 @@ pub struct Handoff {
     pub failure: Option<String>,
     pub created_ms: i64,
     pub updated_ms: i64,
+    /// The workspace conversation of the sending session, when it belonged to one.
+    pub thread_id: Option<String>,
 }
 
 pub struct HandoffStore {
     conn: Connection,
 }
 
-const COLUMNS: &str = "id, project, sender_id, target_id, task, status, reply, failure, created_ms, updated_ms";
+const COLUMNS: &str = "id, project, sender_id, target_id, task, status, reply, failure, created_ms, updated_ms, thread_id";
 
 fn row_handoff(r: &rusqlite::Row<'_>) -> rusqlite::Result<Handoff> {
     let status: String = r.get(5)?;
@@ -149,6 +151,7 @@ fn row_handoff(r: &rusqlite::Row<'_>) -> rusqlite::Result<Handoff> {
         failure: r.get(7)?,
         created_ms: r.get(8)?,
         updated_ms: r.get(9)?,
+        thread_id: r.get(10)?,
     })
 }
 
@@ -203,6 +206,9 @@ impl HandoffStore {
         }
         {
             let tx = Transaction::new(&mut conn, TransactionBehavior::Immediate).map_err(sql)?;
+            if found == 1 && application == APPLICATION_ID {
+                tx.execute_batch("ALTER TABLE handoffs ADD COLUMN thread_id TEXT;").map_err(sql)?;
+            }
             tx.execute_batch(&format!(
                 "CREATE TABLE IF NOT EXISTS handoffs (
                      id TEXT PRIMARY KEY CHECK (length(id) > 0),
@@ -215,10 +221,12 @@ impl HandoffStore {
                      failure TEXT,
                      sender_seen INTEGER NOT NULL DEFAULT 0 CHECK (sender_seen IN (0, 1)),
                      created_ms INTEGER NOT NULL,
-                     updated_ms INTEGER NOT NULL
+                     updated_ms INTEGER NOT NULL,
+                     thread_id TEXT
                  );
                  CREATE INDEX IF NOT EXISTS handoffs_target_status ON handoffs (target_id, status);
                  CREATE INDEX IF NOT EXISTS handoffs_sender ON handoffs (sender_id);
+                 CREATE INDEX IF NOT EXISTS handoffs_thread ON handoffs (thread_id);
                  PRAGMA application_id = {APPLICATION_ID};
                  PRAGMA user_version = {LAYOUT_VERSION};"
             ))
@@ -251,6 +259,11 @@ impl HandoffStore {
     /// text must be allowed; and the target and the project must have room. The room is counted and the row written in one
     /// write transaction, so two writers cannot each take the last place.
     pub fn send(&mut self, sender: &Agent, target: &Agent, task: &str) -> Result<Handoff, HandoffError> {
+        self.send_in_thread(sender, target, task, None)
+    }
+
+    /// A hand-off may carry only the explicit conversation membership of the sending session.
+    pub fn send_in_thread(&mut self, sender: &Agent, target: &Agent, task: &str, thread_id: Option<&str>) -> Result<Handoff, HandoffError> {
         if sender.id == target.id {
             return Err(HandoffError::NotAllowed(format!("agent {:?} cannot hand work to itself", sender.name)));
         }
@@ -261,6 +274,9 @@ impl HandoffStore {
             return Err(HandoffError::NotAllowed(format!("{:?} does not answer to {:?}: work is handed only to an agent that answers to the sender", target.name, sender.name)));
         }
         check_text("task", task, MAX_TASK)?;
+        if thread_id.is_some_and(|id| id.is_empty() || id.len() > 128 || id.chars().any(char::is_control)) {
+            return Err(HandoffError::Invalid("a conversation id is 1 to 128 bytes of text without control characters".to_string()));
+        }
         let id = self.new_id();
         let at = now_ms();
         let tx = Transaction::new(&mut self.conn, TransactionBehavior::Immediate).map_err(sql)?;
@@ -273,12 +289,12 @@ impl HandoffStore {
             return Err(HandoffError::TooMany(format!("the project already has {open_project} open hand-offs (at most {MAX_OPEN_PER_PROJECT}): wait for some to answer")));
         }
         tx.execute(
-            "INSERT INTO handoffs (id, project, sender_id, target_id, task, status, reply, failure, created_ms, updated_ms) VALUES (?1, ?2, ?3, ?4, ?5, 'sent', NULL, NULL, ?6, ?6)",
-            rusqlite::params![id, target.project, sender.id, target.id, task, at],
+            "INSERT INTO handoffs (id, project, sender_id, target_id, task, status, reply, failure, created_ms, updated_ms, thread_id) VALUES (?1, ?2, ?3, ?4, ?5, 'sent', NULL, NULL, ?6, ?6, ?7)",
+            rusqlite::params![id, target.project, sender.id, target.id, task, at, thread_id],
         )
         .map_err(sql)?;
         tx.commit().map_err(sql)?;
-        Ok(Handoff { id, project: target.project.clone(), sender_id: sender.id.clone(), target_id: target.id.clone(), task: task.to_string(), status: Status::Sent, reply: None, failure: None, created_ms: at, updated_ms: at })
+        Ok(Handoff { id, project: target.project.clone(), sender_id: sender.id.clone(), target_id: target.id.clone(), task: task.to_string(), status: Status::Sent, reply: None, failure: None, created_ms: at, updated_ms: at, thread_id: thread_id.map(str::to_string) })
     }
 
     /// The target's session accepted the nudge: `sent` becomes `delivered`.

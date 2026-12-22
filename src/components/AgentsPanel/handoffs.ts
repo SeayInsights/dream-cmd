@@ -19,6 +19,8 @@ export interface Handoff {
   failure: string | null;
   created_ms: number;
   updated_ms: number;
+  /** Explicit conversation membership of the sending session; null for older or standalone hand-offs. */
+  thread_id: string | null;
 }
 
 /** The hand-offs of the open project. A refusal rejects with a `SessionCallError`: its `code` is for acting on, its message for showing. */

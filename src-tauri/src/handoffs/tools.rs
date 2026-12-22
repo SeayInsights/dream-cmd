@@ -4,6 +4,7 @@
 //! notifier that is told after a task or a reply is committed. Who is calling is an argument of the call that the *server*
 //! supplies from the session's token; no tool takes it from the model.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
@@ -143,6 +144,7 @@ pub struct HandoffTools {
     store: Arc<Mutex<HandoffStore>>,
     roster: Arc<dyn Roster>,
     notifier: Arc<dyn Notifier>,
+    thread_of_session: Option<Arc<dyn Fn(&str) -> Result<Option<(String, String)>, String> + Send + Sync>>,
 }
 
 fn status_word(status: Status) -> &'static str {
@@ -162,9 +164,21 @@ fn short(text: &str, chars: usize) -> String {
     format!("{}…", first.chars().take(chars).collect::<String>())
 }
 
+fn same_project(left: &str, right: &str) -> bool {
+    match (std::fs::canonicalize(Path::new(left)), std::fs::canonicalize(Path::new(right))) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
 impl HandoffTools {
     pub fn new(store: Arc<Mutex<HandoffStore>>, roster: Arc<dyn Roster>, notifier: Arc<dyn Notifier>) -> HandoffTools {
-        HandoffTools { store, roster, notifier }
+        HandoffTools { store, roster, notifier, thread_of_session: None }
+    }
+
+    pub fn with_thread_lookup(mut self, lookup: Arc<dyn Fn(&str) -> Result<Option<(String, String)>, String> + Send + Sync>) -> HandoffTools {
+        self.thread_of_session = Some(lookup);
+        self
     }
 
     /// Whether `id` is an agent of the roster now. What an agent was allowed of the connections goes when the agent does.
@@ -178,13 +192,18 @@ impl HandoffTools {
 
     /// One call of one tool, by the agent `caller`. A refusal is a result the model reads, not a fault of the server.
     pub fn call(&self, caller: &str, tool: &str, arguments: serde_json::Value) -> ToolOutput {
+        self.call_in_session(caller, None, tool, arguments)
+    }
+
+    /// The server supplies the authenticated session id; a model cannot choose its own conversation.
+    pub fn call_in_session(&self, caller: &str, session_id: Option<&str>, tool: &str, arguments: serde_json::Value) -> ToolOutput {
         let Some(me) = self.roster.get(caller) else {
             return ToolOutput::refused("you are not an agent of this project any more, so you cannot hand work over or answer it");
         };
         let arguments = if arguments.is_null() { serde_json::json!({}) } else { arguments };
         match tool {
             "send_task" => match serde_json::from_value::<SendTask>(arguments) {
-                Ok(a) => self.send_task(&me, &a.agent, &a.text),
+                Ok(a) => self.send_task(&me, session_id, &a.agent, &a.text),
                 Err(e) => ToolOutput::refused(format!("send_task takes an agent (a name) and a text: {e}")),
             },
             "read_handoff" => match serde_json::from_value::<ReadHandoff>(arguments) {
@@ -207,13 +226,22 @@ impl HandoffTools {
         self.store.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn send_task(&self, me: &Agent, agent: &str, text: &str) -> ToolOutput {
+    fn send_task(&self, me: &Agent, session_id: Option<&str>, agent: &str, text: &str) -> ToolOutput {
         let Some(target) = self.roster.by_name(&me.project, agent) else {
             let under: Vec<String> = self.roster.subordinates(&me.id).into_iter().map(|a| format!("{:?}", a.name)).collect();
             let who = if under.is_empty() { "no agent answers to you".to_string() } else { format!("the agents that answer to you are {}", under.join(", ")) };
             return ToolOutput::refused(format!("there is no agent named {agent:?} in this project; {who}"));
         };
-        let sent = match self.lock().send(me, &target, text) {
+        let thread = match (session_id, &self.thread_of_session) {
+            (Some(session), Some(lookup)) => match lookup(session) {
+                Ok(Some((thread, workspace))) if same_project(&workspace, &me.project) => Some(thread),
+                Ok(Some(_)) => return ToolOutput::refused("the session's conversation belongs to another project"),
+                Ok(None) => None,
+                Err(why) => return ToolOutput::refused(format!("the session's conversation could not be read: {why}")),
+            },
+            _ => None,
+        };
+        let sent = match self.lock().send_in_thread(me, &target, text, thread.as_deref()) {
             Ok(h) => h,
             Err(e) => return ToolOutput::refused(e.to_string()),
         };

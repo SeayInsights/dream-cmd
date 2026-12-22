@@ -332,7 +332,7 @@ fn respond(stream: &mut TcpStream, addr: SocketAddr, tools: &HandoffTools, token
     // a connection's tool runs for a call the gate let through and uses up its grant; the token says who is calling, and is not that decision
     let grants = grants.read().unwrap_or_else(|e| e.into_inner()).clone();
     let permit = |tool: &str| grants.as_ref().is_some_and(|g| g.take(&session, tool));
-    match mcp::handle_with(tools, gateway.as_deref(), &agent, &permit, &text) {
+    match mcp::handle_with_session(tools, gateway.as_deref(), &agent, Some(&session), &permit, &text) {
         Answer::Json(json) => Reply { code: 200, reason: "OK", body: json, extra: "" },
         Answer::Accepted => Reply::new(202, "Accepted"),
     }

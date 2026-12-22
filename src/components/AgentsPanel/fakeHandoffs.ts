@@ -13,7 +13,7 @@ export class FakeHandoffsClient implements HandoffsClient {
   /** Puts a hand-off in front of the others (a newer one). */
   seed(fields: Partial<Handoff> & { sender_id: string; target_id: string }, project = "C:\\work"): Handoff {
     const n = this.next++;
-    const handoff: Handoff = { id: `h-${n}`, project, task: "do it", status: "sent", reply: null, failure: null, created_ms: 1_000 * n, updated_ms: 1_000 * n, ...fields };
+    const handoff: Handoff = { id: `h-${n}`, project, task: "do it", status: "sent", reply: null, failure: null, created_ms: 1_000 * n, updated_ms: 1_000 * n, thread_id: null, ...fields };
     this.handoffs.unshift(handoff);
     return handoff;
   }

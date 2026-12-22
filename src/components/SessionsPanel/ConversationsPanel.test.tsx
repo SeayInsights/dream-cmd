@@ -164,7 +164,8 @@ it("shows participant work and project hand-offs without claiming a thread link"
 
   const inspector = screen.getByRole("complementary", { name: "Agent work and hand-offs" });
   expect(within(inspector).getByText("Agents in this conversation")).toBeTruthy();
-  expect(within(inspector).getByText(/They are not linked to this conversation/)).toBeTruthy();
+  expect(within(inspector).getByText(/Older project hand-offs remain separate/)).toBeTruthy();
+  expect(within(inspector).getByText("Other project work · unlinked")).toBeTruthy();
   expect(within(inspector).getAllByText("Ready")).toHaveLength(2);
   act(() => { sessions.push("s-alpha", { type: "agent_text", text: "Work started" }, "running"); });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 180)); });
@@ -176,6 +177,32 @@ it("shows participant work and project hand-offs without claiming a thread link"
   expect(within(details).getByText("Implement parser")).toBeTruthy();
   expect(within(details).getByText("Parser is ready")).toBeTruthy();
   expect(handoffs.calls).toContain("read h-1");
+});
+
+it("shows a hand-off only in its recorded conversation and keeps older work unlinked", async () => {
+  const { agents, sessions, threads, handoffs, alpha, beta } = fixture();
+  threads.threads.push(
+    { thread_id: "thread-1", title: "First conversation", workspace_cwd: "C:\\work", created_ms: 1 },
+    { thread_id: "thread-2", title: "Second conversation", workspace_cwd: "C:\\work", created_ms: 2 }
+  );
+  threads.memberRows.push({ session_id: "s-alpha", attached_after_event_id: 0 });
+  handoffs.seed({ sender_id: alpha.id, target_id: beta.id, thread_id: "thread-1", task: "Linked task", status: "replied", reply: "Linked reply" });
+  handoffs.seed({ sender_id: alpha.id, target_id: beta.id, thread_id: "thread-2", task: "Other thread task" });
+  handoffs.seed({ sender_id: alpha.id, target_id: beta.id, task: "Older unlinked task" });
+  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  await settle();
+  await settle();
+  const inspector = screen.getByRole("complementary", { name: "Agent work and hand-offs" });
+  expect(within(inspector).getByText("In this conversation")).toBeTruthy();
+  expect(within(inspector).getByText("Other project work · unlinked")).toBeTruthy();
+  expect(within(inspector).queryByText("Other thread task")).toBeNull();
+  fireEvent.click(within(inspector).getByRole("button", { name: /Linked task/ }));
+  await settle();
+  expect(within(inspector).getByText("Linked reply")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Second conversation" }));
+  await settle();
+  expect(screen.queryByText("Linked task")).toBeNull();
+  expect(screen.getByRole("button", { name: /Other thread task/ })).toBeTruthy();
 });
 
 it("drops old hand-off detail and list responses when the thread or folder changes", async () => {

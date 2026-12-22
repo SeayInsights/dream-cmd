@@ -38,13 +38,19 @@ export function ThreadWorkInspector({ folder, threadId, members, agents, session
 
   useEffect(() => {
     let active = true;
+    let request = 0;
     setLoaded(null);
     setShown(PAGE_SIZE);
-    client.list(folder).then(
-      (rows) => { if (active) setLoaded({ scope, rows, error: null }); },
-      (error) => { if (active) setLoaded({ scope, rows: [], error: words(error) }); }
-    );
-    return () => { active = false; };
+    const read = () => {
+      const current = ++request;
+      client.list(folder).then(
+        (rows) => { if (active && current === request) setLoaded({ scope, rows, error: null }); },
+        (error) => { if (active && current === request) setLoaded({ scope, rows: [], error: words(error) }); }
+      );
+    };
+    read();
+    const timer = setInterval(() => { if (!document.hidden) read(); }, 5_000);
+    return () => { active = false; clearInterval(timer); };
   }, [client, folder, scope, refresh]);
 
   const selectedId = selected?.scope === scope ? selected.id : null;
@@ -66,7 +72,10 @@ export function ThreadWorkInspector({ folder, threadId, members, agents, session
   const agentName = (id: string) => agentById.get(id)?.name ?? "Unknown agent";
   const currentRows = loaded?.scope === scope ? loaded.rows : null;
   const currentError = loaded?.scope === scope ? loaded.error : null;
-  const involvingAgents = currentRows?.filter((item) => item.project === folder && (participantAgentIds.has(item.sender_id) || participantAgentIds.has(item.target_id))) ?? [];
+  const linked = currentRows?.filter((item) => item.project === folder && item.thread_id === threadId) ?? [];
+  const unlinked = currentRows?.filter((item) => item.project === folder && item.thread_id === null && (participantAgentIds.has(item.sender_id) || participantAgentIds.has(item.target_id))) ?? [];
+  const visibleLinked = linked.slice(0, shown);
+  const visibleUnlinked = unlinked.slice(0, Math.max(0, shown - linked.length));
   const currentDetail = detail?.scope === scope && detail.id === selectedId ? detail : null;
 
   return <aside className="tw-inspector" aria-label="Agent work and hand-offs">
@@ -87,19 +96,25 @@ export function ThreadWorkInspector({ folder, threadId, members, agents, session
     </section>
     <section className="tw-section" aria-labelledby="tw-handoffs-heading">
       <div className="tw-section-head"><h4 id="tw-handoffs-heading">Agent-to-agent work</h4><button type="button" onClick={() => setRefresh((value) => value + 1)}>Refresh</button></div>
-      <p className="tw-muted">Project hand-offs involving these agents. They are not linked to this conversation.</p>
+      <p className="tw-muted">Work from this conversation is linked by the sending agent's session. Older project hand-offs remain separate.</p>
       {currentError ? <p className="tw-error" role="alert">Hand-offs could not be read: {currentError}</p>
-        : currentRows === null ? <p role="status">Loading hand-offs…</p> : participantAgentIds.size === 0 ? <p className="tw-muted">Add an agent session to see its project hand-offs.</p>
-        : involvingAgents.length === 0 ? <p className="tw-muted">No project hand-offs involve these agents.</p>
+        : currentRows === null ? <p role="status">Loading hand-offs…</p> : linked.length + unlinked.length === 0 ? <p className="tw-muted">No hand-offs belong to this conversation or its agents.</p>
           : <>
-            <ul className="tw-handoffs">{involvingAgents.slice(0, shown).map((item) => <li key={item.id}>
+            {visibleLinked.length ? <><h5>In this conversation</h5><ul className="tw-handoffs">{visibleLinked.map((item) => <li key={item.id}>
               <button type="button" aria-expanded={selectedId === item.id} onClick={() => setSelected({ scope, id: item.id })}>
                 <span>{agentName(item.sender_id)} → {agentName(item.target_id)}</span>
                 <small>{item.status}</small>
                 <span className="tw-preview">{item.task.length > 100 ? `${item.task.slice(0, 100)}…` : item.task}</span>
               </button>
-            </li>)}</ul>
-            {shown < involvingAgents.length ? <button type="button" onClick={() => setShown((value) => value + PAGE_SIZE)}>Show more hand-offs</button> : null}
+            </li>)}</ul></> : null}
+            {visibleUnlinked.length ? <><h5>Other project work · unlinked</h5><ul className="tw-handoffs">{visibleUnlinked.map((item) => <li key={item.id}>
+              <button type="button" aria-expanded={selectedId === item.id} onClick={() => setSelected({ scope, id: item.id })}>
+                <span>{agentName(item.sender_id)} → {agentName(item.target_id)}</span>
+                <small>{item.status}</small>
+                <span className="tw-preview">{item.task.length > 100 ? `${item.task.slice(0, 100)}…` : item.task}</span>
+              </button>
+            </li>)}</ul></> : null}
+            {shown < linked.length + unlinked.length ? <button type="button" onClick={() => setShown((value) => value + PAGE_SIZE)}>Show more hand-offs</button> : null}
           </>}
       {selectedId ? <section className="tw-detail" aria-label="Hand-off details">
         <div className="tw-section-head"><h5>Hand-off details</h5><button type="button" onClick={() => setSelected(null)} aria-label="Close hand-off details">Close</button></div>
