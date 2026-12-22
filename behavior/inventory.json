@@ -54,8 +54,8 @@
     {
       "id": "analytics-measured-workspace",
       "area": "Analytics",
-      "covers": ["component:Analytics"],
-      "reached": "Choose Analytics; compare recorded execution, token and cost groups by project and time range, with coverage and provenance",
+      "covers": ["command:get_analytics", "command:get_analytics_work", "component:Analytics"],
+      "reached": "Choose Analytics; compare recorded execution, token and cost groups by project and time range, then inspect a project's milestones, work orders, tasks and linked records",
       "fixture": "dream-studio-database",
       "evidence": ["screenshot", "text", "a11y", "calls"],
       "risk": "high",
@@ -252,10 +252,5 @@
       "scenario": null
     }
   ],
-  "excluded": [
-    {
-      "target": "command:get_analytics",
-      "reason": "The measured Analytics read contract is implemented and tested, but the Analytics workspace that drives it is a separate dependent work order. No user action reaches this command yet."
-    }
-  ]
+  "excluded": []
 }

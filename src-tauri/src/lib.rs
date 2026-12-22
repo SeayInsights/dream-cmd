@@ -11,7 +11,7 @@ pub mod pty;
 pub mod supervisor;
 
 use commands::agents::{agent_backends, agent_create, agent_list, agent_remove, agent_set_orchestrator, agent_start, agent_update};
-use commands::analytics::get_analytics;
+use commands::analytics::{get_analytics, get_analytics_work};
 use commands::audit_log::{audit_log_read, audit_log_repair};
 use commands::handoffs::{handoff_list, handoff_read};
 use commands::connections::{
@@ -74,6 +74,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_status,
             get_analytics,
+            get_analytics_work,
             get_adapters,
             get_projects,
             get_work_orders,

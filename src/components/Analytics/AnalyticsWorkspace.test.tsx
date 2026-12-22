@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AnalyticsReader, AnalyticsResponse } from "../../api/analytics";
+import type { AnalyticsReader, AnalyticsResponse, AnalyticsWorkResponse } from "../../api/analytics";
 import { AnalyticsWorkspace } from "./AnalyticsWorkspace";
 
 afterEach(cleanup);
@@ -19,6 +19,55 @@ const measured: AnalyticsResponse = {
 };
 
 describe("AnalyticsWorkspace", () => {
+  it("drills into statuses and recorded work without losing its place on range or scope changes", async () => {
+    const read = vi.fn(async () => measured);
+    const readWork = vi.fn(async (selection: { projectId: string; days: number; milestoneId: string | null; workOrderId: string | null; taskId: string | null }): Promise<AnalyticsWorkResponse> => ({
+      schemaVersion: 1, projectId: selection.projectId, from: "2026-12-14", to: "2026-12-21", days: selection.days,
+      milestones: [{ id: "m1", title: "Build", status: "active", workOrderCount: 2 }],
+      workOrders: selection.milestoneId ? [{ id: "w1", title: "Implement UI", status: "in_review", taskCount: 1 }, { id: "w2", title: "Research", status: "closed", taskCount: 0 }] : [],
+      tasks: selection.workOrderId ? [{ id: "t1", title: "Validate keyboard path", status: "complete" }] : [],
+      milestonesTruncated: false, workOrdersTruncated: false, tasksTruncated: false,
+      attribution: selection.milestoneId ? { executionSource: "execution_events", usageSource: "ai_usage_operational_records",
+        executionEventCount: 3, byDay: [{ label: "2026-12-20", count: 3 }], usageRecordCount: selection.taskId ? 0 : 2,
+        tokenRecordCount: selection.taskId ? 0 : 1, costRecordCount: 0,
+        tokensByVisibility: selection.taskId ? [] : [{ label: "partial", count: 125 }] } : null
+    }));
+    const { rerender } = render(<AnalyticsWorkspace reader={{ read, readWork }} projectId="project-1" projectName="One" />);
+    const milestones = screen.getByRole("group", { name: "Milestones" });
+    fireEvent.click(await within(milestones).findByRole("button", { name: /Build active.*2 work orders/ }));
+    const orders = screen.getByRole("group", { name: "Work orders" });
+    const order = await within(orders).findByRole("button", { name: /Implement UI in review.*1 task/ });
+    expect(within(orders).getByRole("button", { name: /Research closed/ })).toBeTruthy();
+    fireEvent.click(order);
+    const task = await within(screen.getByRole("group", { name: "Tasks" })).findByRole("button", { name: /Validate keyboard path complete/ });
+    fireEvent.click(task);
+    await waitFor(() => expect(task.getAttribute("aria-pressed")).toBe("true"));
+    expect(screen.getByText(/Missing records do not mean zero usage/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox", { name: "Range" }), { target: { value: "7" } });
+    await waitFor(() => expect(readWork).toHaveBeenLastCalledWith({ projectId: "project-1", days: 7, milestoneId: "m1", workOrderId: "w1", taskId: "t1" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Scope" }), { target: { value: "all" } });
+    expect(screen.queryByRole("group", { name: "Milestones" })).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "Scope" }), { target: { value: "project" } });
+    await waitFor(() => expect(readWork).toHaveBeenLastCalledWith({ projectId: "project-1", days: 7, milestoneId: "m1", workOrderId: "w1", taskId: "t1" }));
+    rerender(<AnalyticsWorkspace reader={{ read, readWork }} projectId="project-2" projectName="Two" />);
+    await waitFor(() => expect(readWork).toHaveBeenLastCalledWith({ projectId: "project-2", days: 7, milestoneId: null, workOrderId: null, taskId: null }));
+  });
+
+  it("lets the owner return to milestones when a selected item has disappeared", async () => {
+    const readWork = vi.fn(async (selection: { projectId: string; days: number; milestoneId: string | null; workOrderId: string | null; taskId: string | null }): Promise<AnalyticsWorkResponse> => {
+      if (selection.milestoneId) throw new Error("milestone not found in project");
+      return { schemaVersion: 1, projectId: selection.projectId, from: "a", to: "b", days: selection.days,
+        milestones: [{ id: "m1", title: "Build", status: "active", workOrderCount: 1 }], workOrders: [], tasks: [],
+        milestonesTruncated: false, workOrdersTruncated: false, tasksTruncated: false, attribution: null };
+    });
+    render(<AnalyticsWorkspace reader={{ read: async () => measured, readWork }} projectId="project-1" />);
+    fireEvent.click(await within(screen.getByRole("group", { name: "Milestones" })).findByRole("button", { name: /Build active/ }));
+    expect((await screen.findByRole("alert")).textContent).toContain("milestone not found");
+    fireEvent.click(screen.getByRole("button", { name: "Show milestones" }));
+    await waitFor(() => expect(readWork).toHaveBeenLastCalledWith({ projectId: "project-1", days: 30, milestoneId: null, workOrderId: null, taskId: null }));
+    expect(await within(screen.getByRole("group", { name: "Milestones" })).findByRole("button", { name: /Build active/ })).toBeTruthy();
+  });
+
   it("reads a bounded project window and keeps provenance and missing coverage visible", async () => {
     const read = vi.fn(async () => measured);
     render(<AnalyticsWorkspace reader={{ read }} projectId="project-1" projectName="One" />);

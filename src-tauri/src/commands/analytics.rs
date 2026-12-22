@@ -69,6 +69,239 @@ pub struct AnalyticsResponse {
     pub usage: UsageMetrics,
 }
 
+const WORK_LIST_LIMIT: usize = 500;
+
+#[derive(Serialize)]
+pub struct AnalyticsMilestone {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub work_order_count: i64,
+}
+
+#[derive(Serialize)]
+pub struct AnalyticsWorkOrder {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub task_count: i64,
+}
+
+#[derive(Serialize)]
+pub struct AnalyticsTask {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+}
+
+#[derive(Serialize)]
+pub struct WorkAttribution {
+    pub execution_source: &'static str,
+    pub usage_source: &'static str,
+    pub execution_event_count: i64,
+    pub by_day: Vec<CountBucket>,
+    pub usage_record_count: i64,
+    pub token_record_count: i64,
+    pub cost_record_count: i64,
+    pub tokens_by_visibility: Vec<CountBucket>,
+}
+
+#[derive(Serialize)]
+pub struct AnalyticsWorkResponse {
+    pub schema_version: u32,
+    pub project_id: String,
+    pub from: String,
+    pub to: String,
+    pub days: u32,
+    pub milestones: Vec<AnalyticsMilestone>,
+    pub work_orders: Vec<AnalyticsWorkOrder>,
+    pub tasks: Vec<AnalyticsTask>,
+    pub milestones_truncated: bool,
+    pub work_orders_truncated: bool,
+    pub tasks_truncated: bool,
+    pub attribution: Option<WorkAttribution>,
+}
+
+#[tauri::command]
+pub fn get_analytics_work(
+    project_id: String,
+    milestone_id: Option<String>,
+    work_order_id: Option<String>,
+    task_id: Option<String>,
+    days: Option<u32>,
+) -> Result<AnalyticsWorkResponse, String> {
+    read_analytics_work_at(
+        &open_db()?,
+        &project_id,
+        milestone_id.as_deref(),
+        work_order_id.as_deref(),
+        task_id.as_deref(),
+        days.unwrap_or(30),
+        now_epoch_secs(),
+    )
+}
+
+/// Load only the selected branch of Dream Studio's work hierarchy. IDs remain
+/// Dream Studio IDs; this projection does not own or infer work state.
+pub fn read_analytics_work_at(
+    db: &Connection,
+    project_id: &str,
+    milestone_id: Option<&str>,
+    work_order_id: Option<&str>,
+    task_id: Option<&str>,
+    days: u32,
+    now: i64,
+) -> Result<AnalyticsWorkResponse, String> {
+    if !(1..=90).contains(&days) || project_id.is_empty() || project_id.len() > 128 {
+        return Err("Invalid Analytics work scope".into());
+    }
+    if [milestone_id, work_order_id, task_id]
+        .iter()
+        .flatten()
+        .any(|id| id.is_empty() || id.len() > 128)
+        || work_order_id.is_some() && milestone_id.is_none()
+        || task_id.is_some() && work_order_id.is_none()
+    {
+        return Err("Invalid Analytics work selection".into());
+    }
+    let project_exists: Option<i64> = db
+        .query_row(
+            "SELECT 1 FROM business_projects WHERE project_id = ?1 AND status != 'deleted'",
+            [project_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if project_exists.is_none() {
+        return Err("Analytics project not found".into());
+    }
+    if let Some(id) = milestone_id {
+        let found: Option<i64> = db.query_row(
+            "SELECT 1 FROM business_milestones WHERE milestone_id = ?1 AND project_id = ?2",
+            params![id, project_id], |row| row.get(0)
+        ).optional().map_err(|e| e.to_string())?;
+        if found.is_none() { return Err("Analytics milestone not found in project".into()); }
+    }
+    if let Some(id) = work_order_id {
+        let found: Option<i64> = db.query_row(
+            "SELECT 1 FROM business_work_orders WHERE work_order_id = ?1 AND milestone_id = ?2 AND project_id = ?3",
+            params![id, milestone_id, project_id], |row| row.get(0)
+        ).optional().map_err(|e| e.to_string())?;
+        if found.is_none() { return Err("Analytics work order not found in milestone".into()); }
+    }
+    if let Some(id) = task_id {
+        let found: Option<i64> = db.query_row(
+            "SELECT 1 FROM business_tasks WHERE task_id = ?1 AND work_order_id = ?2 AND project_id = ?3",
+            params![id, work_order_id, project_id], |row| row.get(0)
+        ).optional().map_err(|e| e.to_string())?;
+        if found.is_none() { return Err("Analytics task not found in work order".into()); }
+    }
+
+    let stamp = |epoch: i64| -> Result<String, String> {
+        db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')", [epoch], |row| row.get(0))
+            .map_err(|e| e.to_string())
+    };
+    let from = stamp(now - i64::from(days) * 86_400)?;
+    let to = stamp(now)?;
+    let mut stmt = db.prepare(
+        "SELECT m.milestone_id, m.title, m.status,
+                (SELECT COUNT(*) FROM business_work_orders w WHERE w.project_id = m.project_id AND w.milestone_id = m.milestone_id)
+         FROM business_milestones m WHERE m.project_id = ?1
+         ORDER BY m.order_index IS NULL, m.order_index, m.milestone_id LIMIT 501"
+    ).map_err(|e| e.to_string())?;
+    let mut milestones = stmt.query_map([project_id], |row| Ok(AnalyticsMilestone {
+        id: row.get(0)?, title: row.get(1)?, status: row.get(2)?, work_order_count: row.get(3)?
+    })).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    let milestones_truncated = milestones.len() > WORK_LIST_LIMIT;
+    milestones.truncate(WORK_LIST_LIMIT);
+
+    let mut work_orders = Vec::new();
+    if let Some(id) = milestone_id {
+        let mut stmt = db.prepare(
+            "SELECT w.work_order_id, COALESCE(w.title, '(untitled)'), w.status,
+                    (SELECT COUNT(*) FROM business_tasks t WHERE t.work_order_id = w.work_order_id AND t.project_id = w.project_id)
+             FROM business_work_orders w WHERE w.project_id = ?1 AND w.milestone_id = ?2
+             ORDER BY w.sequence_order IS NULL, w.sequence_order, w.created_at, w.work_order_id LIMIT 501"
+        ).map_err(|e| e.to_string())?;
+        work_orders = stmt.query_map(params![project_id, id], |row| Ok(AnalyticsWorkOrder {
+            id: row.get(0)?, title: row.get(1)?, status: row.get(2)?, task_count: row.get(3)?
+        })).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    }
+    let work_orders_truncated = work_orders.len() > WORK_LIST_LIMIT;
+    work_orders.truncate(WORK_LIST_LIMIT);
+
+    let mut tasks = Vec::new();
+    if let Some(id) = work_order_id {
+        let mut stmt = db.prepare(
+            "SELECT task_id, title, status FROM business_tasks WHERE project_id = ?1 AND work_order_id = ?2
+             ORDER BY created_at, task_id LIMIT 501"
+        ).map_err(|e| e.to_string())?;
+        tasks = stmt.query_map(params![project_id, id], |row| Ok(AnalyticsTask {
+            id: row.get(0)?, title: row.get(1)?, status: row.get(2)?
+        })).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    }
+    let tasks_truncated = tasks.len() > WORK_LIST_LIMIT;
+    tasks.truncate(WORK_LIST_LIMIT);
+
+    let attribution = if let Some(id) = task_id.or(work_order_id).or(milestone_id) {
+        Some(read_work_attribution(db, project_id, id, task_id, work_order_id, &from, &to)?)
+    } else { None };
+    Ok(AnalyticsWorkResponse {
+        schema_version: 1, project_id: project_id.to_owned(), from, to, days, milestones, work_orders, tasks,
+        milestones_truncated, work_orders_truncated, tasks_truncated, attribution,
+    })
+}
+
+fn read_work_attribution(
+    db: &Connection,
+    project_id: &str,
+    id: &str,
+    task_id: Option<&str>,
+    work_order_id: Option<&str>,
+    from: &str,
+    to: &str,
+) -> Result<WorkAttribution, String> {
+    let task_link = "SELECT t.task_id FROM business_tasks t JOIN business_work_orders w ON w.work_order_id = t.work_order_id WHERE w.project_id = ?4 AND w.milestone_id = ?3";
+    let event_match = if task_id.is_some() {
+        "e.task_id = ?3 AND ?4 IS NOT NULL".to_string()
+    } else if work_order_id.is_some() {
+        "e.task_id IN (SELECT task_id FROM business_tasks WHERE project_id = ?4 AND work_order_id = ?3)".to_string()
+    } else {
+        format!("(e.milestone_id = ?3 OR e.task_id IN ({task_link}))")
+    };
+    let usage_match = if task_id.is_some() {
+        "u.task_id = ?3 AND ?4 IS NOT NULL".to_string()
+    } else if work_order_id.is_some() {
+        "(u.work_order_id = ?3 OR u.task_id IN (SELECT task_id FROM business_tasks WHERE project_id = ?4 AND work_order_id = ?3))".to_string()
+    } else {
+        format!("(u.milestone_id = ?3 OR u.work_order_id IN (SELECT work_order_id FROM business_work_orders WHERE project_id = ?4 AND milestone_id = ?3) OR u.task_id IN ({task_link}))")
+    };
+    let event_where = format!("julianday(e.created_at) >= julianday(?1) AND julianday(e.created_at) < julianday(?2) AND {event_match}");
+    let usage_where = format!("julianday(u.created_at) >= julianday(?1) AND julianday(u.created_at) < julianday(?2) AND {usage_match}");
+    let execution_event_count = db.query_row(
+        &format!("SELECT COUNT(*) FROM execution_events e WHERE {event_where}"),
+        params![from, to, id, project_id], |row| row.get(0)
+    ).map_err(|e| e.to_string())?;
+    let mut stmt = db.prepare(&format!("SELECT date(e.created_at), COUNT(*) FROM execution_events e WHERE {event_where} GROUP BY 1 ORDER BY 1"))
+        .map_err(|e| e.to_string())?;
+    let by_day = stmt.query_map(params![from, to, id, project_id], |row| Ok(CountBucket {
+        label: row.get(0)?, count: row.get(1)?
+    })).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    let (usage_record_count, token_record_count, cost_record_count) = db.query_row(
+        &format!("SELECT COUNT(*), COUNT(CASE WHEN u.total_tokens IS NOT NULL AND u.token_visibility IN ('exact','partial','estimated') THEN 1 END), COUNT(CASE WHEN u.cost_amount IS NOT NULL AND u.cost_currency IS NOT NULL AND TRIM(u.cost_currency) != '' AND u.cost_visibility IN ('exact','provider_reported','estimated','allocated_subscription_cost') AND u.cost_source NOT IN ('unknown','unavailable') THEN 1 END) FROM ai_usage_operational_records u WHERE {usage_where}"),
+        params![from, to, id, project_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+    ).map_err(|e| e.to_string())?;
+    let mut stmt = db.prepare(&format!("SELECT u.token_visibility, SUM(u.total_tokens) FROM ai_usage_operational_records u WHERE {usage_where} AND u.total_tokens IS NOT NULL AND u.token_visibility IN ('exact','partial','estimated') GROUP BY 1 ORDER BY 1"))
+        .map_err(|e| e.to_string())?;
+    let tokens_by_visibility = stmt.query_map(params![from, to, id, project_id], |row| Ok(CountBucket {
+        label: row.get(0)?, count: row.get(1)?
+    })).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    Ok(WorkAttribution {
+        execution_source: "execution_events", usage_source: "ai_usage_operational_records", execution_event_count,
+        by_day, usage_record_count, token_record_count, cost_record_count, tokens_by_visibility,
+    })
+}
+
 #[tauri::command]
 pub fn get_analytics(
     project_id: Option<String>,
