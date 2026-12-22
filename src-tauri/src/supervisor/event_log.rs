@@ -24,12 +24,13 @@ use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
-use rusqlite::{params, Connection, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde::Serialize;
 
 use super::protocol::{Event, EventKind, PROTOCOL_VERSION};
 
 /// The layout of the file, kept in SQLite's `user_version`. A file with a higher number is not ours to write to.
-const LAYOUT_VERSION: i64 = 1;
+const LAYOUT_VERSION: i64 = 2;
 /// How long a writer waits for another writer to finish before it gives up.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -44,6 +45,11 @@ pub enum LogError {
     NotALog(String),
     /// The session was not where the writer last saw it: another writer has added to it.
     Conflict { session_id: String, expected: u64, found: u64 },
+    InvalidThread(String),
+    ThreadNotFound(String),
+    SessionNotFound(String),
+    WorkspaceMismatch,
+    AlreadyAttached(String),
 }
 
 impl fmt::Display for LogError {
@@ -63,6 +69,11 @@ impl fmt::Display for LogError {
             LogError::Conflict { session_id, expected, found } => {
                 write!(f, "session {session_id} was at event {expected} and is now at {found}: another writer added to it")
             }
+            LogError::InvalidThread(why) => write!(f, "invalid conversation thread: {why}"),
+            LogError::ThreadNotFound(id) => write!(f, "conversation thread {id} was not found in this workspace"),
+            LogError::SessionNotFound(id) => write!(f, "session {id} has no valid start event"),
+            LogError::WorkspaceMismatch => write!(f, "the conversation and session must belong to this workspace"),
+            LogError::AlreadyAttached(id) => write!(f, "session {id} already belongs to a conversation"),
         }
     }
 }
@@ -75,6 +86,35 @@ pub struct EventLog {
     conn: Connection,
     /// Sessions this handle has checked for holes (once, the first time it appended to them).
     whole: HashSet<String>,
+}
+
+/// Metadata only. Message content remains in `events`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Thread {
+    pub thread_id: String,
+    pub title: String,
+    pub workspace_cwd: String,
+    pub created_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ThreadEvent {
+    pub id: u64,
+    pub event: Event,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ThreadMember {
+    pub session_id: String,
+    pub attached_after_event_id: u64,
+}
+
+fn canonical_workspace(path: &Path) -> Result<String, LogError> {
+    let path = std::fs::canonicalize(path).map_err(|e| LogError::Io(e.to_string()))?;
+    if !path.is_dir() {
+        return Err(LogError::InvalidThread("workspace is not a folder".to_string()));
+    }
+    Ok(path.to_string_lossy().into_owned())
 }
 
 impl EventLog {
@@ -131,6 +171,19 @@ impl EventLog {
              CREATE TRIGGER IF NOT EXISTS events_next_number BEFORE INSERT ON events
                  WHEN NEW.seq != coalesce((SELECT max(seq) FROM events WHERE session_id = NEW.session_id), 0) + 1
                  BEGIN SELECT RAISE(ABORT, 'events is append-only: an event is added as the next number of its session or not at all'); END;
+             CREATE TABLE IF NOT EXISTS threads (
+                 thread_id TEXT PRIMARY KEY NOT NULL CHECK (length(thread_id) > 0),
+                 title TEXT NOT NULL CHECK (length(title) > 0),
+                 workspace_cwd TEXT NOT NULL CHECK (length(workspace_cwd) > 0),
+                 created_ms INTEGER NOT NULL CHECK (created_ms >= 0)
+             );
+             CREATE INDEX IF NOT EXISTS threads_by_workspace ON threads (workspace_cwd, created_ms, thread_id);
+             CREATE TABLE IF NOT EXISTS thread_sessions (
+                 session_id TEXT PRIMARY KEY NOT NULL,
+                 thread_id TEXT NOT NULL REFERENCES threads(thread_id),
+                 attached_after_event_id INTEGER NOT NULL CHECK (attached_after_event_id >= 0)
+             );
+             CREATE INDEX IF NOT EXISTS thread_sessions_by_thread ON thread_sessions (thread_id);
              PRAGMA user_version = {LAYOUT_VERSION};
              COMMIT;"
         ))
@@ -236,5 +289,131 @@ impl EventLog {
         let mut stmt = self.conn.prepare("SELECT session_id FROM events GROUP BY session_id ORDER BY min(id)").map_err(sql)?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(sql)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(sql)
+    }
+
+    /// Creates an empty conversation in an existing workspace. IDs are supplied by the caller so a retried UI
+    /// request can keep its identity; a duplicate ID is refused by the primary key.
+    pub fn create_thread(&mut self, thread_id: &str, title: &str, workspace: &Path, created_ms: u64) -> Result<Thread, LogError> {
+        if thread_id.trim().is_empty() || thread_id.len() > 128 || title.trim().is_empty() || title.chars().count() > 200 || created_ms > i64::MAX as u64 {
+            return Err(LogError::InvalidThread("id, title and creation time must be valid".to_string()));
+        }
+        let thread = Thread {
+            thread_id: thread_id.to_string(),
+            title: title.trim().to_string(),
+            workspace_cwd: canonical_workspace(workspace)?,
+            created_ms,
+        };
+        self.conn.execute(
+            "INSERT INTO threads (thread_id, title, workspace_cwd, created_ms) VALUES (?1, ?2, ?3, ?4)",
+            params![thread.thread_id, thread.title, thread.workspace_cwd, created_ms as i64],
+        ).map_err(sql)?;
+        Ok(thread)
+    }
+
+    /// The newest conversations for one folder. A caller cannot enumerate another folder by guessing IDs.
+    pub fn list_threads(&self, workspace: &Path, limit: usize) -> Result<Vec<Thread>, LogError> {
+        let cwd = canonical_workspace(workspace)?;
+        let mut stmt = self.conn.prepare(
+            "SELECT thread_id, title, workspace_cwd, created_ms FROM threads WHERE workspace_cwd = ?1 ORDER BY created_ms DESC, thread_id DESC LIMIT ?2"
+        ).map_err(sql)?;
+        let rows = stmt.query_map(params![cwd, limit.min(200) as i64], |r| {
+            Ok(Thread { thread_id: r.get(0)?, title: r.get(1)?, workspace_cwd: r.get(2)?, created_ms: r.get::<_, i64>(3)? as u64 })
+        }).map_err(sql)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(sql)
+    }
+
+    /// Attaches a started supervisor session from this folder. The event boundary and unique membership are committed
+    /// together while holding SQLite's writer lock, so concurrent app instances cannot move a session into two threads.
+    pub fn attach_session(&mut self, thread_id: &str, session_id: &str, workspace: &Path) -> Result<u64, LogError> {
+        let cwd = canonical_workspace(workspace)?;
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sql)?;
+        let thread_cwd: Option<String> = tx.query_row(
+            "SELECT workspace_cwd FROM threads WHERE thread_id = ?1", params![thread_id], |r| r.get(0)
+        ).optional().map_err(sql)?;
+        let thread_cwd = thread_cwd.ok_or_else(|| LogError::ThreadNotFound(thread_id.to_string()))?;
+        if thread_cwd != cwd {
+            return Err(LogError::WorkspaceMismatch);
+        }
+        let started: Option<(i64, String)> = tx.query_row(
+            "SELECT seq, kind_json FROM events WHERE session_id = ?1 ORDER BY seq LIMIT 1",
+            params![session_id], |r| Ok((r.get(0)?, r.get(1)?))
+        ).optional().map_err(sql)?;
+        let (seq, json) = started.ok_or_else(|| LogError::SessionNotFound(session_id.to_string()))?;
+        let kind: EventKind = serde_json::from_str(&json).map_err(|e| LogError::Corrupt {
+            session_id: session_id.to_string(), seq: Some(seq as u64), why: e.to_string()
+        })?;
+        let EventKind::SessionStarted { cwd: session_cwd, .. } = kind else {
+            return Err(LogError::SessionNotFound(session_id.to_string()));
+        };
+        if seq != 1 || canonical_workspace(Path::new(&session_cwd))? != cwd {
+            return Err(LogError::WorkspaceMismatch);
+        }
+        let existing: Option<String> = tx.query_row(
+            "SELECT thread_id FROM thread_sessions WHERE session_id = ?1", params![session_id], |r| r.get(0)
+        ).optional().map_err(sql)?;
+        if existing.is_some() {
+            return Err(LogError::AlreadyAttached(session_id.to_string()));
+        }
+        let boundary: i64 = tx.query_row("SELECT coalesce(max(id), 0) FROM events", [], |r| r.get(0)).map_err(sql)?;
+        tx.execute(
+            "INSERT INTO thread_sessions (session_id, thread_id, attached_after_event_id) VALUES (?1, ?2, ?3)",
+            params![session_id, thread_id, boundary]
+        ).map_err(sql)?;
+        tx.commit().map_err(sql)?;
+        Ok(boundary as u64)
+    }
+
+    /// Membership is separate from message content so even a participant that has not sent a turn is visible.
+    pub fn thread_members(&self, thread_id: &str, workspace: &Path, after_session_id: Option<&str>, limit: usize) -> Result<Vec<ThreadMember>, LogError> {
+        let cwd = canonical_workspace(workspace)?;
+        let thread_cwd: Option<String> = self.conn.query_row(
+            "SELECT workspace_cwd FROM threads WHERE thread_id = ?1", params![thread_id], |r| r.get(0)
+        ).optional().map_err(sql)?;
+        match thread_cwd {
+            None => return Err(LogError::ThreadNotFound(thread_id.to_string())),
+            Some(value) if value != cwd => return Err(LogError::WorkspaceMismatch),
+            _ => {}
+        }
+        let mut stmt = self.conn.prepare(
+            "SELECT session_id, attached_after_event_id FROM thread_sessions WHERE thread_id = ?1 AND session_id > ?2 ORDER BY session_id LIMIT ?3"
+        ).map_err(sql)?;
+        let rows = stmt.query_map(params![thread_id, after_session_id.unwrap_or(""), limit.min(200) as i64], |r| {
+            Ok(ThreadMember { session_id: r.get(0)?, attached_after_event_id: r.get::<_, i64>(1)? as u64 })
+        }).map_err(sql)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(sql)
+    }
+
+    /// Reads a bounded page of the actual event rows, in their commit order. The caller's workspace is checked for
+    /// every read, rather than trusting a thread ID supplied by the webview.
+    pub fn read_thread(&self, thread_id: &str, workspace: &Path, after_id: u64, limit: usize) -> Result<Vec<ThreadEvent>, LogError> {
+        let cwd = canonical_workspace(workspace)?;
+        let thread_cwd: Option<String> = self.conn.query_row(
+            "SELECT workspace_cwd FROM threads WHERE thread_id = ?1", params![thread_id], |r| r.get(0)
+        ).optional().map_err(sql)?;
+        match thread_cwd {
+            None => return Err(LogError::ThreadNotFound(thread_id.to_string())),
+            Some(value) if value != cwd => return Err(LogError::WorkspaceMismatch),
+            _ => {}
+        }
+        let mut stmt = self.conn.prepare(
+            "SELECT e.id, e.session_id, e.seq, e.v, e.at_ms, e.kind_json FROM events e \
+             JOIN thread_sessions m ON m.session_id = e.session_id \
+             WHERE m.thread_id = ?1 AND e.id > m.attached_after_event_id AND e.id > ?2 \
+             ORDER BY e.id LIMIT ?3"
+        ).map_err(sql)?;
+        let rows = stmt.query_map(params![thread_id, after_id.min(i64::MAX as u64) as i64, limit.min(200) as i64], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?, r.get::<_, String>(5)?))
+        }).map_err(sql)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, session_id, seq, v, at_ms, json) = row.map_err(sql)?;
+            let corrupt = |why: String| LogError::Corrupt { session_id: session_id.clone(), seq: Some(seq as u64), why };
+            if v != i64::from(PROTOCOL_VERSION) || id < 1 || seq < 1 || at_ms < 0 {
+                return Err(corrupt("invalid event number, time or protocol version".to_string()));
+            }
+            let kind = serde_json::from_str(&json).map_err(|e| corrupt(format!("the stored event does not read: {e}")))?;
+            out.push(ThreadEvent { id: id as u64, event: Event { v: v as u32, session_id, seq: seq as u64, at_ms: at_ms as u64, kind } });
+        }
+        Ok(out)
     }
 }
