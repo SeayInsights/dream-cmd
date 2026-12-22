@@ -23,7 +23,7 @@ use commands::git_watch::{git_unwatch, git_watch, GitWatchState, Watchers};
 use commands::intelligence::{get_capabilities, get_contract_atlas, get_evidence, get_freshness};
 use commands::projects::{get_approvals, get_projects, get_work_orders};
 use commands::sessions::{
-    session_answer, session_end, session_interrupt, session_list, session_replay, session_resume, session_send, session_start, session_watch, SessionsState,
+    session_answer, session_dispatch, session_end, session_interrupt, session_list, session_replay, session_resume, session_send, session_start, session_watch, SessionsState,
 };
 use commands::status::{get_adapters, get_status};
 use commands::timeline::get_timeline;
@@ -102,6 +102,7 @@ pub fn run() {
             fs_write,
             session_list,
             session_start,
+            session_dispatch,
             session_send,
             session_interrupt,
             session_answer,

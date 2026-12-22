@@ -985,14 +985,14 @@ describe("ADR 0019, decision 13: the shipped app creates the supervisor", () => 
   const commandsSrc = lf(sessionsCommandsRaw);
   const libSrc = lf(libRaw);
 
-  it("names the nine commands the window has, as the code registers them, and says what none of them does", () => {
-    const names = ["session_list", "session_start", "session_send", "session_interrupt", "session_answer", "session_end", "session_resume", "session_replay", "session_watch"];
+  it("names the ten commands the window has, as the code registers them, and says what none of them does", () => {
+    const names = ["session_list", "session_start", "session_dispatch", "session_send", "session_interrupt", "session_answer", "session_end", "session_resume", "session_replay", "session_watch"];
     for (const name of names) {
       expect(adr, name).toContain(`\`${name}\``);
       expect(commandsSrc, name).toContain(`pub async fn ${name}(`);
       expect(libSrc, name).toContain(`${name},`);
     }
-    // no tenth command is added without the record being changed
+    // no eleventh command is added without the record being changed
     expect([...commandsSrc.matchAll(/pub async fn (\w+)\(/g)].map((m) => m[1])).toEqual(names);
     for (const part of [
       "13. **The shipped app creates the supervisor, and the window reaches it through typed commands only",

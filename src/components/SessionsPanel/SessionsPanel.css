@@ -47,6 +47,7 @@
 
 .sessions-panel button:focus-visible,
 .sessions-panel textarea:focus-visible,
+.sessions-panel select:focus-visible,
 .sp-log:focus-visible {
   outline: 2px solid var(--ui-accent);
   outline-offset: 1px;
@@ -251,7 +252,8 @@
   font-size: var(--ui-type-small);
 }
 
-.sp-compose textarea {
+.sp-compose textarea,
+.sp-compose select {
   resize: vertical;
   padding: 6px var(--ui-space-2);
   background: var(--ui-sidebar);

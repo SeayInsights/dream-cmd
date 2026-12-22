@@ -1,4 +1,4 @@
-//! The webview's commands for agent sessions (work order 2e5a9944). Each is one function of `AppSupervisor`, run off the
+//! The webview's commands for agent sessions (work orders 2e5a9944 and f079d789). Each is one function of `AppSupervisor`, run off the
 //! window's thread (a message waits for the backend, which may take a while to start), and nothing more: no command here takes
 //! a supervisor request as text and none grants an "allow always" (see `app_supervisor`).
 //!
@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
-use crate::app_supervisor::{AppSupervisor, Forwarder, SessionError, StartedSession};
+use crate::app_supervisor::{AppSupervisor, DispatchedCommand, Forwarder, SessionError, StartedSession};
 use crate::supervisor::protocol::{Event, SessionSummary};
 
 pub struct SessionsState {
@@ -100,6 +100,12 @@ pub async fn session_list(state: State<'_, SessionsState>) -> Result<Vec<Session
 #[tauri::command]
 pub async fn session_start(state: State<'_, SessionsState>, cwd: String) -> Result<StartedSession, SessionError> {
     with_supervisor(&state, move |s| s.start(&cwd)).await
+}
+
+/// Starts the chosen registered backend and sends a reviewed owner message through its supervisor.
+#[tauri::command]
+pub async fn session_dispatch(state: State<'_, SessionsState>, cwd: String, text: String, backend: Option<String>, agent_id: Option<String>) -> Result<DispatchedCommand, SessionError> {
+    with_supervisor(&state, move |s| s.dispatch_command(&cwd, &text, backend.as_deref(), agent_id.as_deref())).await
 }
 
 #[tauri::command]

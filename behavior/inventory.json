@@ -189,6 +189,7 @@
       "area": "Sessions",
       "covers": [
         "command:session_start",
+        "command:session_dispatch",
         "command:session_send",
         "command:session_interrupt",
         "command:session_end",
@@ -199,7 +200,7 @@
         "command:session_watch",
         "component:SessionsPanel"
       ],
-      "reached": "Sessions button; start an agent session, send it a message, answer an approval, interrupt, end and resume it",
+      "reached": "Sessions button; review a handed draft, choose a registered provider and press Start and send, or start a session and send from its composer; answer an approval, interrupt, end and resume it",
       "fixture": "agent-backend",
       "evidence": ["screenshot", "text", "calls"],
       "risk": "high",

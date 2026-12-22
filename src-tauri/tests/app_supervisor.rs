@@ -526,7 +526,7 @@ fn the_webview_has_no_way_to_send_supervisor_text_or_to_allow_always() {
     }
     let commands = code_of("src/commands/sessions.rs");
     let handlers: Vec<&str> = commands.lines().filter_map(|l| l.trim().strip_prefix("pub async fn ")).filter_map(|l| l.split('(').next()).collect();
-    assert_eq!(handlers, ["session_list", "session_start", "session_send", "session_interrupt", "session_answer", "session_end", "session_resume", "session_replay", "session_watch"]);
+    assert_eq!(handlers, ["session_list", "session_start", "session_dispatch", "session_send", "session_interrupt", "session_answer", "session_end", "session_resume", "session_replay", "session_watch"]);
     let lib = code_of("src/lib.rs");
     for name in handlers {
         assert!(lib.contains(&format!("{name},")), "{name} is not registered in lib.rs");
@@ -950,6 +950,36 @@ fn a_session_started_as_an_agent_runs_on_that_agents_backend_and_model_and_an_un
     let roundabout = format!("{}/../{}", project, a.work.file_name().unwrap().to_string_lossy());
     assert_eq!(a.app.list_agents(&roundabout).unwrap().len(), a.app.list_agents(&project).unwrap().len());
     assert!(a.app.list_agents(&roundabout).unwrap().len() >= 4);
+}
+
+#[test]
+fn routes_command_to_registered_backend_and_project_agent_without_fallback() {
+    let a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    let writer = a.app.create_agent(&project, "writer", "claude", Some("test-model"), "writes").unwrap();
+    let unavailable = a.app.create_agent(&project, "reviewer", "codex", None, "reviews").unwrap();
+    let routed = a.app.dispatch_command(&project, "Hello", Some("claude"), Some(&writer.id)).unwrap();
+    assert_eq!(routed.backend, "claude");
+    assert_eq!(routed.agent_id.as_deref(), Some(writer.id.as_str()));
+    assert!(matches!(&routed.events[0].kind, EventKind::SessionStarted { agent_id: Some(id), model: Some(model), .. } if id == &writer.id && model == "test-model"));
+    let before = a.app.list().unwrap().len();
+    assert_eq!(a.app.dispatch_command(&project, "Hello", None, Some(&unavailable.id)).unwrap_err().code, "provider_unavailable");
+    assert_eq!(a.app.dispatch_command(&project, "Hello", Some("codex"), None).unwrap_err().code, "provider_unavailable");
+    assert_eq!(a.app.dispatch_command(&project, "Hello", Some("codex"), Some(&writer.id)).unwrap_err().code, "provider_conflict");
+    assert_eq!(a.app.list().unwrap().len(), before, "a refused route starts no other provider");
+}
+
+#[test]
+fn dispatches_routed_command_through_the_existing_owner_message_path() {
+    let a = app(false);
+    let project = a.work.to_string_lossy().to_string();
+    assert_eq!(a.app.dispatch_command(&project, "  ", None, None).unwrap_err().code, "empty_command");
+    assert!(a.app.list().unwrap().is_empty());
+    let dispatched = a.app.dispatch_command(&project, "  Review this  ", None, None).unwrap();
+    assert_eq!(dispatched.backend, "claude");
+    assert!(dispatched.events.iter().any(|event| matches!(&event.kind, EventKind::MessageSent { from, text } if from == "owner" && text == "  Review this  ")));
+    let log = a.wait_log(&dispatched.session_id, "the dispatched turn to end", |events| events.iter().any(|event| matches!(event.kind, EventKind::TurnEnded { .. })));
+    assert!(log.iter().any(|event| matches!(&event.kind, EventKind::MessageSent { from, .. } if from == "owner")));
 }
 
 #[test]

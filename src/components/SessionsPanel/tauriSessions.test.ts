@@ -21,6 +21,16 @@ describe("tauriSessionsClient", () => {
     channels.length = 0;
   });
 
+  it("reads registered providers and dispatches a reviewed command with an explicit target", async () => {
+    invoke.mockResolvedValueOnce(["claude", "codex"]).mockResolvedValueOnce({ session_id: "s1" });
+    await expect(tauriSessionsClient.registeredBackends()).resolves.toEqual(["claude", "codex"]);
+    await expect(tauriSessionsClient.dispatch("C:\\work", "Review this", "codex")).resolves.toEqual({ session_id: "s1" });
+    expect(invoke.mock.calls).toEqual([
+      ["agent_backends"],
+      ["session_dispatch", { cwd: "C:\\work", text: "Review this", backend: "codex", agentId: null }]
+    ]);
+  });
+
   it("asks each command for what it is named for, with the arguments Rust takes and nothing else, and passes the answer on unchanged", async () => {
     const answer = [{ seq: 1 }];
     invoke.mockResolvedValue(answer);
@@ -51,6 +61,13 @@ describe("tauriSessionsClient", () => {
     const error = await tauriSessionsClient.start("C:\\none").catch((e) => e);
     expect(error).toBeInstanceOf(SessionCallError);
     expect(error).toMatchObject({ code: "bad_folder", message: "the folder is not there" });
+  });
+
+  it("preserves the started session id when dispatch starts a session but cannot send", async () => {
+    invoke.mockRejectedValueOnce({ code: "dispatch_send_failed", message: "send failed", session_id: "s1" });
+    await expect(tauriSessionsClient.dispatch("C:\\work", "Hello", "claude")).rejects.toMatchObject({
+      code: "dispatch_send_failed", message: "send failed", sessionId: "s1"
+    });
   });
 
   it("gives anything else that fails as an error with the code `unexpected` and the words it carries", async () => {
