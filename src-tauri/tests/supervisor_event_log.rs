@@ -49,6 +49,16 @@ impl Drop for Dir {
     }
 }
 
+#[cfg(windows)]
+struct DirectoryLink(PathBuf);
+
+#[cfg(windows)]
+impl Drop for DirectoryLink {
+    fn drop(&mut self) {
+        std::fs::remove_dir(&self.0).expect("remove directory link without traversing its target");
+    }
+}
+
 fn started() -> EventKind {
     EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: None }
 }
@@ -328,6 +338,13 @@ fn attach_rejects_other_folder_even_with_equivalent_path_spellings() {
 
     #[cfg(windows)]
     assert_eq!(log.list_threads(&workspace.with_file_name("WORKSPACE"), 10).unwrap().len(), 1, "Windows folder spelling is case-insensitive");
+    #[cfg(windows)]
+    {
+        let verbatim = std::fs::canonicalize(&workspace).unwrap();
+        assert!(verbatim.to_string_lossy().starts_with(r"\\?\"), "Windows canonical path uses the verbatim prefix");
+        assert_eq!(log.list_threads(&verbatim, 10).unwrap().len(), 1);
+        assert!(matches!(log.attach_session("room", "foreign", &verbatim), Err(LogError::WorkspaceMismatch)));
+    }
 
     let alias = dir.0.join("workspace-alias");
     #[cfg(windows)]
@@ -335,8 +352,34 @@ fn attach_rejects_other_folder_even_with_equivalent_path_spellings() {
     #[cfg(unix)]
     let alias_created = std::os::unix::fs::symlink(&workspace, &alias).is_ok();
     if alias_created {
+        #[cfg(windows)]
+        let _alias_guard = DirectoryLink(alias.clone());
         assert_eq!(log.list_threads(&alias, 10).unwrap().len(), 1, "an alias to the same folder resolves to its canonical path");
         assert_eq!(log.thread_members("room", &alias, None, 10).unwrap().len(), 1);
+    }
+
+    let foreign_alias = dir.0.join("other-alias");
+    #[cfg(windows)]
+    let foreign_alias_created = std::os::windows::fs::symlink_dir(&other, &foreign_alias).is_ok();
+    #[cfg(unix)]
+    let foreign_alias_created = std::os::unix::fs::symlink(&other, &foreign_alias).is_ok();
+    if foreign_alias_created {
+        #[cfg(windows)]
+        let _foreign_alias_guard = DirectoryLink(foreign_alias.clone());
+        log.append("foreign-alias", 4, &started_in(&foreign_alias)).unwrap();
+        assert!(matches!(log.attach_session("room", "foreign-alias", &workspace), Err(LogError::WorkspaceMismatch)));
+        assert!(matches!(log.thread_members("room", &foreign_alias, None, 10), Err(LogError::WorkspaceMismatch)));
+    }
+
+    #[cfg(windows)]
+    {
+        let junction = dir.0.join("other-junction");
+        let created = Command::new("cmd").args(["/D", "/C", "mklink", "/J"]).arg(&junction).arg(&other).output().unwrap();
+        assert!(created.status.success(), "Windows must create a junction for this path-scope test");
+        let _junction_guard = DirectoryLink(junction.clone());
+        log.append("foreign-junction", 5, &started_in(&junction)).unwrap();
+        assert!(matches!(log.attach_session("room", "foreign-junction", &workspace), Err(LogError::WorkspaceMismatch)));
+        assert!(matches!(log.read_thread("room", &junction, 0, 10), Err(LogError::WorkspaceMismatch)));
     }
 }
 
