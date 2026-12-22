@@ -107,6 +107,35 @@ fn thread_command_sends_only_to_member_in_workspace() {
 }
 
 #[test]
+fn thread_commands_recheck_folder_scope_and_validity() {
+    let a = app(false);
+    let cwd = a.work.to_string_lossy().to_string();
+    let other = a.dir.path().join("other-workspace");
+    std::fs::create_dir(&other).unwrap();
+    let other_cwd = other.to_string_lossy().to_string();
+    let agent = a.app.create_agent(&cwd, "Local", "claude", None, "works here").unwrap();
+    let foreign = a.app.create_agent(&other_cwd, "Foreign", "claude", None, "works elsewhere").unwrap();
+    let thread = a.app.create_thread(&cwd, "One folder only").unwrap();
+
+    assert!(a.app.list_threads(&other_cwd).unwrap().is_empty());
+    assert_eq!(a.app.thread_members(&thread.thread_id, &other_cwd, None).unwrap_err().code, "wrong_workspace");
+    assert_eq!(a.app.thread_events(&thread.thread_id, &other_cwd, 0, None).unwrap_err().code, "wrong_workspace");
+    assert_eq!(a.app.attach_thread_session(&thread.thread_id, &other_cwd, "missing").unwrap_err().code, "wrong_workspace");
+    assert_eq!(a.app.send_thread_message(&thread.thread_id, &other_cwd, &foreign.id, "cross-folder").unwrap_err().code, "wrong_workspace");
+
+    // A folder that was valid when the conversation was selected may later disappear. Every
+    // command checks the supplied folder again before it can read or start a session.
+    let moved = a.dir.path().join("moved-workspace");
+    std::fs::rename(&a.work, &moved).unwrap();
+    assert_eq!(a.app.list_threads(&cwd).unwrap_err().code, "bad_folder");
+    assert_eq!(a.app.thread_events(&thread.thread_id, &cwd, 0, None).unwrap_err().code, "bad_folder");
+    assert_eq!(a.app.send_thread_message(&thread.thread_id, &cwd, &agent.id, "stale-folder").unwrap_err().code, "bad_folder");
+    std::fs::rename(&moved, &a.work).unwrap();
+    assert_eq!(a.app.list_threads(&cwd).unwrap(), vec![thread]);
+    assert!(a.app.list().unwrap().is_empty(), "the rejected send did not start a session");
+}
+
+#[test]
 fn a_session_started_in_the_app_replies_and_is_found_suspended_and_resumable_after_a_restart() {
     let mut a = app(false);
     let id = a.start();
