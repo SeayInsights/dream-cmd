@@ -1213,7 +1213,7 @@ describe("ADR 0020", () => {
       "**A session may be started with no sandbox, only by the owner's choice and only with the host asked about approvals**",
       "**An allowed command or file change that never reports its end makes the turn a failure that says so.**",
       "**Not established:** whether a command the owner accepts runs inside the read-only sandbox or outside it.",
-      "The app does not start Codex sessions yet.",
+      "At the time of this ADR, the app did not start Codex sessions.",
       "`codex_real.rs` holds the ignored tests",
       "The thread record is never pruned"
     ]) {
@@ -1254,11 +1254,13 @@ describe("ADR 0021: the agents of a project", () => {
     // the write transaction that holds the orchestrator rules
     expect(adr).toContain("Who answers to whom is held in one write transaction.");
     expect(agents).toContain("TransactionBehavior::Immediate");
-    // the router, and the one backend the app registers
+    // the router, Claude registration, and conditional Codex registration
     expect(lf(routerSrcAsIs)).toContain("Some(factory) => factory.start(spec, sink),");
-    expect(lf(appSupervisorRaw)).toContain("let mut claude = ClaudeFactory::new(options).with_instructions(match &agents {");
+    expect(lf(appSupervisorRaw)).toContain("let mut claude = ClaudeFactory::new(options).with_instructions(instructions.clone());");
     expect(lf(appSupervisorRaw)).toContain("RouterFactory::new().with(BACKEND_NAME, Arc::new(claude))");
-    expect(adr).toContain("**The app registers Claude only.**");
+    expect(lf(appSupervisorRaw)).toContain("if let Some(codex) = codex {");
+    expect(lf(appSupervisorRaw)).toContain("router.with(CODEX_BACKEND_NAME, Arc::new(CodexFactory::new(codex).with_instructions(instructions.clone())))");
+    expect(adr).toContain("**The app registers Claude and Codex when its CLI reports signed in.**");
     // the seven commands the Agents panel calls, as the record says; the session commands are not the agents'
     expect(lf(sessionsCommandsRaw)).not.toMatch(/pub async fn agent_/);
     for (const name of ["agent_list", "agent_backends", "agent_create", "agent_update", "agent_set_orchestrator", "agent_remove", "agent_start"]) {

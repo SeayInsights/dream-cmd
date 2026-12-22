@@ -319,7 +319,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
               </div>
               {agent.role !== "" ? <p className="ap-role">{agent.role}</p> : null}
               {agent.orchestrator_id !== null ? <p className="ap-note">Answers to {nameOf(agent.orchestrator_id)}</p> : null}
-              {!canStart(agent) ? <p className="ap-note">{agent.backend} cannot be started by this app yet: it is kept, and can be edited.</p> : null}
+              {!canStart(agent) ? <p className="ap-note">{agent.backend === "codex" ? "Codex is unavailable. Check sign-in with codex login status and restart Dream Command. The agent is kept and can be edited." : `${agent.backend} cannot be started by this app yet: it is kept, and can be edited.`}</p> : null}
               <span className="ap-actions">
                 <button type="button" onClick={() => chat(agent)} disabled={busy !== null || !canStart(agent)} aria-label={`Chat with ${agent.name}`}>
                   {busy === "chat" ? "Starting…" : "Chat"}

@@ -51,7 +51,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// What the owner wrote for the agent with this id, read when a session starts or resumes. A new conversation records it; a resumed
 /// agent's session is told not to reuse the record (`ClaudeOptions::reread_instructions`), so an edit applies to the next resume too.
 /// `Ok(None)`: nothing is written, or the agent is gone. `Err`: it could not be read, and the session is not started without it.
-pub type InstructionsOf = Arc<dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync>;
+pub type InstructionsOf = crate::supervisor::backend::AgentInstructions;
 
 pub struct ClaudeFactory {
     options: ClaudeOptions,

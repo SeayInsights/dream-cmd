@@ -51,6 +51,9 @@ pub enum BackendEvent {
 /// stopped, what it is given is dropped. It may be called from any thread, including from inside `send`.
 pub type BackendSink = Arc<dyn Fn(BackendEvent) + Send + Sync + 'static>;
 
+/// The current saved instructions of an agent, read when its backend starts or resumes.
+pub type AgentInstructions = Arc<dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync>;
+
 /// A running backend. Every method takes `&self` and may be called from a different thread while another is still
 /// running, `send` included: a backend that is stuck in `send` must still be stoppable and interruptible, because that
 /// is the case the owner needs `end` and `interrupt` for. A backend synchronises itself and keeps its own way to kill

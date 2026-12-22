@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod app_supervisor;
+pub mod cli_signin;
 pub mod command_routing;
 pub mod commands;
 pub mod connections;

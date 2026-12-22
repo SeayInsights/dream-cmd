@@ -25,6 +25,7 @@ use serde::Serialize;
 
 use crate::agents::{Agent, AgentChanges, AgentError, AgentStore, NewAgent};
 use crate::command_routing::{decide_route, RouteContext, RouteError, RouteSelection};
+use crate::cli_signin::{claude_status, codex_status, CliStatus};
 use crate::gate::Gate;
 use crate::handoffs::access::{AgentConnectionUse, HandoffAccess};
 use crate::handoffs::delivery::{Delivery, DeliveryHost, FROM};
@@ -34,6 +35,8 @@ use crate::handoffs::tools::{ConnectionTools, HandoffTools, Roster};
 use crate::handoffs::{Handoff, HandoffStore};
 use crate::supervisor::approval::ApprovalGate;
 use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, InstructionsOf, BACKEND_NAME};
+use crate::supervisor::codex::{CodexFactory, CodexOptions};
+use crate::supervisor::codex::BACKEND_NAME as CODEX_BACKEND_NAME;
 use crate::supervisor::protocol::{Command, Event, Outcome, RejectCode, Request, SessionState, SessionSummary, PROTOCOL_VERSION};
 use crate::supervisor::router::RouterFactory;
 use crate::supervisor::{system_clock, Supervisor};
@@ -132,11 +135,21 @@ pub fn app_options(program: PathBuf) -> ClaudeOptions {
 }
 
 impl AppSupervisor {
-    /// The supervisor of the shipped app: its log under `app_data_dir/sessions`, the Claude backend asking the host for each
+    /// The supervisor of the shipped app: its log under `app_data_dir/sessions`, registered provider backends asking the host for each
     /// approval the CLI would put to a person, and the approval gate (its rules file and audit log under the same directory)
     /// deciding them. The CLI is given a hook of the host's own that says ask for every tool, so a tool the settings allow reaches the gate too (ADR 0019, work order e65420ef; the owner's own settings file was not run with it).
     pub fn open_in_app(app_data_dir: &Path) -> Result<AppSupervisor, SessionError> {
-        AppSupervisor::open_in_app_with(app_data_dir, ClaudeOptions::default().program)
+        let claude = ClaudeOptions::default();
+        let mut codex = CodexOptions::default();
+        codex.state_dir = Some(app_data_dir.join("codex-threads"));
+        let (claude_sign_in, codex_sign_in) = std::thread::scope(|scope| {
+            let claude_probe = scope.spawn(|| claude_status(&claude.program));
+            let codex_probe = scope.spawn(|| codex_status(&codex.program));
+            (claude_probe.join().unwrap_or(CliStatus::Unavailable), codex_probe.join().unwrap_or(CliStatus::Unavailable))
+        });
+        log::info!("CLI sign-in: claude={claude_sign_in:?}, codex={codex_sign_in:?}");
+        let codex = (codex_sign_in == CliStatus::SignedIn).then_some(codex);
+        AppSupervisor::open_with_codex(app_data_dir, app_options(claude.program), codex, Arc::new(Gate::new(app_data_dir)))
     }
 
     /// `open_in_app`, with the program that stands for `claude` given (a test gives the stand-in).
@@ -152,10 +165,14 @@ impl AppSupervisor {
 
     /// As `open_in_app`, with the options and the gate given (a test gives the stand-in `claude`).
     pub fn open(app_data_dir: &Path, options: ClaudeOptions, gate: Arc<dyn ApprovalGate>) -> Result<AppSupervisor, SessionError> {
+        AppSupervisor::open_with_codex(app_data_dir, options, None, gate)
+    }
+
+    /// Starts the same app supervisor with Codex registered when its own CLI is signed in.
+    /// Tests supply a stand-in Codex program here; the shipped app probes before calling it.
+    pub fn open_with_codex(app_data_dir: &Path, options: ClaudeOptions, codex: Option<CodexOptions>, gate: Arc<dyn ApprovalGate>) -> Result<AppSupervisor, SessionError> {
         let folder = app_data_dir.join("sessions");
         std::fs::create_dir_all(&folder).map_err(|e| SessionError::new("log_unavailable", format!("the sessions folder {} could not be made: {e}", folder.display())))?;
-        // Claude is the one backend registered. Codex has a backend and a factory (ADR 0020) and is registered here when the app can
-        // say whether it is signed in (work order d505509d): an agent set to it is refused until then, with that reason.
         let agents = AgentStore::open(&app_data_dir.join("agents").join("agents.db"))
             .map(|store| Arc::new(Mutex::new(store)))
             .map_err(|e| SessionError::new("agents_unavailable", e.to_string()));
@@ -169,7 +186,7 @@ impl AppSupervisor {
         if let Err(why) = &handoffs {
             log::error!("the hand-off tools are unavailable: {why}");
         }
-        let mut claude = ClaudeFactory::new(options).with_instructions(match &agents {
+        let instructions = match &agents {
             Ok(store) => {
                 let store = store.clone();
                 Arc::new(move |id: &str| {
@@ -182,11 +199,15 @@ impl AppSupervisor {
                 let why = why.to_string();
                 Arc::new(move |_: &str| Err(why.clone())) as InstructionsOf
             }
-        });
+        };
+        let mut claude = ClaudeFactory::new(options).with_instructions(instructions.clone());
         if let Ok(h) = &handoffs {
             claude = claude.with_tool_access(h.access.clone());
         }
-        let router = RouterFactory::new().with(BACKEND_NAME, Arc::new(claude));
+        let mut router = RouterFactory::new().with(BACKEND_NAME, Arc::new(claude));
+        if let Some(codex) = codex {
+            router = router.with(CODEX_BACKEND_NAME, Arc::new(CodexFactory::new(codex).with_instructions(instructions.clone())));
+        }
         let backends = router.backends();
         let supervisor = Supervisor::open_with_gate(&folder.join("sessions.db"), Arc::new(router), system_clock(), gate.clone()).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
         Ok(AppSupervisor { supervisor, agents, handoffs, gate, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()) })
