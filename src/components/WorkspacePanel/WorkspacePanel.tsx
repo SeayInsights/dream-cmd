@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import "./WorkspacePanel.css";
 import { FilesPanel } from "../FilesPanel";
 import { GitPanel } from "../GitPanel";
@@ -34,6 +34,8 @@ export interface WorkspacePanelProps {
   shown?: boolean;
   /** Told the folder that is open, each time it changes, so the caller can remember it. */
   onRootChange?: (root: string) => void;
+  requestedRoot?: { path: string; sequence: number } | null;
+  onRootRequestResult?: (sequence: number, accepted: boolean, reason?: string) => void;
 }
 
 /**
@@ -49,7 +51,7 @@ export interface WorkspacePanelProps {
  *   the folder that is open at that moment and does not follow a later change: a changed folder would end the
  *   session, which is the shell's to keep, not this panel's to throw away.
  */
-export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, review = tauriReviewClient, pty = tauriPtyClient, initialRoot = "", shown = true, onRootChange }: WorkspacePanelProps) {
+export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, review = tauriReviewClient, pty = tauriPtyClient, initialRoot = "", shown = true, onRootChange, requestedRoot = null, onRootRequestResult }: WorkspacePanelProps) {
   const [active, setActive] = useState<TabId>("files");
   const [root, setRoot] = useState(initialRoot.trim());
   // set the first time the Terminal tab is shown: the folder it starts in, or none for the shell's default
@@ -58,6 +60,10 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
   const [terminalStart, setTerminalStart] = useState<{ cwd: string | undefined } | null>(null);
   const ids = useId();
   const tabs = useRef<Record<TabId, HTMLButtonElement | null>>({ files: null, changes: null, review: null, terminal: null });
+
+  useEffect(() => {
+    if (requestedRoot) setActive("files");
+  }, [requestedRoot?.sequence]);
 
   const show = (id: TabId) => {
     setActive(id);
@@ -110,6 +116,8 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
         <FilesPanel
           client={fs}
           initialRoot={initialRoot}
+          requestedRoot={requestedRoot}
+          onRootRequestResult={onRootRequestResult}
           onRootChange={(next) => {
             setRoot(next);
             onRootChange?.(next);

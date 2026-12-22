@@ -120,6 +120,25 @@ describe("WorkspacePanel", () => {
     expect(screen.queryByText(/open a folder in files first/i)).toBeNull();
   });
 
+  it("routes a registered project folder to Files and Changes while keeping an existing terminal alive", async () => {
+    const c = clients();
+    const result = vi.fn();
+    const view = render(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} initialRoot="C:/one" onRootRequestResult={result} />);
+    fireEvent.click(tab(/^terminal$/i));
+    await settle();
+    expect(c.pty.spawns[0].options.cwd).toBe("C:/one");
+    view.rerender(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} initialRoot="C:/one" requestedRoot={{ path: "C:/two", sequence: 1 }} onRootRequestResult={result} />);
+    await settle();
+    expect(result).toHaveBeenCalledWith(1, true);
+    expect(tab(/^files$/i).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(tab(/^changes$/i));
+    await settle();
+    expect(c.git.statusCalls).toContain("C:/two");
+    fireEvent.click(tab(/^terminal$/i));
+    expect(c.pty.spawns).toHaveLength(1);
+    expect(c.pty.handles[0].kills).toBe(0);
+  });
+
   it("starts the terminal in the open folder when its tab is first opened, and only then", async () => {
     const c = clients();
     render(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} />);

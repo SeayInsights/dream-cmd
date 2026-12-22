@@ -77,9 +77,20 @@ fn projects_come_from_business_tables_and_skip_deleted() {
     assert_eq!(response.projects.len(), 1, "deleted projects are not listed");
     let alpha = &response.projects[0];
     assert_eq!(alpha.name, "Alpha");
+    assert_eq!(alpha.path, None, "older project schemas have no registered path");
     assert_eq!(alpha.room, "Current milestone", "room is the first milestone not complete or deleted");
     assert_eq!(alpha.phase, "active");
     assert!(alpha.signals.iter().any(|s| s.contains("2 open work orders")), "created and blocked count as open: {:?}", alpha.signals);
+}
+
+#[test]
+fn projects_expose_the_registered_path_without_changing_its_value() {
+    let conn = real_schema_db("project-path");
+    conn.execute_batch("ALTER TABLE business_projects ADD COLUMN project_path TEXT;
+                        UPDATE business_projects SET project_path = 'C:/work/alpha' WHERE project_id = 'p1';")
+        .expect("register path");
+    let response = list_projects(&conn).expect("projects");
+    assert_eq!(response.projects[0].path.as_deref(), Some("C:/work/alpha"));
 }
 
 #[test]
