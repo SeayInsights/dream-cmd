@@ -233,7 +233,7 @@ impl Inner {
         live.state = after;
         live.last_seq = event.seq;
         match &kind {
-            EventKind::ApprovalRequested { request_id, tool } => {
+            EventKind::ApprovalRequested { request_id, tool, .. } => {
                 live.pending_request = Some(request_id.clone());
                 live.pending_tool = Some(tool.clone());
                 live.claimed = None;
@@ -867,13 +867,13 @@ impl Supervisor {
             let (kind, ends_backend) = match event {
                 BackendEvent::Text(text) => (EventKind::AgentText { text }, false),
                 BackendEvent::TurnEnded { ok, reason } => (EventKind::TurnEnded { ok, reason: reason.map(clip) }, false),
-                BackendEvent::ApprovalRequested { request_id, tool } => (EventKind::ApprovalRequested { request_id, tool }, false),
+                BackendEvent::ApprovalRequested { request_id, tool, detail } => (EventKind::ApprovalRequested { request_id, tool, detail: detail.map(clip) }, false),
                 BackendEvent::ApprovalWithdrawn { request_id } => (EventKind::ApprovalWithdrawn { request_id }, false),
                 BackendEvent::Failed(reason) => (EventKind::BackendFailed { reason: clip(reason) }, true),
             };
             let too_big = match &kind {
                 EventKind::AgentText { text } => text.len() > MAX_MESSAGE_BYTES,
-                EventKind::ApprovalRequested { request_id, tool } => request_id.len() > MAX_FIELD_BYTES || tool.len() > MAX_FIELD_BYTES,
+                EventKind::ApprovalRequested { request_id, tool, .. } => request_id.len() > MAX_FIELD_BYTES || tool.len() > MAX_FIELD_BYTES,
                 _ => false,
             };
             let recorded = if too_big {
@@ -881,7 +881,7 @@ impl Supervisor {
             } else {
                 inner.record(session, kind.clone())
             };
-            if let (Ok(_), EventKind::ApprovalRequested { request_id, tool }, Some(gate)) = (&recorded, &kind, self.shared.gate.clone()) {
+            if let (Ok(_), EventKind::ApprovalRequested { request_id, tool, .. }, Some(gate)) = (&recorded, &kind, self.shared.gate.clone()) {
                 let request = ApprovalRequest { session_id: session.to_string(), cwd: inner.live[session].cwd.clone(), request_id: request_id.clone(), tool: tool.clone() };
                 consult = Some((gate, request, generation));
             }

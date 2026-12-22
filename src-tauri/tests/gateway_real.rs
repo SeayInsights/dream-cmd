@@ -126,7 +126,7 @@ impl World {
                 })
                 .collect();
             for e in &log[before..] {
-                if let EventKind::ApprovalRequested { request_id, tool } = &e.kind {
+                if let EventKind::ApprovalRequested { request_id, tool, .. } = &e.kind {
                     if !decided.contains(request_id) && answered.insert(request_id.clone()) {
                         eprintln!("  the owner is asked about {tool}; answers {allow}");
                         // the gate may have decided it between the read and this answer: then there is nothing to answer

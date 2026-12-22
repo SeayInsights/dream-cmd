@@ -340,7 +340,7 @@ fn with_no_rules_file_the_default_profile_lets_a_read_through_and_puts_a_command
     a.app.send(&id, "ask Bash").unwrap();
     let log = a.wait_log(&id, "the request to wait for the owner", |l| count(l, "approval_requested") == 2);
     let (request_id, tool) = log.iter().rev().find_map(|e| match &e.kind {
-        EventKind::ApprovalRequested { request_id, tool } => Some((request_id.clone(), tool.clone())),
+        EventKind::ApprovalRequested { request_id, tool, .. } => Some((request_id.clone(), tool.clone())),
         _ => None,
     }).expect("the request");
     assert_eq!(tool, "Bash");

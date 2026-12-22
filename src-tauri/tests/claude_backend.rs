@@ -283,7 +283,7 @@ fn a_tool_that_asks_waits_for_the_owner_and_an_allowed_one_runs_with_its_own_inp
     rig.start("s1");
     rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask Bash"}));
     let log = rig.wait_log_20("s1", "the request", |l| count(l, "approval_requested") == 1);
-    assert!(matches!(&log.last().unwrap().kind, EventKind::ApprovalRequested { request_id, tool } if request_id == "fake-req-1" && tool == "Bash"));
+    assert!(matches!(&log.last().unwrap().kind, EventKind::ApprovalRequested { request_id, tool, .. } if request_id == "fake-req-1" && tool == "Bash"));
     assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval));
     rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "fake-req-1", "allow": true}));
     let log = rig.wait_log_20("s1", "the turn to end", |l| count(l, "turn_ended") == 1);

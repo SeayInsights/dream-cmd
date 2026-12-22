@@ -20,7 +20,7 @@ export type EventKind =
   | { type: "message_sent"; from: string; text: string }
   | { type: "agent_text"; text: string }
   | { type: "turn_ended"; ok: boolean; reason: string | null }
-  | { type: "approval_requested"; request_id: string; tool: string }
+  | { type: "approval_requested"; request_id: string; tool: string; detail?: string | null }
   | { type: "approval_answered"; request_id: string; allow: boolean }
   | { type: "approval_decided"; request_id: string; allow: boolean; by: string; audit_unavailable: boolean }
   | { type: "approval_withdrawn"; request_id: string }

@@ -28,6 +28,8 @@ describe("pendingApproval", () => {
     for (const kind of ends) expect(pendingApproval([asked(1, "r1", "Bash"), ev(2, kind)]), kind.type).toBeNull();
     // an interruption leaves the session waiting (protocol.rs: Interrupted keeps the state), so the request stays open to answer
     expect(pendingApproval([asked(1, "r1", "Bash"), ev(2, { type: "interrupted" })])).toEqual({ requestId: "r1", tool: "Bash" });
+    // tool detail is preserved when present
+    expect(pendingApproval([ev(1, { type: "approval_requested", request_id: "r3", tool: "Bash", detail: "git status" })])).toEqual({ requestId: "r3", tool: "Bash", detail: "git status" });
   });
 });
 

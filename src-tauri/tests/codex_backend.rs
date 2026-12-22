@@ -80,7 +80,7 @@ fn text_so_far(events: &Events) -> String {
 }
 
 fn requests(events: &Events) -> Vec<(String, String)> {
-    events.lock().unwrap().iter().filter_map(|e| if let BackendEvent::ApprovalRequested { request_id, tool } = e { Some((request_id.clone(), tool.clone())) } else { None }).collect()
+    events.lock().unwrap().iter().filter_map(|e| if let BackendEvent::ApprovalRequested { request_id, tool, .. } = e { Some((request_id.clone(), tool.clone())) } else { None }).collect()
 }
 
 fn ends(events: &Events) -> Vec<(bool, Option<String>)> {
@@ -624,7 +624,7 @@ fn an_interrupt_while_a_request_waits_ends_the_turn_before_the_server_resolves_t
     rig.ok(json!({"type": "send_message", "session_id": "c1", "from": "owner", "text": "ask Edit"}));
     let log = rig.wait_log("c1", "the second request", WAIT, |l| count(l, "approval_requested") == 2);
     let request_id = match &log.iter().rev().find(|e| matches!(e.kind, EventKind::ApprovalRequested { .. })).unwrap().kind {
-        EventKind::ApprovalRequested { request_id, tool } => {
+        EventKind::ApprovalRequested { request_id, tool, .. } => {
             assert_eq!(tool, "Edit");
             request_id.clone()
         }

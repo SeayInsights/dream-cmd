@@ -177,8 +177,31 @@
   border-radius: var(--ui-radius-sm);
 }
 
+.sp-approval-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
 .sp-approval-text {
   margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sp-approval-detail {
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  padding: 6px var(--ui-space-2);
+  background: var(--ui-surface);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  font-family: var(--ui-font-code);
+  font-size: var(--ui-type-small);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 

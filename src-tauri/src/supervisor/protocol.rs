@@ -92,7 +92,13 @@ pub enum EventKind {
     AgentText { text: String },
     /// The backend says the turn is over. A supervisor never decides that for it (ADR 0016: hooks can run after the reply).
     TurnEnded { ok: bool, reason: Option<String> },
-    ApprovalRequested { request_id: String, tool: String },
+    ApprovalRequested {
+        request_id: String,
+        tool: String,
+        /// Optional concise preview of the tool arguments (sanitized and redacted).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    },
     ApprovalAnswered { request_id: String, allow: bool },
     /// The approval gate answered the request by its rules (ADR 0007), so that no one was asked. `by` says what decided it, in
     /// words. `audit_unavailable` is true when the answer is a refusal because the decision could not be recorded in the audit

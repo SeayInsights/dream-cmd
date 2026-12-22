@@ -117,7 +117,7 @@ fn file_turn(rig: &Rig, id: &str, file: &str) -> String {
 /// The first approval request after `from` entries of the log: waits for it, or for the turn to end without one.
 fn asked(rig: &Rig, id: &str, tool: &str, from: usize) -> String {
     let log = rig.wait_log(id, &format!("an approval request for {tool}"), TURN, |l| l[from..].iter().any(|e| matches!(e.kind, EventKind::ApprovalRequested { .. } | EventKind::TurnEnded { .. } | EventKind::BackendFailed { .. })));
-    match log[from..].iter().find_map(|e| if let EventKind::ApprovalRequested { request_id, tool } = &e.kind { Some((request_id.clone(), tool.clone())) } else { None }) {
+    match log[from..].iter().find_map(|e| if let EventKind::ApprovalRequested { request_id, tool, .. } = &e.kind { Some((request_id.clone(), tool.clone())) } else { None }) {
         Some((request_id, got)) => {
             assert_eq!(got, tool, "the request was for {got}");
             assert_eq!(rig.state(id), Some(SessionState::WaitingApproval));

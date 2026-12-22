@@ -184,7 +184,7 @@ impl SessionBackend for Fake {
             return Err("the pipe broke".to_string());
         }
         let events = if let Some(tool) = text.strip_prefix("ask:") {
-            vec![BackendEvent::Text("working".into()), BackendEvent::ApprovalRequested { request_id: "req-1".into(), tool: tool.into() }]
+            vec![BackendEvent::Text("working".into()), BackendEvent::ApprovalRequested { request_id: "req-1".into(), tool: tool.into(), detail: None }]
         } else if text == "crash" {
             vec![BackendEvent::Failed("exited with code 1".into())]
         } else if text.starts_with("quiet") {
@@ -1557,7 +1557,7 @@ fn an_approval_request_with_an_oversized_id_or_tool_is_a_rule_break_whichever_is
         rig.start("s1");
         rig.send("s1", "quiet");
         let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
-        sink(BackendEvent::ApprovalRequested { request_id: id.clone(), tool: tool.clone() });
+        sink(BackendEvent::ApprovalRequested { request_id: id.clone(), tool: tool.clone(), detail: None });
         if broke {
             assert_eq!(rig.state("s1"), Some(SessionState::Suspended), "id {} bytes, tool {} bytes", id.len(), tool.len());
             match &rig.log("s1").last().unwrap().kind {
