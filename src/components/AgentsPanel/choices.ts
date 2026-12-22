@@ -8,10 +8,12 @@
  * Models: the names the provider's own CLI accepts for "the latest of this kind" (`--model opus`), so nothing here goes out of
  * date when a new model is released. Any other name is typed: the model box takes both.
  */
-export const PROVIDERS: readonly string[] = ["claude", "codex"];
+export const PROVIDERS: readonly string[] = ["claude", "codex", "grok"];
 
 export const MODEL_CHOICES: Readonly<Record<string, readonly string[]>> = {
   claude: ["opus", "sonnet", "haiku"],
+  // Ids `grok models` printed for Grok 1.0.116. A newer id is typed into the box.
+  grok: ["grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"]
 };
 
 export const modelsOf = (provider: string): readonly string[] => MODEL_CHOICES[provider] ?? [];

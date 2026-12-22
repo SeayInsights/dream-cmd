@@ -1,6 +1,6 @@
 //! The approval gate held in front of each backend (work order b9e78b4d; spec SC-002 and SC-003; ADR 0012, 0015, 0019 and 0020):
-//! one set of scenarios run over the Claude backend and the Codex backend with the same assertions, through real processes (the
-//! stand-ins `claude` and `codex`), the real supervisor and its real log, the real gate with its real rules file, and the real
+//! one set of scenarios run over the Claude, Codex, and Grok backends with the same assertions, through real processes (the
+//! stand-ins `claude`, `codex`, and `grok`), the real supervisor and its real log, the real gate with its real rules file, and the real
 //! audit log. A tool set to Deny is refused and logged, a deleted middle record of the audit log fails the chain check, and what a
 //! backend cannot make the gate hold is said by the backend and shown to be so.
 
@@ -16,9 +16,10 @@ use dream_command_lib::gate::Gate;
 use dream_command_lib::supervisor::backend::{BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec};
 use dream_command_lib::supervisor::claude::{Approvals as ClaudeApprovals, ClaudeFactory, ClaudeOptions, Settings};
 use dream_command_lib::supervisor::codex::{Approvals as CodexApprovals, CodexFactory, CodexOptions};
+use dream_command_lib::supervisor::grok::{Approvals as GrokApprovals, GrokFactory, GrokOptions};
 use dream_command_lib::supervisor::protocol::{Event, EventKind, SessionState};
 use serde_json::json;
-use support::{count, fake_claude, fake_codex, words, Dir, Rig, WAIT};
+use support::{count, fake_claude, fake_codex, fake_grok, words, Dir, Rig, WAIT};
 
 /// The stand-in `codex` is given a home of its own, so that nothing of the owner's reaches it.
 fn hermetic_home() {
@@ -36,15 +37,17 @@ fn hermetic_home() {
 enum Backend {
     Claude,
     Codex,
+    Grok,
 }
 
-const BACKENDS: [Backend; 2] = [Backend::Claude, Backend::Codex];
+const BACKENDS: [Backend; 3] = [Backend::Claude, Backend::Codex, Backend::Grok];
 
 impl Backend {
     fn name(self) -> &'static str {
         match self {
             Backend::Claude => "claude",
             Backend::Codex => "codex",
+            Backend::Grok => "grok",
         }
     }
 
@@ -52,6 +55,7 @@ impl Backend {
         match self {
             Backend::Claude => "s1",
             Backend::Codex => "c1",
+            Backend::Grok => "g1",
         }
     }
 
@@ -62,6 +66,10 @@ impl Backend {
                 hermetic_home();
                 Arc::new(CodexFactory::new(CodexOptions { program: fake_codex(), approvals: CodexApprovals::AskHost, ..CodexOptions::default() }))
             }
+            Backend::Grok => Arc::new(GrokFactory::new(GrokOptions::with_defaults(|options| {
+                options.program = fake_grok();
+                options.approvals = GrokApprovals::AskHost;
+            }))),
         }
     }
 
@@ -70,6 +78,7 @@ impl Backend {
         match self {
             Backend::Claude => format!("refused {tool}: The owner did not allow this."),
             Backend::Codex => format!("{tool} decline "),
+            Backend::Grok => format!("{tool} deny "),
         }
     }
 
@@ -78,6 +87,7 @@ impl Backend {
         match self {
             Backend::Claude => format!("ran {tool} input=echo hi"),
             Backend::Codex => format!("{tool} accept "),
+            Backend::Grok => format!("{tool} allow "),
         }
     }
 }

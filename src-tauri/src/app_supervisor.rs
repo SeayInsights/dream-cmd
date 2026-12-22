@@ -27,6 +27,7 @@ use serde::Serialize;
 use crate::agents::{Agent, AgentChanges, AgentError, AgentStore, NewAgent};
 use crate::command_routing::{decide_route, RouteContext, RouteError, RouteSelection};
 use crate::cli_signin::{claude_status, codex_status, CliStatus};
+use crate::gate::policy::Decision;
 use crate::gate::Gate;
 use crate::handoffs::access::{AgentConnectionUse, HandoffAccess};
 use crate::handoffs::delivery::{Delivery, DeliveryHost, FROM};
@@ -34,10 +35,12 @@ use crate::handoffs::roster::AgentRoster;
 use crate::handoffs::server::{HandoffServer, Tokens};
 use crate::handoffs::tools::{ConnectionTools, HandoffTools, Roster};
 use crate::handoffs::{Handoff, HandoffStore};
-use crate::supervisor::approval::ApprovalGate;
+use crate::supervisor::approval::{ApprovalGate, ApprovalRequest, Preview};
+use crate::supervisor::backend::StartSpec;
 use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, InstructionsOf, BACKEND_NAME};
 use crate::supervisor::codex::{CodexFactory, CodexOptions};
 use crate::supervisor::codex::BACKEND_NAME as CODEX_BACKEND_NAME;
+use crate::supervisor::grok::{self, Approvals as GrokApprovals, GrokFactory, GrokOptions};
 use crate::supervisor::event_log::{EventLog, LogError, Thread, ThreadEvent, ThreadMember};
 use crate::supervisor::protocol::{Command, Event, Outcome, RejectCode, Request, SessionState, SessionSummary, PROTOCOL_VERSION};
 use crate::supervisor::router::RouterFactory;
@@ -210,11 +213,32 @@ impl AppSupervisor {
                 Arc::new(move |_: &str| Err(why.clone())) as InstructionsOf
             }
         };
+        let gate_for_holds = gate.clone();
+        let grok_options = GrokOptions::with_defaults(|grok| {
+            grok.approvals = GrokApprovals::AskHost;
+            grok.state_dir = Some(app_data_dir.join("sessions").join("grok"));
+            grok.check_sign_in = true;
+            grok.holds = Some(Arc::new(move |spec: &StartSpec| {
+                grok::launch::hold_arguments(|tool| match gate_for_holds.preview(&ApprovalRequest {
+                    session_id: spec.session_id.clone(),
+                    cwd: spec.cwd.clone(),
+                    request_id: "preview".to_string(),
+                    tool: tool.to_string(),
+                }) {
+                    Preview::Allow => Decision::Allow,
+                    Preview::Ask => Decision::Ask,
+                    Preview::Deny => Decision::Deny,
+                })
+            }));
+        });
         let mut claude = ClaudeFactory::new(options).with_instructions(instructions.clone());
+        let mut grok = GrokFactory::new(grok_options).with_instructions(instructions.clone());
         if let Ok(h) = &handoffs {
             claude = claude.with_tool_access(h.access.clone());
+            grok = grok.with_tool_access(h.access.clone());
         }
         let mut router = RouterFactory::new().with(BACKEND_NAME, Arc::new(claude));
+        router = router.with(grok::BACKEND_NAME, Arc::new(grok));
         if let Some(codex) = codex {
             router = router.with(CODEX_BACKEND_NAME, Arc::new(CodexFactory::new(codex).with_instructions(instructions.clone())));
         }
@@ -388,6 +412,26 @@ impl AppSupervisor {
     /// The backends this app can start an agent on, by name: what the panel offers as a provider.
     pub fn agent_backends(&self) -> Vec<String> {
         self.backends.clone()
+    }
+
+    /// Model ids the named backend offers. Grok asks `grok models` and falls back to the known list.
+    /// Any other backend returns nothing, and the panel uses its own list.
+    pub fn agent_models(&self, backend: &str) -> Vec<String> {
+        if backend != grok::BACKEND_NAME {
+            return Vec::new();
+        }
+        let program = grok::launch::default_program();
+        if !program.is_file() {
+            return grok::launch::fallback_models();
+        }
+        let environment = grok::launch::environment(std::env::vars_os());
+        match grok::launch::capture(&program, &["models"], &environment.kept, Duration::from_secs(20)) {
+            Ok((code, text)) if code == 0 => {
+                let parsed = grok::launch::parse_models(&text);
+                if parsed.is_empty() { grok::launch::fallback_models() } else { parsed }
+            }
+            _ => grok::launch::fallback_models(),
+        }
     }
 
     fn with_agents<T>(&self, work: impl FnOnce(&mut AgentStore) -> Result<T, AgentError>) -> Result<T, SessionError> {

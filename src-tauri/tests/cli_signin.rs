@@ -55,7 +55,7 @@ fn registered_codex_starts_project_agents_without_changing_claude_routing() {
     let claude = ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() };
     let codex = CodexOptions { program: fake_codex(), state_dir: Some(dir.path().join("codex-threads")), ..CodexOptions::default() };
     let app = AppSupervisor::open_with_codex(dir.path(), claude, Some(codex), Arc::new(Gate::new(dir.path()))).unwrap();
-    assert_eq!(app.agent_backends(), ["claude", "codex"]);
+    assert_eq!(app.agent_backends(), ["claude", "codex", "grok"]);
     let project = project.to_string_lossy();
     let agent = app.create_agent(&project, "reviewer", "codex", None, "Review the work").unwrap();
     let started = app.start_agent(&agent.id).unwrap();
@@ -75,7 +75,7 @@ fn registered_codex_is_not_offered_or_silently_replaced_when_it_is_unavailable()
     std::fs::create_dir(&project).unwrap();
     let claude = ClaudeOptions { program: fake_claude(), ..ClaudeOptions::default() };
     let app = AppSupervisor::open(dir.path(), claude, Arc::new(Gate::new(dir.path()))).unwrap();
-    assert_eq!(app.agent_backends(), ["claude"]);
+    assert_eq!(app.agent_backends(), ["claude", "grok"]);
     let project = project.to_string_lossy();
     let agent = app.create_agent(&project, "reviewer", "codex", None, "Review the work").unwrap();
     assert_eq!(app.start_agent(&agent.id).unwrap_err().code, "provider_unavailable");

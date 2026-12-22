@@ -44,4 +44,6 @@ export interface AgentsClient {
   remove(id: string): Promise<void>;
   /** Starts a session as the agent, in its folder, on its backend and model. */
   start(id: string): Promise<StartedSession>;
+  /** Model ids the backend offers. Missing or empty: the panel uses its built-in list. */
+  models?(backend: string): Promise<string[]>;
 }

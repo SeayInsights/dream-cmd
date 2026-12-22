@@ -61,6 +61,12 @@ pub fn fake_claude() -> PathBuf {
     PATH.get_or_init(|| example("fake_claude")).clone()
 }
 
+/// The stand-in `grok agent stdio` (`examples/fake_grok.rs`).
+pub fn fake_grok() -> PathBuf {
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    PATH.get_or_init(|| example("fake_grok")).clone()
+}
+
 /// An example program of this crate, built when a test first asks for it (`cargo test --test x` does not build examples)
 /// and found by asking cargo where it put it: where the test program itself is, relative to the target folder, is not the
 /// same in every version of cargo.

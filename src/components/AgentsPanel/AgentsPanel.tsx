@@ -62,6 +62,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   // (after a save, say) or a read that failed all leave it false: the list held then may be older than the file and cannot say an agent is gone.
   const [agentsCurrent, setAgentsCurrent] = useState(false);
   const [backends, setBackends] = useState<string[] | null>(null);
+  const [fetchedModels, setFetchedModels] = useState<string[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -210,6 +211,27 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
       stale = true;
     };
   }, [client]);
+
+  // The built-in list is shown at once. A backend that can name its models replaces that list when the command returns.
+  const draftBackend = draft?.backend;
+  useEffect(() => {
+    if (draftBackend === undefined || client.models === undefined) {
+      setFetchedModels(null);
+      return;
+    }
+    let stale = false;
+    client.models(draftBackend).then(
+      (names) => {
+        if (!stale) setFetchedModels(names);
+      },
+      () => {
+        if (!stale) setFetchedModels(null);
+      }
+    );
+    return () => {
+      stale = true;
+    };
+  }, [client, draftBackend]);
 
   // Only a list that is current says an agent is gone; otherwise an id the list lacks is all there is: the agent may have been made after the list was read.
   const lacking = (id: string) => (agentsCurrent ? "an agent that is no longer there" : id);
@@ -409,7 +431,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
           <label htmlFor="ap-model">Model</label>
           <input id="ap-model" list="ap-models" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="the provider's default: pick one or type a name" spellCheck={false} autoComplete="off" />
           <datalist id="ap-models">
-            {modelsOf(draft.backend).map((name) => (
+            {(fetchedModels && fetchedModels.length > 0 ? fetchedModels : modelsOf(draft.backend)).map((name) => (
               <option key={name} value={name} />
             ))}
           </datalist>
