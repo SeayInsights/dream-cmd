@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use dream_command_lib::gate::policy::{
-    builder, capability_of, custom_default, decide, reviewer, Capability, Decision, ProfileName, ProfileSpec, Request, Rule, Scope, Target, Why, CAPABILITIES,
+    builder, capability_of, custom_default, decide, research, reviewer, Capability, Decision, ProfileName, ProfileSpec, Request, Rule, Scope, Target, Why, CAPABILITIES,
 };
 use dream_command_lib::gate::store::{load, rules_path, save, Loaded, Rules, MAX_RULES_BYTES, RULES_VERSION};
 
@@ -365,6 +365,25 @@ fn unusable(loaded: Loaded) -> String {
         Loaded::Unusable(why) => why,
         other => panic!("the file was not refused: {other:?}"),
     }
+}
+
+#[test]
+fn research_reads_and_searches_and_does_not_edit_or_run_a_command() {
+    let spec = research();
+    assert_eq!(ProfileName::Research.word(), "research");
+    assert_eq!(verdict(ProfileName::Research, &spec, &[], "Read").0, Decision::Allow);
+    assert_eq!(verdict(ProfileName::Research, &spec, &[], "WebSearch").0, Decision::Allow);
+    assert_eq!(verdict(ProfileName::Research, &spec, &[], "WebFetch").0, Decision::Allow);
+    assert_eq!(verdict(ProfileName::Research, &spec, &[], "Edit").0, Decision::Deny);
+    assert_eq!(verdict(ProfileName::Research, &spec, &[], "Write").0, Decision::Deny);
+    assert_eq!(verdict(ProfileName::Research, &spec, &[], "Bash").0, Decision::Deny);
+    assert_eq!(verdict(ProfileName::Research, &spec, &[], "PowerShell").0, Decision::Deny);
+    assert_eq!(verdict(ProfileName::Research, &spec, &[], "mcp__dream-command__send_task").0, Decision::Allow);
+    assert_eq!(verdict(ProfileName::Research, &spec, &[], "SomeNewTool").0, Decision::Deny);
+    let rules = Rules { profile: ProfileName::Research, ..Rules::default() };
+    let text = serde_json::to_string(&rules).unwrap();
+    assert!(text.contains("\"profile\":\"research\""), "{text}");
+    assert_eq!(serde_json::from_str::<Rules>(&text).unwrap().profile, ProfileName::Research);
 }
 
 #[test]

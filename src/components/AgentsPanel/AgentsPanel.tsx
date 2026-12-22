@@ -44,11 +44,11 @@ interface Draft {
   model: string;
   role: string;
   orchestrator: string;
-  /** Empty: the profile in the rules file. Otherwise reviewer, builder, or custom. */
+  /** Empty: the profile in the rules file. Otherwise reviewer, builder, research, or custom. */
   profile: string;
 }
 
-const blank = (backend: string): Draft => ({ id: null, name: "", backend, model: "", role: "", orchestrator: "", profile: "" });
+const blank = (backend: string): Draft => ({ id: null, name: "", backend, model: "", role: "", orchestrator: "", profile: backend === "grok" ? "builder" : "" });
 
 /**
  * The agents of the open project: each with its provider, model and role and the agent it answers to, a form to make one or change
@@ -63,6 +63,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const [agentsCurrent, setAgentsCurrent] = useState(false);
   const [backends, setBackends] = useState<string[] | null>(null);
   const [fetchedModels, setFetchedModels] = useState<string[] | null>(null);
+  const [grokSignedIn, setGrokSignedIn] = useState<boolean | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -233,6 +234,23 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     };
   }, [client, draftBackend]);
 
+  // One probe for the mark beside Grok. A client without signedIn (the tests' stand-in) shows nothing.
+  useEffect(() => {
+    if (client.signedIn === undefined) return;
+    let stale = false;
+    client.signedIn("grok").then(
+      (value) => {
+        if (!stale) setGrokSignedIn(value);
+      },
+      () => {
+        if (!stale) setGrokSignedIn(false);
+      }
+    );
+    return () => {
+      stale = true;
+    };
+  }, [client]);
+
   // Only a list that is current says an agent is gone; otherwise an id the list lacks is all there is: the agent may have been made after the list was read.
   const lacking = (id: string) => (agentsCurrent ? "an agent that is no longer there" : id);
   const agentName = (id: string) => agents?.find((a) => a.id === id)?.name ?? lacking(id);
@@ -334,6 +352,11 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const others = (draft?.id === null || draft === null ? agents : agents?.filter((a) => a.id !== draft.id)) ?? [];
   // the providers to offer: those the app can start, those it knows of and cannot start yet, and the one this agent already has
   const offered = backends === null ? (draft === null ? [] : [draft.backend]) : [...new Set([...backends, ...PROVIDERS, ...(draft === null ? [] : [draft.backend])])];
+  const providerOption = (name: string) => {
+    const sign = name === "grok" && grokSignedIn !== null ? (grokSignedIn ? " · signed in" : " · not signed in") : "";
+    const missing = backends !== null && !backends.includes(name) ? " (not available yet)" : "";
+    return `${name}${sign}${missing}`;
+  };
 
   return (
     <section className="agents-panel" aria-label="Agents">
@@ -380,6 +403,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
                 <strong className="ap-name">{agent.name}</strong>
                 <span className="ap-provider">
                   {agent.backend} · <span className="ap-model">{agent.model ?? "default model"}</span>
+                  {agent.backend === "grok" && grokSignedIn !== null ? (grokSignedIn ? " · signed in" : " · not signed in") : ""}
                   {agent.profile ? ` · ${agent.profile}` : ""}
                 </span>
               </div>
@@ -420,11 +444,18 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
           <label htmlFor="ap-name">Name</label>
           <input id="ap-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoFocus />
           <label htmlFor="ap-backend">Provider</label>
-          <select id="ap-backend" value={draft.backend} onChange={(e) => setDraft({ ...draft, backend: e.target.value })}>
+          <select
+            id="ap-backend"
+            value={draft.backend}
+            onChange={(e) => {
+              const backend = e.target.value;
+              const profile = draft.id === null && draft.profile === "" && backend === "grok" ? "builder" : draft.profile;
+              setDraft({ ...draft, backend, profile });
+            }}
+          >
             {offered.map((name) => (
               <option key={name} value={name}>
-                {name}
-                {backends !== null && !backends.includes(name) ? " (not available yet)" : ""}
+                {providerOption(name)}
               </option>
             ))}
           </select>
@@ -440,8 +471,10 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             <option value="">The app's profile</option>
             <option value="reviewer">Reviewer</option>
             <option value="builder">Builder</option>
+            <option value="research">Research</option>
             <option value="custom">Custom</option>
           </select>
+          {draft.backend === "grok" ? <p className="ap-note">A running session keeps the flags it started with. A profile change applies the next time that session starts.</p> : null}
           <label htmlFor="ap-role">Instructions</label>
           <textarea
             id="ap-role"

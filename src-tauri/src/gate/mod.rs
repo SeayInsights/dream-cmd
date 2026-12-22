@@ -26,7 +26,7 @@ use crate::commands::audit_log::{append_split, log_path, now_rfc3339, NewEntry};
 use crate::supervisor::approval::{ApprovalGate, ApprovalRequest, CallGrants, ConnectionUse, GateOutcome, Preview, Recheck};
 use crate::supervisor::protocol::AlwaysScope;
 
-use policy::{builder, connection_of, decide, reviewer, Decision, ProfileName, Request, Rule, Scope, Target, Verdict, Why, SERVER_PREFIX};
+use policy::{connection_of, decide, named_spec, Decision, ProfileName, Request, Rule, Scope, Target, Verdict, Why, SERVER_PREFIX};
 use store::{load, rules_path, save, Loaded};
 
 pub type TimeSource = Arc<dyn Fn() -> String + Send + Sync>;
@@ -102,11 +102,7 @@ impl Gate {
                 all.extend(self.session_rules.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned());
                 let bound = self.session_profiles.lock().unwrap_or_else(|e| e.into_inner()).get(request.session_id.as_str()).copied();
                 let name = bound.unwrap_or(rules.profile);
-                let spec = match name {
-                    ProfileName::Reviewer => reviewer(),
-                    ProfileName::Builder => builder(),
-                    ProfileName::Custom => rules.custom.clone(),
-                };
+                let spec = named_spec(name, &rules.custom);
                 decide(name, &spec, &all, &as_request)
             }
         }
@@ -236,6 +232,9 @@ impl ApprovalGate for Gate {
             }
             Some("builder") => {
                 bound.insert(session_id.to_string(), ProfileName::Builder);
+            }
+            Some("research") => {
+                bound.insert(session_id.to_string(), ProfileName::Research);
             }
             Some("custom") => {
                 bound.insert(session_id.to_string(), ProfileName::Custom);

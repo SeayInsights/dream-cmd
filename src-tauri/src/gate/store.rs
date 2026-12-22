@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::policy::{builder, custom_default, reviewer, ProfileName, ProfileSpec, Rule, Scope, Target};
+use super::policy::{custom_default, named_spec, ProfileName, ProfileSpec, Rule, Scope, Target};
 
 /// The most of the file that is read. A larger file is unusable, never a partly read one.
 pub const MAX_RULES_BYTES: u64 = 1024 * 1024;
@@ -51,11 +51,7 @@ impl Default for Rules {
 impl Rules {
     /// The profile in use, as a spec.
     pub fn profile_spec(&self) -> ProfileSpec {
-        match self.profile {
-            ProfileName::Reviewer => reviewer(),
-            ProfileName::Builder => builder(),
-            ProfileName::Custom => self.custom.clone(),
-        }
+        named_spec(self.profile, &self.custom)
     }
 
     /// Whether the rules can be kept and read back: why not, if not.

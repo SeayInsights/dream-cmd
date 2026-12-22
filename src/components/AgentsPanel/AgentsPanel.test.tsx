@@ -211,6 +211,26 @@ describe("AgentsPanel form", () => {
     expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
   });
 
+  it("starts a new Grok agent on Builder and says a running session keeps its flags", async () => {
+    const { client } = await open((c) => {
+      c.names = ["claude", "grok"];
+      c.signedIn = async (backend) => (backend === "grok" ? false : null);
+    });
+    press("New agent");
+    expect((screen.getByLabelText("Gate profile") as HTMLSelectElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "grok" } });
+    expect((screen.getByLabelText("Gate profile") as HTMLSelectElement).value).toBe("builder");
+    expect(within(screen.getByLabelText("Gate profile")).getByRole("option", { name: "Research" })).toBeTruthy();
+    expect(screen.getByText("A running session keeps the flags it started with. A profile change applies the next time that session starts.")).toBeTruthy();
+    await settle();
+    expect(within(screen.getByLabelText("Provider")).getByRole("option", { name: "grok · not signed in" })).toBeTruthy();
+    field("Name", "scout");
+    press("Add agent");
+    await settle();
+    expect(client.agents[0]).toMatchObject({ name: "scout", backend: "grok", profile: "builder" });
+    expect(rows()[0].textContent).toContain("not signed in");
+  });
+
   it("keeps what was typed (name, model, instructions and who it answers to) when the provider is changed", async () => {
     const { client } = await open((c) => void c.seed({ name: "lead" }));
     press("New agent");

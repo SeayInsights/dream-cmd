@@ -87,7 +87,7 @@ describe("tauriAgentsClient", () => {
 
   it("names every argument the way the Rust command does, so that a rename on one side is caught here", async () => {
     const rust = rustArguments();
-    expect(Object.keys(rust).sort()).toEqual(["agent_backends", "agent_create", "agent_list", "agent_models", "agent_remove", "agent_set_orchestrator", "agent_start", "agent_update"]);
+    expect(Object.keys(rust).sort()).toEqual(["agent_backends", "agent_create", "agent_list", "agent_models", "agent_remove", "agent_set_orchestrator", "agent_signed_in", "agent_start", "agent_update"]);
     invoke.mockResolvedValue(null);
     await tauriAgentsClient.list("p");
     await tauriAgentsClient.backends();
@@ -97,6 +97,7 @@ describe("tauriAgentsClient", () => {
     await tauriAgentsClient.remove("i");
     await tauriAgentsClient.start("i");
     await tauriAgentsClient.models?.("grok");
+    await tauriAgentsClient.signedIn?.("grok");
     for (const [command, args] of invoke.mock.calls as [string, Record<string, unknown> | undefined][]) {
       expect(Object.keys(args ?? {}).sort(), command).toEqual([...rust[command]].sort());
     }

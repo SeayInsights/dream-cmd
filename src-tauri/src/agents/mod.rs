@@ -77,7 +77,7 @@ pub struct NewAgent {
     pub backend: String,
     pub model: Option<String>,
     pub role: String,
-    /// `reviewer`, `builder`, `custom`, or none for the profile in the rules file.
+    /// `reviewer`, `builder`, `research`, `custom`, or none for the profile in the rules file.
     pub profile: Option<String>,
 }
 
@@ -89,7 +89,7 @@ pub struct AgentChanges {
     pub backend: String,
     pub model: Option<String>,
     pub role: String,
-    /// `reviewer`, `builder`, `custom`, or none for the profile in the rules file.
+    /// `reviewer`, `builder`, `research`, `custom`, or none for the profile in the rules file.
     pub profile: Option<String>,
 }
 
@@ -104,6 +104,7 @@ pub struct Agent {
     /// The agent this one answers to, in the same project.
     pub orchestrator_id: Option<String>,
     /// The gate profile for this agent's sessions, or none for the profile in the rules file.
+    /// `reviewer`, `builder`, `research`, `custom`, or none.
     pub profile: Option<String>,
 }
 
@@ -116,14 +117,15 @@ fn backend_ok(backend: &str) -> bool {
     !backend.is_empty() && backend.len() <= MAX_BACKEND && backend.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
-/// `reviewer`, `builder`, `custom`, or none. Anything else is refused. The stored word has no extra space.
+/// `reviewer`, `builder`, `research`, `custom`, or none. Anything else is refused. The stored word has no extra space.
 pub fn profile_word(profile: &Option<String>) -> Result<Option<String>, AgentError> {
     match profile.as_deref().map(str::trim).filter(|word| !word.is_empty()) {
         None => Ok(None),
         Some("reviewer") => Ok(Some("reviewer".to_string())),
         Some("builder") => Ok(Some("builder".to_string())),
+        Some("research") => Ok(Some("research".to_string())),
         Some("custom") => Ok(Some("custom".to_string())),
-        Some(other) => Err(AgentError::Invalid(format!("{other:?} is not a gate profile: reviewer, builder, custom, or none for the app's profile"))),
+        Some(other) => Err(AgentError::Invalid(format!("{other:?} is not a gate profile: reviewer, builder, research, custom, or none for the app's profile"))),
     }
 }
 
