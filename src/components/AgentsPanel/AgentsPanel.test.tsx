@@ -15,10 +15,10 @@ const press = (name: RegExp | string) => fireEvent.click(screen.getByRole("butto
 const field = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
 const rows = () => within(screen.getByRole("list", { name: "Agents of the project" })).getAllByRole("listitem");
 
-async function open(setup: (client: FakeAgentsClient) => void = () => {}, folder = "C:\\work", onOpenChat = vi.fn()) {
+async function open(setup: (client: FakeAgentsClient) => void = () => {}, folder = "C:\\work", onOpenChat = vi.fn(), onOpenTools?: (agentId: string) => void) {
   const client = new FakeAgentsClient();
   setup(client);
-  const view = render(<AgentsPanel client={client} handoffs={none} folder={folder} onOpenChat={onOpenChat} />);
+  const view = render(<AgentsPanel client={client} handoffs={none} folder={folder} onOpenChat={onOpenChat} onOpenTools={onOpenTools} />);
   await settle();
   return { client, view, onOpenChat };
 }
@@ -56,6 +56,20 @@ const EVERY = [
 ].join("\n");
 
 describe("AgentsPanel list", () => {
+  it("offers tool setup for an existing agent and immediately after creating one", async () => {
+    const onOpenTools = vi.fn();
+    const { client } = await open((c) => void c.seed({ name: "writer" }), "C:\\work", vi.fn(), onOpenTools);
+    press("Configure tools for writer");
+    expect(onOpenTools).toHaveBeenCalledWith(client.agents[0].id);
+    press("New agent");
+    field("Name", "reviewer");
+    press("Add agent");
+    await settle();
+    expect(screen.getByText(/is ready. Choose the tools it can use next/)).toBeTruthy();
+    press("Continue tool setup for reviewer");
+    expect(onOpenTools).toHaveBeenLastCalledWith(client.agents[1].id);
+  });
+
   it("says there are no agents, and asks for a folder when none is open", async () => {
     await open();
     expect(screen.getByText("No agent in this project yet.")).toBeTruthy();

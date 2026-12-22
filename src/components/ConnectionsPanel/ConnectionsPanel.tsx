@@ -6,6 +6,8 @@ import { SessionCallError } from "../SessionsPanel/sessions";
 import type { AddKind, Connection, ConnectionsClient, ToolState } from "./connections";
 import { tauriConnectionsClient } from "./tauriConnections";
 
+export interface AgentToolTarget { id: string; folder: string; sequence: number }
+
 export interface ConnectionsPanelProps {
   /** Defaults to the Rust commands. Tests pass a stand-in. */
   client?: ConnectionsClient;
@@ -13,6 +15,9 @@ export interface ConnectionsPanelProps {
   agents?: AgentsClient;
   /** The folder open in the workspace: the project whose agents are offered. Empty: none is open. */
   folder: string;
+  /** A navigation request from an agent card; the project folder guards against stale selections. */
+  requestedAgent?: AgentToolTarget | null;
+  onOpenAgents?: () => void;
 }
 
 const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
@@ -46,11 +51,12 @@ const addressOf = (c: Connection) => c.address.join(" ");
  * on, that agent sees no MCP server but the gateway. Everything on screen is what the store holds, read back after each change, and a
  * refusal is shown in the store's own words.
  */
-export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agentsClient = tauriAgentsClient, folder }: ConnectionsPanelProps) {
+export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agentsClient = tauriAgentsClient, folder, requestedAgent = null, onOpenAgents }: ConnectionsPanelProps) {
   const [connections, setConnections] = useState<Connection[] | null>(null);
   const [found, setFound] = useState<Record<string, boolean | null>>({});
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [agentId, setAgentId] = useState("");
+  const [targetMissing, setTargetMissing] = useState(false);
   const [states, setStates] = useState<Record<string, ToolState[]>>({});
   const [strict, setStrict] = useState<boolean | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -116,6 +122,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
     setAgents(null);
     setAgentId("");
     setAgentsError(null);
+    setTargetMissing(false);
     agentRef.current = "";
     if (folder === "") return;
     let stale = false;
@@ -123,16 +130,19 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
       (list) => {
         if (stale) return;
         setAgents(list);
-        const first = list[0]?.id ?? "";
-        agentRef.current = first;
-        setAgentId(first);
+        const target = requestedAgent?.folder === folder ? requestedAgent.id : null;
+        const missing = target !== null && !list.some((agent) => agent.id === target);
+        const selected = missing ? "" : target ?? list[0]?.id ?? "";
+        agentRef.current = selected;
+        setAgentId(selected);
+        setTargetMissing(missing);
       },
       (error) => !stale && setAgentsError(`The agents could not be read: ${words(error)}`)
     );
     return () => {
       stale = true;
     };
-  }, [agentsClient, folder]);
+  }, [agentsClient, folder, requestedAgent?.id, requestedAgent?.folder, requestedAgent?.sequence]);
 
   useEffect(() => {
     void read();
@@ -155,6 +165,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
   const choose = (id: string) => {
     agentRef.current = id;
     setAgentId(id);
+    setTargetMissing(false);
     setStates({});
     setStrict(null);
   };
@@ -240,6 +251,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
 
   const kindWords = (kind: Connection["kind"]) => (kind === "McpStdio" ? "a server this app starts" : "a server at a web address");
   const agent = agents?.find((a) => a.id === agentId) ?? null;
+  const grantsReachAgent = agent?.backend === "claude";
 
   return (
     <section className="connections-panel" aria-label="Connections">
@@ -249,7 +261,16 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
           New connection
         </button>
       </div>
-      <p className="cp-note">The services an agent can be given tools from. This app holds no secret: a connection says where its secrets are kept.</p>
+      <p className="cp-note">Connections are shared; tool access is set per agent. Credentials stay in the source you choose.</p>
+
+      <div className="cp-setup" role="group" aria-label="Agent tool setup">
+        <div>
+          <span className="cp-step">Agent setup</span>
+          <strong>{agent?.name ?? (targetMissing ? "Agent no longer available" : "Choose an agent")}</strong>
+          <p className="cp-note">{targetMissing ? "The requested agent is no longer in this project. Choose another agent explicitly before granting tools." : agent !== null && !grantsReachAgent ? `Dream Command connection tools do not reach ${agent.backend} sessions yet. This agent can still chat.` : "Add a connection, read its tools, then allow only the tools this agent needs."}</p>
+        </div>
+        {onOpenAgents ? <button type="button" onClick={onOpenAgents}>Back to agents</button> : null}
+      </div>
 
       {loadError !== null ? (
         <p className="cp-error" role="alert">
@@ -339,12 +360,16 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
 
       {folder !== "" && agents !== null ? (
         agents.length === 0 ? (
-          <p className="cp-note">No agent in this project yet: make one in the Agents panel to choose the tools it may use.</p>
+          <div className="cp-empty-agent">
+            <p className="cp-note">Create an agent for this project before granting it tools.</p>
+            {onOpenAgents ? <button type="button" onClick={onOpenAgents}>Create an agent</button> : null}
+          </div>
         ) : (
           <div className="cp-agent">
             <label>
               Agent
               <select value={agentId} onChange={(e) => choose(e.target.value)} disabled={busy !== null}>
+                {agentId === "" ? <option value="">Choose an agent</option> : null}
                 {agents.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
@@ -352,13 +377,13 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
                 ))}
               </select>
             </label>
-            <label className="cp-strict">
+            {agentId !== "" && grantsReachAgent ? <><label className="cp-strict">
               <input type="checkbox" checked={strict === true} disabled={busy !== null || strict === null} onChange={flipStrict} />
               Only the gateway (strict mode)
             </label>
             <p className="cp-note">
               Off: {agent?.name ?? "the agent"} also sees the MCP servers in your Claude settings, a folder's own, and your claude.ai connectors, and the tools ticked below do not govern those. On: it sees no MCP server but this app's gateway. It takes effect the next time its session starts.
-            </p>
+            </p></> : null}
           </div>
         )
       ) : folder === "" ? (
@@ -419,10 +444,10 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
                       {tools.map((state) => (
                         <div key={state.tool.name} className={`cp-tool cp-${state.status.toLowerCase()}`}>
                           <label>
-                            <input type="checkbox" checked={state.status === "Allowed"} disabled={busy !== null} onChange={() => toggleTool(c, state)} aria-label={`Allow ${state.tool.name} of ${c.name}`} />
+                            <input type="checkbox" checked={state.status === "Allowed"} disabled={busy !== null || !grantsReachAgent} onChange={() => toggleTool(c, state)} aria-label={`Allow ${state.tool.name} of ${c.name}`} />
                             <span className="cp-tool-name">{state.tool.name}</span>
                           </label>
-                          {state.status === "Changed" ? <span className="cp-changed">changed since you allowed it: tick it to allow the new version</span> : null}
+                          {state.status === "Changed" ? <span className="cp-changed">changed since you allowed it{grantsReachAgent ? ": tick it to allow the new version" : ""}</span> : null}
                           <span className="cp-tool-description">{state.tool.description}</span>
                         </div>
                       ))}

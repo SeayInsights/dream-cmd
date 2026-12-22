@@ -26,6 +26,8 @@ export interface AgentsPanelProps {
   folder: string;
   /** A session was started as an agent: the caller shows its chat. */
   onOpenChat: (sessionId: string) => void;
+  /** Continue setting up this saved agent's tool grants in Connections. */
+  onOpenTools?: (agentId: string) => void;
 }
 
 const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
@@ -48,7 +50,7 @@ const blank = (backend: string): Draft => ({ id: null, name: "", backend, model:
  * the agents file holds, read back after each change, and a refusal is shown in the store's own words. A provider that this app
  * cannot start is shown in the agent's row, and its chat button is off with that reason: the agent can still be kept and edited.
  */
-export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClient = tauriHandoffsClient, folder, onOpenChat }: AgentsPanelProps) {
+export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClient = tauriHandoffsClient, folder, onOpenChat, onOpenTools }: AgentsPanelProps) {
   const [agents, setAgents] = useState<Agent[] | null>(null);
   // true only while the list held is what the latest read of the agents returned and no newer read has started. Not read yet, a read on its way
   // (after a save, say) or a read that failed all leave it false: the list held then may be older than the file and cannot say an agent is gone.
@@ -59,6 +61,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [newAgent, setNewAgent] = useState<{ id: string; name: string } | null>(null);
   const [handoffs, setHandoffs] = useState<Handoff[] | null>(null);
   const [handoffError, setHandoffError] = useState<string | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
@@ -149,6 +152,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     setDraft(null);
     setConfirming(null);
     setActionError(null);
+    setNewAgent(null);
     setHandoffs(null);
     setHandoffError(null);
     setOpened(null);
@@ -215,12 +219,14 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
 
   const startNew = () => {
     setConfirming(null);
+    setNewAgent(null);
     setDraft(blank(backends?.[0] ?? "claude"));
   };
 
   const edit = (agent: Agent) => {
     setConfirming(null);
     setActionError(null);
+    setNewAgent(null);
     setDraft({ id: agent.id, name: agent.name, backend: agent.backend, model: agent.model ?? "", role: agent.role, orchestrator: agent.orchestrator_id ?? "" });
   };
 
@@ -253,7 +259,10 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
           return;
         }
       }
-      if (alive.current && folderRef.current === project) setDraft(null);
+      if (alive.current && folderRef.current === project) {
+        setDraft(null);
+        if (form.id === null) setNewAgent({ id: saved.id, name: saved.name });
+      }
     });
   };
 
@@ -264,6 +273,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
       await client.remove(agent.id);
       if (alive.current && folderRef.current === project) {
         setConfirming(null);
+        setNewAgent((held) => held?.id === agent.id ? null : held);
         setDraft((held) => (held?.id === agent.id ? null : held));
       }
     });
@@ -300,13 +310,23 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
           {actionError}
         </p>
       ) : null}
+      {newAgent !== null && onOpenTools ? (
+        <div className="ap-next-step" role="status">
+          <span><strong>{newAgent.name}</strong> is ready. Choose the tools it can use next.</span>
+          <button type="button" onClick={() => onOpenTools(newAgent.id)} aria-label={`Continue tool setup for ${newAgent.name}`}>Choose tools</button>
+        </div>
+      ) : null}
 
       {folder === "" ? null : agents === null ? (
         loadError === null ? (
           <p className="ap-note" role="status">Reading the agents…</p>
         ) : null
       ) : agents.length === 0 ? (
-        <p className="ap-note" role="status">No agent in this project yet.</p>
+        <div className="ap-empty">
+          <p className="ap-note" role="status">No agent in this project yet.</p>
+          <p>Choose a provider and give it a purpose. You can connect tools after it is saved.</p>
+          {draft === null ? <button type="button" onClick={startNew}>Create your first agent</button> : null}
+        </div>
       ) : (
         <ul className="ap-list" aria-label="Agents of the project">
           {agents.map((agent) => (
@@ -327,6 +347,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
                 <button type="button" onClick={() => edit(agent)} disabled={busy !== null} aria-label={`Edit ${agent.name}`}>
                   Edit
                 </button>
+                {onOpenTools ? <button type="button" onClick={() => onOpenTools(agent.id)} disabled={busy !== null} aria-label={`Configure tools for ${agent.name}`}>Tools</button> : null}
                 {confirming === agent.id ? (
                   <span className="ap-confirm" role="group" aria-label={`Remove ${agent.name}`}>
                     <span>Remove {agent.name}?</span>
