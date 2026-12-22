@@ -87,7 +87,7 @@ button {
 .app-shell > .shell-handle-detail {
   position: absolute;
   z-index: 4;
-  top: 64px;
+  top: 96px;
   bottom: 58px;
   height: auto;
   width: 16px;
@@ -206,11 +206,6 @@ button {
 .right-rail {
   scrollbar-color: var(--ui-border) transparent;
   scrollbar-width: thin;
-}
-
-.rail-mode-picker {
-  padding-bottom: var(--ui-space-3);
-  border-bottom: 1px solid var(--ui-border-faint);
 }
 
 h1,

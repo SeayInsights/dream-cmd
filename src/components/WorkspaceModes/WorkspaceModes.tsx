@@ -29,7 +29,7 @@ export function WorkspaceModes({
   return (
     <div className="workspace-modes">
       <div className="workspace-modes-heading">
-        <div><span>Workspace</span><strong>{current.label}</strong></div>
+        <div><span>Workspace</span><h1>{current.label}</h1></div>
         <button
           type="button"
           className="workspace-modes-default"

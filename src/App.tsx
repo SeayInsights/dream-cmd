@@ -51,7 +51,7 @@ import { Sidebar } from "./components/Sidebar";
 import { TopBar, type PanelId } from "./components/TopBar";
 import { WorkspacePanel, type WorkspacePanelProps } from "./components/WorkspacePanel";
 import { ResizeHandle } from "./components/ResizeHandle/ResizeHandle";
-import { WorkspaceModes, type AvailableWorkspaceMode } from "./components/WorkspaceModes";
+import type { AvailableWorkspaceMode } from "./components/WorkspaceModes";
 import { TimelineWorkspace, type TimelineReader } from "./components/Timeline";
 import { ZenSurface } from "./components/Zen";
 
@@ -93,18 +93,14 @@ function frameIcon(frame: Capability["frame"]) {
 export function ProjectSelector({
   projects,
   selectedId,
-  onSelect,
-  modeControls
+  onSelect
 }: {
   projects: DreamProject[];
   selectedId: string;
   onSelect: (id: string) => void;
-  modeControls?: ReactNode;
 }) {
   return (
     <aside className="left-rail" aria-label="Dream Rooms">
-      {modeControls ? <div className="rail-mode-picker">{modeControls}</div> : null}
-
       <div className="rail-section rooms">
         <div className="section-label">Dream Rooms</div>
         <div className="room-list">
@@ -735,8 +731,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
         />
       ) : undefined}
       analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={shownProject?.id ?? null} projectName={shownProject?.name} /> : undefined}
-      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} projectName={shownProject?.name} showModePicker={mode === "zen" || !shownProject} />}
-      modeControls={mode !== "zen" && shownProject ? <WorkspaceModes mode={mode} defaultMode={defaultMode} saveError={defaultSaveError} onChange={changeMode} onSetDefault={setDefaultWorkspace} /> : undefined}
+      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "connectors" || panel === "tasks" || panel === "audit" ? (
           <>
@@ -781,7 +776,6 @@ export function AppView({
   timeline,
   analytics,
   topBar,
-  modeControls,
   panel,
   panelOpen = panel !== undefined
 }: {
@@ -804,8 +798,6 @@ export function AppView({
   analytics?: ReactNode;
   /** A bar across the top of the screen. Without one there is none. */
   topBar?: ReactNode;
-  /** Direct workspace navigation in the project rail. */
-  modeControls?: ReactNode;
   /** What fills the right side while it is open, in place of the operational rail. Keep it the same element to keep its state. */
   panel?: ReactNode;
   /** Whether the panel is shown. A panel that is not shown is kept, hidden. */
@@ -877,7 +869,7 @@ export function AppView({
   return (
     <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}`} style={topBar ? shellWidthStyle : undefined}>
       {topBar}
-      <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} modeControls={modeControls} />
+      <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
       {mode === "timeline" || mode === "analytics" ? null : mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : mode === "zen" ? <ZenSurface project={selectedProject} projects={data.projects.projects} onSelectProject={onSelect} recentWork={latestOpenWork(data.workOrders.workOrders, selectedProject.id)} errors={data.errors} onOpenPanel={onOpenPanel} draft={zenDraft} onDraftChange={onZenDraftChange} onContinue={onZenContinue} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} />}
       {timeline ? <div className="timeline-slot" hidden={mode !== "timeline"}>{timeline}</div> : null}
       {analytics ? <div className="analytics-slot" hidden={mode !== "analytics"}>{analytics}</div> : null}

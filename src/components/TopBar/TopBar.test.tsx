@@ -6,11 +6,18 @@ import { TopBar } from "./TopBar";
 afterEach(() => cleanup());
 
 describe("TopBar", () => {
-  it("names the current project once as the page heading", () => {
-    render(<TopBar panel={null} onToggle={() => {}} projectName="Dream Command" />);
-    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(within(crumb).getByRole("heading", { level: 1 }).textContent).toBe("Dream Command");
-    expect(crumb.querySelector("[aria-current='page']")?.textContent).toBe("Dream Command");
+  it("shows_the_workspace_modes_in_the_header", () => {
+    const onModeChange = vi.fn();
+    const onSetDefaultMode = vi.fn();
+    render(<TopBar panel={null} onToggle={() => {}} mode="analytics" defaultMode="command" onModeChange={onModeChange} onSetDefaultMode={onSetDefaultMode} />);
+    const header = document.querySelector(".top-bar") as HTMLElement;
+    expect(within(header).getByRole("heading", { level: 1, name: "Analytics" })).toBeTruthy();
+    expect(within(header).getByRole("group", { name: "Workspace modes" }).querySelectorAll("button")).toHaveLength(5);
+    expect(within(header).queryByText("Dream Command")).toBeNull();
+    fireEvent.click(within(header).getByRole("button", { name: "Open Timeline workspace" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Make Analytics the default workspace" }));
+    expect(onModeChange).toHaveBeenCalledWith("timeline");
+    expect(onSetDefaultMode).toHaveBeenCalledWith("analytics");
   });
 
   it("keeps primary destinations as labeled, hoverable icon buttons", () => {

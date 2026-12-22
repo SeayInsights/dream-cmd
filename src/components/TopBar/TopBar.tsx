@@ -17,13 +17,10 @@ export interface TopBarProps {
   onModeChange?: (mode: AvailableWorkspaceMode) => void;
   onSetDefaultMode?: (mode: AvailableWorkspaceMode) => void;
   defaultSaveError?: string | null;
-  projectName?: string;
-  /** Zen and an empty project list have no project rail for the mode buttons. */
-  showModePicker?: boolean;
 }
 
 /** Where the owner is, and the panels that open beside it. */
-export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, projectName, showModePicker = false }: TopBarProps) {
+export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError }: TopBarProps) {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -35,10 +32,7 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
   const openSecondary = (next: PanelId) => { setMoreOpen(false); onToggle(next); };
   return (
     <header className="top-bar">
-      <nav aria-label="Breadcrumb">
-        <h1 aria-current="page" title={projectName}>{projectName ?? "Main"}</h1>
-      </nav>
-      {showModePicker && mode && defaultMode && onModeChange && onSetDefaultMode ? (
+      {mode && defaultMode && onModeChange && onSetDefaultMode ? (
         <WorkspaceModes mode={mode} defaultMode={defaultMode} saveError={defaultSaveError} onChange={onModeChange} onSetDefault={onSetDefaultMode} />
       ) : null}
       <nav className="tb-buttons" aria-label="Workspace tools">

@@ -376,6 +376,21 @@ describe("App shell", () => {
     expect(storage.getItem("dream-command.default-workspace-mode")).toBe("ide");
   });
 
+  it("keeps_workspace_switching_in_the_header", async () => {
+    const { container } = await loaded();
+    const header = container.querySelector(".top-bar") as HTMLElement;
+    const projectRail = container.querySelector(".left-rail") as HTMLElement;
+    expect(within(header).getByRole("heading", { level: 1, name: "Command Center" })).toBeTruthy();
+    expect(projectRail.querySelector(".workspace-modes")).toBeNull();
+    fireEvent.click(within(header).getByRole("button", { name: "Open Analytics workspace" }));
+    expect(within(header).getByRole("heading", { level: 1, name: "Analytics" })).toBeTruthy();
+    fireEvent.click(within(header).getByRole("button", { name: "Make Analytics the default workspace" }));
+    expect(storage.getItem("dream-command.default-workspace-mode")).toBe("analytics");
+    fireEvent.click(within(header).getByRole("button", { name: "Open Minimalist Zen workspace" }));
+    expect(within(header).getByRole("heading", { level: 1, name: "Minimalist Zen" })).toBeTruthy();
+    expect(container.querySelectorAll(".workspace-modes")).toHaveLength(1);
+  });
+
   it("switches available workspaces by shortcut without taking keys from a text field", async () => {
     await loaded();
     fireEvent.keyDown(window, { key: "2", ctrlKey: true, altKey: true });

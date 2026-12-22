@@ -22,11 +22,13 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-.workspace-modes-heading strong {
+.workspace-modes-heading h1 {
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--ui-type-body);
+  font-weight: 700;
 }
 
 .workspace-mode-buttons {
