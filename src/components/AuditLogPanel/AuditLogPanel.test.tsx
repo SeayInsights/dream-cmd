@@ -54,10 +54,10 @@ describe("AuditLogPanel", () => {
     expect(screen.queryByLabelText("Reading")).toBeNull();
   });
 
-  it("says plainly that a log with no records has none, and why: nothing writes to it yet", async () => {
+  it("says plainly that a log with no records has none, and what writes to it", async () => {
     render(<AuditLogPanel client={new FakeAuditLogClient(empty())} />);
     await settle();
-    expect(screen.getByText(/no audit records yet/i).textContent).toMatch(/nothing in dream command writes to this log so far/i);
+    expect(screen.getByText(/no audit records yet/i).textContent).toMatch(/approval gate decisions and policy changes are written here/i);
     expect(chain().textContent).toMatch(/nothing to check yet/i);
     expect(screen.queryByRole("table")).toBeNull();
     // it does not call an empty log verified

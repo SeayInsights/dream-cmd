@@ -28,6 +28,10 @@ export interface AgentsPanelProps {
   onOpenChat: (sessionId: string) => void;
   /** Continue setting up this saved agent's tool grants in Connections. */
   onOpenTools?: (agentId: string) => void;
+  /** Whether the panel is on screen. Hidden panels pause hand-off polling until shown again. */
+  shown?: boolean;
+  /** Called after agents are created, updated, re-parented, or removed so sibling panels refresh. */
+  onAgentsChange?: () => void;
 }
 
 const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
@@ -50,7 +54,7 @@ const blank = (backend: string): Draft => ({ id: null, name: "", backend, model:
  * the agents file holds, read back after each change, and a refusal is shown in the store's own words. A provider that this app
  * cannot start is shown in the agent's row, and its chat button is off with that reason: the agent can still be kept and edited.
  */
-export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClient = tauriHandoffsClient, folder, onOpenChat, onOpenTools }: AgentsPanelProps) {
+export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClient = tauriHandoffsClient, folder, onOpenChat, onOpenTools, shown = true, onAgentsChange }: AgentsPanelProps) {
   const [agents, setAgents] = useState<Agent[] | null>(null);
   // true only while the list held is what the latest read of the agents returned and no newer read has started. Not read yet, a read on its way
   // (after a save, say) or a read that failed all leave it false: the list held then may be older than the file and cannot say an agent is gone.
@@ -59,7 +63,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{ kind: string; id?: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [newAgent, setNewAgent] = useState<{ id: string; name: string } | null>(null);
   const [handoffs, setHandoffs] = useState<Handoff[] | null>(null);
@@ -74,6 +78,8 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const handoffRound = useRef(0);
   const openedRef = useRef<string | null>(null);
   openedRef.current = opened;
+  const formRef = useRef<HTMLFormElement>(null);
+  const wasShown = useRef(shown);
 
   // The hand-offs of the folder that is open NOW, and the one that is shown open, read again. A read that finishes after the folder
   // changed, or after a newer read started, is dropped.
@@ -162,10 +168,23 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   }, [refresh, refreshHandoffs, folder]);
 
   useEffect(() => {
-    if (folder === "") return;
+    if (shown && !wasShown.current && folder !== "") {
+      void refreshHandoffs();
+    }
+    wasShown.current = shown;
+  }, [shown, folder, refreshHandoffs]);
+
+  useEffect(() => {
+    if (!shown || folder === "") return;
     const timer = setInterval(() => void refreshHandoffs(), HANDOFF_POLL_MS);
     return () => clearInterval(timer);
-  }, [refreshHandoffs, folder]);
+  }, [refreshHandoffs, folder, shown]);
+
+  useEffect(() => {
+    if (draft !== null) {
+      formRef.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [draft?.id, draft !== null]);
 
   const toggle = (id: string) => {
     if (openedRef.current === id) {
@@ -197,10 +216,10 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const nameOf = (id: string | null) => (id === null ? null : (agents?.find((a) => a.id === id)?.name ?? lacking(id)));
   const canStart = (agent: Agent) => backends === null || backends.includes(agent.backend);
 
-  const run = async (what: string, work: () => Promise<void>) => {
+  const run = async (what: string, work: () => Promise<void>, id?: string) => {
     if (busy !== null) return;
     const project = folderRef.current;
-    setBusy(what);
+    setBusy({ kind: what, id });
     setActionError(null);
     // an action writes before the read that follows it starts, so for that time the list held is older than the store: it is not
     // current from here, and a read that was already on its way answers for before the write and is dropped
@@ -263,6 +282,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
         setDraft(null);
         if (form.id === null) setNewAgent({ id: saved.id, name: saved.name });
       }
+      onAgentsChange?.();
     });
   };
 
@@ -276,7 +296,8 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
         setNewAgent((held) => held?.id === agent.id ? null : held);
         setDraft((held) => (held?.id === agent.id ? null : held));
       }
-    });
+      onAgentsChange?.();
+    }, agent.id);
   };
 
   const chat = (agent: Agent) =>
@@ -284,7 +305,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
       const started = await client.start(agent.id);
       // the session was started; it is shown whichever folder is open now, since the Sessions panel lists every session
       if (alive.current) onOpenChat(started.session_id);
-    });
+    }, agent.id);
 
   const others = (draft?.id === null || draft === null ? agents : agents?.filter((a) => a.id !== draft.id)) ?? [];
   // the providers to offer: those the app can start, those it knows of and cannot start yet, and the one this agent already has
@@ -342,7 +363,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
               {!canStart(agent) ? <p className="ap-note">{agent.backend === "codex" ? "Codex is unavailable. Check sign-in with codex login status and restart Dream Command. The agent is kept and can be edited." : `${agent.backend} cannot be started by this app yet: it is kept, and can be edited.`}</p> : null}
               <span className="ap-actions">
                 <button type="button" onClick={() => chat(agent)} disabled={busy !== null || !canStart(agent)} aria-label={`Chat with ${agent.name}`}>
-                  {busy === "chat" ? "Starting…" : "Chat"}
+                  {busy?.kind === "chat" && busy.id === agent.id ? "Starting…" : "Chat"}
                 </button>
                 <button type="button" onClick={() => edit(agent)} disabled={busy !== null} aria-label={`Edit ${agent.name}`}>
                   Edit
@@ -368,6 +389,54 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
           ))}
         </ul>
       )}
+
+      {draft !== null ? (
+        <form ref={formRef} className="ap-form" onSubmit={save} aria-label={draft.id === null ? "New agent" : "Edit agent"}>
+          <label htmlFor="ap-name">Name</label>
+          <input id="ap-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoFocus />
+          <label htmlFor="ap-backend">Provider</label>
+          <select id="ap-backend" value={draft.backend} onChange={(e) => setDraft({ ...draft, backend: e.target.value })}>
+            {offered.map((name) => (
+              <option key={name} value={name}>
+                {name}
+                {backends !== null && !backends.includes(name) ? " (not available yet)" : ""}
+              </option>
+            ))}
+          </select>
+          <label htmlFor="ap-model">Model</label>
+          <input id="ap-model" list="ap-models" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="the provider's default: pick one or type a name" spellCheck={false} autoComplete="off" />
+          <datalist id="ap-models">
+            {modelsOf(draft.backend).map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+          <label htmlFor="ap-role">Instructions</label>
+          <textarea
+            id="ap-role"
+            value={draft.role}
+            rows={7}
+            placeholder="What this agent is for and how it should work. It is given to the agent when its session starts."
+            onChange={(e) => setDraft({ ...draft, role: e.target.value })}
+          />
+          <label htmlFor="ap-orchestrator">Answers to</label>
+          <select id="ap-orchestrator" value={draft.orchestrator} onChange={(e) => setDraft({ ...draft, orchestrator: e.target.value })}>
+            <option value="">Nobody (an orchestrator or on its own)</option>
+            {others.map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.name}
+              </option>
+            ))}
+          </select>
+          <div className="ap-form-foot">
+            <button type="button" onClick={() => setDraft(null)} disabled={busy !== null}>
+              Cancel
+            </button>
+            <button type="submit" disabled={busy !== null || draft.name.trim() === ""}>
+              {busy?.kind === "save" ? "Saving…" : draft.id === null ? "Add agent" : "Save"}
+            </button>
+          </div>
+        </form>
+      ) : null}
 
       {folder === "" ? null : (
         <div className="ap-handoffs" role="region" aria-label="Hand-offs">
@@ -437,54 +506,6 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
           )}
         </div>
       )}
-
-      {draft !== null ? (
-        <form className="ap-form" onSubmit={save} aria-label={draft.id === null ? "New agent" : "Edit agent"}>
-          <label htmlFor="ap-name">Name</label>
-          <input id="ap-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoFocus />
-          <label htmlFor="ap-backend">Provider</label>
-          <select id="ap-backend" value={draft.backend} onChange={(e) => setDraft({ ...draft, backend: e.target.value })}>
-            {offered.map((name) => (
-              <option key={name} value={name}>
-                {name}
-                {backends !== null && !backends.includes(name) ? " (not available yet)" : ""}
-              </option>
-            ))}
-          </select>
-          <label htmlFor="ap-model">Model</label>
-          <input id="ap-model" list="ap-models" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="the provider's default: pick one or type a name" spellCheck={false} autoComplete="off" />
-          <datalist id="ap-models">
-            {modelsOf(draft.backend).map((name) => (
-              <option key={name} value={name} />
-            ))}
-          </datalist>
-          <label htmlFor="ap-role">Instructions</label>
-          <textarea
-            id="ap-role"
-            value={draft.role}
-            rows={7}
-            placeholder="What this agent is for and how it should work. It is given to the agent when its session starts."
-            onChange={(e) => setDraft({ ...draft, role: e.target.value })}
-          />
-          <label htmlFor="ap-orchestrator">Answers to</label>
-          <select id="ap-orchestrator" value={draft.orchestrator} onChange={(e) => setDraft({ ...draft, orchestrator: e.target.value })}>
-            <option value="">Nobody (an orchestrator or on its own)</option>
-            {others.map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.name}
-              </option>
-            ))}
-          </select>
-          <div className="ap-form-foot">
-            <button type="button" onClick={() => setDraft(null)} disabled={busy !== null}>
-              Cancel
-            </button>
-            <button type="submit" disabled={busy !== null || draft.name.trim() === ""}>
-              {busy === "save" ? "Saving…" : draft.id === null ? "Add agent" : "Save"}
-            </button>
-          </div>
-        </form>
-      ) : null}
     </section>
   );
 }

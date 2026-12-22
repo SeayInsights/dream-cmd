@@ -13,6 +13,7 @@ const colors = {
   watch: "var(--ui-warning)",
   action: "var(--ui-action)",
   blocked: "var(--ui-danger)",
+  info: "var(--ui-info)",
   nominal: "var(--ui-success)"
 };
 
@@ -41,7 +42,7 @@ const highlight = HighlightStyle.define([
   { tag: [tags.number, tags.bool, tags.null, tags.atom], color: colors.action },
   { tag: [tags.comment, tags.lineComment, tags.blockComment], color: colors.quiet, fontStyle: "italic" },
   { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.macroName], color: colors.nominal },
-  { tag: [tags.typeName, tags.className, tags.namespace], color: colors.blocked },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: colors.info },
   { tag: [tags.heading, tags.strong], color: colors.accent, fontWeight: "bold" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: [tags.link, tags.url], color: colors.nominal, textDecoration: "underline" },

@@ -30,31 +30,31 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
         <WorkspaceModes mode={mode} defaultMode={defaultMode} saveError={defaultSaveError} onChange={onModeChange} onSetDefault={onSetDefaultMode} />
       ) : null}
       <div className="tb-buttons">
-        <button type="button" aria-pressed={panel === "files"} onClick={() => onToggle("files")}>
+        <button type="button" aria-pressed={panel === "files"} title="Open file tree, editor, git changes, review, and terminal" onClick={() => onToggle("files")}>
           <Files size={15} aria-hidden="true" />
           Files
         </button>
-        <button type="button" aria-pressed={panel === "sessions"} onClick={() => onToggle("sessions")}>
+        <button type="button" aria-pressed={panel === "sessions"} title="Chat with live agent sessions and answer approvals" onClick={() => onToggle("sessions")}>
           <MessageSquare size={15} aria-hidden="true" />
           Sessions
         </button>
-        <button type="button" aria-pressed={panel === "agents"} onClick={() => onToggle("agents")}>
+        <button type="button" aria-pressed={panel === "agents"} title="Configure project agents and view hand-offs" onClick={() => onToggle("agents")}>
           <Bot size={15} aria-hidden="true" />
           Agents
         </button>
-        <button type="button" aria-pressed={panel === "connections"} onClick={() => onToggle("connections")}>
+        <button type="button" aria-pressed={panel === "connections"} title="Manage MCP tool servers and per-agent tool permissions" onClick={() => onToggle("connections")}>
           <Cable size={15} aria-hidden="true" />
           Connections
         </button>
-        <button type="button" aria-pressed={panel === "tasks"} onClick={() => onToggle("tasks")}>
+        <button type="button" aria-pressed={panel === "tasks"} title="View open Dream Studio work orders in dependency order" onClick={() => onToggle("tasks")}>
           <ListChecks size={15} aria-hidden="true" />
           Tasks
         </button>
-        <button type="button" aria-pressed={panel === "audit"} onClick={() => onToggle("audit")}>
+        <button type="button" aria-pressed={panel === "audit"} title="Inspect Dream Command's hash-chained audit log" onClick={() => onToggle("audit")}>
           <ScrollText size={15} aria-hidden="true" />
           Audit
         </button>
-        <button type="button" aria-pressed={panel === "connectors"} onClick={() => onToggle("connectors")}>
+        <button type="button" aria-pressed={panel === "connectors"} title="View Dream Studio adapter authority profiles" onClick={() => onToggle("connectors")}>
           <Plug size={15} aria-hidden="true" />
           Connectors
         </button>

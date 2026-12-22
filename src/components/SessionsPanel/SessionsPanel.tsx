@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import "./SessionsPanel.css";
+import { Markdown } from "./Markdown";
 import { SessionCallError, type SessionEvent, type SessionsClient, type SessionSummary } from "./sessions";
 import { tauriSessionsClient } from "./tauriSessions";
 import { contiguousThrough, mergeEvents, pendingApproval, STATE_WORDS, transcript } from "./transcript";
@@ -66,6 +67,10 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
   // What the live feed handler needs to read without being made again each time.
   const eventsRef = useRef(events);
   eventsRef.current = events;
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const logRef = useRef<HTMLDivElement>(null);
+  const pinnedToBottom = useRef(true);
   const loaded = useRef(new Set<string>());
   const loading = useRef(new Set<string>());
   const listRound = useRef(0);
@@ -133,7 +138,11 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
           );
         }
       }
-      refresh();
+      // Avoid polling session_list on every streaming text chunk when the session is already running.
+      const known = sessionsRef.current?.find((s) => s.session_id === id);
+      if (event.kind.type !== "agent_text" || known?.state !== "running") {
+        refresh();
+      }
     };
     // listen first, then ask: an event that comes between the two is not lost
     client.subscribe(onEvent).then(
@@ -210,10 +219,22 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
   const items = selected === null ? [] : transcript(events[selected] ?? []);
   const request = selected === null || current?.state !== "waiting_approval" ? null : pendingApproval(events[selected] ?? []);
 
-  const send = (event: FormEvent) => {
-    event.preventDefault();
+  const lastSeq = items.at(-1)?.seq ?? 0;
+  const lastTextLen = (() => {
+    const last = items.at(-1);
+    return last && "text" in last ? last.text.length : 0;
+  })();
+
+  useEffect(() => {
+    const el = logRef.current;
+    if (el && pinnedToBottom.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [selected, lastSeq, lastTextLen]);
+
+  const submitMessage = () => {
     const text = draft.trim();
-    if (selected === null || text === "" || current?.state !== "idle") return;
+    if (selected === null || text === "" || current?.state !== "idle" || busy !== null) return;
     const id = selected;
     run(
       "send",
@@ -221,8 +242,22 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
       (result) => {
         take(id, result);
         setDraft("");
+        pinnedToBottom.current = true;
       }
     );
+  };
+
+  const send = (event: FormEvent) => {
+    event.preventDefault();
+    submitMessage();
+  };
+
+  const onComposeKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== "Enter") return;
+    if (event.shiftKey && !event.ctrlKey && !event.metaKey) return;
+    if (event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    submitMessage();
   };
 
   const dispatch = (event: FormEvent) => {
@@ -317,7 +352,7 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
               <button type="button" className="sp-session" aria-pressed={session.session_id === selected} onClick={() => select(session.session_id)}>
                 <span className={`sp-state sp-state-${session.state}`}>{STATE_WORDS[session.state]}</span>
                 <span className="sp-folder" title={session.cwd}>{session.cwd}</span>
-                <span className="sp-backend">{session.backend}</span>
+                <span className="sp-backend" title={session.model ?? undefined}>{session.backend}</span>
               </button>
             </li>
           ))}
@@ -393,7 +428,18 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
               </p>
             )
           ) : null}
-          <div className="sp-log" role="log" aria-label="Chat" aria-live="polite" tabIndex={0}>
+          <div
+            className="sp-log"
+            ref={logRef}
+            role="log"
+            aria-label="Chat"
+            aria-live="polite"
+            tabIndex={0}
+            onScroll={(event) => {
+              const el = event.currentTarget;
+              pinnedToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+            }}
+          >
             {items.length === 0 ? <p className="sp-note">Nothing yet.</p> : null}
             {items.map((item) =>
               item.kind === "notice" ? (
@@ -403,14 +449,22 @@ export function SessionsPanel({ client = tauriSessionsClient, folder, show = nul
               ) : (
                 <div key={item.seq} className={`sp-bubble ${item.kind === "agent" ? "sp-agent" : "sp-owner"}`}>
                   <span className="sp-who">{item.kind === "agent" ? "Agent" : item.who === "owner" ? "You" : item.who}</span>
-                  <p>{item.text}</p>
+                  {item.kind === "agent" ? <Markdown text={item.text} /> : <p>{item.text}</p>}
                 </div>
               )
             )}
           </div>
           <form className="sp-compose" onSubmit={send}>
             <label htmlFor="sp-message">Message</label>
-            <textarea id="sp-message" value={draft} rows={3} onChange={(e) => setDraft(e.target.value)} disabled={current.state !== "idle"} />
+            <textarea
+              id="sp-message"
+              value={draft}
+              rows={3}
+              placeholder="Enter to send · Shift+Enter for new line"
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={onComposeKeyDown}
+              disabled={current.state !== "idle"}
+            />
             <div className="sp-compose-foot">
               <span className="sp-note">{whyNoSend}</span>
               <button type="submit" disabled={!canSend}>

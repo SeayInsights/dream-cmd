@@ -36,6 +36,8 @@ export interface WorkspacePanelProps {
   onRootChange?: (root: string) => void;
   requestedRoot?: { path: string; sequence: number } | null;
   onRootRequestResult?: (sequence: number, accepted: boolean, reason?: string) => void;
+  /** Told whenever any open editor tab has unsaved changes. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 /**
@@ -51,7 +53,7 @@ export interface WorkspacePanelProps {
  *   the folder that is open at that moment and does not follow a later change: a changed folder would end the
  *   session, which is the shell's to keep, not this panel's to throw away.
  */
-export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, review = tauriReviewClient, pty = tauriPtyClient, initialRoot = "", shown = true, onRootChange, requestedRoot = null, onRootRequestResult }: WorkspacePanelProps) {
+export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, review = tauriReviewClient, pty = tauriPtyClient, initialRoot = "", shown = true, onRootChange, requestedRoot = null, onRootRequestResult, onDirtyChange }: WorkspacePanelProps) {
   const [active, setActive] = useState<TabId>("files");
   const [root, setRoot] = useState(initialRoot.trim());
   // set the first time the Terminal tab is shown: the folder it starts in, or none for the shell's default
@@ -118,6 +120,7 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
           initialRoot={initialRoot}
           requestedRoot={requestedRoot}
           onRootRequestResult={onRootRequestResult}
+          onDirtyChange={onDirtyChange}
           onRootChange={(next) => {
             setRoot(next);
             onRootChange?.(next);

@@ -39,11 +39,28 @@ export function Terminal({ client = tauriPtyClient, cwd, scrollback, onTerminal 
 
     const terminalTheme = () => {
       const css = getComputedStyle(document.documentElement);
+      const read = (token: string) => css.getPropertyValue(token).trim() || undefined;
       return {
         background: css.getPropertyValue("--ui-canvas").trim(),
         foreground: css.getPropertyValue("--ui-foreground").trim(),
         cursor: css.getPropertyValue("--ui-accent").trim(),
-        selectionBackground: css.getPropertyValue("--ui-selection").trim()
+        selectionBackground: css.getPropertyValue("--ui-selection").trim(),
+        black: read("--ui-term-black"),
+        red: read("--ui-term-red"),
+        green: read("--ui-term-green"),
+        yellow: read("--ui-term-yellow"),
+        blue: read("--ui-term-blue"),
+        magenta: read("--ui-term-magenta"),
+        cyan: read("--ui-term-cyan"),
+        white: read("--ui-term-white"),
+        brightBlack: read("--ui-term-bright-black"),
+        brightRed: read("--ui-term-bright-red"),
+        brightGreen: read("--ui-term-bright-green"),
+        brightYellow: read("--ui-term-bright-yellow"),
+        brightBlue: read("--ui-term-bright-blue"),
+        brightMagenta: read("--ui-term-bright-magenta"),
+        brightCyan: read("--ui-term-bright-cyan"),
+        brightWhite: read("--ui-term-bright-white")
       };
     };
     const typography = getComputedStyle(document.documentElement);

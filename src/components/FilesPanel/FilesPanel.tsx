@@ -16,6 +16,8 @@ export interface FilesPanelProps {
   /** A project navigation request. The file panel decides whether its unsaved edits permit the switch. */
   requestedRoot?: { path: string; sequence: number } | null;
   onRootRequestResult?: (sequence: number, accepted: boolean, reason?: string) => void;
+  /** Told whenever any open tab has unsaved changes. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const FILE_NAVIGATION_KEY = "dream-command.ide.file-navigation";
@@ -36,7 +38,7 @@ function savedNavigation(): FileNavigationLayout {
  * A folder's files: the tree on the left, the open files in tabs on the right. The folder is named by a path
  * typed in, which is all the app has until it has a window to choose one from.
  */
-export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootChange, requestedRoot = null, onRootRequestResult }: FilesPanelProps) {
+export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootChange, requestedRoot = null, onRootRequestResult, onDirtyChange }: FilesPanelProps) {
   const [navigation, setNavigation] = useState(savedNavigation);
   const [layoutSaveError, setLayoutSaveError] = useState(false);
   const changeNavigation = (next: FileNavigationLayout) => {
@@ -53,6 +55,8 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
   report.current = onRootChange;
   const reportRequest = useRef(onRootRequestResult);
   reportRequest.current = onRootRequestResult;
+  const reportDirty = useRef(onDirtyChange);
+  reportDirty.current = onDirtyChange;
   useEffect(() => {
     if (root !== "") report.current?.(root);
   }, [root]);
@@ -60,6 +64,9 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
   const [openRequest, setOpenRequest] = useState<{ path: string; nonce: number } | null>(null);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    reportDirty.current?.(dirty);
+  }, [dirty]);
   const [pending, setPending] = useState<{ path: string; sequence?: number } | null>(null);
   const nonce = useRef(0);
   const currentRoot = useRef(root);
