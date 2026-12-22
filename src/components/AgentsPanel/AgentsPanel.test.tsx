@@ -169,11 +169,13 @@ describe("AgentsPanel form", () => {
     expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "codex (not available yet)"]);
     field("Name", "  writer ");
     field("Model", "claude-sonnet-5-5[1m]");
+    field("Gate profile", "reviewer");
     field("Instructions", "writes the code");
     press("Add agent");
     await settle();
-    expect(client.agents).toMatchObject([{ name: "writer", backend: "claude", model: "claude-sonnet-5-5[1m]", role: "writes the code", project: "C:\\work" }]);
+    expect(client.agents).toMatchObject([{ name: "writer", backend: "claude", model: "claude-sonnet-5-5[1m]", role: "writes the code", profile: "reviewer", project: "C:\\work" }]);
     expect(rows()[0].textContent).toContain("claude · claude-sonnet-5-5[1m]");
+    expect(rows()[0].textContent).toContain(" · reviewer");
     expect(screen.queryByRole("form")).toBeNull();
   });
 

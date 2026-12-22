@@ -18,8 +18,9 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use crate::supervisor::backend::valid_model;
 use crate::supervisor::engine::valid_field;
 
-/// The layout of the file, kept in SQLite's `user_version`.
-const LAYOUT_VERSION: i64 = 1;
+/// The layout of the file, kept in SQLite's `user_version`. Layout 2 adds `profile`.
+/// A file at layout 1 with this application's mark is altered in place. A newer layout is refused.
+const LAYOUT_VERSION: i64 = 2;
 /// What marks the file as this one, kept in SQLite's `application_id` ("DCAG"). The session log is layout 1 as well, so the
 /// layout number alone cannot tell the two files of Dream Command apart.
 pub const APPLICATION_ID: i64 = 0x4443_4147;
@@ -76,6 +77,8 @@ pub struct NewAgent {
     pub backend: String,
     pub model: Option<String>,
     pub role: String,
+    /// `reviewer`, `builder`, `custom`, or none for the profile in the rules file.
+    pub profile: Option<String>,
 }
 
 /// What an edit replaces. The project and the orchestrator are not edited here: an agent stays in its project, and who it
@@ -86,6 +89,8 @@ pub struct AgentChanges {
     pub backend: String,
     pub model: Option<String>,
     pub role: String,
+    /// `reviewer`, `builder`, `custom`, or none for the profile in the rules file.
+    pub profile: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -98,6 +103,8 @@ pub struct Agent {
     pub role: String,
     /// The agent this one answers to, in the same project.
     pub orchestrator_id: Option<String>,
+    /// The gate profile for this agent's sessions, or none for the profile in the rules file.
+    pub profile: Option<String>,
 }
 
 pub struct AgentStore {
@@ -109,7 +116,18 @@ fn backend_ok(backend: &str) -> bool {
     !backend.is_empty() && backend.len() <= MAX_BACKEND && backend.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
-fn check_fields(name: &str, backend: &str, model: &Option<String>, role: &str) -> Result<(), AgentError> {
+/// `reviewer`, `builder`, `custom`, or none. Anything else is refused. The stored word has no extra space.
+pub fn profile_word(profile: &Option<String>) -> Result<Option<String>, AgentError> {
+    match profile.as_deref().map(str::trim).filter(|word| !word.is_empty()) {
+        None => Ok(None),
+        Some("reviewer") => Ok(Some("reviewer".to_string())),
+        Some("builder") => Ok(Some("builder".to_string())),
+        Some("custom") => Ok(Some("custom".to_string())),
+        Some(other) => Err(AgentError::Invalid(format!("{other:?} is not a gate profile: reviewer, builder, custom, or none for the app's profile"))),
+    }
+}
+
+fn check_fields(name: &str, backend: &str, model: &Option<String>, role: &str, profile: &Option<String>) -> Result<Option<String>, AgentError> {
     if !valid_field(name) || name.chars().count() > MAX_NAME {
         return Err(AgentError::Invalid(format!("an agent's name is 1 to {MAX_NAME} characters with no control characters or invisible formatting marks")));
     }
@@ -124,13 +142,13 @@ fn check_fields(name: &str, backend: &str, model: &Option<String>, role: &str) -
     if role.len() > MAX_ROLE || role.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
         return Err(AgentError::Invalid(format!("a role is at most {MAX_ROLE} bytes of text")));
     }
-    Ok(())
+    profile_word(profile)
 }
 
-const COLUMNS: &str = "id, project, name, backend, model, role, orchestrator_id";
+const COLUMNS: &str = "id, project, name, backend, model, role, orchestrator_id, profile";
 
 fn row_agent(r: &rusqlite::Row<'_>) -> rusqlite::Result<Agent> {
-    Ok(Agent { id: r.get(0)?, project: r.get(1)?, name: r.get(2)?, backend: r.get(3)?, model: r.get(4)?, role: r.get(5)?, orchestrator_id: r.get(6)? })
+    Ok(Agent { id: r.get(0)?, project: r.get(1)?, name: r.get(2)?, backend: r.get(3)?, model: r.get(4)?, role: r.get(5)?, orchestrator_id: r.get(6)?, profile: r.get(7)? })
 }
 
 fn load(conn: &Connection, id: &str) -> Result<Option<Agent>, AgentError> {
@@ -166,23 +184,34 @@ impl AgentStore {
         if application != APPLICATION_ID && (found != 0 || application != 0 || objects > 0) {
             return Err(AgentError::NotAnAgentsFile(format!("it holds {objects} table, index or trigger definitions, layout {found} and no mark of ours (application id {application}), so it was made by something else, the session log included")));
         }
-        {
+        if found == 0 || (found < LAYOUT_VERSION && application == APPLICATION_ID) {
             let tx = Transaction::new(&mut conn, TransactionBehavior::Immediate).map_err(sql)?;
-            tx.execute_batch(&format!(
-                "CREATE TABLE IF NOT EXISTS agents (
-                     id TEXT PRIMARY KEY CHECK (length(id) > 0),
-                     project TEXT NOT NULL CHECK (length(project) > 0),
-                     name TEXT NOT NULL CHECK (length(name) > 0),
-                     backend TEXT NOT NULL CHECK (length(backend) > 0),
-                     model TEXT,
-                     role TEXT NOT NULL,
-                     orchestrator_id TEXT REFERENCES agents(id),
-                     UNIQUE (project, name)
-                 );
-                 PRAGMA application_id = {APPLICATION_ID};
-                 PRAGMA user_version = {LAYOUT_VERSION};"
-            ))
-            .map_err(sql)?;
+            if found == 0 {
+                tx.execute_batch(&format!(
+                    "CREATE TABLE agents (
+                         id TEXT PRIMARY KEY CHECK (length(id) > 0),
+                         project TEXT NOT NULL CHECK (length(project) > 0),
+                         name TEXT NOT NULL CHECK (length(name) > 0),
+                         backend TEXT NOT NULL CHECK (length(backend) > 0),
+                         model TEXT,
+                         role TEXT NOT NULL,
+                         orchestrator_id TEXT REFERENCES agents(id),
+                         profile TEXT,
+                         UNIQUE (project, name)
+                     );
+                     PRAGMA application_id = {APPLICATION_ID};
+                     PRAGMA user_version = {LAYOUT_VERSION};"
+                ))
+                .map_err(sql)?;
+            } else {
+                let has_profile: i64 = tx
+                    .query_row("SELECT COUNT(*) FROM pragma_table_info('agents') WHERE name = 'profile'", [], |r| r.get(0))
+                    .map_err(sql)?;
+                if has_profile == 0 {
+                    tx.execute("ALTER TABLE agents ADD COLUMN profile TEXT", []).map_err(sql)?;
+                }
+                tx.execute_batch(&format!("PRAGMA user_version = {LAYOUT_VERSION};")).map_err(sql)?;
+            }
             tx.commit().map_err(sql)?;
         }
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(())).map_err(sql)?;
@@ -210,14 +239,14 @@ impl AgentStore {
         if !valid_field(&new.project) {
             return Err(AgentError::Invalid("an agent belongs to a project: the folder, 1 to 4096 bytes with no control characters or invisible formatting marks".to_string()));
         }
-        check_fields(&new.name, &new.backend, &new.model, &new.role)?;
+        let profile = check_fields(&new.name, &new.backend, &new.model, &new.role, &new.profile)?;
         let id = self.new_id();
         let result = self.conn.execute(
-            "INSERT INTO agents (id, project, name, backend, model, role, orchestrator_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
-            rusqlite::params![id, new.project, new.name, new.backend, new.model, new.role],
+            "INSERT INTO agents (id, project, name, backend, model, role, orchestrator_id, profile) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7)",
+            rusqlite::params![id, new.project, new.name, new.backend, new.model, new.role, profile],
         );
         match result {
-            Ok(_) => Ok(Agent { id, project: new.project.clone(), name: new.name.clone(), backend: new.backend.clone(), model: new.model.clone(), role: new.role.clone(), orchestrator_id: None }),
+            Ok(_) => Ok(Agent { id, project: new.project.clone(), name: new.name.clone(), backend: new.backend.clone(), model: new.model.clone(), role: new.role.clone(), orchestrator_id: None, profile }),
             Err(e) if is_name_clash(&e) => Err(AgentError::NameTaken(new.name.clone())),
             Err(e) => Err(sql(e)),
         }
@@ -243,10 +272,10 @@ impl AgentStore {
 
     /// Replaces an agent's name, backend, model and role. Who it answers to, and who answers to it, is not touched.
     pub fn update(&mut self, id: &str, changes: &AgentChanges) -> Result<Agent, AgentError> {
-        check_fields(&changes.name, &changes.backend, &changes.model, &changes.role)?;
+        let profile = check_fields(&changes.name, &changes.backend, &changes.model, &changes.role, &changes.profile)?;
         let result = self.conn.execute(
-            "UPDATE agents SET name = ?2, backend = ?3, model = ?4, role = ?5 WHERE id = ?1",
-            rusqlite::params![id, changes.name, changes.backend, changes.model, changes.role],
+            "UPDATE agents SET name = ?2, backend = ?3, model = ?4, role = ?5, profile = ?6 WHERE id = ?1",
+            rusqlite::params![id, changes.name, changes.backend, changes.model, changes.role, profile],
         );
         match result {
             Ok(0) => Err(AgentError::NotFound(id.to_string())),

@@ -26,6 +26,14 @@ pub struct ApprovalRequest {
     pub tool: String,
 }
 
+/// A decision looked up without writing an audit record. A gate that does not preview says Ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Preview {
+    Allow,
+    Ask,
+    Deny,
+}
+
 /// What the gate says to do with a request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GateOutcome {
@@ -65,6 +73,14 @@ pub trait ApprovalGate: Send + Sync {
     /// connection's tool only against one. A gate that issues none (the default) lets no connection tool run.
     fn call_grants(&self) -> Option<Arc<CallGrants>> {
         None
+    }
+    /// The profile this session uses instead of the one in the rules file. `None` clears it.
+    /// A gate with one profile for every session ignores it (the default).
+    fn bind_session_profile(&self, _session_id: &str, _profile: Option<&str>) {}
+    /// The decision a request would get now, without an audit record. Ask when this gate does not preview,
+    /// so a caller does not treat silence as Allow.
+    fn preview(&self, _request: &ApprovalRequest) -> Preview {
+        Preview::Ask
     }
 }
 

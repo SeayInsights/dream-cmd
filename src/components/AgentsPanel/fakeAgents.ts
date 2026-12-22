@@ -12,7 +12,7 @@ export class FakeAgentsClient implements AgentsClient {
   private next = 1;
 
   seed(fields: Partial<Agent> & { name: string }, project = "C:\\work"): Agent {
-    const agent: Agent = { id: `agent-${this.next++}`, backend: "claude", model: null, role: "", orchestrator_id: null, ...fields, project };
+    const agent: Agent = { id: `agent-${this.next++}`, backend: "claude", model: null, role: "", orchestrator_id: null, profile: fields.profile ?? null, ...fields, project };
     this.agents.push(agent);
     return agent;
   }

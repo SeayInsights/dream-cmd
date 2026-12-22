@@ -12,7 +12,7 @@ use support::Dir;
 const PROJECT: &str = "C:/work/app";
 
 fn new(project: &str, name: &str, backend: &str, model: Option<&str>) -> NewAgent {
-    NewAgent { project: project.to_string(), name: name.to_string(), backend: backend.to_string(), model: model.map(str::to_string), role: String::new() }
+    NewAgent { project: project.to_string(), name: name.to_string(), backend: backend.to_string(), model: model.map(str::to_string), role: String::new(), profile: None }
 }
 
 fn made(store: &mut AgentStore, project: &str, name: &str) -> Agent {
@@ -46,7 +46,7 @@ fn an_agent_is_stored_per_project_read_back_updated_and_removed() {
     assert_eq!(store.get(&writer.id).unwrap(), Some(writer.clone()));
 
     // an edit replaces the four fields, keeps the project, and is read back
-    let edited = store.update(&writer.id, &AgentChanges { name: "author".to_string(), backend: "codex".to_string(), model: None, role: "writes the code".to_string() }).unwrap();
+    let edited = store.update(&writer.id, &AgentChanges { name: "author".to_string(), backend: "codex".to_string(), model: None, role: "writes the code".to_string(), profile: None }).unwrap();
     assert_eq!((edited.name.as_str(), edited.backend.as_str(), edited.model.clone(), edited.role.as_str()), ("author", "codex", None, "writes the code"));
     assert_eq!(edited.project, PROJECT);
     assert_eq!(store.get(&writer.id).unwrap(), Some(edited.clone()));
@@ -61,7 +61,7 @@ fn an_agent_is_stored_per_project_read_back_updated_and_removed() {
     assert_eq!(again.list(PROJECT).unwrap(), vec![reviewer]);
     assert_eq!(again.list("C:/work/other").unwrap(), vec![elsewhere], "removing one agent leaves another project's alone");
     assert_eq!(again.remove(&edited.id), Err(AgentError::NotFound(edited.id.clone())));
-    assert_eq!(again.update("nobody", &AgentChanges { name: "x".into(), backend: "claude".into(), model: None, role: String::new() }), Err(AgentError::NotFound("nobody".to_string())));
+    assert_eq!(again.update("nobody", &AgentChanges { name: "x".into(), backend: "claude".into(), model: None, role: String::new(), profile: None }), Err(AgentError::NotFound("nobody".to_string())));
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn a_name_is_taken_within_a_project_and_a_field_that_is_not_allowed_is_refused()
     let second = made(&mut store, PROJECT, "reviewer");
 
     assert_eq!(store.create(&new(PROJECT, "writer", "claude", None)), Err(AgentError::NameTaken("writer".to_string())));
-    let rename = AgentChanges { name: "writer".to_string(), backend: "claude".to_string(), model: None, role: String::new() };
+    let rename = AgentChanges { name: "writer".to_string(), backend: "claude".to_string(), model: None, role: String::new(), profile: None };
     assert_eq!(store.update(&second.id, &rename), Err(AgentError::NameTaken("writer".to_string())));
     assert_eq!(store.get(&second.id).unwrap().unwrap().name, "reviewer", "the refused edit changed nothing");
     // an edit that keeps the agent's own name is not a clash with itself
@@ -93,7 +93,41 @@ fn a_name_is_taken_within_a_project_and_a_field_that_is_not_allowed_is_refused()
         assert!(matches!(attempt, Err(AgentError::Invalid(_))), "{name:?} {backend:?} {model:?} should be refused, got {attempt:?}");
     }
     assert!(matches!(store.create(&new("", "a", "claude", None)), Err(AgentError::Invalid(_))), "an agent needs a project");
-    assert_eq!(store.list(PROJECT).unwrap().len(), 2, "no refused agent was stored");
+
+    // reviewer, builder, and custom are stored and read back. Another word is refused and changes nothing.
+    for word in ["reviewer", "builder", "custom"] {
+        let made = store.create(&NewAgent { profile: Some(word.to_string()), ..new(PROJECT, &format!("p-{word}"), "claude", None) }).unwrap();
+        assert_eq!(made.profile.as_deref(), Some(word));
+        let padded = store.update(&made.id, &AgentChanges {
+            name: made.name.clone(),
+            backend: "claude".into(),
+            model: None,
+            role: String::new(),
+            profile: Some(format!(" {word} ")),
+        }).unwrap();
+        assert_eq!(padded.profile.as_deref(), Some(word), "space around the word is not stored");
+    }
+    let refused = store.create(&NewAgent { profile: Some("owner".into()), ..new(PROJECT, "bad-profile", "claude", None) });
+    assert!(matches!(refused, Err(AgentError::Invalid(_))), "{refused:?}");
+    let before = store.get(&first.id).unwrap().unwrap();
+    let bad_edit = store.update(&first.id, &AgentChanges {
+        name: before.name.clone(),
+        backend: before.backend.clone(),
+        model: before.model.clone(),
+        role: before.role.clone(),
+        profile: Some("admin".into()),
+    });
+    assert!(matches!(bad_edit, Err(AgentError::Invalid(_))));
+    assert_eq!(store.get(&first.id).unwrap().unwrap().profile, before.profile, "a refused profile changed nothing");
+    let cleared = store.update(&first.id, &AgentChanges {
+        name: before.name.clone(),
+        backend: before.backend.clone(),
+        model: before.model.clone(),
+        role: before.role.clone(),
+        profile: Some("  ".into()),
+    }).unwrap();
+    assert_eq!(cleared.profile, None, "a blank profile is the app's profile");
+    assert_eq!(store.list(PROJECT).unwrap().len(), 5, "no refused agent was stored");
 }
 
 #[test]
@@ -186,15 +220,38 @@ fn a_file_from_a_newer_layout_or_made_by_something_else_is_refused_and_left_as_i
         conn.execute_batch(&format!("CREATE TABLE agents (id TEXT); PRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 99;")).unwrap();
     }
     let before = std::fs::read(&newer).unwrap();
-    assert_eq!(AgentStore::open(&newer).err(), Some(AgentError::UnsupportedLayout { found: 99, supported: 1 }));
+    assert_eq!(AgentStore::open(&newer).err(), Some(AgentError::UnsupportedLayout { found: 99, supported: 2 }));
     assert_eq!(std::fs::read(&newer).unwrap(), before, "a newer file is left byte for byte");
     // the very next layout number is newer too
     let next = dir.path().join("next.db");
     {
         let conn = Connection::open(&next).unwrap();
-        conn.execute_batch(&format!("CREATE TABLE agents (id TEXT); PRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 2;")).unwrap();
+        conn.execute_batch(&format!("CREATE TABLE agents (id TEXT); PRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 3;")).unwrap();
     }
-    assert_eq!(AgentStore::open(&next).err(), Some(AgentError::UnsupportedLayout { found: 2, supported: 1 }), "layout 2 is not ours to write to");
+    let before_next = std::fs::read(&next).unwrap();
+    assert_eq!(AgentStore::open(&next).err(), Some(AgentError::UnsupportedLayout { found: 3, supported: 2 }), "layout 3 is not ours to write to");
+    assert_eq!(std::fs::read(&next).unwrap(), before_next, "layout 3 is left byte for byte");
+
+    // layout 1 of this application gains the profile column and keeps the row
+    let old = dir.path().join("layout1.db");
+    {
+        let conn = Connection::open(&old).unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TABLE agents (
+                 id TEXT PRIMARY KEY, project TEXT NOT NULL, name TEXT NOT NULL, backend TEXT NOT NULL,
+                 model TEXT, role TEXT NOT NULL, orchestrator_id TEXT, UNIQUE (project, name)
+             );
+             INSERT INTO agents (id, project, name, backend, model, role, orchestrator_id) VALUES ('a1', 'C:/work', 'writer', 'claude', NULL, '', NULL);
+             PRAGMA application_id = {APPLICATION_ID};
+             PRAGMA user_version = 1;"
+        )).unwrap();
+    }
+    {
+        let store = AgentStore::open(&old).unwrap();
+        let agent = store.get("a1").unwrap().unwrap();
+        assert_eq!(agent.profile, None);
+        assert_eq!(agent.name, "writer");
+    }
 
     let foreign = dir.path().join("foreign.db");
     {
@@ -254,7 +311,7 @@ fn an_edit_keeps_who_an_agent_answers_to_and_who_answers_to_it_and_is_refused_wh
     store.set_orchestrator(&worker.id, Some(&mid.id)).unwrap();
 
     // an edit of the middle agent does not touch the link above it or the one below it
-    let edited = store.update(&mid.id, &AgentChanges { name: "middle".into(), backend: "codex".into(), model: Some("gpt-5".into()), role: "reviews".into() }).unwrap();
+    let edited = store.update(&mid.id, &AgentChanges { name: "middle".into(), backend: "codex".into(), model: Some("gpt-5".into()), role: "reviews".into(), profile: None }).unwrap();
     assert_eq!(edited.orchestrator_id.as_deref(), Some(lead.id.as_str()), "it still answers to the lead");
     assert_eq!(store.get(&worker.id).unwrap().unwrap().orchestrator_id.as_deref(), Some(mid.id.as_str()), "the worker still answers to it");
     assert_eq!(store.get(&mid.id).unwrap(), Some(edited));
@@ -270,7 +327,7 @@ fn an_edit_keeps_who_an_agent_answers_to_and_who_answers_to_it_and_is_refused_wh
         ("a", "claude", Some("two words"), ""),
         ("a", "claude", None, "bell\u{7}"),
     ] {
-        let attempt = store.update(&mid.id, &AgentChanges { name: name.into(), backend: backend.into(), model: model.map(str::to_string), role: role.into() });
+        let attempt = store.update(&mid.id, &AgentChanges { name: name.into(), backend: backend.into(), model: model.map(str::to_string), role: role.into(), profile: None });
         assert!(matches!(attempt, Err(AgentError::Invalid(_))), "{name:?} {backend:?} {model:?} {role:?} should be refused by an edit, got {attempt:?}");
     }
     assert_eq!(store.list(PROJECT).unwrap(), before, "no refused edit changed anything");
@@ -343,12 +400,12 @@ fn a_role_is_kept_as_written_when_it_is_long_over_several_lines_and_has_blanks_a
     assert_eq!(made.role, awkward("made"), "what create gives back");
     assert_eq!(store.get(&made.id).unwrap().unwrap().role, awkward("made"), "what get reads");
     assert_eq!(store.list(PROJECT).unwrap()[0].role, awkward("made"), "what list reads");
-    let edited = store.update(&made.id, &AgentChanges { name: "writer".into(), backend: "claude".into(), model: None, role: awkward("edited") }).unwrap();
+    let edited = store.update(&made.id, &AgentChanges { name: "writer".into(), backend: "claude".into(), model: None, role: awkward("edited"), profile: None }).unwrap();
     assert_eq!(edited.role, awkward("edited"), "what update gives back");
     assert_eq!(store.get(&made.id).unwrap().unwrap().role, awkward("edited"), "what get reads after an edit");
     // and the text with no multi-byte character, which is 8000 characters as well as 8000 bytes, is kept as well
     let ascii = longest_ascii_instructions();
-    let again = store.update(&made.id, &AgentChanges { name: "writer".into(), backend: "claude".into(), model: None, role: ascii.clone() }).unwrap();
+    let again = store.update(&made.id, &AgentChanges { name: "writer".into(), backend: "claude".into(), model: None, role: ascii.clone(), profile: None }).unwrap();
     assert_eq!((again.role == ascii, store.get(&made.id).unwrap().unwrap().role == ascii, store.list(PROJECT).unwrap()[0].role == ascii), (true, true, true));
     let other = store.create(&NewAgent { role: ascii.clone(), ..new(PROJECT, "other", "claude", None) }).unwrap();
     assert_eq!((other.role == ascii, store.get(&other.id).unwrap().unwrap().role == ascii), (true, true));
@@ -356,7 +413,7 @@ fn a_role_is_kept_as_written_when_it_is_long_over_several_lines_and_has_blanks_a
     let every = every_character_instructions();
     let third = store.create(&NewAgent { role: every.clone(), ..new(PROJECT, "third", "claude", None) }).unwrap();
     assert_eq!((third.role == every, store.get(&third.id).unwrap().unwrap().role == every), (true, true), "create");
-    let changed = store.update(&other.id, &AgentChanges { name: "other".into(), backend: "claude".into(), model: None, role: every.clone() }).unwrap();
+    let changed = store.update(&other.id, &AgentChanges { name: "other".into(), backend: "claude".into(), model: None, role: every.clone(), profile: None }).unwrap();
     assert_eq!((changed.role == every, store.get(&other.id).unwrap().unwrap().role == every, store.list(PROJECT).unwrap().iter().filter(|a| a.role == every).count()), (true, true, 2), "update");
 }
 
@@ -364,7 +421,7 @@ fn a_role_is_kept_as_written_when_it_is_long_over_several_lines_and_has_blanks_a
 fn the_limits_of_a_name_a_role_a_backend_a_model_and_a_project_hold_at_their_edge() {
     let dir = Dir::new();
     let mut store = AgentStore::open(&file(&dir)).unwrap();
-    let with = |name: String, backend: String, model: Option<String>, role: String| NewAgent { project: PROJECT.to_string(), name, backend, model, role };
+    let with = |name: String, backend: String, model: Option<String>, role: String| NewAgent { project: PROJECT.to_string(), name, backend, model, role, profile: None };
     let ok = |n: &str| (n.to_string(), "claude".to_string(), None::<String>, String::new());
 
     // a name: 128 characters is the longest (characters, not bytes)
@@ -398,7 +455,7 @@ fn the_limits_of_a_name_a_role_a_backend_a_model_and_a_project_hold_at_their_edg
     }
     // a project: a folder string with no control characters
     for bad in ["", "C:/work\n/x", "C:/work\u{202E}/x"] {
-        let attempt = store.create(&NewAgent { project: bad.to_string(), name: "p".into(), backend: "claude".into(), model: None, role: String::new() });
+        let attempt = store.create(&NewAgent { project: bad.to_string(), name: "p".into(), backend: "claude".into(), model: None, role: String::new(), profile: None });
         assert!(matches!(attempt, Err(AgentError::Invalid(_))), "{bad:?}");
     }
 }
@@ -409,7 +466,7 @@ fn a_model_with_marks_capitals_or_the_longest_length_is_kept_and_read_back_exact
     let mut store = AgentStore::open(&file(&dir)).unwrap();
     let models = ["claude-sonnet-5-5[1m]".to_string(), "a.b_c:d[1m]/x".to_string(), "Claude-Opus-5-5".to_string(), format!("{}abcdefgh", "a.b_c:d[1m]/".repeat(10))];
     for (i, model) in models.iter().enumerate() {
-        let made = store.create(&NewAgent { project: PROJECT.to_string(), name: format!("a{i}"), backend: "claude".into(), model: Some(model.clone()), role: String::new() }).unwrap();
+        let made = store.create(&NewAgent { project: PROJECT.to_string(), name: format!("a{i}"), backend: "claude".into(), model: Some(model.clone()), role: String::new(), profile: None }).unwrap();
         assert_eq!(made.model.as_deref(), Some(model.as_str()), "as made: {model}");
         assert_eq!(store.get(&made.id).unwrap().unwrap().model.as_deref(), Some(model.as_str()), "as read back: {model}");
     }
@@ -417,7 +474,7 @@ fn a_model_with_marks_capitals_or_the_longest_length_is_kept_and_read_back_exact
     assert_eq!(listed, models.iter().cloned().map(Some).collect::<Vec<_>>(), "as listed");
     // an edit to a name with marks is kept exactly, and an edit to something that is not a name is refused and changes nothing
     let target = store.list(PROJECT).unwrap()[0].clone();
-    let changes = |model: Option<String>| AgentChanges { name: target.name.clone(), backend: target.backend.clone(), model, role: target.role.clone() };
+    let changes = |model: Option<String>| AgentChanges { name: target.name.clone(), backend: target.backend.clone(), model, role: target.role.clone(), profile: None };
     let updated = store.update(&target.id, &changes(Some(models[3].clone()))).unwrap();
     assert_eq!(updated.model.as_deref(), Some(models[3].as_str()));
     let capitals = store.update(&target.id, &changes(Some(models[2].clone()))).unwrap();

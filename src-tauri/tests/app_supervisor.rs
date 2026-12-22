@@ -563,7 +563,7 @@ fn the_webview_has_no_way_to_send_supervisor_text_or_to_allow_always() {
     }
     let commands = code_of("src/commands/sessions.rs");
     let handlers: Vec<&str> = commands.lines().filter_map(|l| l.trim().strip_prefix("pub async fn ")).filter_map(|l| l.split('(').next()).collect();
-    assert_eq!(handlers, ["session_list", "session_start", "session_dispatch", "session_send", "session_interrupt", "session_answer", "session_end", "session_resume", "session_replay", "session_watch"]);
+    assert_eq!(handlers, ["session_list", "session_start", "session_dispatch", "session_send", "session_interrupt", "session_answer", "session_end", "session_resume", "session_replay", "thread_list", "thread_create", "thread_members", "thread_events", "thread_attach", "thread_send", "session_watch"]);
     let lib = code_of("src/lib.rs");
     for name in handlers {
         assert!(lib.contains(&format!("{name},")), "{name} is not registered in lib.rs");
@@ -1098,8 +1098,8 @@ fn the_agent_commands_are_the_fields_of_an_agent_and_an_id_and_each_is_registere
     for (name, call) in [
         ("agent_list", "list_in(&state, project).await"),
         ("agent_backends", "backends_in(&state).await"),
-        ("agent_create", "create_in(&state, project, name, backend, model, role).await"),
-        ("agent_update", "update_in(&state, id, name, backend, model, role).await"),
+        ("agent_create", "create_in(&state, project, name, backend, model, role, profile).await"),
+        ("agent_update", "update_in(&state, id, name, backend, model, role, profile).await"),
         ("agent_set_orchestrator", "set_orchestrator_in(&state, id, orchestrator).await"),
         ("agent_remove", "remove_in(&state, id).await"),
         ("agent_start", "start_in(&state, id).await"),
@@ -1130,9 +1130,9 @@ fn the_agent_commands_do_the_work_with_what_the_window_sends_and_hand_back_what_
 
     assert_eq!(block_on(backends_in(&state)).unwrap(), vec!["claude".to_string()]);
     // every field goes to its own place: the model and the role are not dropped or swapped
-    let lead = block_on(create_in(&state, project.clone(), "lead".into(), "claude".into(), Some("claude-opus-5-5".into()), "plans the work".into())).unwrap();
-    assert_eq!((lead.name.as_str(), lead.backend.as_str(), lead.model.as_deref(), lead.role.as_str()), ("lead", "claude", Some("claude-opus-5-5"), "plans the work"));
-    let worker = block_on(create_in(&state, project.clone(), "worker".into(), "claude".into(), None, "builds".into())).unwrap();
+    let lead = block_on(create_in(&state, project.clone(), "lead".into(), "claude".into(), Some("claude-opus-5-5".into()), "plans the work".into(), None)).unwrap();
+    assert_eq!((lead.name.as_str(), lead.backend.as_str(), lead.model.as_deref(), lead.role.as_str(), lead.profile.as_deref()), ("lead", "claude", Some("claude-opus-5-5"), "plans the work", None));
+    let worker = block_on(create_in(&state, project.clone(), "worker".into(), "claude".into(), None, "builds".into(), None)).unwrap();
     assert_eq!(worker.model, None);
     let listed = block_on(list_in(&state, project.clone())).unwrap();
     assert_eq!(listed.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["lead", "worker"]);
@@ -1140,29 +1140,32 @@ fn the_agent_commands_do_the_work_with_what_the_window_sends_and_hand_back_what_
 
     // the instructions arrive as written through the window's commands too: the longest text, over several lines, blanks at both ends
     let ascii = longest_ascii_instructions();
-    let long = block_on(create_in(&state, project.clone(), "long".into(), "claude".into(), None, ascii.clone())).unwrap();
+    let long = block_on(create_in(&state, project.clone(), "long".into(), "claude".into(), None, ascii.clone(), None)).unwrap();
     assert_eq!(long.role, ascii, "what create gives back");
     assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == long.id).unwrap().role, ascii, "what the list holds");
-    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, awkward_instructions("edited"))).unwrap();
+    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, awkward_instructions("edited"), None)).unwrap();
     assert_eq!(long.role, awkward_instructions("edited"), "what update gives back");
     assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == long.id).unwrap().role, awkward_instructions("edited"), "what the list holds after an edit");
-    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, ascii.clone())).unwrap();
+    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, ascii.clone(), None)).unwrap();
     assert_eq!(long.role, ascii, "what update gives back for the text with no multi-byte character");
     let every = every_character_instructions();
-    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, every.clone())).unwrap();
+    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, every.clone(), None)).unwrap();
     assert_eq!(long.role, every, "what update gives back for a text with every kind of character");
     assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == long.id).unwrap().role, every, "what the list holds");
-    let made = block_on(create_in(&state, project.clone(), "made".into(), "claude".into(), None, every.clone())).unwrap();
+    let made = block_on(create_in(&state, project.clone(), "made".into(), "claude".into(), None, every.clone(), None)).unwrap();
     assert_eq!(made.role, every, "what create gives back for a text with every kind of character");
     block_on(remove_in(&state, made.id.clone())).unwrap();
     block_on(remove_in(&state, long.id.clone())).unwrap();
     // an edit changes the agent named, with every field, and the backend is the one sent (a codex agent stays codex)
-    let edited = block_on(update_in(&state, worker.id.clone(), "builder".into(), "claude".into(), Some("claude-sonnet-5-5[1m]".into()), "builds it".into())).unwrap();
-    assert_eq!((edited.id.as_str(), edited.name.as_str(), edited.model.as_deref(), edited.role.as_str()), (worker.id.as_str(), "builder", Some("claude-sonnet-5-5[1m]"), "builds it"));
-    let codex = block_on(create_in(&state, project.clone(), "reviewer".into(), "codex".into(), Some("gpt-5".into()), "".into())).unwrap();
-    let kept = block_on(update_in(&state, codex.id.clone(), "reviewer".into(), "codex".into(), Some("gpt-5".into()), "reads the diff".into())).unwrap();
-    assert_eq!((kept.backend.as_str(), kept.role.as_str()), ("codex", "reads the diff"));
-    assert_eq!(block_on(update_in(&state, worker.id.clone(), "lead".into(), "claude".into(), None, "".into())).unwrap_err().code, "name_taken");
+    let edited = block_on(update_in(&state, worker.id.clone(), "builder".into(), "claude".into(), Some("claude-sonnet-5-5[1m]".into()), "builds it".into(), Some("reviewer".into()))).unwrap();
+    assert_eq!((edited.id.as_str(), edited.name.as_str(), edited.model.as_deref(), edited.role.as_str(), edited.profile.as_deref()), (worker.id.as_str(), "builder", Some("claude-sonnet-5-5[1m]"), "builds it", Some("reviewer")));
+    let codex = block_on(create_in(&state, project.clone(), "reviewer".into(), "codex".into(), Some("gpt-5".into()), "".into(), Some("builder".into()))).unwrap();
+    assert_eq!(codex.profile.as_deref(), Some("builder"));
+    let kept = block_on(update_in(&state, codex.id.clone(), "reviewer".into(), "codex".into(), Some("gpt-5".into()), "reads the diff".into(), Some("custom".into()))).unwrap();
+    assert_eq!((kept.backend.as_str(), kept.role.as_str(), kept.profile.as_deref()), ("codex", "reads the diff", Some("custom")));
+    assert_eq!(block_on(update_in(&state, worker.id.clone(), "lead".into(), "claude".into(), None, "".into(), Some("nope".into()))).unwrap_err().code, "bad_request");
+    assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == worker.id).unwrap().profile.as_deref(), Some("reviewer"), "a refused profile changed nothing");
+    assert_eq!(block_on(update_in(&state, worker.id.clone(), "lead".into(), "claude".into(), None, "".into(), None)).unwrap_err().code, "name_taken");
 
     // the orchestrator the window names is the one stored, and None clears it
     assert_eq!(block_on(set_orchestrator_in(&state, worker.id.clone(), Some(lead.id.clone()))).unwrap().orchestrator_id.as_deref(), Some(lead.id.as_str()));

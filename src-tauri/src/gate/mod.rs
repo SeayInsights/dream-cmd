@@ -17,15 +17,16 @@
 pub mod policy;
 pub mod store;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use crate::commands::audit_log::{append_split, log_path, now_rfc3339, NewEntry};
-use crate::supervisor::approval::{ApprovalGate, ApprovalRequest, CallGrants, ConnectionUse, GateOutcome, Recheck};
+use crate::supervisor::approval::{ApprovalGate, ApprovalRequest, CallGrants, ConnectionUse, GateOutcome, Preview, Recheck};
 use crate::supervisor::protocol::AlwaysScope;
 
-use policy::{connection_of, decide, Decision, Request, Rule, Scope, Target, Verdict, Why, SERVER_PREFIX};
+use policy::{builder, connection_of, decide, reviewer, Decision, ProfileName, Request, Rule, Scope, Target, Verdict, Why, SERVER_PREFIX};
 use store::{load, rules_path, save, Loaded};
 
 pub type TimeSource = Arc<dyn Fn() -> String + Send + Sync>;
@@ -44,6 +45,8 @@ pub struct Gate {
     connection_use: RwLock<Option<Arc<dyn ConnectionUse>>>,
     /// One grant for each call to a connection's tool that this gate let through, which the gateway uses up to run it (ADR 0023 decision 11).
     grants: Arc<CallGrants>,
+    /// A profile bound to one session, in place of the profile in the rules file. Empty: every session uses the file.
+    session_profiles: Mutex<HashMap<String, ProfileName>>,
 }
 
 impl Gate {
@@ -53,7 +56,17 @@ impl Gate {
     }
 
     pub fn with_files(rules_file: PathBuf, audit_file: PathBuf, now: TimeSource) -> Gate {
-        Gate { rules_file, audit_file, now, session_rules: Mutex::new(Vec::new()), audit_problem: Mutex::new(None), counter: AtomicU64::new(0), connection_use: RwLock::new(None), grants: Arc::new(CallGrants::new()) }
+        Gate {
+            rules_file,
+            audit_file,
+            now,
+            session_rules: Mutex::new(Vec::new()),
+            audit_problem: Mutex::new(None),
+            counter: AtomicU64::new(0),
+            connection_use: RwLock::new(None),
+            grants: Arc::new(CallGrants::new()),
+            session_profiles: Mutex::new(HashMap::new()),
+        }
     }
 
     /// Why the audit log is unavailable, or None when the last write worked. Nothing reads it yet: no screen shows the gate's
@@ -87,7 +100,14 @@ impl Gate {
                 let rules = loaded.rules().expect("a usable file has rules");
                 let mut all = rules.rules.clone();
                 all.extend(self.session_rules.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned());
-                decide(rules.profile, &rules.profile_spec(), &all, &as_request)
+                let bound = self.session_profiles.lock().unwrap_or_else(|e| e.into_inner()).get(request.session_id.as_str()).copied();
+                let name = bound.unwrap_or(rules.profile);
+                let spec = match name {
+                    ProfileName::Reviewer => reviewer(),
+                    ProfileName::Builder => builder(),
+                    ProfileName::Custom => rules.custom.clone(),
+                };
+                decide(name, &spec, &all, &as_request)
             }
         }
     }
@@ -206,6 +226,32 @@ impl ApprovalGate for Gate {
 
     fn attach_connection_use(&self, connection_use: Arc<dyn ConnectionUse>) {
         *self.connection_use.write().unwrap_or_else(|e| e.into_inner()) = Some(connection_use);
+    }
+
+    fn bind_session_profile(&self, session_id: &str, profile: Option<&str>) {
+        let mut bound = self.session_profiles.lock().unwrap_or_else(|e| e.into_inner());
+        match profile {
+            Some("reviewer") => {
+                bound.insert(session_id.to_string(), ProfileName::Reviewer);
+            }
+            Some("builder") => {
+                bound.insert(session_id.to_string(), ProfileName::Builder);
+            }
+            Some("custom") => {
+                bound.insert(session_id.to_string(), ProfileName::Custom);
+            }
+            _ => {
+                bound.remove(session_id);
+            }
+        }
+    }
+
+    fn preview(&self, request: &ApprovalRequest) -> Preview {
+        match self.verdict(request).decision {
+            Decision::Allow => Preview::Allow,
+            Decision::Ask => Preview::Ask,
+            Decision::Deny => Preview::Deny,
+        }
     }
 
     fn allow_always(&self, request: &ApprovalRequest, scope: AlwaysScope) -> Result<(), String> {
