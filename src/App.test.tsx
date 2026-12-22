@@ -14,6 +14,7 @@ import type { GraphWorkOrder, WorkOrderGraph } from "./components/TasksPanel/wor
 import { FakePtyClient } from "./components/Terminal/fakePty";
 import { FixtureDreamCommandClient } from "./api/FixtureDreamCommandClient";
 import { pickDefaultProjectId } from "./api/defaultProject";
+import type { AnalyticsResponse } from "./api/analytics";
 import type { DreamCommandClient } from "./api/types";
 
 // App builds its client once at import; route every call to whatever the test installs.
@@ -298,6 +299,33 @@ describe("App shell", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "timeline" } });
     expect(screen.getByRole("combobox", { name: "Range" })).toBe(range);
     expect(range.value).toBe("month");
+  });
+
+  it("opens Analytics by shortcut and preserves its range and default across mode switches", async () => {
+    const result: AnalyticsResponse = {
+      schemaVersion: 1,
+      scope: { projectId: null, from: "2026-11-22", to: "2026-12-21", days: 30 },
+      execution: { source: "execution_events", eventCount: 0, byDay: [], byType: [], byOutcome: [] },
+      usage: { source: "ai_usage_operational_records", recordCount: 0, tokenRecordCount: 0, costRecordCount: 0, tokens: [], costs: [] }
+    };
+    const reader = { read: vi.fn(async () => result) };
+    const view = render(<App analytics={reader} />);
+    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    fireEvent.keyDown(window, { key: "3", ctrlKey: true, altKey: true });
+    await screen.findByRole("main", { name: "Analytics workspace" });
+    expect(view.container.querySelector(".app-shell")?.classList.contains("mode-analytics")).toBe(true);
+    const range = screen.getByRole("combobox", { name: "Range" }) as HTMLSelectElement;
+    fireEvent.change(range, { target: { value: "90" } });
+    await waitFor(() => expect(reader.read).toHaveBeenLastCalledWith(expect.any(String), 90));
+    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "command" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "analytics" } });
+    expect(screen.getByRole("combobox", { name: "Range" })).toBe(range);
+    expect(range.value).toBe("90");
+    press(/make analytics the default workspace/i);
+    expect(storage.getItem("dream-command.default-workspace-mode")).toBe("analytics");
+    view.unmount();
+    const reopened = render(<App analytics={reader} />);
+    await waitFor(() => expect(reopened.container.querySelector(".app-shell.mode-analytics")).not.toBeNull());
   });
 
   it("keeps the live editor, unsaved text and terminal across mode switches", async () => {
