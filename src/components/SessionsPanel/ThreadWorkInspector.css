@@ -20,7 +20,9 @@
 .tw-participants li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--ui-space-2); padding: var(--ui-space-2); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); }
 .tw-participants strong, .tw-participants small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tw-participants span, .tw-participants small, .tw-handoffs small { color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
-.tw-participants small { grid-column: 1 / -1; }
+.tw-participants small { grid-column: 1; align-self: center; }
+.wc-panel .tw-participants button { grid-column: 2; max-width: 130px; min-height: 28px; padding: 2px var(--ui-space-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; color: var(--ui-accent-strong); border-color: transparent; font-size: var(--ui-type-small); }
+.wc-panel .tw-participants button:hover:not(:disabled) { background: var(--ui-accent-surface); }
 .tw-handoffs button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ui-space-1) var(--ui-space-2); width: 100%; text-align: left; }
 .tw-handoffs button[aria-expanded="true"] { border-color: var(--ui-accent); background: var(--ui-accent-surface); }
 .tw-preview { grid-column: 1 / -1; color: var(--ui-foreground-secondary); overflow-wrap: anywhere; font-size: var(--ui-type-small); }
