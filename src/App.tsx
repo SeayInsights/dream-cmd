@@ -40,6 +40,7 @@ import { AgentsPanel } from "./components/AgentsPanel";
 import type { AgentsClient } from "./components/AgentsPanel/agents";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { CommandCenterOverview } from "./components/CommandCenterOverview/CommandCenterOverview";
+import { CommandInput } from "./components/CommandInput";
 import { AnalyticsWorkspace } from "./components/Analytics";
 import type { ConnectionsClient } from "./components/ConnectionsPanel/connections";
 import { SessionsPanel } from "./components/SessionsPanel";
@@ -346,16 +347,16 @@ function RightRail({ data, selectedProject }: { data: DreamCommandDashboardData;
   );
 }
 
-function CommandBar({ data }: { data: DreamCommandDashboardData }) {
+function CommandBar({ data, draft, onDraftChange, onContinue }: { data: DreamCommandDashboardData; draft?: string; onDraftChange?: (draft: string) => void; onContinue?: () => void }) {
   return (
     <footer className="command-bar">
       <span>{data.status.operator.environmentName}</span>
       <span>mode: {data.status.operator.dataMode}</span>
       <span>generated: {new Date(data.status.generatedAt).toLocaleString()}</span>
-      <button type="button" disabled>
+      {onDraftChange && onContinue ? <CommandInput draft={draft ?? ""} onDraftChange={onDraftChange} onContinue={onContinue} /> : <button type="button" disabled>
         <TerminalSquare size={16} aria-hidden="true" />
         Command disabled
-      </button>
+      </button>}
     </footer>
   );
 }
@@ -516,7 +517,8 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   // The session an agent's chat button started, for the sessions panel to select. `ask` counts, so asking for the same one again still selects it.
   const [showSession, setShowSession] = useState<{ sessionId: string; ask: number } | null>(null);
   const [zenDraft, setZenDraft] = useState("");
-  const [zenCompose, setZenCompose] = useState<{ text: string; ask: number } | null>(null);
+  const [commandDraft, setCommandDraft] = useState("");
+  const [sessionPrefill, setSessionPrefill] = useState<{ text: string; ask: number } | null>(null);
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -597,13 +599,15 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     preparePanel(next);
     setModePanels((current) => ({ ...current, [mode]: next }));
   };
-  const continueZen = () => {
-    const text = zenDraft.trim();
+  const continueDraft = (draft: string, clearDraft: () => void) => {
+    const text = draft.trim();
     if (!text) return;
-    setZenCompose((current) => ({ text, ask: (current?.ask ?? 0) + 1 }));
-    setZenDraft("");
+    setSessionPrefill((current) => ({ text, ask: (current?.ask ?? 0) + 1 }));
+    clearDraft();
     openPanel("sessions");
   };
+  const continueZen = () => continueDraft(zenDraft, () => setZenDraft(""));
+  const continueCommand = () => continueDraft(commandDraft, () => setCommandDraft(""));
   const openChat = (sessionId: string) => {
     setSessionsBuilt(true);
     setShowSession((held) => ({ sessionId, ask: (held?.ask ?? 0) + 1 }));
@@ -645,6 +649,9 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       zenDraft={zenDraft}
       onZenDraftChange={setZenDraft}
       onZenContinue={continueZen}
+      commandDraft={commandDraft}
+      onCommandDraftChange={setCommandDraft}
+      onCommandContinue={continueCommand}
       mode={mode}
       ideSidecar={mode === "ide" && panel !== null && panel !== "files"}
       timeline={timelineBuilt ? (
@@ -666,7 +673,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} /> : null}
             </div>
             <div className="sessions-slot" hidden={panel !== "sessions"}>
-              {sessionsBuilt ? <SessionsPanel client={sessions} folder={root} show={showSession} prefill={zenCompose} /> : null}
+              {sessionsBuilt ? <SessionsPanel client={sessions} folder={root} show={showSession} prefill={sessionPrefill} /> : null}
             </div>
             <div className="agents-slot" hidden={panel !== "agents"}>
               {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} /> : null}
@@ -693,6 +700,9 @@ export function AppView({
   zenDraft = "",
   onZenDraftChange,
   onZenContinue,
+  commandDraft = "",
+  onCommandDraftChange,
+  onCommandContinue,
   mode = "command",
   ideSidecar = false,
   timeline,
@@ -708,6 +718,9 @@ export function AppView({
   zenDraft?: string;
   onZenDraftChange?: (draft: string) => void;
   onZenContinue?: () => void;
+  commandDraft?: string;
+  onCommandDraftChange?: (draft: string) => void;
+  onCommandContinue?: () => void;
   mode?: AvailableWorkspaceMode;
   /** In IDE mode, a secondary panel sits beside the persistent editor. */
   ideSidecar?: boolean;
@@ -765,7 +778,7 @@ export function AppView({
       {analytics ? <div className="analytics-slot" hidden={mode !== "analytics"}>{analytics}</div> : null}
       {slot}
       {panelShown || mode === "timeline" || mode === "analytics" || mode === "zen" ? null : <RightRail data={data} selectedProject={selectedProject} />}
-      {mode === "zen" || mode === "analytics" ? null : <CommandBar data={data} />}
+      {mode === "zen" || mode === "analytics" ? null : <CommandBar data={data} draft={commandDraft} onDraftChange={onCommandDraftChange} onContinue={onCommandContinue} />}
     </div>
   );
 }
