@@ -53,6 +53,10 @@ fn started() -> EventKind {
     EventKind::SessionStarted { backend: "claude".into(), cwd: "C:/work".into(), agent_id: None, model: None }
 }
 
+fn started_in(path: &Path) -> EventKind {
+    EventKind::SessionStarted { backend: "codex".into(), cwd: path.to_string_lossy().into_owned(), agent_id: Some("agent-a".into()), model: None }
+}
+
 fn said(text: &str) -> EventKind {
     EventKind::MessageSent { from: "owner".into(), text: text.into() }
 }
@@ -61,6 +65,134 @@ fn raw(path: &Path) -> Connection {
     let c = Connection::open(path).unwrap();
     c.busy_timeout(Duration::from_secs(5)).unwrap();
     c
+}
+
+#[test]
+fn thread_layout_migrates_v1_without_losing_events() {
+    let dir = Dir::new();
+    let first = {
+        let mut log = EventLog::open(&dir.file()).unwrap();
+        log.append("old", 1, &started()).unwrap()
+    };
+    // Retain the original event table and triggers, but remove the v2 additions to model an installed v1 file.
+    let conn = raw(&dir.file());
+    conn.execute_batch("DROP TABLE thread_sessions; DROP TABLE threads; PRAGMA user_version = 1;").unwrap();
+    drop(conn);
+    let mut log = EventLog::open(&dir.file()).unwrap();
+    assert_eq!(log.read("old", 0).unwrap(), vec![first]);
+    assert_eq!(raw(&dir.file()).query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+    log.append("old", 2, &said("still works")).unwrap();
+    assert_eq!(log.read("old", 0).unwrap().len(), 2);
+    let conn = raw(&dir.file());
+    conn.execute_batch("PRAGMA user_version = 3").unwrap();
+    drop(conn);
+    assert!(matches!(EventLog::open(&dir.file()), Err(LogError::UnsupportedLayout { found: 3, supported: 2 })));
+    assert_eq!(raw(&dir.file()).query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 3);
+}
+
+#[test]
+fn thread_store_pages_members_in_global_order() {
+    let dir = Dir::new();
+    let workspace = dir.0.join("workspace");
+    let other = dir.0.join("other");
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let mut log = EventLog::open(&dir.file()).unwrap();
+    log.append("claude", 1, &started_in(&workspace)).unwrap();
+    log.append("claude", 2, &said("before attachment")).unwrap();
+    log.append("codex", 3, &started_in(&workspace)).unwrap();
+    log.append("elsewhere", 4, &started_in(&other)).unwrap();
+    let thread = log.create_thread("thread-1", "Build together", &workspace, 5).unwrap();
+    assert_eq!(thread.workspace_cwd, std::fs::canonicalize(&workspace).unwrap().to_string_lossy());
+    assert_eq!(log.list_threads(&workspace, 10).unwrap(), vec![thread]);
+    assert!(log.list_threads(&other, 10).unwrap().is_empty());
+    let before = log.attach_session("thread-1", "claude", &workspace).unwrap();
+    assert!(before >= 4);
+    assert_eq!(log.attach_session("thread-1", "codex", &workspace.join(".")).unwrap(), before);
+    let members = log.thread_members("thread-1", &workspace, None, 200).unwrap();
+    assert_eq!(members.iter().map(|m| m.session_id.as_str()).collect::<Vec<_>>(), vec!["claude", "codex"]);
+    assert!(members.iter().all(|m| m.attached_after_event_id == before));
+    assert_eq!(log.thread_members("thread-1", &workspace, Some("claude"), 1).unwrap()[0].session_id, "codex");
+    assert!(matches!(log.thread_members("thread-1", &other, None, 200), Err(LogError::WorkspaceMismatch)));
+    assert!(matches!(log.attach_session("thread-1", "elsewhere", &workspace), Err(LogError::WorkspaceMismatch)));
+    assert!(matches!(log.attach_session("thread-1", "missing", &workspace), Err(LogError::SessionNotFound(_))));
+    let a = log.append("claude", 6, &said("to claude")).unwrap();
+    let b = log.append("codex", 7, &said("to codex")).unwrap();
+    let c = log.append("claude", 8, &EventKind::AgentText { text: "answer".into() }).unwrap();
+    let first = log.read_thread("thread-1", &workspace, 0, 2).unwrap();
+    assert_eq!(first.len(), 2);
+    assert_eq!(first.iter().map(|row| row.event.clone()).collect::<Vec<_>>(), vec![a, b]);
+    let second = log.read_thread("thread-1", &workspace, first[1].id, 2).unwrap();
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].event, c);
+    assert!(second[0].id > first[1].id && first[1].id > first[0].id);
+    assert!(log.read_thread("thread-1", &workspace, second[0].id, 2).unwrap().is_empty());
+    assert!(matches!(log.read_thread("thread-1", &other, 0, 2), Err(LogError::WorkspaceMismatch)));
+    log.create_thread("thread-2", "Another", &workspace, 9).unwrap();
+    assert!(matches!(log.attach_session("thread-2", "claude", &workspace), Err(LogError::AlreadyAttached(_))));
+    assert!(log.read_thread("thread-2", &workspace, 0, 2).unwrap().is_empty());
+}
+
+#[test]
+fn thread_read_does_not_skip_late_committed_lower_id() {
+    let dir = Dir::new();
+    let workspace = dir.0.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let mut log = EventLog::open(&dir.file()).unwrap();
+    log.append("a", 1, &started_in(&workspace)).unwrap();
+    log.append("b", 2, &started_in(&workspace)).unwrap();
+    log.create_thread("shared", "Shared", &workspace, 3).unwrap();
+    log.attach_session("shared", "a", &workspace).unwrap();
+    log.attach_session("shared", "b", &workspace).unwrap();
+
+    let writer = raw(&dir.file());
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    writer.execute(
+        "INSERT INTO events (session_id, seq, v, at_ms, kind_json) VALUES (?1, 2, 1, 4, ?2)",
+        rusqlite::params!["a", serde_json::to_string(&said("first commit")).unwrap()],
+    ).unwrap();
+    let first_id = writer.last_insert_rowid() as u64;
+    let path = dir.file();
+    let waiting = std::thread::spawn(move || {
+        let mut other = EventLog::open(&path).unwrap();
+        other.append("b", 5, &said("second commit")).unwrap();
+    });
+    assert!(log.read_thread("shared", &workspace, 0, 200).unwrap().is_empty(), "uncommitted events are invisible");
+    writer.execute_batch("COMMIT").unwrap();
+    waiting.join().unwrap();
+    let events = log.read_thread("shared", &workspace, 0, 200).unwrap();
+    assert_eq!(events.iter().map(|row| row.id).collect::<Vec<_>>(), vec![first_id, first_id + 1]);
+    assert_eq!(events[0].event.kind, said("first commit"));
+    assert_eq!(events[1].event.kind, said("second commit"));
+    assert_eq!(log.read_thread("shared", &workspace, first_id, 200).unwrap().len(), 1);
+}
+
+#[test]
+fn thread_store_concurrent_attach_has_one_membership() {
+    let dir = Dir::new();
+    let workspace = dir.0.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let mut log = EventLog::open(&dir.file()).unwrap();
+    log.append("agent", 1, &started_in(&workspace)).unwrap();
+    log.create_thread("one", "One", &workspace, 2).unwrap();
+    log.create_thread("two", "Two", &workspace, 3).unwrap();
+    drop(log);
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let handles: Vec<_> = ["one", "two"].into_iter().map(|id| {
+        let path = dir.file();
+        let workspace = workspace.clone();
+        let barrier = barrier.clone();
+        std::thread::spawn(move || {
+            let mut log = EventLog::open(&path).unwrap();
+            barrier.wait();
+            log.attach_session(id, "agent", &workspace)
+        })
+    }).collect();
+    let results: Vec<_> = handles.into_iter().map(|handle| handle.join().unwrap()).collect();
+    assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+    assert_eq!(results.iter().filter(|result| matches!(result, Err(LogError::AlreadyAttached(_)))).count(), 1);
+    let log = EventLog::open(&dir.file()).unwrap();
+    assert_eq!(log.thread_members("one", &workspace, None, 200).unwrap().len() + log.thread_members("two", &workspace, None, 200).unwrap().len(), 1);
 }
 
 #[test]
@@ -398,10 +530,10 @@ fn a_log_made_by_a_newer_layout_is_refused_and_not_written_to() {
         let mut log = EventLog::open(&dir.file()).unwrap();
         log.append("a", 1, &started()).unwrap();
     }
-    raw(&dir.file()).execute_batch("PRAGMA user_version = 2").unwrap();
-    assert!(matches!(EventLog::open(&dir.file()), Err(LogError::UnsupportedLayout { found: 2, supported: 1 })));
+    raw(&dir.file()).execute_batch("PRAGMA user_version = 3").unwrap();
+    assert!(matches!(EventLog::open(&dir.file()), Err(LogError::UnsupportedLayout { found: 3, supported: 2 })));
     let version: i64 = raw(&dir.file()).query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 2, "the refusal left the file's own version alone");
+    assert_eq!(version, 3, "the refusal left the file's own version alone");
 }
 
 #[test]
