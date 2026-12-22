@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import capabilitiesRaw from "../src-tauri/capabilities/default.json?raw";
 import clientRaw from "./api/TauriDreamCommandClient.ts?raw";
+import analyticsClientRaw from "./api/analytics.ts?raw";
+import analyticsRaw from "../src-tauri/src/commands/analytics.rs?raw";
 import auditLogRaw from "../src-tauri/src/commands/audit_log.rs?raw";
 import sessionsRaw from "../src-tauri/src/commands/sessions.rs?raw";
 import agentsRaw from "../src-tauri/src/commands/agents.rs?raw";
@@ -57,7 +59,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(git(_watch)?|fs|work_orders|ds_write|audit_log|sessions|agents|handoffs|connections)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|git(_watch)?|fs|work_orders|ds_write|audit_log|sessions|agents|handoffs|connections)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -186,6 +188,7 @@ describe("Tauri hardening", () => {
   it("registers exactly the commands the Rust sources declare and the frontend clients call", () => {
     const names = (source: string) => [...source.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)/g)].map((m) => m[1]).sort();
     const dashboard = Object.values(databaseSources).flatMap(names).sort();
+    const analytics = names(analyticsRaw);
     const terminal = names(ptyCommandsRaw);
     const git = [...names(gitRaw), ...names(gitWatchRaw), ...names(reviewRaw)].sort();
     const files = names(fsRaw);
@@ -199,12 +202,14 @@ describe("Tauri hardening", () => {
       .map((m) => m[1].split("::").pop() as string)
       .sort();
     const calledDashboard = [...clientRaw.matchAll(/this\.call\("([a-z_]+)"/g)].map((m) => m[1]).sort();
+    const calledAnalytics = [...analyticsClientRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]).sort();
     const calledTerminal = [...tauriPtyRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledGit = [...tauriGitRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g), ...tauriReviewRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledFiles = [...tauriFsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledWorkOrders = [...tauriWorkOrdersRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledAudit = [...tauriAuditLogRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect(dashboard.length).toBe(10);
+    expect(analytics).toEqual(["get_analytics"]);
     expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
     expect(git).toEqual(["git_diff", "git_review_changes", "git_review_diff", "git_status", "git_unwatch", "git_watch", "git_worktrees"]);
     expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);
@@ -219,8 +224,9 @@ describe("Tauri hardening", () => {
     // the connections of ADR 0023 (work order 9b95afbf): they open connections.db and the agents file, never the Dream Studio database,
     // and the Connections panel calls every one of them
     expect(connections).toEqual(["connection_add", "connection_allow", "connection_disallow", "connection_list", "connection_refresh", "connection_remove", "connection_secret_exists", "connection_secret_remove", "connection_secret_set", "connection_set_strict", "connection_strict", "connection_tools"]);
-    expect(registered).toEqual([...dashboard, ...terminal, ...git, ...files, ...workOrders, ...audit, ...sessions, ...agents, ...handoffs, ...connections].sort());
+    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...workOrders, ...audit, ...sessions, ...agents, ...handoffs, ...connections].sort());
     expect(calledDashboard).toEqual(dashboard);
+    expect(calledAnalytics).toEqual(analytics);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
     expect([...new Set(calledGit)].sort()).toEqual(git);
     expect([...new Set(calledFiles)].sort()).toEqual(files);

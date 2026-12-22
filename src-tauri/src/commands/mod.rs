@@ -13,3 +13,4 @@ pub mod agents;
 pub mod handoffs;
 pub mod connections;
 pub mod timeline;
+pub mod analytics;
