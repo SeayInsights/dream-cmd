@@ -7,6 +7,7 @@
 //!    profile's answer for a tool it does not know. A profile's Deny cannot be undone by a rule.
 //! 3. A rule that asks tightens an Allow to an Ask. A rule that allows ("allow always") loosens an **Ask** to an Allow and
 //!    nothing else: it never opens what the profile denies.
+//!    The exception is an ask about one connection by name: no allow loosens it.
 //!
 //! A decision word that is not allow, ask or deny is a Deny (ADR 0007: an unknown decision is denied); that is the
 //! deserializer's rule, so that a file with a typo in it cannot allow anything.
@@ -242,7 +243,8 @@ pub enum Target {
     Tool(String),
     Capability(Capability),
     /// Every tool of the connection with this name, in any case (the connections service reads a name that way). An Ask rule on
-    /// one is asked on every call, which the first-use ask is not: it stops once the owner has allowed the first.
+    /// one is asked on every call, which the first-use ask is not: it stops once the owner has allowed the first. No allow rule
+    /// loosens it (a deny still refuses).
     Connection(String),
 }
 
@@ -369,6 +371,13 @@ pub fn decide(profile_name: ProfileName, profile: &ProfileSpec, rules: &[Rule], 
     }
     // 3. a rule that asks tightens an Allow; a rule that allows loosens an Ask, and nothing else (a profile's Deny is neither,
     // so no rule opens it)
+    // an ask the owner put on a connection is theirs about that connection, so no allow loosens it: not an allow-always on one of its
+    // tools, not a rule that allows the capability, not a profile that holds the first use. (A deny, above, still beats it.)
+    if decision != Decision::Deny {
+        if let Some(rule) = matching.iter().find(|r| r.decision == Decision::Ask && matches!(r.target, Target::Connection(_))) {
+            return Verdict { decision: Decision::Ask, why: Why::Rule { id: rule.id.clone(), scope: rule.scope.word() } };
+        }
+    }
     if decision == Decision::Allow {
         if let Some(rule) = matching.iter().find(|r| r.decision == Decision::Ask) {
             return Verdict { decision: Decision::Ask, why: Why::Rule { id: rule.id.clone(), scope: rule.scope.word() } };
