@@ -44,9 +44,11 @@ interface Draft {
   model: string;
   role: string;
   orchestrator: string;
+  /** Empty: the profile in the rules file. Otherwise reviewer, builder, or custom. */
+  profile: string;
 }
 
-const blank = (backend: string): Draft => ({ id: null, name: "", backend, model: "", role: "", orchestrator: "" });
+const blank = (backend: string): Draft => ({ id: null, name: "", backend, model: "", role: "", orchestrator: "", profile: "" });
 
 /**
  * The agents of the open project: each with its provider, model and role and the agent it answers to, a form to make one or change
@@ -246,7 +248,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     setConfirming(null);
     setActionError(null);
     setNewAgent(null);
-    setDraft({ id: agent.id, name: agent.name, backend: agent.backend, model: agent.model ?? "", role: agent.role, orchestrator: agent.orchestrator_id ?? "" });
+    setDraft({ id: agent.id, name: agent.name, backend: agent.backend, model: agent.model ?? "", role: agent.role, orchestrator: agent.orchestrator_id ?? "", profile: agent.profile ?? "" });
   };
 
   const save = (event: FormEvent) => {
@@ -254,7 +256,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     if (draft === null || folder === "") return;
     const form = draft;
     const project = folder;
-    const fields = { name: form.name.trim(), backend: form.backend, model: form.model.trim() === "" ? null : form.model.trim(), role: form.role };
+    const fields = { name: form.name.trim(), backend: form.backend, model: form.model.trim() === "" ? null : form.model.trim(), role: form.role, profile: form.profile === "" ? null : form.profile };
     if (fields.name === "") return;
     void run("save", async () => {
       const before = form.id === null ? null : (agents?.find((a) => a.id === form.id) ?? null);
@@ -356,6 +358,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
                 <strong className="ap-name">{agent.name}</strong>
                 <span className="ap-provider">
                   {agent.backend} · <span className="ap-model">{agent.model ?? "default model"}</span>
+                  {agent.profile ? ` · ${agent.profile}` : ""}
                 </span>
               </div>
               {agent.role !== "" ? <p className="ap-role">{agent.role}</p> : null}
@@ -410,6 +413,13 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
               <option key={name} value={name} />
             ))}
           </datalist>
+          <label htmlFor="ap-profile">Gate profile</label>
+          <select id="ap-profile" value={draft.profile} onChange={(e) => setDraft({ ...draft, profile: e.target.value })}>
+            <option value="">The app's profile</option>
+            <option value="reviewer">Reviewer</option>
+            <option value="builder">Builder</option>
+            <option value="custom">Custom</option>
+          </select>
           <label htmlFor="ap-role">Instructions</label>
           <textarea
             id="ap-role"

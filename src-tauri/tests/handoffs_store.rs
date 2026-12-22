@@ -13,7 +13,7 @@ use support::Dir;
 const PROJECT: &str = "C:/work/app";
 
 fn agent(store: &mut AgentStore, project: &str, name: &str, boss: Option<&Agent>) -> Agent {
-    let made = store.create(&NewAgent { project: project.to_string(), name: name.to_string(), backend: "claude".to_string(), model: None, role: String::new() }).unwrap();
+    let made = store.create(&NewAgent { project: project.to_string(), name: name.to_string(), backend: "claude".to_string(), model: None, role: String::new(), profile: None }).unwrap();
     match boss {
         Some(b) => store.set_orchestrator(&made.id, Some(&b.id)).unwrap(),
         None => made,

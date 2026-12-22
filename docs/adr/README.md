@@ -36,5 +36,6 @@ Each ADR records one decision: the context, what we chose, what we rejected and 
 | [0023](0023-connections-and-the-tool-gateway.md) | Connections and the tool gateway: the owner connects MCP servers and APIs, sees their tools, and chooses which tools each agent may use | proposed |
 | [0024](0024-timeline-read-contract.md) | Timeline reads source records with provenance | proposed |
 | [0025](0025-workspace-conversations.md) | One workspace conversation can include multiple agent sessions without copying their messages | proposed |
+| [0026](0026-per-agent-gate-profile-and-record-drift.md) | An agent may name the gate profile its own sessions use | proposed |
 
 Decided 2026-10-19. Source plan: Dream Studio docstore `workstreams/ide-direction/plan.md`.

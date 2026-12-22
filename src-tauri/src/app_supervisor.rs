@@ -294,7 +294,7 @@ impl AppSupervisor {
 
     /// Starts a Claude session in `cwd`, under a name made here. Refused when `max_live` sessions are already open: every session not ended counts, a suspended one too.
     pub fn start(&self, cwd: &str) -> Result<StartedSession, SessionError> {
-        self.start_on(cwd, BACKEND_NAME, None, None)
+        self.start_on(cwd, BACKEND_NAME, None, None, None)
     }
 
     /// Starts a session as the stored agent `agent_id`: in the agent's project folder, on its backend and its model, with its id
@@ -309,7 +309,7 @@ impl AppSupervisor {
                 format!("agent {:?} runs on {:?}, which this app cannot start yet (it can start: {can}); change the agent's provider or wait for that one", agent.name, agent.backend),
             ));
         }
-        self.start_on(&agent.project, &agent.backend, Some(agent.id.clone()), agent.model.clone())
+        self.start_on(&agent.project, &agent.backend, Some(agent.id.clone()), agent.model.clone(), agent.profile.clone())
     }
 
     /// Starts the selected registered backend, then sends the owner's reviewed text through the
@@ -319,13 +319,15 @@ impl AppSupervisor {
         let agents = if agent_id.is_some() { self.with_agents(|store| store.list(&project))? } else { Vec::new() };
         let route = decide_route(text, RouteSelection { backend, agent_id }, &RouteContext { project: &project, backends: &self.backends, agents: &agents })
             .map_err(route_refused)?;
-        let model = route.agent_id.as_deref().and_then(|id| agents.iter().find(|agent| agent.id == id)).and_then(|agent| agent.model.clone());
-        let started = self.start_on(&route.project, &route.backend, route.agent_id.clone(), model)?;
+        let chosen = route.agent_id.as_deref().and_then(|id| agents.iter().find(|agent| agent.id == id));
+        let model = chosen.and_then(|agent| agent.model.clone());
+        let profile = chosen.and_then(|agent| agent.profile.clone());
+        let started = self.start_on(&route.project, &route.backend, route.agent_id.clone(), model, profile)?;
         let sent = self.send(&started.session_id, &route.prompt);
         finish_dispatch(started, route.backend, route.agent_id, sent)
     }
 
-    fn start_on(&self, cwd: &str, backend: &str, agent_id: Option<String>, model: Option<String>) -> Result<StartedSession, SessionError> {
+    fn start_on(&self, cwd: &str, backend: &str, agent_id: Option<String>, model: Option<String>, profile: Option<String>) -> Result<StartedSession, SessionError> {
         let cwd = canonical_folder(cwd)?;
         let _one_at_a_time = self.starting.lock().unwrap_or_else(|e| e.into_inner());
         let live = self.list()?.iter().filter(|s| s.state != SessionState::Ended).count();
@@ -333,14 +335,21 @@ impl AppSupervisor {
             return Err(SessionError::new("too_many_sessions", format!("{live} sessions are open (not ended) and at most {} may be; end one first", self.max_live)));
         }
         let session_id = self.new_session_id();
+        // Bound before the process starts, so a backend that reads the profile at launch sees this agent's profile.
+        self.gate.bind_session_profile(&session_id, profile.as_deref());
         let events = self.events(Command::StartSession { session_id: session_id.clone(), backend: backend.to_string(), cwd: cwd.clone(), agent_id, model })?;
         Ok(StartedSession { session_id, cwd, events })
     }
 
     /// Makes an agent of the project in `project` (a folder that exists, as `start` takes it). It answers to nobody until told.
     pub fn create_agent(&self, project: &str, name: &str, backend: &str, model: Option<&str>, role: &str) -> Result<Agent, SessionError> {
+        self.create_agent_with_profile(project, name, backend, model, role, None)
+    }
+
+    /// As `create_agent`, with the gate profile for this agent's sessions. None uses the profile in the rules file.
+    pub fn create_agent_with_profile(&self, project: &str, name: &str, backend: &str, model: Option<&str>, role: &str, profile: Option<&str>) -> Result<Agent, SessionError> {
         let project = canonical_folder(project)?;
-        let new = NewAgent { project, name: name.to_string(), backend: backend.to_string(), model: model.map(str::to_string), role: role.to_string() };
+        let new = NewAgent { project, name: name.to_string(), backend: backend.to_string(), model: model.map(str::to_string), role: role.to_string(), profile: profile.map(str::to_string) };
         self.with_agents(|store| store.create(&new))
     }
 
@@ -357,7 +366,12 @@ impl AppSupervisor {
 
     /// Changes an agent's name, backend, model and role. What it answers to is changed by `set_agent_orchestrator`.
     pub fn update_agent(&self, id: &str, name: &str, backend: &str, model: Option<&str>, role: &str) -> Result<Agent, SessionError> {
-        let changes = AgentChanges { name: name.to_string(), backend: backend.to_string(), model: model.map(str::to_string), role: role.to_string() };
+        self.update_agent_with_profile(id, name, backend, model, role, None)
+    }
+
+    /// As `update_agent`, with the gate profile for this agent's sessions.
+    pub fn update_agent_with_profile(&self, id: &str, name: &str, backend: &str, model: Option<&str>, role: &str, profile: Option<&str>) -> Result<Agent, SessionError> {
+        let changes = AgentChanges { name: name.to_string(), backend: backend.to_string(), model: model.map(str::to_string), role: role.to_string(), profile: profile.map(str::to_string) };
         self.with_agents(|store| store.update(id, &changes))
     }
 
@@ -482,6 +496,10 @@ impl AppSupervisor {
     }
 
     pub fn resume(&self, session_id: &str) -> Result<Vec<Event>, SessionError> {
+        let profile = self.list().ok().and_then(|sessions| sessions.into_iter().find(|session| session.session_id == session_id).and_then(|session| session.agent_id)).and_then(|agent_id| {
+            self.with_agents(|store| store.get(&agent_id)).ok().flatten().and_then(|agent| agent.profile)
+        });
+        self.gate.bind_session_profile(session_id, profile.as_deref());
         self.events(Command::Resume { session_id: session_id.to_string() })
     }
 

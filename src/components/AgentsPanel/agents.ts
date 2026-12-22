@@ -16,6 +16,8 @@ export interface Agent {
   role: string;
   /** The one agent of the same project it answers to, or null. */
   orchestrator_id: string | null;
+  /** `reviewer`, `builder`, `custom`, or null for the profile in the rules file. */
+  profile?: string | null;
 }
 
 /** What an agent is made of, apart from what it answers to. */
@@ -24,6 +26,8 @@ export interface AgentFields {
   backend: string;
   model: string | null;
   role: string;
+  /** `reviewer`, `builder`, `custom`, or null for the profile in the rules file. */
+  profile?: string | null;
 }
 
 /** The agents of the open project. A refusal rejects with a `SessionCallError`: its `code` is for acting on, its message for showing. */

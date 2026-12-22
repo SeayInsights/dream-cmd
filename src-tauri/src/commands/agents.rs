@@ -20,12 +20,12 @@ pub async fn backends_in(state: &SessionsState) -> Result<Vec<String>, SessionEr
     with_supervisor(state, |s| Ok(s.agent_backends())).await
 }
 
-pub async fn create_in(state: &SessionsState, project: String, name: String, backend: String, model: Option<String>, role: String) -> Result<Agent, SessionError> {
-    with_supervisor(state, move |s| s.create_agent(&project, &name, &backend, model.as_deref(), &role)).await
+pub async fn create_in(state: &SessionsState, project: String, name: String, backend: String, model: Option<String>, role: String, profile: Option<String>) -> Result<Agent, SessionError> {
+    with_supervisor(state, move |s| s.create_agent_with_profile(&project, &name, &backend, model.as_deref(), &role, profile.as_deref())).await
 }
 
-pub async fn update_in(state: &SessionsState, id: String, name: String, backend: String, model: Option<String>, role: String) -> Result<Agent, SessionError> {
-    with_supervisor(state, move |s| s.update_agent(&id, &name, &backend, model.as_deref(), &role)).await
+pub async fn update_in(state: &SessionsState, id: String, name: String, backend: String, model: Option<String>, role: String, profile: Option<String>) -> Result<Agent, SessionError> {
+    with_supervisor(state, move |s| s.update_agent_with_profile(&id, &name, &backend, model.as_deref(), &role, profile.as_deref())).await
 }
 
 pub async fn set_orchestrator_in(state: &SessionsState, id: String, orchestrator: Option<String>) -> Result<Agent, SessionError> {
@@ -52,13 +52,13 @@ pub async fn agent_backends(state: State<'_, SessionsState>) -> Result<Vec<Strin
 }
 
 #[tauri::command]
-pub async fn agent_create(state: State<'_, SessionsState>, project: String, name: String, backend: String, model: Option<String>, role: String) -> Result<Agent, SessionError> {
-    create_in(&state, project, name, backend, model, role).await
+pub async fn agent_create(state: State<'_, SessionsState>, project: String, name: String, backend: String, model: Option<String>, role: String, profile: Option<String>) -> Result<Agent, SessionError> {
+    create_in(&state, project, name, backend, model, role, profile).await
 }
 
 #[tauri::command]
-pub async fn agent_update(state: State<'_, SessionsState>, id: String, name: String, backend: String, model: Option<String>, role: String) -> Result<Agent, SessionError> {
-    update_in(&state, id, name, backend, model, role).await
+pub async fn agent_update(state: State<'_, SessionsState>, id: String, name: String, backend: String, model: Option<String>, role: String, profile: Option<String>) -> Result<Agent, SessionError> {
+    update_in(&state, id, name, backend, model, role, profile).await
 }
 
 #[tauri::command]

@@ -12,6 +12,7 @@ fn agent(id: &str, project: &str, backend: &str) -> Agent {
         model: None,
         role: "Builder".to_string(),
         orchestrator_id: None,
+        profile: None,
     }
 }
 

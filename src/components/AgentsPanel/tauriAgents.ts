@@ -20,8 +20,8 @@ export function createTauriAgentsClient(): AgentsClient {
   return {
     list: (project) => rethrow(invoke("agent_list", { project })),
     backends: () => rethrow(invoke("agent_backends")),
-    create: (project, fields) => rethrow(invoke("agent_create", { project, name: fields.name, backend: fields.backend, model: fields.model, role: fields.role })),
-    update: (id, fields) => rethrow(invoke("agent_update", { id, name: fields.name, backend: fields.backend, model: fields.model, role: fields.role })),
+    create: (project, fields) => rethrow(invoke("agent_create", { project, name: fields.name, backend: fields.backend, model: fields.model, role: fields.role, profile: fields.profile ?? null })),
+    update: (id, fields) => rethrow(invoke("agent_update", { id, name: fields.name, backend: fields.backend, model: fields.model, role: fields.role, profile: fields.profile ?? null })),
     setOrchestrator: (id, orchestrator) => rethrow(invoke("agent_set_orchestrator", { id, orchestrator })),
     remove: (id) => rethrow(invoke("agent_remove", { id })),
     start: (id) => rethrow(invoke("agent_start", { id }))

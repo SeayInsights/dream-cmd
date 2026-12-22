@@ -145,7 +145,7 @@ fn rig() -> Rig {
     let dir = Dir::new();
     let mut agents = AgentStore::open(&dir.path().join("agents.db")).unwrap();
     let mut make = |name: &str, boss: Option<&Agent>| {
-        let a = agents.create(&NewAgent { project: "C:/work/app".to_string(), name: name.to_string(), backend: "claude".to_string(), model: None, role: String::new() }).unwrap();
+        let a = agents.create(&NewAgent { project: "C:/work/app".to_string(), name: name.to_string(), backend: "claude".to_string(), model: None, role: String::new(), profile: None }).unwrap();
         match boss {
             Some(b) => agents.set_orchestrator(&a.id, Some(&b.id)).unwrap(),
             None => a,
@@ -450,7 +450,7 @@ fn delivery_ends_when_stopped_or_when_the_supervisor_is_gone() {
     // the host dropped: the thread ends by itself
     let dir = Dir::new();
     let mut agents = AgentStore::open(&dir.path().join("agents.db")).unwrap();
-    let _ = agents.create(&NewAgent { project: "C:/p".to_string(), name: "a".to_string(), backend: "claude".to_string(), model: None, role: String::new() }).unwrap();
+    let _ = agents.create(&NewAgent { project: "C:/p".to_string(), name: "a".to_string(), backend: "claude".to_string(), model: None, role: String::new(), profile: None }).unwrap();
     let roster: Arc<dyn Roster> = Arc::new(AgentsRoster(Mutex::new(agents)));
     let store = Arc::new(Mutex::new(HandoffStore::open(&dir.path().join("handoffs.db")).unwrap()));
     let delivery = Delivery::new(store, roster);
@@ -472,7 +472,7 @@ fn what_the_last_run_left_open_is_picked_up_at_the_start_a_task_is_put_to_its_ag
     let dir = Dir::new();
     let mut agents = AgentStore::open(&dir.path().join("agents.db")).unwrap();
     let mut make = |name: &str, boss: Option<&Agent>| {
-        let a = agents.create(&NewAgent { project: "C:/work/app".to_string(), name: name.to_string(), backend: "claude".to_string(), model: None, role: String::new() }).unwrap();
+        let a = agents.create(&NewAgent { project: "C:/work/app".to_string(), name: name.to_string(), backend: "claude".to_string(), model: None, role: String::new(), profile: None }).unwrap();
         match boss {
             Some(b) => agents.set_orchestrator(&a.id, Some(&b.id)).unwrap(),
             None => a,

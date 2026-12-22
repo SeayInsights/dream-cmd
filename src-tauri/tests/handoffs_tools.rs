@@ -55,7 +55,7 @@ fn world() -> World {
     let dir = Dir::new();
     let mut agents = AgentStore::open(&dir.path().join("agents.db")).unwrap();
     let mut make = |name: &str, boss: Option<&Agent>| {
-        let a = agents.create(&NewAgent { project: "C:/work/app".to_string(), name: name.to_string(), backend: "claude".to_string(), model: None, role: String::new() }).unwrap();
+        let a = agents.create(&NewAgent { project: "C:/work/app".to_string(), name: name.to_string(), backend: "claude".to_string(), model: None, role: String::new(), profile: None }).unwrap();
         match boss {
             Some(b) => agents.set_orchestrator(&a.id, Some(&b.id)).unwrap(),
             None => a,
