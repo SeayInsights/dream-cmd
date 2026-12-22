@@ -11,6 +11,8 @@ import {
   GitBranch,
   LayoutDashboard,
   Lock,
+  PanelRightClose,
+  PanelRightOpen,
   Radar,
   Route,
   ShieldCheck,
@@ -44,6 +46,7 @@ import type { WorkOrderGraphClient } from "./components/TasksPanel/workOrderGrap
 import { Sidebar } from "./components/Sidebar";
 import { TopBar, type PanelId } from "./components/TopBar";
 import { WorkspacePanel, type WorkspacePanelProps } from "./components/WorkspacePanel";
+import { ResizeHandle } from "./components/ResizeHandle/ResizeHandle";
 import type { AvailableWorkspaceMode } from "./components/WorkspaceModes";
 import { TimelineWorkspace, type TimelineReader } from "./components/Timeline";
 
@@ -348,11 +351,42 @@ function CommandBar({ data }: { data: DreamCommandDashboardData }) {
   );
 }
 
+const IDE_INSPECTOR_KEY = "dream-command.ide.project-inspector";
+interface IdeInspectorLayout { width: number; collapsed: boolean }
+function readIdeInspectorLayout(): IdeInspectorLayout {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(IDE_INSPECTOR_KEY) ?? "null") as Partial<IdeInspectorLayout> | null;
+    return {
+      width: typeof saved?.width === "number" && Number.isFinite(saved.width) ? Math.min(420, Math.max(220, Math.round(saved.width))) : 280,
+      collapsed: saved?.collapsed === true
+    };
+  } catch {
+    return { width: 280, collapsed: false };
+  }
+}
+
 function IdeInspector({ data, selectedProject }: { data: DreamCommandDashboardData; selectedProject: DreamProject }) {
+  const [layout, setLayout] = useState(readIdeInspectorLayout);
+  const [saveError, setSaveError] = useState(false);
+  const changeLayout = (next: IdeInspectorLayout) => {
+    setLayout(next);
+    try {
+      window.localStorage.setItem(IDE_INSPECTOR_KEY, JSON.stringify(next));
+      setSaveError(false);
+    } catch {
+      setSaveError(true);
+    }
+  };
   const queue = roomQueue(data.workOrders.workOrders, selectedProject.id);
   const latest = latestOpenWork(data.workOrders.workOrders, selectedProject.id);
   return (
-    <aside className="ide-inspector" aria-label="Project inspector">
+    <aside className={`ide-inspector${layout.collapsed ? " is-collapsed" : ""}`} aria-label="Project inspector" style={{ width: layout.collapsed ? 48 : layout.width }}>
+      {!layout.collapsed ? <ResizeHandle label="Resize project inspector" value={layout.width} min={220} max={420} reverse onChange={(width) => changeLayout({ ...layout, width })} /> : null}
+      <button className="ide-inspector-toggle" type="button" aria-expanded={!layout.collapsed} aria-controls="ide-inspector-content" aria-label={layout.collapsed ? "Show project inspector" : "Hide project inspector"} title={layout.collapsed ? "Show project inspector" : "Hide project inspector"} onClick={() => changeLayout({ ...layout, collapsed: !layout.collapsed })}>
+        {layout.collapsed ? <PanelRightOpen size={18} aria-hidden="true" /> : <PanelRightClose size={18} aria-hidden="true" />}
+      </button>
+      {saveError ? <p role="alert" className="ide-inspector-save-error">This inspector layout could not be saved for next time.</p> : null}
+      <div id="ide-inspector-content" className="ide-inspector-content" hidden={layout.collapsed}>
       <span className="section-label">Project context</span>
       <h2>{selectedProject.name}</h2>
       <p>{selectedProject.summary}</p>
@@ -380,6 +414,7 @@ function IdeInspector({ data, selectedProject }: { data: DreamCommandDashboardDa
       <div className="ide-inspector-section">
         <span className="section-label">Source</span>
         <p>{data.status.authority.canonicalSource}</p>
+      </div>
       </div>
     </aside>
   );
@@ -577,6 +612,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       selectedId={selectedId}
       onSelect={setSelectedId}
       mode={mode}
+      ideSidecar={mode === "ide" && panel !== null && panel !== "files"}
       timeline={timelineBuilt ? (
         <TimelineWorkspace
           client={timeline ?? client}
@@ -591,8 +627,8 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "connectors" || panel === "tasks" || panel === "audit" ? (
           <>
-            <div className="workspace-slot" hidden={panel !== "files"}>
-              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files"} onRootChange={changeRoot} /> : null}
+            <div className="workspace-slot" hidden={panel !== "files" && mode !== "ide"}>
+              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} /> : null}
             </div>
             <div className="sessions-slot" hidden={panel !== "sessions"}>
               {sessionsBuilt ? <SessionsPanel client={sessions} folder={root} show={showSession} /> : null}
@@ -619,6 +655,7 @@ export function AppView({
   selectedId,
   onSelect,
   mode = "command",
+  ideSidecar = false,
   timeline,
   topBar,
   panel,
@@ -628,6 +665,8 @@ export function AppView({
   selectedId: string;
   onSelect: (id: string) => void;
   mode?: AvailableWorkspaceMode;
+  /** In IDE mode, a secondary panel sits beside the persistent editor. */
+  ideSidecar?: boolean;
   /** Built Timeline content remains mounted while another workspace is selected. */
   timeline?: ReactNode;
   /** A bar across the top of the screen. Without one there is none. */
@@ -662,7 +701,7 @@ export function AppView({
     // The workspace does not depend on a project, so with none the top bar and its panels are still there.
     if (!topBar && panel === undefined && !timeline) return none;
     return (
-      <div className={`app-shell mode-${mode} no-project${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}`}>
+      <div className={`app-shell mode-${mode} no-project${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}`}>
         {topBar}
         {mode === "timeline" && timeline ? <div className="timeline-slot no-project-timeline">{timeline}</div> : <div className="empty-centre">{none}</div>}
         {slot}
@@ -671,7 +710,7 @@ export function AppView({
   }
 
   return (
-    <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}`}>
+    <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}`}>
       {topBar}
       <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
       {mode === "timeline" ? null : mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : <CommandSurface data={data} selectedProject={selectedProject} />}
