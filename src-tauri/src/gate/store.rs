@@ -68,10 +68,10 @@ impl Rules {
             if !seen.insert(rule.id.as_str()) {
                 return Err(format!("the id {} is used by more than one rule", rule.id));
             }
-            if let Target::Tool(name) = &rule.target {
-                if name.trim().is_empty() {
-                    return Err(format!("rule {} names no tool", rule.id));
-                }
+            match &rule.target {
+                Target::Tool(name) if name.trim().is_empty() => return Err(format!("rule {} names no tool", rule.id)),
+                Target::Connection(name) if name.trim().is_empty() => return Err(format!("rule {} names no connection", rule.id)),
+                _ => {}
             }
             match &rule.scope {
                 Scope::Session(_) => return Err(format!("rule {} has a session scope, which is not kept in the file (it lasts as long as the session)", rule.id)),

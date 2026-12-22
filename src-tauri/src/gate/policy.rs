@@ -235,12 +235,15 @@ pub fn custom_default() -> ProfileSpec {
     )
 }
 
-/// What a rule is about: one tool by its exact name, or every tool of a capability.
+/// What a rule is about: one tool by its exact name, every tool of a capability, or every tool of one connection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
     Tool(String),
     Capability(Capability),
+    /// Every tool of the connection with this name, in any case (the connections service reads a name that way). An Ask rule on
+    /// one is asked on every call, which the first-use ask is not: it stops once the owner has allowed the first.
+    Connection(String),
 }
 
 /// Where a rule applies (ADR 0007: "allow always" carries an explicit scope). A session rule lives as long as the session and
@@ -334,6 +337,7 @@ fn is_about(target: &Target, request: &Request, capability: Option<Capability>) 
     match target {
         Target::Tool(name) => name == request.tool,
         Target::Capability(c) => Some(*c) == capability,
+        Target::Connection(name) => connection_of(request.tool).is_some_and(|c| c.eq_ignore_ascii_case(name)),
     }
 }
 

@@ -175,3 +175,45 @@ fn a_grant_is_good_for_a_minute_and_no_longer() {
     assert!(!grants.take("boss", "notion__search"), "too old");
 }
 
+const WRITE_PR: &str = "mcp__dream-command__github-write__create_pull_request";
+const WRITE_COMMENT: &str = "mcp__dream-command__github-write__add_issue_comment";
+
+/// An owner's rule that asks about every tool of one connection, written the way the rules file would hold it.
+fn ask_about_connection(w: &World, connection: &str) {
+    let path = rules_path(w.app.path());
+    let mut file: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    file["rules"].as_array_mut().unwrap().push(serde_json::json!({
+        "id": format!("ask-{connection}"),
+        "target": { "connection": connection },
+        "decision": "ask",
+        "scope": { "kind": "user" },
+        "set_at": "2026-12-21T10:00:00Z",
+        "set_by": "owner"
+    }));
+    std::fs::write(&path, serde_json::to_vec_pretty(&file).unwrap()).unwrap();
+}
+
+// A write token is more than a first use is worth: the owner is asked on every call of a connection they said to ask about, and a
+// connection they did not is untouched.
+#[test]
+fn a_connection_the_owner_set_to_ask_is_asked_on_every_call_even_after_its_first_use_was_allowed() {
+    let w = World::new();
+    ask_about_connection(&w, "github-write");
+
+    assert_eq!(w.asked("boss", WRITE_PR), GateOutcome::AskOwner, "the first call");
+    w.owner_answers("boss", WRITE_PR, true);
+    assert_eq!(w.asked("boss", WRITE_PR), GateOutcome::AskOwner, "the same call again");
+    assert_eq!(w.asked("boss", WRITE_COMMENT), GateOutcome::AskOwner, "another tool of the same connection");
+
+    // a connection the owner did not set to ask goes free once its first use was allowed
+    assert_eq!(w.asked("boss", NOTION), GateOutcome::AskOwner);
+    w.owner_answers("boss", NOTION, true);
+    assert!(allowed(&w.asked("boss", NOTION)), "the rule is about github-write and nothing else");
+
+    // a connection's name is one name in any case, so a rule typed in another case still asks
+    let w = World::new();
+    ask_about_connection(&w, "GitHub-Write");
+    w.owner_answers("boss", WRITE_PR, true);
+    assert_eq!(w.asked("boss", WRITE_PR), GateOutcome::AskOwner, "a rule's case does not decide whether it applies");
+}
+
