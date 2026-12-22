@@ -38,6 +38,7 @@ import type { AuditLogClient } from "./components/AuditLogPanel/auditLog";
 import { AgentsPanel } from "./components/AgentsPanel";
 import type { AgentsClient } from "./components/AgentsPanel/agents";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
+import { CommandCenterOverview } from "./components/CommandCenterOverview/CommandCenterOverview";
 import type { ConnectionsClient } from "./components/ConnectionsPanel/connections";
 import { SessionsPanel } from "./components/SessionsPanel";
 import type { SessionsClient } from "./components/SessionsPanel/sessions";
@@ -114,16 +115,21 @@ export function ProjectSelector({
 
 function CommandSurface({
   data,
-  selectedProject
+  selectedProject,
+  onSelectProject,
+  onOpenPanel
 }: {
   data: DreamCommandDashboardData;
   selectedProject: DreamProject;
+  onSelectProject: (id: string) => void;
+  onOpenPanel?: (panel: PanelId) => void;
 }) {
   const queue = roomQueue(data.workOrders.workOrders, selectedProject.id);
   const projectEvidence = data.evidence.evidence.filter((item) => item.projectId === selectedProject.id);
 
   return (
     <main className="command-surface">
+      <CommandCenterOverview data={data} selectedProjectId={selectedProject.id} onSelectProject={onSelectProject} onOpenPanel={onOpenPanel} />
       {data.errors.length > 0 && (
         <section className="load-errors" role="alert">
           <strong>Some Dream Studio data could not be loaded</strong>
@@ -611,6 +617,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       data={data}
       selectedId={selectedId}
       onSelect={setSelectedId}
+      onOpenPanel={toggle}
       mode={mode}
       ideSidecar={mode === "ide" && panel !== null && panel !== "files"}
       timeline={timelineBuilt ? (
@@ -654,6 +661,7 @@ export function AppView({
   data,
   selectedId,
   onSelect,
+  onOpenPanel,
   mode = "command",
   ideSidecar = false,
   timeline,
@@ -664,6 +672,7 @@ export function AppView({
   data: DreamCommandDashboardData;
   selectedId: string;
   onSelect: (id: string) => void;
+  onOpenPanel?: (panel: PanelId) => void;
   mode?: AvailableWorkspaceMode;
   /** In IDE mode, a secondary panel sits beside the persistent editor. */
   ideSidecar?: boolean;
@@ -713,7 +722,7 @@ export function AppView({
     <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}`}>
       {topBar}
       <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
-      {mode === "timeline" ? null : mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : <CommandSurface data={data} selectedProject={selectedProject} />}
+      {mode === "timeline" ? null : mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} />}
       {timeline ? <div className="timeline-slot" hidden={mode !== "timeline"}>{timeline}</div> : null}
       {slot}
       {panelShown || mode === "timeline" ? null : <RightRail data={data} selectedProject={selectedProject} />}

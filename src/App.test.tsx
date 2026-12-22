@@ -50,7 +50,7 @@ describe("App load wiring", () => {
 
     const { container } = render(<App />);
 
-    await waitFor(() => expect(container.querySelector("main h2")?.textContent).toBe(expected));
+    await waitFor(() => expect(container.querySelector(".hero-strip h2")?.textContent).toBe(expected));
   });
 
   it("shows the load error instead of staying on the splash screen", async () => {
@@ -89,7 +89,7 @@ describe("App load wiring", () => {
 
     const { container } = render(<App />);
 
-    await waitFor(() => expect(container.querySelector("main h2")?.textContent).toBe(reshaped[1].name));
+    await waitFor(() => expect(container.querySelector(".hero-strip h2")?.textContent).toBe(reshaped[1].name));
   });
 
   it("switches rooms when one is clicked", async () => {
@@ -99,12 +99,12 @@ describe("App load wiring", () => {
     const target = projects[projects.length - 1];
 
     const { container, findByText } = render(<App />);
-    await waitFor(() => expect(container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(container.querySelector(".hero-strip h2")).not.toBeNull());
     const roomButton = (await findByText(target.name, { selector: ".room-copy strong" })).closest("button");
     expect(roomButton).not.toBeNull();
     fireEvent.click(roomButton as HTMLButtonElement);
 
-    await waitFor(() => expect(container.querySelector("main h2")?.textContent).toBe(target.name));
+    await waitFor(() => expect(container.querySelector(".hero-strip h2")?.textContent).toBe(target.name));
   });
 });
 
@@ -163,7 +163,7 @@ describe("App shell", () => {
   });
   const loaded = async (workspace = stands()) => {
     const view = render(<App workspace={workspace} />);
-    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     return { ...view, workspace };
   };
   const press = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
@@ -197,7 +197,7 @@ describe("App shell", () => {
   };
   const loadedWithTasks = async (tasks: FakeWorkOrderGraphClient) => {
     const view = render(<App workspace={stands()} tasks={tasks} />);
-    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     return view;
   };
 
@@ -206,12 +206,12 @@ describe("App shell", () => {
     press(/^files$/i);
     const workspace = container.querySelector(".workspace-slot");
     expect(workspace).not.toBeNull();
-    const project = container.querySelector("main h2")?.textContent;
+    const project = container.querySelector(".hero-strip h2")?.textContent;
     press(/use light theme/i);
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(storage.getItem("dream-command.theme")).toBe("light");
     expect(container.querySelector(".workspace-slot")).toBe(workspace);
-    expect(container.querySelector("main h2")?.textContent).toBe(project);
+    expect(container.querySelector(".hero-strip h2")?.textContent).toBe(project);
     press(/use dark theme/i);
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
@@ -313,7 +313,7 @@ describe("App shell", () => {
     await settle();
     expect(workspace.pty.spawns).toHaveLength(1);
     const slot = container.querySelector(".workspace-slot");
-    const project = container.querySelector("main h2")?.textContent;
+    const project = container.querySelector(".hero-strip h2")?.textContent;
 
     fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "ide" } });
     await settle();
@@ -338,7 +338,7 @@ describe("App shell", () => {
     const sessions = new FakeSessionsClient();
     const workspace = stands();
     const { container } = render(<App workspace={workspace} sessions={sessions} />);
-    await waitFor(() => expect(container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(container.querySelector(".hero-strip h2")).not.toBeNull());
     fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "ide" } });
     await settle();
     fireEvent.click(screen.getAllByRole("treeitem").find((el) => el.getAttribute("data-name") === "README.md")!);
@@ -361,10 +361,10 @@ describe("App shell", () => {
   it("remembers each mode's open panel and the selected project when switching back and forth", async () => {
     const sessions = new FakeSessionsClient();
     const { container } = render(<App workspace={stands()} sessions={sessions} />);
-    await waitFor(() => expect(container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(container.querySelector(".hero-strip h2")).not.toBeNull());
     const other = [...container.querySelectorAll(".room-button")].find((room) => !room.classList.contains("is-active")) as HTMLButtonElement;
     fireEvent.click(other);
-    const selected = container.querySelector("main h2")?.textContent;
+    const selected = container.querySelector(".hero-strip h2")?.textContent;
 
     press(/^sessions$/i);
     await settle();
@@ -378,7 +378,7 @@ describe("App shell", () => {
     expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
 
     fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), { target: { value: "command" } });
-    expect(container.querySelector("main h2")?.textContent).toBe(selected);
+    expect(container.querySelector(".hero-strip h2")?.textContent).toBe(selected);
     expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
     expect(sessionSlot.hidden).toBe(false);
     expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
@@ -395,6 +395,16 @@ describe("App shell", () => {
     expect(tasks.calls).toEqual([id]);
     expect(screen.getByRole("list", { name: /open work orders/i }).textContent).toContain("First one");
     expect(screen.getByRole("button", { name: /^tasks$/i }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("opens the existing Tasks panel from the Command Center shortcut", async () => {
+    const id = await defaultProjectId();
+    const tasks = new FakeWorkOrderGraphClient({ [id]: taskGraph(id, [["a", "Shortcut work"]]) });
+    await loadedWithTasks(tasks);
+    fireEvent.click(screen.getByRole("button", { name: "Open tasks" }));
+    await settle();
+    expect(tasks.calls).toEqual([id]);
+    expect(screen.getByRole("list", { name: /open work orders/i }).textContent).toContain("Shortcut work");
   });
 
   it("names the selected project in the panel, and reads another project's when another room is clicked", async () => {
@@ -464,7 +474,7 @@ describe("App shell", () => {
   it("reads no audit log until the owner presses Audit, then reads it once with no search, and drops it when the panel is closed", async () => {
     const audit = new FakeAuditLogClient(emptyAudit());
     const view = render(<App workspace={stands()} audit={audit} />);
-    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     await settle();
     expect(audit.calls).toEqual([]);
     press(/^audit$/i);
@@ -484,7 +494,7 @@ describe("App shell", () => {
     storage.setItem("dream-command.workspace-root", "C:/last");
     const sessions = new FakeSessionsClient();
     const view = render(<App workspace={stands()} sessions={sessions} />);
-    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     await settle();
     expect(sessions.calls).toEqual([]);
     press(/^sessions$/i);
@@ -509,7 +519,7 @@ describe("App shell", () => {
     storage.setItem("dream-command.workspace-root", "C:/last");
     const sessions = new FakeSessionsClient();
     const view = render(<App workspace={stands()} sessions={sessions} />);
-    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     press(/^sessions$/i);
     await settle();
     press(/start a claude session/i);
@@ -532,7 +542,7 @@ describe("App shell", () => {
     agents.seed({ name: "writer", model: "claude-opus-5-5" }, "C:/last");
     agents.seed({ name: "elsewhere" }, "C:/other");
     const view = render(<App workspace={stands()} agents={agents} />);
-    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     await settle();
     expect(agents.calls).toEqual([]);
     press(/^agents$/i);
@@ -559,7 +569,7 @@ describe("App shell", () => {
     const connections = new FakeConnectionsClient();
     connections.seed({ name: "notion" });
     const view = render(<App workspace={stands()} agents={agents} connections={connections} />);
-    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     await settle();
     expect(connections.calls).toEqual([]);
     press(/^connections$/i);
@@ -587,7 +597,7 @@ describe("App shell", () => {
     sessions.seed(`session-of-${writer.id}`, "idle", [{ type: "session_started", backend: "claude", cwd: "C:/last" }], { cwd: "C:/last" });
     sessions.seed("another", "idle", [{ type: "session_started", backend: "claude", cwd: "C:/elsewhere" }], { cwd: "C:/elsewhere" });
     const view = render(<App workspace={stands()} agents={agents} sessions={sessions} />);
-    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     press(/^agents$/i);
     await settle();
     press(/chat with writer/i);
@@ -612,7 +622,7 @@ describe("App shell", () => {
     storage.setItem("dream-command.workspace-root", "C:/last");
     const sessions = new FakeSessionsClient();
     const view = render(<App workspace={stands()} sessions={sessions} />);
-    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     press(/^files$/i);
     await settle();
     fireEvent.change(screen.getByRole("textbox", { name: /folder/i }), { target: { value: "C:/next" } });
@@ -628,7 +638,7 @@ describe("App shell", () => {
   it("cannot start a session while no folder is open, and says so", async () => {
     const sessions = new FakeSessionsClient();
     const view = render(<App workspace={stands()} sessions={sessions} />);
-    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     press(/^sessions$/i);
     await settle();
     expect((screen.getByRole("button", { name: /start a claude session/i }) as HTMLButtonElement).disabled).toBe(true);
@@ -640,7 +650,7 @@ describe("App shell", () => {
     const tasks = new FakeWorkOrderGraphClient({ [id]: taskGraph(id, [["a", "x"]]) });
     const audit = new FakeAuditLogClient(emptyAudit());
     const view = render(<App workspace={stands()} tasks={tasks} audit={audit} />);
-    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     press(/^tasks$/i);
     await settle();
     press(/^audit$/i);
@@ -655,7 +665,7 @@ describe("App shell", () => {
   it("says why the audit log could not be read, in the panel, when the read fails", async () => {
     const audit = new FakeAuditLogClient(new Error("the audit log could not be read: access denied"));
     const view = render(<App workspace={stands()} audit={audit} />);
-    await waitFor(() => expect(view.container.querySelector("main h2")).not.toBeNull());
+    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     press(/^audit$/i);
     await settle();
     expect(within(screen.getByRole("region", { name: /^audit log$/i })).getByRole("alert").textContent).toContain("access denied");

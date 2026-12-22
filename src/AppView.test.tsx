@@ -74,9 +74,10 @@ describe("AppView", () => {
       wo("other1", { projectId: "someone-else" })
     ];
     const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
-    expect(html).toContain("Title open1");
-    expect(html).not.toContain("Title closed1");
-    expect(html).not.toContain("Title other1");
+    const roomQueue = html.split('<div class="queue-list">')[1]?.split("</section>")[0] ?? "";
+    expect(roomQueue).toContain("Title open1");
+    expect(roomQueue).not.toContain("Title closed1");
+    expect(roomQueue).not.toContain("Title other1");
   });
 
   it("labels the right rail as the latest open work, with its state, not as a next action", async () => {
@@ -319,12 +320,13 @@ describe("AppView", () => {
     for (const present of ["Second room work", "Second evidence", "Second telemetry", "Second signal", "ci_issues"]) {
       expect(html, present).toContain(present);
     }
+    const selectedRoom = html.split('<section class="hero-strip">')[1] ?? "";
     for (const absent of ["First room work", "First evidence", "First telemetry", "First signal"]) {
-      expect(html, absent).not.toContain(absent);
+      expect(selectedRoom, absent).not.toContain(absent);
     }
     expect(html).toContain(`<h2>${second.name}</h2>`);
     expect(html).toContain('class="state state-blocked">blocked</span>');
-    expect(html).not.toContain('class="state state-nominal">nominal</span>');
+    expect(selectedRoom).not.toContain('class="state state-nominal">nominal</span>');
   });
 
   it("shows the time the status route reports, not the current time", async () => {
