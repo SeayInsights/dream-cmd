@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
 import {
   Activity,
   Archive,
@@ -56,6 +56,29 @@ import { TimelineWorkspace, type TimelineReader } from "./components/Timeline";
 import { ZenSurface } from "./components/Zen";
 
 const client = createDreamCommandClient();
+
+const SHELL_WIDTH_KEYS = {
+  project: "dream-command.project-rail-width",
+  rail: "dream-command.right-rail-width",
+  panel: "dream-command.detail-panel-width"
+} as const;
+
+function readShellWidth(key: string, fallback: number): number {
+  try {
+    const stored = Number(window.localStorage.getItem(key));
+    return Number.isFinite(stored) && stored > 0 ? stored : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveShellWidth(key: string, value: number): void {
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // The width still lasts for this window when storage is unavailable.
+  }
+}
 
 function postureClass(posture: AttentionLevel | FreshnessState | AdapterState): string {
   return `state state-${posture}`;
@@ -741,10 +764,39 @@ export function AppView({
   /** Whether the panel is shown. A panel that is not shown is kept, hidden. */
   panelOpen?: boolean;
 }) {
+  const [viewportWidth, setViewportWidth] = useState(() => typeof window === "undefined" ? 1440 : window.innerWidth);
+  const [projectWidth, setProjectWidth] = useState(() => readShellWidth(SHELL_WIDTH_KEYS.project, 292));
+  const [railWidth, setRailWidth] = useState(() => readShellWidth(SHELL_WIDTH_KEYS.rail, 344));
+  const [panelWidth, setPanelWidth] = useState(() => readShellWidth(SHELL_WIDTH_KEYS.panel, Math.round((typeof window === "undefined" ? 1440 : window.innerWidth) / 2)));
+  useEffect(() => {
+    const update = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+
   const selectedProject =
     data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
 
   const panelShown = panel !== undefined && panelOpen;
+  const spaceForDetail = panelShown ? panelWidth : mode === "command" ? railWidth : mode === "ide" ? 280 : 0;
+  const projectMax = Math.max(220, Math.min(420, viewportWidth - spaceForDetail - 360));
+  const shownProjectWidth = Math.max(220, Math.min(projectWidth, projectMax));
+  const detailMin = panelShown ? 360 : 280;
+  const detailMax = Math.max(detailMin, Math.min(panelShown ? 960 : 720, viewportWidth - (mode === "zen" ? 300 : shownProjectWidth) - 360));
+  const shownDetailWidth = Math.max(detailMin, Math.min(panelShown ? panelWidth : railWidth, detailMax));
+  const shellWidthStyle = {
+    "--shell-project-width": `${shownProjectWidth}px`,
+    "--shell-detail-width": `${shownDetailWidth}px`
+  } as CSSProperties;
+  const resizeProject = (width: number) => { setProjectWidth(width); saveShellWidth(SHELL_WIDTH_KEYS.project, width); };
+  const resizeDetail = (width: number) => {
+    if (panelShown) { setPanelWidth(width); saveShellWidth(SHELL_WIDTH_KEYS.panel, width); }
+    else { setRailWidth(width); saveShellWidth(SHELL_WIDTH_KEYS.rail, width); }
+  };
+  const handles = topBar ? <>
+    {mode !== "zen" ? <ResizeHandle className="shell-handle-project" label="Resize project rail" value={shownProjectWidth} min={220} max={projectMax} onChange={resizeProject} /> : null}
+    {(panelShown && mode !== "ide") || (mode === "command" && !panelShown) ? <ResizeHandle className="shell-handle-detail" label={panelShown ? "Resize detail panel" : "Resize right rail"} value={shownDetailWidth} min={detailMin} max={detailMax} onChange={resizeDetail} reverse /> : null}
+  </> : null;
   const slot =
     panel !== undefined ? (
       <aside className="panel-slot" role={mode === "ide" ? "main" : undefined} aria-label={mode === "ide" ? "Development workspace" : "Panel"} hidden={!panelOpen}>
@@ -776,7 +828,7 @@ export function AppView({
   }
 
   return (
-    <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}`}>
+    <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}`} style={topBar ? shellWidthStyle : undefined}>
       {topBar}
       <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
       {mode === "timeline" || mode === "analytics" ? null : mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : mode === "zen" ? <ZenSurface project={selectedProject} projects={data.projects.projects} onSelectProject={onSelect} recentWork={latestOpenWork(data.workOrders.workOrders, selectedProject.id)} errors={data.errors} onOpenPanel={onOpenPanel} draft={zenDraft} onDraftChange={onZenDraftChange} onContinue={onZenContinue} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} />}
@@ -784,6 +836,7 @@ export function AppView({
       {analytics ? <div className="analytics-slot" hidden={mode !== "analytics"}>{analytics}</div> : null}
       {slot}
       {panelShown || mode === "timeline" || mode === "analytics" || mode === "zen" ? null : <RightRail data={data} selectedProject={selectedProject} />}
+      {handles}
       {mode === "zen" || mode === "analytics" ? null : <CommandBar data={data} draft={commandDraft} onDraftChange={onCommandDraftChange} onContinue={onCommandContinue} />}
     </div>
   );

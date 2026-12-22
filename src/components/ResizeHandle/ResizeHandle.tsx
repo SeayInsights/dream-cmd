@@ -1,13 +1,14 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import "./ResizeHandle.css";
 
-export function ResizeHandle({ label, value, min, max, onChange, reverse = false }: {
+export function ResizeHandle({ label, value, min, max, onChange, reverse = false, className = "" }: {
   label: string;
   value: number;
   min: number;
   max: number;
   onChange: (value: number) => void;
   reverse?: boolean;
+  className?: string;
 }) {
   const drag = useRef<{ x: number; value: number } | null>(null);
   const clamp = (next: number) => Math.min(max, Math.max(min, Math.round(next)));
@@ -36,5 +37,5 @@ export function ResizeHandle({ label, value, min, max, onChange, reverse = false
     drag.current = null;
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
-  return <div className="resize-handle" role="separator" aria-label={label} aria-orientation="vertical" aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} tabIndex={0} onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} />;
+  return <div className={`resize-handle ${className}`.trim()} role="separator" aria-label={label} aria-orientation="vertical" aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} tabIndex={0} onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} />;
 }
