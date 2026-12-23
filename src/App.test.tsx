@@ -572,7 +572,7 @@ describe("App shell", () => {
     expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
   });
 
-  it("opens Zen on the focus prompt and keeps a requested Sessions panel across mode changes", async () => {
+  it("opens Zen on the shared conversation and keeps its project context across mode changes", async () => {
     const sessions = new FakeSessionsClient();
     const { container } = render(<App workspace={stands()} sessions={sessions} />);
     await showOverview(container);
@@ -582,55 +582,56 @@ describe("App shell", () => {
     const name = other.querySelector(".room-copy strong")?.textContent;
     switchWorkspace("zen");
     await settle();
-    expect(screen.getByRole("main", { name: "Zen focus workspace" }).querySelector("h2")?.textContent).toBe(name);
+    expect(screen.getByRole("banner", { name: "Zen workspace context" }).querySelector("h2")?.textContent).toBe(name);
+    expect(screen.getByRole("region", { name: "Workspace conversations" })).toBeTruthy();
     const first = (await new FixtureDreamCommandClient().getProjects()).projects[0];
-    fireEvent.change(screen.getByRole("combobox", { name: "Project" }), { target: { value: first.id } });
-    await waitFor(() => expect(screen.getByRole("main", { name: "Zen focus workspace" }).querySelector("h2")?.textContent).toBe(first.name));
-    expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(true);
-    expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(0);
-    press(/open sessions/i);
-    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Choose project" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Projects" })).getByRole("button", { name: first.name }));
+    await waitFor(() => expect(screen.getByRole("banner", { name: "Zen workspace context" }).querySelector("h2")?.textContent).toBe(first.name));
     const slot = container.querySelector(".sessions-slot") as HTMLElement;
     expect(slot.hidden).toBe(false);
-    press(/individual sessions/i);
-    await settle();
-    expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
     switchWorkspace("command");
     expect(slot.hidden).toBe(true);
     switchWorkspace("zen");
     expect(container.querySelector(".sessions-slot")).toBe(slot);
     expect(slot.hidden).toBe(false);
-    expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
+    expect(sessions.calls.some((call) => call.startsWith("send"))).toBe(false);
   });
 
-  it("can reopen Zen panels and persist Zen as the default", async () => {
+  it("keeps the Zen conversation visible beside a tool and persists Zen as the default", async () => {
     const { container, unmount } = await loaded();
     fireEvent.keyDown(window, { key: "4", ctrlKey: true, altKey: true });
     expect(container.querySelector(".app-shell")?.classList.contains("mode-zen")).toBe(true);
-    press(/open files/i);
+    const conversation = container.querySelector(".sessions-slot") as HTMLElement;
+    expect(conversation.hidden).toBe(false);
+    press(/^files$/i);
     expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
-    press(/open sessions/i);
-    expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
+    expect(conversation.hidden).toBe(false);
+    expect(container.querySelector(".app-shell")?.classList.contains("has-zen-context")).toBe(true);
+    press(/^sessions$/i);
+    expect(conversation.hidden).toBe(false);
+    expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
     press(/make minimalist zen the default workspace/i);
     expect(storage.getItem("dream-command.default-workspace-mode")).toBe("zen");
     unmount();
     const reopened = render(<App workspace={stands()} sessions={new FakeSessionsClient()} />);
     await waitFor(() => expect(reopened.container.querySelector(".zen-surface h2")).not.toBeNull());
-    expect(reopened.container.querySelector(".sessions-slot")).toBeNull();
+    expect((reopened.container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
   });
 
-  it("keeps a Zen prompt across mode changes and hands it to the existing Sessions composer without sending", async () => {
+  it("keeps an unsent session draft when switching away from and back to Zen", async () => {
     const sessions = new FakeSessionsClient();
+    sessions.seed("a", "idle");
     const { container } = render(<App workspace={stands()} sessions={sessions} />);
     await showOverview(container);
     switchWorkspace("zen");
-    fireEvent.change(screen.getByRole("textbox", { name: "What would you like to work on?" }), { target: { value: "Investigate the failing build" } });
+    press(/individual sessions/i);
+    fireEvent.click(await screen.findByRole("button", { name: /idle/i }));
+    const composer = await screen.findByRole("textbox", { name: "Message" });
+    fireEvent.change(composer, { target: { value: "Investigate the failing build" } });
     switchWorkspace("command");
     switchWorkspace("zen");
-    expect((screen.getByRole("textbox", { name: "What would you like to work on?" }) as HTMLTextAreaElement).value).toBe("Investigate the failing build");
-    fireEvent.click(screen.getByRole("button", { name: "Continue in Sessions" }));
-    expect((screen.getByRole("textbox", { name: "What would you like to work on?" }) as HTMLTextAreaElement).value).toBe("");
-    await waitFor(() => expect(screen.getByText(/Your draft is saved here/i)).toBeTruthy());
+    expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("Investigate the failing build");
     expect(sessions.calls.some((call) => call.startsWith("send"))).toBe(false);
   });
 
