@@ -19,6 +19,7 @@ fn db(name: &str, extra: &str) -> Connection {
          CREATE TABLE business_work_orders (work_order_id TEXT, project_id TEXT, milestone_id TEXT, title TEXT, status TEXT,
                                             work_order_type TEXT, block_reason TEXT, sequence_order INTEGER,
                                             updated_at TEXT, last_updated_at TEXT, created_at TEXT);
+         CREATE TABLE business_tasks (task_id TEXT, project_id TEXT, work_order_id TEXT, title TEXT, status TEXT, created_at TEXT);
          CREATE TABLE work_order_dependencies (work_order_id TEXT, depends_on_id TEXT, created_at TEXT);
          INSERT INTO business_projects VALUES ('p1','Alpha','active'), ('p2','Beta','active');
          INSERT INTO business_milestones VALUES ('m1','p1','Second','pending',1), ('m2','p1','First','pending',0), ('mx','p2','Elsewhere','pending',0);
@@ -67,6 +68,30 @@ fn lists_only_this_projects_open_work_orders() {
     let mut ids: Vec<_> = graph.work_orders.iter().map(|w| w.id.clone()).collect();
     ids.sort();
     assert_eq!(ids, ["a", "b", "c", "d", "e", "f"]);
+    assert_eq!(graph.closed_work_orders.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["g"]);
+    assert_eq!(graph.cancelled_work_orders.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["h"]);
+}
+
+#[test]
+fn board_tasks_keep_their_stored_status_and_order_without_leaking_another_project() {
+    let conn = db(
+        "board-tasks",
+        &format!(
+            "{} INSERT INTO business_tasks VALUES
+             ('t2','p1','a','Second','in_progress','2026-10-02'),
+             ('t1','p1','a','First','complete','2026-10-01'),
+             ('t3','p1','c','Closed task','complete','2026-10-03'),
+             ('other','p2','b','Not mine','pending','2026-10-01');",
+            seed(&[
+                wo("a", "p1", "m1", "Open", "created", None, None),
+                wo("c", "p1", "m1", "Done", "closed", None, None),
+                wo("b", "p2", "mx", "Other", "created", None, None),
+            ])
+        ),
+    );
+    let graph = work_order_graph(&conn, "p1").expect("graph");
+    let tasks = graph.tasks.iter().map(|task| (task.id.as_str(), task.work_order_id.as_str(), task.status.as_str())).collect::<Vec<_>>();
+    assert_eq!(tasks, [("t1", "a", "complete"), ("t2", "a", "in_progress"), ("t3", "c", "complete")]);
 }
 
 #[test]
@@ -247,7 +272,7 @@ fn sends_camel_case_json_so_the_page_needs_no_conversion() {
     );
     let graph = work_order_graph(&conn, "p1").expect("graph");
     let json = serde_json::to_value(&graph).expect("serialises");
-    for key in ["projectId", "milestones", "workOrders", "referenced", "countsByStatus"] {
+    for key in ["projectId", "milestones", "workOrders", "closedWorkOrders", "cancelledWorkOrders", "tasks", "referenced", "countsByStatus"] {
         assert!(json.get(key).is_some(), "missing {key} in {json}");
     }
     let w = &json["workOrders"][0];

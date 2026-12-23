@@ -196,7 +196,7 @@ describe("App shell", () => {
     await waitFor(() => expect(container.querySelector(".hero-strip h2")).toBeTruthy());
   };
   const openAudit = () => fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
-  const workspaceNames = { command: "Command Center", ide: "Modern IDE", analytics: "Analytics", zen: "Minimalist Zen", timeline: "Timeline" } as const;
+  const workspaceNames = { command: "Command Center", ide: "Modern IDE", analytics: "Analytics", zen: "Minimalist Zen", timeline: "Timeline", board: "Board" } as const;
   const switchWorkspace = (mode: keyof typeof workspaceNames) => fireEvent.click(screen.getByRole("button", { name: `Open ${workspaceNames[mode]} workspace` }));
   const open = () => screen.queryByRole("tablist", { name: /workspace/i });
 
@@ -231,6 +231,24 @@ describe("App shell", () => {
     await showOverview(view.container);
     return view;
   };
+
+  it("opens Board as a sixth left-rail mode and keeps its selected project across mode switches", async () => {
+    const projectId = await defaultProjectId();
+    const boardGraph: WorkOrderGraph = {
+      ...taskGraph(projectId, [["w-board", "Build the board"]]),
+      closedWorkOrders: [],
+      cancelledWorkOrders: [],
+      tasks: [{ id: "t-board", workOrderId: "w-board", title: "Connect milestone data", status: "pending" }]
+    };
+    await loadedWithTasks(new FakeWorkOrderGraphClient({ [projectId]: boardGraph }));
+    switchWorkspace("board");
+    expect(await screen.findByRole("region", { name: "Kanban board" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Build the board/ })).toBeTruthy();
+    switchWorkspace("command");
+    fireEvent.keyDown(window, { key: "6", ctrlKey: true, altKey: true });
+    expect(document.querySelector(".app-shell.mode-board")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Build the board/ })).toBeTruthy();
+  });
 
   it("waits for the registered folder before changing the selected project", async () => {
     current.mode = "tauri";
