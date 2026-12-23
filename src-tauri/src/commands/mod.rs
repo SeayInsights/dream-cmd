@@ -4,6 +4,7 @@ pub mod status;
 pub mod projects;
 pub mod intelligence;
 pub mod ds_write;
+pub mod board_write;
 pub mod fs;
 pub mod git;
 pub mod git_watch;

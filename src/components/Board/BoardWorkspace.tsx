@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { planWorkOrders } from "../TasksPanel/plan";
 import { tauriWorkOrderGraphClient } from "../TasksPanel/tauriWorkOrders";
 import type { GraphTask, GraphWorkOrder, WorkOrderGraph, WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
+import { tauriBoardWriteClient, type BoardChangeAction, type BoardTransitionAction, type BoardWriteClient } from "./boardWrites";
 import "./BoardWorkspace.css";
 
 type Column = "ready" | "progress" | "review" | "waiting" | "done";
@@ -17,6 +18,7 @@ export interface BoardWorkspaceProps {
   projectId: string | null;
   projectName?: string;
   client?: WorkOrderGraphClient;
+  writer?: BoardWriteClient;
   onOpenChat?: () => void;
 }
 
@@ -38,7 +40,7 @@ function completedTasks(tasks: GraphTask[]): number {
   return tasks.filter((task) => task.status === "complete" || task.status === "done").length;
 }
 
-export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrderGraphClient, onOpenChat }: BoardWorkspaceProps) {
+export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrderGraphClient, writer = tauriBoardWriteClient, onOpenChat }: BoardWorkspaceProps) {
   const [result, setResult] = useState<{ projectId: string; graph: WorkOrderGraph } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
@@ -47,12 +49,49 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
   const [query, setQuery] = useState("");
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [pendingDoneId, setPendingDoneId] = useState<string | null>(null);
+  const [closeReason, setCloseReason] = useState("");
+  const [writeError, setWriteError] = useState<string | null>(null);
+  const [writing, setWriting] = useState(false);
+  const [forceCloseSupported, setForceCloseSupported] = useState<boolean | null>(writer.capabilities ? null : true);
+  const [governedSupported, setGovernedSupported] = useState<boolean | null>(writer.capabilities ? null : Boolean(writer.change));
+  const [orderDraft, setOrderDraft] = useState("");
+  const [blockDraft, setBlockDraft] = useState("");
+  const [dependencyDraft, setDependencyDraft] = useState("");
+  const decisionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMilestoneId("");
     setSelectedWorkId(null);
     setSelectedTaskId(null);
+    setPendingDoneId(null);
+    setCloseReason("");
+    setWriteError(null);
   }, [projectId]);
+
+  useEffect(() => {
+    if (!pendingDoneId) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    decisionRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    return () => previous?.focus();
+  }, [pendingDoneId]);
+
+  useEffect(() => {
+    if (!writer.capabilities) { setForceCloseSupported(true); setGovernedSupported(Boolean(writer.change)); return; }
+    setForceCloseSupported(null);
+    setGovernedSupported(null);
+    let active = true;
+    writer.capabilities().then((capabilities) => { if (active) { setForceCloseSupported(capabilities.forceCloseWithReason); setGovernedSupported(Boolean(capabilities.governedBoardChanges)); } },
+      () => { if (active) { setForceCloseSupported(false); setGovernedSupported(false); } });
+    return () => { active = false; };
+  }, [writer]);
+
+  useEffect(() => {
+    setOrderDraft(selectedWork?.sequenceOrder?.toString() ?? "");
+    setBlockDraft(selectedWork?.blockReason ?? "");
+    setDependencyDraft("");
+    setWriteError(null);
+  }, [selectedWorkId]);
 
   useEffect(() => {
     if (projectId === null) return;
@@ -107,6 +146,48 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
   const selectedTasks = selectedWork ? model?.tasksByWork.get(selectedWork.id) ?? [] : [];
   const selectedTask = selectedTasks.find((task) => task.id === selectedTaskId) ?? null;
   const selectedMilestone = graph?.milestones.find((item) => item.id === selectedWork?.milestoneId);
+  const pendingDone = model?.all.find((work) => work.id === pendingDoneId) ?? null;
+
+  const requestTransition = async (work: GraphWorkOrder, action: BoardTransitionAction) => {
+    if (projectId === null || writing) return;
+    setWriting(true);
+    setWriteError(null);
+    try {
+      await writer.transition({ projectId, workOrderId: work.id, expectedStatus: work.status,
+        expectedUpdatedAt: work.updatedAt, action, ...(action === "forceClose" ? { reason: closeReason.trim() } : {}) });
+      setPendingDoneId(null);
+      setCloseReason("");
+      setRefreshKey((value) => value + 1);
+    } catch (cause: unknown) {
+      setWriteError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setWriting(false);
+    }
+  };
+
+  const requestChange = async (work: GraphWorkOrder, action: BoardChangeAction, value = "") => {
+    if (projectId === null || writing || !writer.change) return;
+    setWriting(true);
+    setWriteError(null);
+    try {
+      await writer.change({ projectId, workOrderId: work.id, expectedStatus: work.status,
+        expectedUpdatedAt: work.updatedAt, action, value });
+      setRefreshKey((current) => current + 1);
+    } catch (cause: unknown) {
+      setWriteError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setWriting(false);
+    }
+  };
+
+  const openDoneDecision = (work: GraphWorkOrder) => {
+    if (work.status === "closed" || work.status === "cancelled" || work.status === "deleted") return;
+    setSelectedWorkId(work.id);
+    setSelectedTaskId(null);
+    setCloseReason("");
+    setWriteError(null);
+    setPendingDoneId(work.id);
+  };
 
   return <section className="board-workspace" aria-label="Kanban board">
     <header className="board-header">
@@ -135,10 +216,18 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
           {model.lanes.map((lane) => <section className="board-lane" key={lane.id || "unassigned"} aria-label={`Milestone ${lane.title}`}>
             <h3>{lane.title}<small>{lane.work.filter((work) => work.status === "closed").length}/{lane.work.length} closed{lane.status ? ` · ${lane.status}` : ""}</small></h3>
             <div className="board-lane-columns">
-              {columns.map((column) => <div className="board-cell" key={column.id} aria-label={`${lane.title}: ${column.title}`}>
+              {columns.map((column) => <div className="board-cell" key={column.id} aria-label={`${lane.title}: ${column.title}`}
+                onDragOver={column.id === "done" ? (event) => event.preventDefault() : undefined}
+                onDrop={column.id === "done" ? (event) => {
+                  event.preventDefault();
+                  const work = model.all.find((item) => item.id === event.dataTransfer.getData("text/plain"));
+                  if (work) openDoneDecision(work);
+                } : undefined}>
                 {lane.work.filter((work) => columnFor(work, model.ready) === column.id).map((work) => {
                   const workTasks = model.tasksByWork.get(work.id) ?? [];
-                  return <button type="button" className="board-work-row" key={work.id} aria-pressed={work.id === selectedWorkId} onClick={() => { setSelectedWorkId(work.id); setSelectedTaskId(null); }}>
+                  return <button type="button" className="board-work-row" key={work.id} aria-pressed={work.id === selectedWorkId}
+                    draggable={work.status !== "closed"} onDragStart={(event) => event.dataTransfer.setData("text/plain", work.id)}
+                    onClick={() => { setSelectedWorkId(work.id); setSelectedTaskId(null); }}>
                     <span className="board-work-id">{work.id.slice(0, 8)}</span>
                     <strong>{work.title}</strong>
                     <span className="board-work-meta">{work.status}{workTasks.length ? ` · ${completedTasks(workTasks)}/${workTasks.length} tasks` : ""}</span>
@@ -164,11 +253,58 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
               {selectedWork.blockReason ? <div><dt>Blocker</dt><dd>{selectedWork.blockReason}</dd></div> : null}
               {selectedWork.dependsOn.length ? <div><dt>Depends on</dt><dd>{selectedWork.dependsOn.map((id) => graph.referenced.find((item) => item.id === id)?.title ?? model.all.find((item) => item.id === id)?.title ?? id.slice(0, 8)).join(", ")}</dd></div> : null}
             </dl>
+            {selectedWork.status !== "closed" && selectedWork.status !== "cancelled" ? <button type="button" onClick={() => openDoneDecision(selectedWork)}>Move toward Done…</button> : null}
+            {writeError && !pendingDone ? <p role="alert" className="board-error">{writeError}</p> : null}
+            {selectedWork.status !== "closed" && selectedWork.status !== "cancelled" && selectedWork.status !== "deleted" ? <section className="board-edit" aria-label="Edit work order">
+              <h4>Edit work order</h4>
+              {governedSupported === false ? <p className="board-muted">Install a Dream Studio version with governed Board edits to change order, blockers and dependencies here.</p> : null}
+              <form onSubmit={(event) => { event.preventDefault(); void requestChange(selectedWork, "setOrder", orderDraft); }}>
+                <label>Board order <input type="number" step="1" value={orderDraft} disabled={governedSupported !== true || writing} onChange={(event) => setOrderDraft(event.target.value)} /></label>
+                <button type="submit" disabled={governedSupported !== true || writing || !/^-?\d+$/.test(orderDraft)}>Save order</button>
+              </form>
+              {selectedWork.status === "blocked" ? <button type="button" disabled={governedSupported !== true || writing} onClick={() => void requestChange(selectedWork, "unblock")}>Unblock</button> : <form onSubmit={(event) => { event.preventDefault(); void requestChange(selectedWork, "block", blockDraft.trim()); }}>
+                <label>Block reason <input value={blockDraft} disabled={governedSupported !== true || writing} onChange={(event) => setBlockDraft(event.target.value)} /></label>
+                <button type="submit" disabled={governedSupported !== true || writing || !blockDraft.trim()}>Block</button>
+              </form>}
+              <form onSubmit={(event) => { event.preventDefault(); void requestChange(selectedWork, "addDep", dependencyDraft); }}>
+                <label>Depends on <select value={dependencyDraft} disabled={governedSupported !== true || writing} onChange={(event) => setDependencyDraft(event.target.value)}>
+                  <option value="">Select work order</option>
+                  {model.all.filter((item) => item.id !== selectedWork.id && !selectedWork.dependsOn.includes(item.id)).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+                </select></label>
+                <button type="submit" disabled={governedSupported !== true || writing || !dependencyDraft}>Add dependency</button>
+              </form>
+              {selectedWork.dependsOn.map((id) => <div className="board-dependency" key={id}><span>{model.all.find((item) => item.id === id)?.title ?? id.slice(0, 8)}</span><button type="button" disabled={governedSupported !== true || writing} onClick={() => void requestChange(selectedWork, "removeDep", id)}>Remove</button></div>)}
+            </section> : null}
             <h4>Tasks <span>{completedTasks(selectedTasks)}/{selectedTasks.length}</span></h4>
             {selectedTasks.length ? <ol className="board-task-list">{selectedTasks.map((task) => <li key={task.id}><button type="button" aria-pressed={task.id === selectedTaskId} onClick={() => setSelectedTaskId(task.id)}><span aria-hidden="true">{task.status === "complete" || task.status === "done" ? "✓" : "○"}</span><span>{task.title}<small>{task.status}</small></span></button></li>)}</ol> : <p className="board-muted">No tasks recorded for this work order.</p>}
           </> : <p className="board-muted">Choose a work order to see its tasks and dependencies.</p>}
         </aside>
       </div>
     </> : null}
+    {pendingDone ? <div className="board-decision-backdrop"><div className="board-decision" role="dialog" aria-modal="true" aria-labelledby="board-decision-title" ref={decisionRef}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !writing) { setPendingDoneId(null); setWriteError(null); return; }
+        if (event.key !== "Tab") return;
+        const focusable = Array.from(decisionRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled), textarea") ?? []);
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      }}>
+      <h3 id="board-decision-title">Move {pendingDone.title} toward Done</h3>
+      <p>Is this ready for review, or are you force-closing it?</p>
+      {writeError ? <p role="alert" className="board-error">{writeError}</p> : null}
+      <div className="board-decision-actions">
+        <button type="button" disabled={writing || pendingDone.status !== "in_progress"} onClick={() => void requestTransition(pendingDone, "readyForReview")}>Ready for review</button>
+        {pendingDone.status !== "in_progress" ? <span className="board-muted">Start this work order before sending it to review.</span> : null}
+      </div>
+      {forceCloseSupported === false ? <p role="status">The installed Dream Studio does not yet support closing with a written reason. Update Dream Studio to enable this action.</p> : null}
+      <label>Why force close? <textarea value={closeReason} disabled={forceCloseSupported !== true} onChange={(event) => setCloseReason(event.target.value)} placeholder="Your reason will be recorded in Dream Studio" /></label>
+      <div className="board-decision-actions">
+        <button type="button" disabled={writing || forceCloseSupported !== true || !closeReason.trim()} onClick={() => void requestTransition(pendingDone, "forceClose")}>Force close with reason</button>
+        <button type="button" disabled={writing} onClick={() => { setPendingDoneId(null); setWriteError(null); }}>Cancel</button>
+      </div>
+    </div></div> : null}
   </section>;
 }
