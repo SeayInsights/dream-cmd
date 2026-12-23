@@ -390,3 +390,14 @@ pub(crate) fn supports_flag(ds: &DreamStudio, args: &[&str], flag: &str) -> Resu
     }
     Ok(ran.stdout.contains(flag))
 }
+
+/// Replays a request id already committed by Dream Studio. The caller must read the durable
+/// request from authority and confirm its event marker after this command returns.
+pub(crate) fn run_existing_request(ds: &DreamStudio, args: &[String]) -> Result<(), WriteFailure> {
+    let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
+    let ran = run_ds(ds, &borrowed, COMMAND_TIMEOUT)?;
+    if ran.code != Some(0) {
+        return Err(WriteFailure::CommandFailed { code: ran.code, said: ran.said() });
+    }
+    Ok(())
+}

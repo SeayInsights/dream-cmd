@@ -219,7 +219,7 @@ describe("Tauri hardening", () => {
     expect(git).toEqual(["git_diff", "git_review_changes", "git_review_diff", "git_status", "git_unwatch", "git_watch", "git_worktrees"]);
     expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);
     expect(workOrders).toEqual(["get_work_order_graph"]);
-    expect(board).toEqual(["board_capabilities", "board_change", "board_transition"]);
+    expect(board).toEqual(["board_capabilities", "board_change", "board_pending", "board_recover", "board_transition"]);
     expect(audit).toEqual(["audit_log_read", "audit_log_repair"]);
     // the agent sessions (work order 2e5a9944): the Sessions panel (work orders d6ab2673 and 8aeb4465) calls every one of them
     const threadCommands = ["thread_attach", "thread_create", "thread_events", "thread_list", "thread_members", "thread_send"];

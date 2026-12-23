@@ -94,6 +94,9 @@
 .board-decision-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ui-space-2); }
 .board-decision-actions button, .board-inspector > button { padding: var(--ui-space-2) var(--ui-space-3); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-surface); color: var(--ui-foreground); cursor: pointer; }
 .board-decision-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.board-pending { margin: var(--ui-space-3) 0; padding-left: var(--ui-space-3); border-left: 2px solid var(--ui-accent); font-size: var(--ui-type-small); }
+.board-pending p { margin: 0 0 var(--ui-space-2); }
+.board-pending button { padding: var(--ui-space-1) var(--ui-space-2); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-sm); background: transparent; color: var(--ui-foreground); cursor: pointer; }
 .board-edit { margin-top: var(--ui-space-4); border-top: 1px solid var(--ui-border-faint); }
 .board-edit h4 { margin: var(--ui-space-3) 0; }
 .board-edit form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ui-space-2); align-items: end; margin: var(--ui-space-3) 0; }
