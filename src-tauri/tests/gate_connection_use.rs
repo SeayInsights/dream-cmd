@@ -175,3 +175,88 @@ fn a_grant_is_good_for_a_minute_and_no_longer() {
     assert!(!grants.take("boss", "notion__search"), "too old");
 }
 
+const WRITE_PR: &str = "mcp__dream-command__github-write__create_pull_request";
+const WRITE_COMMENT: &str = "mcp__dream-command__github-write__add_issue_comment";
+
+/// An owner's rule that asks about every tool of one connection, written the way the rules file would hold it.
+fn ask_about_connection(w: &World, connection: &str) {
+    let path = rules_path(w.app.path());
+    let mut file: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    file["rules"].as_array_mut().unwrap().push(serde_json::json!({
+        "id": format!("ask-{connection}"),
+        "target": { "connection": connection },
+        "decision": "ask",
+        "scope": { "kind": "user" },
+        "set_at": "2026-12-21T10:00:00Z",
+        "set_by": "owner"
+    }));
+    std::fs::write(&path, serde_json::to_vec_pretty(&file).unwrap()).unwrap();
+}
+
+// A write token is more than a first use is worth: the owner is asked on every call of a connection they said to ask about, and a
+// connection they did not is untouched.
+#[test]
+fn a_connection_the_owner_set_to_ask_is_asked_on_every_call_even_after_its_first_use_was_allowed() {
+    let w = World::new();
+    ask_about_connection(&w, "github-write");
+
+    assert_eq!(w.asked("boss", WRITE_PR), GateOutcome::AskOwner, "the first call");
+    w.owner_answers("boss", WRITE_PR, true);
+    assert_eq!(w.asked("boss", WRITE_PR), GateOutcome::AskOwner, "the same call again");
+    assert_eq!(w.asked("boss", WRITE_COMMENT), GateOutcome::AskOwner, "another tool of the same connection");
+
+    // a connection the owner did not set to ask goes free once its first use was allowed
+    assert_eq!(w.asked("boss", NOTION), GateOutcome::AskOwner);
+    w.owner_answers("boss", NOTION, true);
+    assert!(allowed(&w.asked("boss", NOTION)), "the rule is about github-write and nothing else");
+
+    // a connection's name is one name in any case, so a rule typed in another case still asks
+    let w = World::new();
+    ask_about_connection(&w, "GitHub-Write");
+    w.owner_answers("boss", WRITE_PR, true);
+    assert_eq!(w.asked("boss", WRITE_PR), GateOutcome::AskOwner, "a rule's case does not decide whether it applies");
+}
+
+
+/// What the rules file holds for a profile that asks about connections (Builder's own answer), with the owner's ask rule on one of them.
+fn world_where_the_profile_asks(connection: &str) -> World {
+    let app = Dir::new();
+    save(&rules_path(app.path()), &Rules { profile: ProfileName::Builder, ..Rules::default() }).unwrap();
+    let gate = Gate::new(app.path());
+    let approved = Arc::new(Approved::default());
+    gate.attach_connection_use(approved.clone());
+    let w = World { app, gate, approved };
+    ask_about_connection(&w, connection);
+    w
+}
+
+// An owner's "allow always" on one tool, or a rule that allows the whole capability, must not end the ask on a connection the owner
+// said to ask about: the ask rule is the owner's word about that connection, and the allow is looser than it.
+#[test]
+fn an_allow_rule_does_not_end_the_ask_on_a_connection_the_owner_set_to_ask() {
+    use dream_command_lib::supervisor::protocol::AlwaysScope;
+
+    // the profile allows connections: the first-use hold turns it into an ask, and an allow-always used to loosen that
+    let w = World::new();
+    ask_about_connection(&w, "github-write");
+    w.gate.allow_always(&World::request("boss", WRITE_PR, "r"), AlwaysScope::User).unwrap();
+    assert_eq!(w.asked("boss", WRITE_PR), GateOutcome::AskOwner, "the tool the owner chose always-allow on");
+    assert_eq!(w.asked("boss", WRITE_COMMENT), GateOutcome::AskOwner, "another tool of the same connection");
+
+    // the profile asks about connections (Builder): an allow-always used to loosen that ask
+    let w = world_where_the_profile_asks("github-write");
+    w.gate.allow_always(&World::request("boss", WRITE_PR, "r"), AlwaysScope::User).unwrap();
+    assert_eq!(w.asked("boss", WRITE_PR), GateOutcome::AskOwner, "under a profile that asks");
+
+    // a rule that allows every connection tool is no looser than the owner's ask on this one
+    let w = World::new();
+    ask_about_connection(&w, "github-write");
+    let path = rules_path(w.app.path());
+    let mut file: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    file["rules"].as_array_mut().unwrap().push(serde_json::json!({
+        "id": "allow-connections", "target": { "capability": "connections" }, "decision": "allow",
+        "scope": { "kind": "user" }, "set_at": "2026-12-21T10:00:00Z", "set_by": "owner"
+    }));
+    std::fs::write(&path, serde_json::to_vec_pretty(&file).unwrap()).unwrap();
+    assert_eq!(w.asked("boss", WRITE_PR), GateOutcome::AskOwner, "a capability allow");
+}
