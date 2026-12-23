@@ -172,10 +172,9 @@
         "command:get_work_orders",
         "command:get_approvals",
         "command:get_evidence",
-        "command:get_contract_atlas",
-        "component:Sidebar"
+        "command:get_contract_atlas"
       ],
-      "reached": "Overview and the sidebar, filled from eight read-only get_* commands against Dream Studio's database",
+      "reached": "Overview and project navigation, filled from eight read-only get_* commands against Dream Studio's database",
       "fixture": "dream-studio-database",
       "evidence": ["screenshot", "text", "calls"],
       "risk": "medium",

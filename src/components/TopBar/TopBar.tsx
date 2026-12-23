@@ -2,7 +2,7 @@ import { Bot, Cable, Files, ListChecks, MessageSquare, Moon, ScrollText, Sun } f
 import { WorkspaceModes, type AvailableWorkspaceMode } from "../WorkspaceModes";
 import "./TopBar.css";
 
-export type PanelId = "files" | "sessions" | "agents" | "connections" | "tasks" | "audit";
+export type PanelId = "overview" | "files" | "sessions" | "agents" | "connections" | "tasks" | "audit";
 
 export interface TopBarProps {
   /** The panel that is open on the right, if any. */

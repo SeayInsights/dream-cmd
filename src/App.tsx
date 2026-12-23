@@ -7,6 +7,7 @@ import {
   CircleDashed,
   ClipboardCheck,
   FileSearch,
+  FolderOpen,
   Gauge,
   GitBranch,
   LayoutDashboard,
@@ -29,6 +30,7 @@ import type {
   FreshnessState
 } from "./api/types";
 import { bootstrap } from "./api/bootstrap";
+import { projectForFolder } from "./api/defaultProject";
 import { latestOpenWork } from "./api/nextAction";
 import { roomQueue } from "./api/roomQueue";
 import { AuditLogPanel } from "./components/AuditLogPanel";
@@ -45,7 +47,6 @@ import { SessionsPanel } from "./components/SessionsPanel";
 import type { SessionsClient } from "./components/SessionsPanel/sessions";
 import { TasksPanel } from "./components/TasksPanel";
 import type { WorkOrderGraphClient } from "./components/TasksPanel/workOrderGraph";
-import { Sidebar } from "./components/Sidebar";
 import { TopBar, type PanelId } from "./components/TopBar";
 import { WorkspacePanel, type WorkspacePanelProps } from "./components/WorkspacePanel";
 import { ResizeHandle } from "./components/ResizeHandle/ResizeHandle";
@@ -91,10 +92,12 @@ function frameIcon(frame: Capability["frame"]) {
 export function ProjectSelector({
   projects,
   selectedId,
+  customFolder = null,
   onSelect
 }: {
   projects: DreamProject[];
   selectedId: string;
+  customFolder?: string | null;
   onSelect: (id: string) => void;
 }) {
   return (
@@ -102,9 +105,14 @@ export function ProjectSelector({
       <div className="rail-section rooms">
         <div className="section-label">Dream Rooms</div>
         <div className="room-list">
+          {customFolder ? <div className="room-button room-custom is-active" role="status" aria-label={`Custom folder: ${customFolder}`} title={customFolder}>
+            <span className="room-glyph"><FolderOpen size={17} aria-hidden="true" /></span>
+            <span className="room-copy"><strong>Custom folder</strong><small>{customFolder}</small></span>
+          </div> : null}
           {projects.map((project) => (
             <button
-              className={`room-button ${project.id === selectedId ? "is-active" : ""}`}
+              className={`room-button ${!customFolder && project.id === selectedId ? "is-active" : ""}`}
+              aria-current={!customFolder && project.id === selectedId ? "page" : undefined}
               key={project.id}
               onClick={() => onSelect(project.id)}
               type="button"
@@ -122,10 +130,6 @@ export function ProjectSelector({
         </div>
       </div>
 
-      <div className="rail-section">
-        <Sidebar />
-      </div>
-
     </aside>
   );
 }
@@ -134,18 +138,21 @@ function CommandSurface({
   data,
   selectedProject,
   onSelectProject,
-  onOpenPanel
+  onOpenPanel,
+  embedded = false
 }: {
   data: DreamCommandDashboardData;
   selectedProject: DreamProject;
   onSelectProject: (id: string) => void;
   onOpenPanel?: (panel: PanelId) => void;
+  embedded?: boolean;
 }) {
   const queue = roomQueue(data.workOrders.workOrders, selectedProject.id);
   const projectEvidence = data.evidence.evidence.filter((item) => item.projectId === selectedProject.id);
 
+  const Surface = embedded ? "section" : "main";
   return (
-    <main className="command-surface">
+    <Surface className="command-surface" aria-label={embedded ? "Workspace overview" : undefined}>
       <CommandCenterOverview data={data} selectedProjectId={selectedProject.id} onSelectProject={onSelectProject} onOpenPanel={onOpenPanel} />
       {data.errors.length > 0 && (
         <section className="load-errors" role="alert">
@@ -258,7 +265,7 @@ function CommandSurface({
           )}
         </div>
       </section>
-    </main>
+    </Surface>
   );
 }
 
@@ -435,9 +442,8 @@ function IdeInspector({ data, selectedProject }: { data: DreamCommandDashboardDa
   );
 }
 
-// The folder the workspace opened last, kept so the next launch opens it again. It belongs to the window, not to a
-// project: Dream Studio's project read carries no folder, and a panel keyed to the project would lose unsaved text
-// when the owner clicked another room.
+// The folder the workspace opened last. On desktop boot it is reconciled against registered
+// project paths so the selected project and conversation cannot point at different folders.
 const ROOT_KEY = "dream-command.workspace-root";
 const THEME_KEY = "dream-command.theme";
 const DEFAULT_MODE_KEY = "dream-command.default-workspace-mode";
@@ -513,7 +519,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   const [timelineBuilt, setTimelineBuilt] = useState(defaultMode === "timeline");
   const [analyticsBuilt, setAnalyticsBuilt] = useState(defaultMode === "analytics");
   const [boardBuilt, setBoardBuilt] = useState(defaultMode === "board");
-  const [initialRoot] = useState(readRoot);
+  const [initialRoot, setInitialRoot] = useState(readRoot);
   // The folder the workspace has open, for the sessions panel to start a session in. It is what the workspace last reported,
   // else the one remembered from the last launch.
   const [root, setRoot] = useState(initialRoot);
@@ -578,12 +584,25 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
         setError(result.error);
         return;
       }
-      setData(result.data);
-      setSelectedId(result.selectedId);
       if (getConfiguredDataMode() === "tauri") {
-        const selectedProject = result.data.projects.projects.find((project) => project.id === result.selectedId);
-        setRoot((current) => current || selectedProject?.path?.trim() || "");
+        const projects = result.data.projects.projects;
+        const remembered = readRoot().trim();
+        const matched = projectForFolder(projects, remembered);
+        const selectedProject = matched ?? projects.find((project) => project.id === result.selectedId);
+        const nextRoot = selectedProject?.path?.trim() ?? (projects.length ? "" : remembered);
+        setSelectedId(selectedProject?.id ?? result.selectedId);
+        setInitialRoot(nextRoot);
+        setRoot(nextRoot);
+        if (remembered && !matched && projects.length) {
+          setProjectSwitchError(`The previously opened folder is not registered to a project. Opened ${selectedProject?.name ?? "the default project"} instead.`);
+        } else if (selectedProject && !nextRoot) {
+          setProjectSwitchError(`${selectedProject.name} has no registered folder path in Dream Studio. Choose another project before starting an agent.`);
+        }
+        if (remembered !== nextRoot) writeRoot(nextRoot);
+      } else {
+        setSelectedId(result.selectedId);
       }
+      setData(result.data);
     });
 
     return () => {
@@ -648,9 +667,19 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     writeRoot(next);
     setRoot(next);
     setToolTarget(null);
+    const registered = projectForFolder(data.projects.projects, next);
+    if (registered) {
+      setSelectedId(registered.id);
+      setProjectSwitchError(null);
+    } else if (next.trim()) {
+      setProjectSwitchError(`This folder is not registered to a Dream Studio project. Files and conversations use ${next}; project views still show the last selected project.`);
+    }
   };
   // the project the screen is showing, as AppView picks it: the selected one, else the first
   const shownProject = data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
+  const customFolder = getConfiguredDataMode() === "tauri" && root.trim() && !projectForFolder(data.projects.projects, root) ? root.trim() : null;
+  // An unregistered folder has a conversation but no Dream Studio project scope.
+  const scopedProject = customFolder ? null : shownProject;
   const requestProject = (projectId: string, afterPanel?: PanelId) => {
     const project = data.projects.projects.find((candidate) => candidate.id === projectId);
     if (!project) return;
@@ -676,8 +705,10 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     if (accepted) {
       setSelectedId(projectRequest.projectId);
       changeRoot(projectRequest.path);
-      const returnPanel = projectRequest.afterPanel ?? projectRequest.returnPanel;
-      if (returnPanel) setModePanels((current) => ({ ...current, [projectRequest.mode]: returnPanel }));
+      // Selecting a project from Overview should reveal the newly opened folder.
+      // A tool-specific request may still return to its explicit destination.
+      const returnPanel = projectRequest.afterPanel ?? (projectRequest.returnPanel === "overview" ? null : projectRequest.returnPanel);
+      setModePanels((current) => ({ ...current, [projectRequest.mode]: returnPanel }));
       setProjectSwitchError(null);
     } else if (reason) setProjectSwitchError(reason);
     setProjectRequest(null);
@@ -708,6 +739,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     <AppView
       data={data}
       selectedId={selectedId}
+      customFolder={customFolder}
       onSelect={requestProject}
       onOpenPanel={mode === "zen" ? openPanel : toggle}
       zenDraft={zenDraft}
@@ -718,19 +750,20 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       onCommandContinue={continueCommand}
       mode={mode}
       ideSidecar={mode === "ide" && panel !== null && panel !== "files"}
-      conversationActive={mode === "command" && panel === "sessions"}
+      conversationActive={mode === "command" && shownProject !== null}
+      contextPanelOpen={mode === "command" && panel !== null && panel !== "sessions"}
       timeline={timelineBuilt ? (
         <TimelineWorkspace
           client={timeline ?? client}
-          projectId={shownProject?.id ?? null}
-          projectName={shownProject?.name}
+          projectId={scopedProject?.id ?? null}
+          projectName={scopedProject?.name}
           projects={data.projects.projects}
           onOpenProject={requestProject}
           onOpenTasks={openTimelineTasks}
         />
       ) : undefined}
-      analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={shownProject?.id ?? null} projectName={shownProject?.name} /> : undefined}
-      board={boardBuilt ? <BoardWorkspace projectId={shownProject?.id ?? null} projectName={shownProject?.name} client={tasks} onOpenChat={() => openPanel("sessions")} /> : undefined}
+      analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} /> : undefined}
+      board={boardBuilt ? <BoardWorkspace projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} client={tasks} onOpenChat={() => openPanel("sessions")} /> : undefined}
       topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "tasks" || panel === "audit" ? (
@@ -738,21 +771,22 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
             <div className="workspace-slot" hidden={panel !== "files" && mode !== "ide"}>
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} /> : null}
             </div>
-            <div className="sessions-slot" hidden={panel !== "sessions"}>
-              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: null })) : undefined} /> : null}
+            <div className="sessions-slot" hidden={mode !== "command" && panel !== "sessions"}>
+              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} /> : null}
             </div>
+            {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={data} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>
               {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} shown={panel === "agents"} onAgentsChange={() => setAgentsVersion((v) => v + 1)} /> : null}
             </div>
             <div className="connections-slot" hidden={panel !== "connections"}>
               {connectionsBuilt ? <ConnectionsPanel client={connections} agents={agents} folder={root} requestedAgent={toolTarget} onOpenAgents={() => openPanel("agents")} agentsVersion={agentsVersion} /> : null}
             </div>
-            {panel === "tasks" ? <TasksPanel projectId={shownProject?.id ?? null} projectName={shownProject?.name} client={tasks} /> : null}
+            {panel === "tasks" ? <TasksPanel projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} client={tasks} /> : null}
             {panel === "audit" ? <AuditLogPanel client={audit} /> : null}
           </>
         ) : undefined
       }
-      panelOpen={panel !== null}
+      panelOpen={panel !== null || (mode === "command" && shownProject !== null)}
     />
     {projectSwitchError ? <div className="project-switch-error" role="alert">{projectSwitchError}<button type="button" onClick={() => setProjectSwitchError(null)} aria-label="Dismiss project folder error">×</button></div> : null}
     </>
@@ -762,6 +796,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
 export function AppView({
   data,
   selectedId,
+  customFolder = null,
   onSelect,
   onOpenPanel,
   zenDraft = "",
@@ -773,6 +808,7 @@ export function AppView({
   mode = "command",
   ideSidecar = false,
   conversationActive = false,
+  contextPanelOpen = false,
   timeline,
   analytics,
   board,
@@ -782,6 +818,7 @@ export function AppView({
 }: {
   data: DreamCommandDashboardData;
   selectedId: string;
+  customFolder?: string | null;
   onSelect: (id: string) => void;
   onOpenPanel?: (panel: PanelId) => void;
   zenDraft?: string;
@@ -795,6 +832,8 @@ export function AppView({
   ideSidecar?: boolean;
   /** The shared conversation takes the main canvas in Command mode. */
   conversationActive?: boolean;
+  /** Command keeps its conversation visible while a tool occupies the detail dock. */
+  contextPanelOpen?: boolean;
   /** Built Timeline content remains mounted while another workspace is selected. */
   timeline?: ReactNode;
   /** Built Analytics content remains mounted while another workspace is selected. */
@@ -822,7 +861,7 @@ export function AppView({
     data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
 
   const panelShown = panel !== undefined && panelOpen;
-  const spaceForDetail = conversationActive ? 0 : panelShown ? panelWidth : mode === "command" ? railWidth : mode === "ide" ? 280 : 0;
+  const spaceForDetail = contextPanelOpen ? panelWidth : conversationActive ? 0 : panelShown ? panelWidth : mode === "command" ? railWidth : mode === "ide" ? 280 : 0;
   const projectMax = Math.max(220, Math.min(420, viewportWidth - spaceForDetail - 360));
   const shownProjectWidth = Math.max(220, Math.min(projectWidth, projectMax));
   const detailMin = panelShown ? 360 : 280;
@@ -839,11 +878,11 @@ export function AppView({
   };
   const handles = topBar ? <>
     {mode !== "zen" ? <ResizeHandle className="shell-handle-project" label="Resize project rail" value={shownProjectWidth} min={220} max={projectMax} onChange={resizeProject} /> : null}
-    {((panelShown && mode !== "ide") || (mode === "command" && !panelShown)) && !conversationActive ? <ResizeHandle className="shell-handle-detail" label={panelShown ? "Resize detail panel" : "Resize right rail"} value={shownDetailWidth} min={detailMin} max={detailMax} onChange={resizeDetail} reverse /> : null}
+    {contextPanelOpen || (((panelShown && mode !== "ide") || (mode === "command" && !panelShown)) && !conversationActive) ? <ResizeHandle className="shell-handle-detail" label={panelShown ? "Resize detail panel" : "Resize right rail"} value={shownDetailWidth} min={detailMin} max={detailMax} onChange={resizeDetail} reverse /> : null}
   </> : null;
   const slot =
     panel !== undefined ? (
-      <aside className="panel-slot" role={mode === "ide" ? "main" : undefined} aria-label={mode === "ide" ? "Development workspace" : "Panel"} hidden={!panelOpen}>
+      <aside className="panel-slot" role={mode === "ide" || mode === "command" ? "main" : undefined} aria-label={mode === "ide" ? "Development workspace" : mode === "command" ? "Workspace conversation and tools" : "Panel"} hidden={!panelOpen}>
         {panel}
       </aside>
     ) : null;
@@ -873,10 +912,10 @@ export function AppView({
   }
 
   return (
-    <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}${conversationActive ? " has-conversation" : ""}`} style={topBar ? shellWidthStyle : undefined}>
+    <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}${conversationActive ? " has-conversation" : ""}${contextPanelOpen ? " has-context-panel" : ""}`} style={topBar ? shellWidthStyle : undefined}>
       {topBar}
-      <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
-      {mode === "timeline" || mode === "analytics" || mode === "board" || conversationActive ? null : mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : mode === "zen" ? <ZenSurface project={selectedProject} projects={data.projects.projects} onSelectProject={onSelect} recentWork={latestOpenWork(data.workOrders.workOrders, selectedProject.id)} errors={data.errors} onOpenPanel={onOpenPanel} draft={zenDraft} onDraftChange={onZenDraftChange} onContinue={onZenContinue} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} />}
+      <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} customFolder={customFolder} onSelect={onSelect} />
+      {mode === "timeline" || mode === "analytics" || mode === "board" || conversationActive ? null : mode === "ide" ? customFolder ? null : <IdeInspector data={data} selectedProject={selectedProject} /> : mode === "zen" ? <ZenSurface project={selectedProject} customFolder={customFolder} projects={data.projects.projects} onSelectProject={onSelect} recentWork={customFolder ? null : latestOpenWork(data.workOrders.workOrders, selectedProject.id)} errors={data.errors} onOpenPanel={onOpenPanel} draft={zenDraft} onDraftChange={onZenDraftChange} onContinue={onZenContinue} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} />}
       {timeline ? <div className="timeline-slot" hidden={mode !== "timeline"}>{timeline}</div> : null}
       {analytics ? <div className="analytics-slot" hidden={mode !== "analytics"}>{analytics}</div> : null}
       {board ? <div className="board-slot" hidden={mode !== "board"}>{board}</div> : null}

@@ -1130,12 +1130,12 @@ small,
 /* The shared conversation owns the canvas; the dashboard remains available through Overview. */
 @media (min-width: 821px) {
   .app-shell.mode-command.has-conversation {
-    grid-template-columns: var(--shell-project-width, 292px) minmax(0, 1fr);
+    grid-template-columns: var(--shell-project-width, 240px) minmax(0, 1fr) var(--shell-detail-width, 344px);
     grid-template-rows: auto minmax(0, 1fr);
   }
 
   .app-shell.mode-command.has-conversation .panel-slot {
-    grid-column: 2;
+    grid-column: 2 / -1;
     grid-row: 2;
     height: auto;
   }
@@ -1158,10 +1158,13 @@ small,
 
 /* Projects are a compact navigation list, not a stack of tiles. */
 .left-rail { gap: var(--ui-space-4); padding: var(--ui-space-3); }
-.room-list { gap: 2px; }
+.left-rail .rooms { display: flex; flex-direction: column; gap: var(--ui-space-2); }
+.left-rail .room-list { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 .room-button {
+  flex: none;
   grid-template-columns: 22px minmax(0, 1fr) auto;
   gap: var(--ui-space-2);
+  min-height: 44px;
   padding: var(--ui-space-2);
   border: 0;
   border-radius: var(--ui-radius-sm);
@@ -1169,8 +1172,78 @@ small,
 }
 .room-button:hover { border: 0; background: var(--ui-hover); }
 .room-button.is-active { border: 0; background: var(--ui-accent-surface); box-shadow: inset 2px 0 var(--ui-accent); }
+.room-custom, .room-custom:hover { cursor: default; background: var(--ui-accent-surface); }
 .room-glyph { width: 22px; height: 22px; border-radius: 0; background: transparent; }
 .mode-board .left-rail > .rail-section:not(.rooms) { display: none; }
+
+/* Command keeps one conversation mounted as the main workspace. Tools occupy a
+   resizable dock; opening one never replaces the conversation with dashboard tiles. */
+.sessions-slot[hidden] { display: none; }
+@media (min-width: 821px) {
+  .app-shell.mode-command.has-conversation .panel-slot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+    border-left: 0;
+  }
+  .app-shell.mode-command.has-conversation.has-context-panel .panel-slot {
+    grid-template-columns: minmax(0, 1fr) var(--shell-detail-width, 344px);
+  }
+  .app-shell.mode-command.has-conversation .sessions-slot {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .app-shell.mode-command.has-conversation .panel-slot > :not(.sessions-slot) {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    border-left: 1px solid var(--ui-border-faint);
+  }
+  .app-shell.mode-command.has-conversation > .shell-handle-detail { bottom: 0; }
+}
+
+/* Overview is still reachable, but reads as a compact inspector rather than
+   another dashboard of floating cards. */
+.mode-command .overview-slot .command-surface { height: 100%; padding: var(--ui-space-4); background: var(--ui-canvas); }
+.mode-command .overview-slot .command-overview-metrics,
+.mode-command .overview-slot .command-overview-sections,
+.mode-command .overview-slot .surface-grid,
+.mode-command .overview-slot .signal-grid,
+.mode-command .overview-slot .atlas-map { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+.mode-command .overview-slot .command-overview-metric,
+.mode-command .overview-slot .command-overview-block,
+.mode-command .overview-slot .panel,
+.mode-command .overview-slot .signal-tile,
+.mode-command .overview-slot .atlas-node,
+.mode-command .overview-slot .command-project-row {
+  min-height: 0;
+  border: 0;
+  border-bottom: 1px solid var(--ui-border-faint);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.mode-command .overview-slot .command-overview-metric { display: flex; align-items: baseline; justify-content: space-between; gap: var(--ui-space-2); padding: var(--ui-space-2) 0; }
+.mode-command .overview-slot .command-overview-metric strong { font-size: var(--ui-type-title-small); }
+.mode-command .overview-slot .command-overview-block,
+.mode-command .overview-slot .panel { padding: var(--ui-space-3) 0; }
+.mode-command .overview-slot .hero-strip { display: block; padding-block: var(--ui-space-3); }
+.mode-command .overview-slot .hero-strip h2 { font-size: var(--ui-type-title); }
+.mode-command .overview-slot .command-action-list { grid-template-columns: minmax(0, 1fr); }
+
+@media (max-width: 820px) {
+  .app-shell.mode-command.has-conversation .panel-slot { display: flex; flex-direction: column; flex: 1 1 0; height: auto; min-height: 0; overflow-x: hidden; overflow-y: auto; border: 0; }
+  .app-shell.mode-command.has-conversation .sessions-slot { flex: 1 1 60%; height: auto; min-height: 220px; overflow: hidden; }
+  .app-shell.mode-command.has-conversation .panel-slot > :not(.sessions-slot):not([hidden]) { flex: 1 1 40%; min-height: 180px; overflow: auto; border-top: 1px solid var(--ui-border-faint); }
+  .left-rail .room-list { flex-direction: row; width: max-content; }
+  .left-rail .room-button { flex: 0 0 230px; }
+}
 
 @media (max-width: 820px) {
   .app-shell.mode-board.has-top-bar { display: flex; flex-direction: column; }
