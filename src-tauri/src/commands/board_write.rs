@@ -99,6 +99,13 @@ fn pending_request(db: &Connection, project_id: &str, work_order_id: &str) -> Re
     }).transpose()
 }
 
+fn ensure_no_pending(db: &Connection, project_id: &str, work_order_id: &str) -> Result<(), String> {
+    if pending_request(db, project_id, work_order_id)?.is_some() {
+        return Err("A previous Board event is pending. Retry its publication before making another edit.".into());
+    }
+    Ok(())
+}
+
 fn current(db: &Connection, request: &BoardTransitionRequest) -> Result<(String, String), String> {
     db.query_row(
         "SELECT status, COALESCE(last_updated_at, updated_at, created_at, '')
@@ -128,6 +135,11 @@ fn validate(db: &Connection, request: &BoardTransitionRequest) -> Result<String,
         }
         _ => Ok(status),
     }
+}
+
+fn validate_transition(db: &Connection, request: &BoardTransitionRequest) -> Result<(), String> {
+    validate(db, request)?;
+    ensure_no_pending(db, &request.project_id, &request.work_order_id)
 }
 
 fn event_read_back(db_path: &Path, request: &BoardTransitionRequest, token: &str) -> Result<bool, String> {
@@ -190,9 +202,7 @@ fn change_with(db_path: &Path, ds: &DreamStudio, request: BoardChangeRequest) ->
         expected_status: request.expected_status.clone(), expected_updated_at: request.expected_updated_at.clone(),
         action: BoardTransition::ReadyForReview, reason: None };
     let (status, updated_at) = current(&db, &precheck)?;
-    if pending_request(&db, &request.project_id, &request.work_order_id)?.is_some() {
-        return Err("A previous Board event is pending. Retry its publication before making another edit.".into());
-    }
+    ensure_no_pending(&db, &request.project_id, &request.work_order_id)?;
     if status != request.expected_status || updated_at != request.expected_updated_at {
         return Err("This work order changed since the Board loaded. Refresh it before editing.".into());
     }
@@ -207,7 +217,12 @@ fn change_with(db_path: &Path, ds: &DreamStudio, request: BoardChangeRequest) ->
     confirmed.ok_or_else(|| "The Board change was confirmed but its result could not be read.".into())
 }
 
-fn recover_with(db_path: &Path, ds: &DreamStudio, project_id: String, work_order_id: String) -> Result<BoardChangeResult, String> {
+fn recover_with(
+    db_path: &Path,
+    project_id: String,
+    work_order_id: String,
+    replay: impl FnOnce(&[String]) -> Result<(), String>,
+) -> Result<BoardChangeResult, String> {
     let db = open_db_at(db_path)?;
     let scope = BoardTransitionRequest { project_id: project_id.clone(), work_order_id: work_order_id.clone(),
         expected_status: String::new(), expected_updated_at: String::new(), action: BoardTransition::ReadyForReview, reason: None };
@@ -217,7 +232,7 @@ fn recover_with(db_path: &Path, ds: &DreamStudio, project_id: String, work_order
     drop(db);
     let request = BoardChangeRequest { project_id, work_order_id, expected_status: pending.status,
         expected_updated_at: pending.updated_at, action: pending.action, value: pending.value };
-    run_existing_request(ds, &governed_args(&request, &pending.id)).map_err(|error| error.to_string())?;
+    replay(&governed_args(&request, &pending.id))?;
     governed_read_back(db_path, &request, &pending.id)?
         .ok_or("Dream Studio did not confirm publication of the pending Board event.".into())
 }
@@ -232,7 +247,7 @@ fn transition_with(db_path: &Path, ds: &DreamStudio, request: BoardTransitionReq
         return Ok(BoardTransitionResult { status: result.status });
     }
     let db = open_db_at(db_path)?;
-    validate(&db, &request)?;
+    validate_transition(&db, &request)?;
     drop(db);
 
     let reason = request.reason.as_deref().unwrap_or("").trim();
@@ -288,7 +303,9 @@ pub async fn board_pending(project_id: String, work_order_id: String) -> Result<
 pub async fn board_recover(project_id: String, work_order_id: String) -> Result<BoardChangeResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let ds = DreamStudio::locate().map_err(|error| error.to_string())?;
-        recover_with(&dream_studio_db_path()?, &ds, project_id, work_order_id)
+        recover_with(&dream_studio_db_path()?, project_id, work_order_id, |args| {
+            run_existing_request(&ds, args).map_err(|error| error.to_string())
+        })
     }).await.map_err(|error| format!("Board recovery did not finish: {error}"))?
 }
 
@@ -392,6 +409,49 @@ mod tests {
             expected_status: "in_progress".into(), expected_updated_at: "old".into(),
             action: BoardChangeAction::Block, value: "waiting".into() };
         let result = governed_read_back(&path, &request, "saved-id").unwrap().unwrap();
+        assert_eq!((result.status.as_str(), result.updated_at.as_str()), ("blocked", "next"));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn reasoned_close_waits_for_a_prior_board_event() {
+        let db = db();
+        db.execute_batch("CREATE TABLE business_work_order_artifacts (work_order_id TEXT, kind TEXT, instance_key TEXT, content TEXT);
+            INSERT INTO business_work_order_artifacts VALUES ('w1', 'operator_decision', 'board:saved-id',
+              '{\"action\":\"block\",\"caller\":\"Dream Command operator\",\"value\":\"waiting\",\"_board_event\":{\"event_id\":\"event-1\"},\"_board_event_sent\":false}');").unwrap();
+        let mut close = request(BoardTransition::CloseWithReason);
+        close.reason = Some("Superseded".into());
+        assert!(validate_transition(&db, &close).unwrap_err().contains("pending"));
+        db.execute("UPDATE business_work_order_artifacts SET content = json_set(content, '$._board_event_sent', json('true'))", []).unwrap();
+        assert!(validate_transition(&db, &close).is_ok());
+    }
+
+    #[test]
+    fn recovery_replays_the_saved_request_before_confirming_publication() {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("dc-board-recovery-{}-{stamp}.db", std::process::id()));
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("CREATE TABLE business_work_orders (work_order_id TEXT, project_id TEXT, status TEXT, last_updated_at TEXT, updated_at TEXT, created_at TEXT);
+            CREATE TABLE business_work_order_artifacts (work_order_id TEXT, kind TEXT, instance_key TEXT, content TEXT);
+            INSERT INTO business_work_orders VALUES ('w1', 'p1', 'blocked', 'next', 'old', 'old');
+            INSERT INTO business_work_order_artifacts VALUES ('w1', 'operator_decision', 'board:saved-id',
+              '{\"action\":\"block\",\"caller\":\"Dream Command operator\",\"value\":\"waiting\",\"status\":\"blocked\",\"updated_at\":\"next\",\"_board_event\":{\"event_id\":\"event-1\"},\"_board_event_sent\":false}');").unwrap();
+        drop(db);
+
+        let no_publication = recover_with(&path, "p1".into(), "w1".into(), |_| Ok(())).unwrap_err();
+        assert!(no_publication.contains("did not confirm publication"));
+
+        let replayed = std::cell::Cell::new(false);
+        let result = recover_with(&path, "p1".into(), "w1".into(), |args| {
+            assert_eq!(args.iter().position(|arg| arg == "--request-id").map(|index| args[index + 1].as_str()), Some("saved-id"));
+            assert_eq!(args.iter().position(|arg| arg == "--project").map(|index| args[index + 1].as_str()), Some("p1"));
+            let db = Connection::open(&path).map_err(|error| error.to_string())?;
+            db.execute("UPDATE business_work_order_artifacts SET content = json_set(content, '$._board_event_sent', json('true')) WHERE instance_key = 'board:saved-id'", [])
+                .map_err(|error| error.to_string())?;
+            replayed.set(true);
+            Ok(())
+        }).unwrap();
+        assert!(replayed.get());
         assert_eq!((result.status.as_str(), result.updated_at.as_str()), ("blocked", "next"));
         std::fs::remove_file(path).unwrap();
     }

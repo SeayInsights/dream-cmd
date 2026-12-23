@@ -203,6 +203,29 @@ describe("BoardWorkspace", () => {
     expect((within(editor).getByRole("button", { name: "Save order" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("blocks edits when pending-event state cannot be read until Refresh succeeds", async () => {
+    let unavailable = true;
+    const writer = {
+      transition: vi.fn(), change: vi.fn(),
+      pending: vi.fn(async () => { if (unavailable) throw new Error("authority unavailable"); return null; })
+    };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => ({ ...graph, workOrders: graph.workOrders.map((item) => item.id === "active" ? { ...item, status: "blocked" } : item) }) }} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    expect((await screen.findByRole("alert")).textContent).toContain("authority unavailable");
+    const editor = screen.getByRole("region", { name: "Edit work order" });
+    expect((within(editor).getByRole("button", { name: "Unblock" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Why close now?" }), { target: { value: "Superseded" } });
+    expect((within(dialog).getByRole("button", { name: "Close now with reason" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    unavailable = false;
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect((within(editor).getByRole("button", { name: "Unblock" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(writer.change).not.toHaveBeenCalled();
+    expect(writer.transition).not.toHaveBeenCalled();
+  });
+
   it("keeps Board edits unavailable until the installed Dream Studio advertises them", async () => {
     const writer = { capabilities: vi.fn(async () => ({ reasonedClose: false, governedBoardChanges: false })),
       transition: vi.fn(), change: vi.fn() };
