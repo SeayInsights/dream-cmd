@@ -60,6 +60,8 @@ describe("workspace widths", () => {
     expect(saved.has("dream-command.right-rail-width")).toBe(false);
     view.rerender(<AppView {...props} mode="zen" />);
     expect(screen.queryByRole("separator", { name: "Resize project rail" })).toBeNull();
+    expect(screen.queryByRole("separator", { name: "Resize detail panel" })).toBeNull();
+    view.rerender(<AppView {...props} mode="zen" zenContextOpen />);
     expect(screen.getByRole("separator", { name: "Resize detail panel" })).not.toBeNull();
   });
 });

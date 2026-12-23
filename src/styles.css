@@ -1079,52 +1079,38 @@ small,
   }
 }
 
-/* Zen is a sparse focus surface beside the existing live panel. The panel stays mounted across modes. */
+/* Zen keeps the same live conversation in a quieter, full-width frame. */
 .app-shell.mode-zen.has-top-bar {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
 }
-
-.app-shell.mode-zen.has-panel {
-  grid-template-columns: minmax(300px, 1fr) var(--shell-detail-width, 50%);
-}
-
 .mode-zen .left-rail { display: none; }
 .mode-zen .zen-surface { grid-column: 1; grid-row: 2; }
-.mode-zen:not(.has-panel) .zen-surface { grid-column: 1 / -1; }
-.mode-zen .panel-slot { grid-column: 2; grid-row: 2; }
+.mode-zen .panel-slot { grid-column: 1; grid-row: 3; min-width: 0; min-height: 0; border: 0; }
 .mode-zen .empty-centre { grid-column: 1 / -1; }
-.mode-zen.has-panel .empty-centre { grid-column: 1; }
-
-@media (min-width: 821px) and (max-width: 1180px) {
-  .app-shell.mode-zen.has-panel {
-    grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.2fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .mode-zen.has-panel .zen-surface { display: grid; padding: var(--ui-space-4); }
-  .mode-zen.has-panel .panel-slot { grid-column: 2; grid-row: 2; height: auto; }
-}
+.mode-zen .sessions-slot { min-width: 0; min-height: 0; }
+.mode-zen .sp-workspace { background: var(--ui-canvas); }
+.mode-zen .sessions-panel { width: min(100%, 960px); margin-inline: auto; padding: clamp(16px, 3vw, 36px); background: transparent; }
+.mode-zen .sp-view-tabs { justify-content: center; background: transparent; }
+.mode-zen .wc-panel,
+.mode-zen .wc-sidebar,
+.mode-zen .wc-main,
+.mode-zen .wc-log { background: var(--ui-canvas); }
+.mode-zen .wc-thread-list button { border-color: transparent; background: transparent; }
+.mode-zen .wc-thread-list button[aria-current="page"] { background: var(--ui-accent-surface); }
+.mode-zen.has-zen-context .panel-slot { display: grid; grid-template-columns: minmax(0, 1fr) var(--shell-detail-width, 50%); }
+.mode-zen.has-zen-context .panel-slot > :not(.sessions-slot) { grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; overflow: auto; border-left: 1px solid var(--ui-border-faint); }
+.mode-zen.has-zen-context .sessions-slot { grid-column: 1; grid-row: 1; }
+.mode-zen.has-zen-context > .shell-handle-detail { top: 108px; }
 
 @media (max-width: 820px) {
   .app-shell.mode-zen.has-top-bar { display: flex; flex-direction: column; height: 100vh; }
-  .mode-zen .zen-surface { flex: 1 1 0; min-height: 0; }
-  .mode-zen.has-panel .left-rail,
-  .mode-zen.has-panel .zen-summary,
-  .mode-zen.has-panel .zen-project-picker,
-  .mode-zen.has-panel .zen-prompt,
-  .mode-zen.has-panel .zen-actions,
-  .mode-zen.has-panel .zen-work,
-  .mode-zen.has-panel .zen-context { display: none; }
-  .mode-zen.has-panel .zen-surface {
-    display: grid;
-    flex: none;
-    padding: var(--ui-space-3) var(--ui-space-4);
-    border-bottom: 1px solid var(--ui-border-faint);
-  }
-  .mode-zen.has-panel .zen-content { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--ui-space-2); margin: 0; }
-  .mode-zen.has-panel .zen-eyebrow { font-size: var(--ui-type-small); }
-  .mode-zen.has-panel .zen-content h2 { font-size: var(--ui-type-title); }
-  .mode-zen.has-panel .panel-slot { flex: 1 1 0; min-height: 0; }
+  .mode-zen .zen-surface { flex: none; }
+  .mode-zen .panel-slot { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+  .mode-zen.has-zen-context .panel-slot { display: flex; flex-direction: column; }
+  .mode-zen.has-zen-context .sessions-slot { flex: 1 1 60%; min-height: 220px; }
+  .mode-zen.has-zen-context .panel-slot > :not(.sessions-slot):not([hidden]) { flex: 1 1 40%; min-height: 180px; border-left: 0; border-top: 1px solid var(--ui-border-faint); }
+  .mode-zen.has-zen-context > .shell-handle-detail { display: none; }
 }
 
 /* The shared conversation owns the canvas; the dashboard remains available through Overview. */
