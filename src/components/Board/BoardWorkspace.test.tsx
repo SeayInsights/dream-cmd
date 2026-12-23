@@ -55,7 +55,7 @@ describe("BoardWorkspace", () => {
   });
 
   it("asks before moving to Done and sends an in-progress order to Dream Studio review", async () => {
-    const writer = { transition: vi.fn(async () => ({ status: "in_review" })) };
+    const writer = { transition: vi.fn(async () => ({ status: "in_review" })), change: vi.fn() };
     const client = { graph: vi.fn(async () => graph) };
     render(<BoardWorkspace projectId="p1" client={client} writer={writer} />);
     fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
@@ -91,6 +91,18 @@ describe("BoardWorkspace", () => {
     const dialog = screen.getByRole("dialog");
     expect(await within(dialog).findByText(/does not yet support closing with a written reason/)).toBeTruthy();
     expect((within(dialog).getByRole("button", { name: "Force close with reason" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(writer.transition).not.toHaveBeenCalled();
+  });
+
+  it("keeps review disabled when the installed Dream Studio lacks governed Board edits", async () => {
+    const writer = { capabilities: vi.fn(async () => ({ forceCloseWithReason: false, governedBoardChanges: false })),
+      transition: vi.fn(async () => ({ status: "in_review" })) };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByText(/governed Board edits to send this work to review/)).toBeTruthy();
+    expect((within(dialog).getByRole("button", { name: "Ready for review" }) as HTMLButtonElement).disabled).toBe(true);
     expect(writer.transition).not.toHaveBeenCalled();
   });
 

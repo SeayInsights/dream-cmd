@@ -296,8 +296,9 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
       <p>Is this ready for review, or are you force-closing it?</p>
       {writeError ? <p role="alert" className="board-error">{writeError}</p> : null}
       <div className="board-decision-actions">
-        <button type="button" disabled={writing || pendingDone.status !== "in_progress"} onClick={() => void requestTransition(pendingDone, "readyForReview")}>Ready for review</button>
+        <button type="button" disabled={writing || governedSupported !== true || pendingDone.status !== "in_progress"} onClick={() => void requestTransition(pendingDone, "readyForReview")}>Ready for review</button>
         {pendingDone.status !== "in_progress" ? <span className="board-muted">Start this work order before sending it to review.</span> : null}
+        {governedSupported === false ? <span className="board-muted">Install a Dream Studio version with governed Board edits to send this work to review here.</span> : null}
       </div>
       {forceCloseSupported === false ? <p role="status">The installed Dream Studio does not yet support closing with a written reason. Update Dream Studio to enable this action.</p> : null}
       <label>Why force close? <textarea value={closeReason} disabled={forceCloseSupported !== true} onChange={(event) => setCloseReason(event.target.value)} placeholder="Your reason will be recorded in Dream Studio" /></label>
