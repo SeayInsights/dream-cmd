@@ -10,8 +10,9 @@ import {
   FolderOpen,
   Gauge,
   GitBranch,
-  LayoutDashboard,
   Lock,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   Radar,
@@ -61,6 +62,15 @@ const SHELL_WIDTH_KEYS = {
   rail: "dream-command.right-rail-width",
   panel: "dream-command.detail-panel-width"
 } as const;
+const PROJECT_RAIL_EXPANDED_KEY = "dream-command.project-rail-expanded";
+
+function readProjectRailExpanded(): boolean {
+  try {
+    return window.localStorage.getItem(PROJECT_RAIL_EXPANDED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 function readShellWidth(key: string, fallback: number): number {
   try {
@@ -93,16 +103,24 @@ export function ProjectSelector({
   projects,
   selectedId,
   customFolder = null,
-  onSelect
+  onSelect,
+  expanded = true,
+  onToggleExpanded
 }: {
   projects: DreamProject[];
   selectedId: string;
   customFolder?: string | null;
   onSelect: (id: string) => void;
+  expanded?: boolean;
+  onToggleExpanded?: () => void;
 }) {
   return (
-    <aside className="left-rail" aria-label="Dream Rooms">
-      <div className="rail-section rooms">
+    <aside className="left-rail" aria-label="Projects">
+      {onToggleExpanded ? <button className="project-rail-toggle" type="button" aria-expanded={expanded} aria-controls="project-rail-list" aria-label={expanded ? "Collapse projects" : "Expand projects"} title={expanded ? "Collapse projects" : "Expand projects"} onClick={onToggleExpanded}>
+        {expanded ? <PanelLeftClose size={17} aria-hidden="true" /> : <PanelLeftOpen size={17} aria-hidden="true" />}
+        <span>Projects</span>
+      </button> : null}
+      <div className="rail-section rooms" id="project-rail-list">
         <div className="section-label">Dream Rooms</div>
         <div className="room-list">
           {customFolder ? <div className="room-button room-custom is-active" role="status" aria-label={`Custom folder: ${customFolder}`} title={customFolder}>
@@ -113,12 +131,14 @@ export function ProjectSelector({
             <button
               className={`room-button ${!customFolder && project.id === selectedId ? "is-active" : ""}`}
               aria-current={!customFolder && project.id === selectedId ? "page" : undefined}
+              aria-label={project.name}
+              title={`${project.name} · ${project.posture}`}
               key={project.id}
               onClick={() => onSelect(project.id)}
               type="button"
             >
               <span className="room-glyph">
-                <LayoutDashboard size={17} aria-hidden="true" />
+                {project.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toLocaleUpperCase() || "•"}
               </span>
               <span className="room-copy">
                 <strong>{project.name}</strong>
@@ -842,6 +862,7 @@ export function AppView({
 }) {
   const [viewportWidth, setViewportWidth] = useState(() => typeof window === "undefined" ? 1440 : window.innerWidth);
   const [projectWidth, setProjectWidth] = useState(() => readShellWidth(SHELL_WIDTH_KEYS.project, 240));
+  const [projectRailExpanded, setProjectRailExpanded] = useState(readProjectRailExpanded);
   const [railWidth, setRailWidth] = useState(() => readShellWidth(SHELL_WIDTH_KEYS.rail, 344));
   const [panelWidth, setPanelWidth] = useState(() => readShellWidth(SHELL_WIDTH_KEYS.panel, Math.round((typeof window === "undefined" ? 1440 : window.innerWidth) / 2)));
   useEffect(() => {
@@ -857,20 +878,26 @@ export function AppView({
   const spaceForDetail = contextPanelOpen || zenContextOpen ? panelWidth : conversationActive ? 0 : panelShown ? panelWidth : mode === "command" ? railWidth : mode === "ide" ? 280 : 0;
   const projectMax = Math.max(220, Math.min(420, viewportWidth - spaceForDetail - 360));
   const shownProjectWidth = Math.max(220, Math.min(projectWidth, projectMax));
+  const visibleProjectWidth = projectRailExpanded ? shownProjectWidth : 56;
   const detailMin = panelShown ? 360 : 280;
-  const detailMax = Math.max(detailMin, Math.min(panelShown ? 960 : 720, viewportWidth - (mode === "zen" ? 300 : shownProjectWidth) - 360));
+  const detailMax = Math.max(detailMin, Math.min(panelShown ? 960 : 720, viewportWidth - (mode === "zen" ? 300 : visibleProjectWidth) - 360));
   const shownDetailWidth = Math.max(detailMin, Math.min(panelShown ? panelWidth : railWidth, detailMax));
   const shellWidthStyle = {
-    "--shell-project-width": `${shownProjectWidth}px`,
+    "--shell-project-width": `${visibleProjectWidth}px`,
     "--shell-detail-width": `${shownDetailWidth}px`
   } as CSSProperties;
   const resizeProject = (width: number) => { setProjectWidth(width); saveShellWidth(SHELL_WIDTH_KEYS.project, width); };
+  const toggleProjectRail = () => setProjectRailExpanded((expanded) => {
+    const next = !expanded;
+    try { window.localStorage.setItem(PROJECT_RAIL_EXPANDED_KEY, String(next)); } catch { /* Keep the in-memory preference. */ }
+    return next;
+  });
   const resizeDetail = (width: number) => {
     if (panelShown) { setPanelWidth(width); saveShellWidth(SHELL_WIDTH_KEYS.panel, width); }
     else { setRailWidth(width); saveShellWidth(SHELL_WIDTH_KEYS.rail, width); }
   };
   const handles = topBar ? <>
-    {mode !== "zen" ? <ResizeHandle className="shell-handle-project" label="Resize project rail" value={shownProjectWidth} min={220} max={projectMax} onChange={resizeProject} /> : null}
+    {mode !== "zen" && projectRailExpanded ? <ResizeHandle className="shell-handle-project" label="Resize project rail" value={shownProjectWidth} min={220} max={projectMax} onChange={resizeProject} /> : null}
     {contextPanelOpen || zenContextOpen || (((panelShown && mode !== "ide" && mode !== "zen") || (mode === "command" && !panelShown)) && !conversationActive) ? <ResizeHandle className="shell-handle-detail" label={panelShown ? "Resize detail panel" : "Resize right rail"} value={shownDetailWidth} min={detailMin} max={detailMax} onChange={resizeDetail} reverse /> : null}
   </> : null;
   const slot =
@@ -905,9 +932,9 @@ export function AppView({
   }
 
   return (
-    <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}${conversationActive ? " has-conversation" : ""}${contextPanelOpen ? " has-context-panel" : ""}${zenContextOpen ? " has-zen-context" : ""}`} style={topBar ? shellWidthStyle : undefined}>
+    <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}${conversationActive ? " has-conversation" : ""}${contextPanelOpen ? " has-context-panel" : ""}${zenContextOpen ? " has-zen-context" : ""}${!projectRailExpanded ? " project-rail-compact" : ""}`} style={shellWidthStyle}>
       {topBar}
-      <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} customFolder={customFolder} onSelect={onSelect} />
+      <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} customFolder={customFolder} onSelect={onSelect} expanded={projectRailExpanded} onToggleExpanded={toggleProjectRail} />
       {mode === "timeline" || mode === "analytics" || mode === "board" || conversationActive ? null : mode === "ide" ? customFolder ? null : <IdeInspector data={data} selectedProject={selectedProject} /> : mode === "zen" ? <ZenSurface project={selectedProject} customFolder={customFolder} projects={data.projects.projects} onSelectProject={onSelect} errors={data.errors} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} />}
       {timeline ? <div className="timeline-slot" hidden={mode !== "timeline"}>{timeline}</div> : null}
       {analytics ? <div className="analytics-slot" hidden={mode !== "analytics"}>{analytics}</div> : null}

@@ -33,6 +33,7 @@ describe("workspace widths", () => {
     const props = { data, selectedId: data.projects.projects[0].id, onSelect: () => {}, topBar: <div>Top</div> };
     const first = render(<AppView {...props} />);
     const shell = first.container.querySelector(".app-shell") as HTMLElement;
+    fireEvent.click(screen.getByRole("button", { name: "Expand projects" }));
     fireEvent.keyDown(screen.getByRole("separator", { name: "Resize project rail" }), { key: "ArrowRight" });
     expect(shell.style.getPropertyValue("--shell-project-width")).toBe("260px");
     const detail = screen.getByRole("separator", { name: "Resize right rail" });

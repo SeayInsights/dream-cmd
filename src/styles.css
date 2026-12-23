@@ -1160,7 +1160,38 @@ small,
 .room-button.is-active { border: 0; background: var(--ui-accent-surface); box-shadow: inset 2px 0 var(--ui-accent); }
 .room-custom, .room-custom:hover { cursor: default; background: var(--ui-accent-surface); }
 .room-glyph { width: 22px; height: 22px; border-radius: 0; background: transparent; }
+.project-rail-toggle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-height: 36px;
+  padding: var(--ui-space-2);
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-foreground-secondary);
+  cursor: pointer;
+  text-align: left;
+}
+.project-rail-toggle:hover { background: var(--ui-hover); color: var(--ui-foreground); }
+.project-rail-toggle:focus-visible, .room-button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.project-rail-toggle span { font-size: var(--ui-type-small); font-weight: 650; }
+.room-glyph { font-size: var(--ui-type-caption); font-weight: 800; letter-spacing: .01em; }
+.app-shell.project-rail-compact .left-rail { padding: var(--ui-space-2) 5px; gap: var(--ui-space-2); }
+.app-shell.project-rail-compact .project-rail-toggle { justify-content: center; padding-inline: 0; }
+.app-shell.project-rail-compact .project-rail-toggle span,
+.app-shell.project-rail-compact .left-rail .section-label,
+.app-shell.project-rail-compact .room-copy { display: none; }
+.app-shell.project-rail-compact .room-button { position: relative; display: flex; justify-content: center; min-height: 42px; padding: var(--ui-space-2); }
+.app-shell.project-rail-compact .room-button > .state { position: absolute; right: 3px; top: 3px; width: 7px; height: 7px; min-width: 7px; min-height: 7px; }
+.app-shell.project-rail-compact .room-glyph { flex: none; }
+.app-shell.project-rail-compact .left-rail .rooms { min-height: 0; }
 .mode-board .left-rail > .rail-section:not(.rooms) { display: none; }
+@media (min-width: 821px) and (max-width: 1180px) {
+  .app-shell.project-rail-compact,
+  .app-shell.project-rail-compact.has-panel { grid-template-columns: 56px minmax(0, 1fr); }
+}
 
 /* Command keeps one conversation mounted as the main workspace. Tools occupy a
    resizable dock; opening one never replaces the conversation with dashboard tiles. */
@@ -1224,6 +1255,12 @@ small,
 .mode-command .overview-slot .command-action-list { grid-template-columns: minmax(0, 1fr); }
 
 @media (max-width: 820px) {
+  .app-shell.project-rail-compact .left-rail { padding: var(--ui-space-3); }
+  .app-shell.project-rail-compact .project-rail-toggle span,
+  .app-shell.project-rail-compact .left-rail .section-label { display: initial; }
+  .app-shell.project-rail-compact .room-copy { display: grid; }
+  .app-shell.project-rail-compact .room-button { flex: 0 0 230px; justify-content: flex-start; }
+  .app-shell.project-rail-compact .room-button > .state { position: static; width: 10px; height: 10px; min-width: 10px; min-height: 10px; }
   .app-shell.mode-command.has-conversation .panel-slot { display: flex; flex-direction: column; flex: 1 1 0; height: auto; min-height: 0; overflow-x: hidden; overflow-y: auto; border: 0; }
   .app-shell.mode-command.has-conversation .sessions-slot { flex: 1 1 60%; height: auto; min-height: 220px; overflow: hidden; }
   .app-shell.mode-command.has-conversation .panel-slot > :not(.sessions-slot):not([hidden]) { flex: 1 1 40%; min-height: 180px; overflow: auto; border-top: 1px solid var(--ui-border-faint); }

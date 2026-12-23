@@ -254,6 +254,30 @@ describe("App shell", () => {
     return view;
   };
 
+  it("expands the compact project rail without replacing the selected project or conversation", async () => {
+    const { container, unmount } = await loaded();
+    const shell = container.querySelector(".app-shell") as HTMLElement;
+    const selectedProject = container.querySelector(".room-button.is-active") as HTMLButtonElement;
+    const conversation = container.querySelector(".sessions-slot");
+    expect(shell.classList.contains("project-rail-compact")).toBe(true);
+    expect(shell.style.getPropertyValue("--shell-project-width")).toBe("56px");
+    expect(screen.queryByRole("separator", { name: "Resize project rail" })).toBeNull();
+
+    press(/^expand projects$/i);
+    expect(shell.classList.contains("project-rail-compact")).toBe(false);
+    expect(screen.getByRole("button", { name: "Collapse projects" }).getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector(".room-button.is-active")).toBe(selectedProject);
+    expect(container.querySelector(".sessions-slot")).toBe(conversation);
+    expect(storage.getItem("dream-command.project-rail-expanded")).toBe("true");
+
+    press(/^collapse projects$/i);
+    expect(shell.style.getPropertyValue("--shell-project-width")).toBe("56px");
+    expect(container.querySelector(".sessions-slot")).toBe(conversation);
+    unmount();
+    const reopened = await loaded();
+    expect(reopened.container.querySelector(".app-shell")?.classList.contains("project-rail-compact")).toBe(true);
+  });
+
   it("opens Board as a sixth left-rail mode and keeps its selected project across mode switches", async () => {
     const projectId = await defaultProjectId();
     const boardGraph: WorkOrderGraph = {
