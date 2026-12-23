@@ -51,6 +51,7 @@ describe("App load wiring", () => {
     await screen.findByRole("region", { name: "Workspace conversations" });
     const shell = container.querySelector(".app-shell") as HTMLElement;
     expect(shell.classList.contains("has-conversation")).toBe(true);
+    expect((container.querySelector(".room-button.is-active") as HTMLButtonElement).getAttribute("aria-current")).toBe("page");
     expect(container.querySelector(".command-surface")).toBeNull();
     expect(container.querySelector(".command-bar")).toBeNull();
     expect(container.querySelector(".left-rail .sidebar")).toBeNull();
@@ -276,6 +277,7 @@ describe("App shell", () => {
     expect(active.classList.contains("is-active")).toBe(true);
     release();
     await waitFor(() => expect(target.classList.contains("is-active")).toBe(true));
+    press(/^files$/i);
     expect((screen.getByRole("textbox", { name: "Folder" }) as HTMLInputElement).value).toBe(project.path);
     expect(storage.getItem("dream-command.workspace-root")).toBe(project.path);
   });

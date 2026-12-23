@@ -34,6 +34,15 @@ describe("TopBar", () => {
     expect(within(tools).getByRole("button", { name: "Agents" }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("reports Sessions selected only when its panel is active", () => {
+    const { rerender } = render(<TopBar panel="sessions" onToggle={() => {}} mode="command" />);
+    const sessions = screen.getByRole("button", { name: "Sessions" });
+    expect(sessions.getAttribute("aria-pressed")).toBe("true");
+    rerender(<TopBar panel="agents" onToggle={() => {}} mode="command" />);
+    expect(sessions.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: "Agents" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("opens Audit directly and leaves the agent and tool controls available", () => {
     const onToggle = vi.fn();
     render(<TopBar panel={null} onToggle={onToggle} />);

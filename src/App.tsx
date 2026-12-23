@@ -104,6 +104,7 @@ export function ProjectSelector({
           {projects.map((project) => (
             <button
               className={`room-button ${project.id === selectedId ? "is-active" : ""}`}
+              aria-current={project.id === selectedId ? "page" : undefined}
               key={project.id}
               onClick={() => onSelect(project.id)}
               type="button"
@@ -677,7 +678,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       // Selecting a project from Overview should reveal the newly opened folder.
       // A tool-specific request may still return to its explicit destination.
       const returnPanel = projectRequest.afterPanel ?? (projectRequest.returnPanel === "overview" ? null : projectRequest.returnPanel);
-      if (returnPanel) setModePanels((current) => ({ ...current, [projectRequest.mode]: returnPanel }));
+      setModePanels((current) => ({ ...current, [projectRequest.mode]: returnPanel }));
       setProjectSwitchError(null);
     } else if (reason) setProjectSwitchError(reason);
     setProjectRequest(null);

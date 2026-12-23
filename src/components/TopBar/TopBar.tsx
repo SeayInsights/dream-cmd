@@ -29,7 +29,7 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
         <button type="button" aria-label="Files" aria-pressed={panel === "files"} title="Files, editor, changes and terminal" onClick={() => onToggle("files")}>
           <Files size={17} aria-hidden="true" />
         </button>
-        <button type="button" aria-label="Sessions" aria-pressed={mode === "command" || panel === "sessions"} title="Workspace conversations and agent sessions" onClick={() => onToggle("sessions")}>
+        <button type="button" aria-label="Sessions" aria-pressed={panel === "sessions"} title="Workspace conversations and agent sessions" onClick={() => onToggle("sessions")}>
           <MessageSquare size={17} aria-hidden="true" />
         </button>
         <button type="button" aria-label="Agents" aria-pressed={panel === "agents"} title="Agents and provider setup" onClick={() => onToggle("agents")}>

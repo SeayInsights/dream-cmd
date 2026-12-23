@@ -1237,10 +1237,9 @@ small,
 .mode-command .overview-slot .command-action-list { grid-template-columns: minmax(0, 1fr); }
 
 @media (max-width: 820px) {
-  .app-shell.mode-command.has-conversation .panel-slot { display: block; flex: 1 1 0; height: auto; min-height: 0; border: 0; }
-  .app-shell.mode-command.has-conversation .sessions-slot { height: 100%; min-height: 0; }
-  .app-shell.mode-command.has-conversation.has-context-panel .sessions-slot { display: none; }
-  .app-shell.mode-command.has-conversation .panel-slot > :not(.sessions-slot):not([hidden]) { height: 100%; overflow: auto; }
+  .app-shell.mode-command.has-conversation .panel-slot { display: flex; flex-direction: column; flex: 1 1 0; height: auto; min-height: 0; border: 0; }
+  .app-shell.mode-command.has-conversation .sessions-slot { flex: 1 1 60%; height: auto; min-height: 220px; overflow: hidden; }
+  .app-shell.mode-command.has-conversation .panel-slot > :not(.sessions-slot):not([hidden]) { flex: 1 1 40%; min-height: 180px; overflow: auto; border-top: 1px solid var(--ui-border-faint); }
   .left-rail .room-list { flex-direction: row; width: max-content; }
   .left-rail .room-button { flex: 0 0 230px; }
 }
