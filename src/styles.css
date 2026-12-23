@@ -257,7 +257,6 @@ small,
 .queue-list,
 .evidence-list,
 .capability-list,
-.adapter-list,
 .approval-list {
   display: grid;
   gap: 10px;
@@ -1001,7 +1000,7 @@ small,
   padding-left: 18px;
 }
 
-.adapter-list-empty {
+.status-empty {
   margin: 0;
   color: var(--ui-foreground-secondary);
   font-size: var(--ui-type-body);

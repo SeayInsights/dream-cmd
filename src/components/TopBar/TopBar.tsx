@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { Bot, Cable, Ellipsis, Files, ListChecks, MessageSquare, Moon, Plug, ScrollText, Sun } from "lucide-react";
+import { Bot, Cable, Files, ListChecks, MessageSquare, Moon, ScrollText, Sun } from "lucide-react";
 import { WorkspaceModes, type AvailableWorkspaceMode } from "../WorkspaceModes";
 import "./TopBar.css";
 
-export type PanelId = "files" | "sessions" | "agents" | "connections" | "tasks" | "audit" | "connectors";
+export type PanelId = "files" | "sessions" | "agents" | "connections" | "tasks" | "audit";
 
 export interface TopBarProps {
   /** The panel that is open on the right, if any. */
@@ -21,15 +20,6 @@ export interface TopBarProps {
 
 /** Where the owner is, and the panels that open beside it. */
 export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError }: TopBarProps) {
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!moreOpen) return;
-    const closeOutside = (event: PointerEvent) => { if (!moreRef.current?.contains(event.target as Node)) setMoreOpen(false); };
-    document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
-  }, [moreOpen]);
-  const openSecondary = (next: PanelId) => { setMoreOpen(false); onToggle(next); };
   return (
     <header className="top-bar">
       {mode && defaultMode && onModeChange && onSetDefaultMode ? (
@@ -51,17 +41,9 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
         <button type="button" aria-label="Tasks" aria-pressed={panel === "tasks"} title="Work orders and tasks" onClick={() => onToggle("tasks")}>
           <ListChecks size={17} aria-hidden="true" />
         </button>
-        <div className="tb-more" ref={moreRef} onKeyDown={(event) => {
-          if (event.key === "Escape") { setMoreOpen(false); moreRef.current?.querySelector("button")?.focus(); }
-        }}>
-          <button type="button" aria-label="More sections" aria-expanded={moreOpen} aria-pressed={panel === "audit" || panel === "connectors"} title="More sections" onClick={() => setMoreOpen((open) => !open)}>
-            <Ellipsis size={18} aria-hidden="true" />
-          </button>
-          {moreOpen ? <div className="tb-more-popover" role="group" aria-label="More sections">
-            <button type="button" aria-pressed={panel === "audit"} title="Audit log" onClick={() => openSecondary("audit")}><ScrollText size={16} aria-hidden="true" />Audit log</button>
-            <button type="button" aria-pressed={panel === "connectors"} title="Studio adapters" onClick={() => openSecondary("connectors")}><Plug size={16} aria-hidden="true" />Studio adapters</button>
-          </div> : null}
-        </div>
+        <button type="button" aria-label="Audit log" aria-pressed={panel === "audit"} title="Audit log" onClick={() => onToggle("audit")}>
+          <ScrollText size={17} aria-hidden="true" />
+        </button>
         {onThemeChange && (
           <button type="button" onClick={onThemeChange} aria-label={`Use ${theme === "light" ? "dark" : "light"} theme`} title={`Use ${theme === "light" ? "dark" : "light"} theme`}>
             {theme === "light" ? <Moon size={17} aria-hidden="true" /> : <Sun size={17} aria-hidden="true" />}

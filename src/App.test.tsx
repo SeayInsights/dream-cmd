@@ -171,10 +171,7 @@ describe("App shell", () => {
     return { ...view, workspace };
   };
   const press = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
-  const openSecondary = (panel: "audit" | "connectors") => {
-    fireEvent.click(screen.getByRole("button", { name: "More sections" }));
-    fireEvent.click(screen.getByRole("button", { name: panel === "audit" ? "Audit log" : "Studio adapters" }));
-  };
+  const openAudit = () => fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
   const workspaceNames = { command: "Command Center", ide: "Modern IDE", analytics: "Analytics", zen: "Minimalist Zen", timeline: "Timeline" } as const;
   const switchWorkspace = (mode: keyof typeof workspaceNames) => fireEvent.click(screen.getByRole("button", { name: `Open ${workspaceNames[mode]} workspace` }));
   const open = () => screen.queryByRole("tablist", { name: /workspace/i });
@@ -660,7 +657,7 @@ describe("App shell", () => {
     expect(screen.getByRole("heading", { name: /work orders/i }).textContent).toContain(clicked.name);
   });
 
-  it("shows one panel at a time: Tasks closes Files and Connectors, and the other way", async () => {
+  it("shows one panel at a time: Tasks closes Files and Audit, and the other way", async () => {
     const id = await defaultProjectId();
     const tasks = new FakeWorkOrderGraphClient({ [id]: taskGraph(id, [["a", "x"]]) });
     await loadedWithTasks(tasks);
@@ -670,12 +667,12 @@ describe("App shell", () => {
     await settle();
     expect(screen.getByRole("region", { name: /^work orders$/i })).toBeTruthy();
     expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
-    openSecondary("connectors");
+    openAudit();
     expect(screen.queryByRole("region", { name: /^work orders$/i })).toBeNull();
-    expect(screen.getByRole("region", { name: /studio adapters/i })).toBeTruthy();
+    expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
     press(/^tasks$/i);
     await settle();
-    expect(screen.queryByRole("region", { name: /studio adapters/i })).toBeNull();
+    expect(screen.queryByRole("region", { name: /^audit log$/i })).toBeNull();
     expect(screen.getByRole("region", { name: /^work orders$/i })).toBeTruthy();
   });
 
@@ -707,15 +704,15 @@ describe("App shell", () => {
     await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     await settle();
     expect(audit.calls).toEqual([]);
-    openSecondary("audit");
+    openAudit();
     await settle();
     expect(audit.calls).toEqual([null]);
     expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
     expect(screen.getByText(/no audit records yet/i)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "More sections" }).getAttribute("aria-pressed")).toBe("true");
-    openSecondary("audit");
+    expect(screen.getByRole("button", { name: "Audit log" }).getAttribute("aria-pressed")).toBe("true");
+    openAudit();
     expect(screen.queryByRole("region", { name: /^audit log$/i })).toBeNull();
-    openSecondary("audit");
+    openAudit();
     await settle();
     expect(audit.calls).toEqual([null, null]);
   });
@@ -759,7 +756,7 @@ describe("App shell", () => {
     await settle();
     press(/start a claude session/i);
     await settle();
-    openSecondary("audit");
+    openAudit();
     await settle();
     expect(screen.queryByRole("region", { name: /agent sessions/i })).toBeNull();
     expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
@@ -912,7 +909,7 @@ describe("App shell", () => {
     expect(screen.getByText(/open a folder in files first/i)).toBeTruthy();
   });
 
-  it("shows one panel at a time: Audit closes Tasks and Connectors, and the other way", async () => {
+  it("shows one panel at a time: Audit closes Tasks and the other way", async () => {
     const id = await defaultProjectId();
     const tasks = new FakeWorkOrderGraphClient({ [id]: taskGraph(id, [["a", "x"]]) });
     const audit = new FakeAuditLogClient(emptyAudit());
@@ -920,20 +917,20 @@ describe("App shell", () => {
     await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
     press(/^tasks$/i);
     await settle();
-    openSecondary("audit");
+    openAudit();
     await settle();
     expect(screen.queryByRole("region", { name: /^work orders$/i })).toBeNull();
     expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
-    openSecondary("connectors");
+    press(/^tasks$/i);
     expect(screen.queryByRole("region", { name: /^audit log$/i })).toBeNull();
-    expect(screen.getByRole("region", { name: /studio adapters/i })).toBeTruthy();
+    expect(screen.getByRole("region", { name: /^work orders$/i })).toBeTruthy();
   });
 
   it("says why the audit log could not be read, in the panel, when the read fails", async () => {
     const audit = new FakeAuditLogClient(new Error("the audit log could not be read: access denied"));
     const view = render(<App workspace={stands()} audit={audit} />);
     await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
-    openSecondary("audit");
+    openAudit();
     await settle();
     expect(within(screen.getByRole("region", { name: /^audit log$/i })).getByRole("alert").textContent).toContain("access denied");
   });
@@ -962,7 +959,8 @@ describe("App shell", () => {
   it("starts with no panel open, and the operational rail where it was", async () => {
     await loaded();
     expect(open()).toBeNull();
-    expect(screen.queryByRole("region", { name: /studio adapters/i })).toBeNull();
+    expect(screen.queryByText("Adapter Status")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Studio adapters" })).toBeNull();
     expect(screen.getByText("Latest open work")).toBeTruthy();
   });
 
@@ -977,28 +975,6 @@ describe("App shell", () => {
     expect(screen.getByText("Latest open work")).toBeTruthy();
   });
 
-  it("shows the adapters the authority returned under Connectors, and switches between the two panels", async () => {
-    const adapters = await new FixtureDreamCommandClient().getAdapterStatuses();
-    await loaded();
-    openSecondary("connectors");
-    const connectors = screen.getByRole("region", { name: /studio adapters/i });
-    for (const adapter of adapters) expect(within(connectors).getByText(adapter.name)).toBeTruthy();
-    press(/^files$/i);
-    expect(screen.queryByRole("region", { name: /studio adapters/i })).toBeNull();
-    expect(open()).not.toBeNull();
-  });
-
-  it("says the adapters could not be read, instead of an empty list, when that route failed", async () => {
-    current.client = Object.assign(Object.create(new FixtureDreamCommandClient()), {
-      getAdapterStatuses: () => Promise.reject(new Error("no such table: adapter_authority_profiles"))
-    }) as DreamCommandClient;
-    await loaded();
-    openSecondary("connectors");
-    const connectors = screen.getByRole("region", { name: /studio adapters/i });
-    expect(within(connectors).getByRole("alert").textContent).toContain("no such table: adapter_authority_profiles");
-    expect(within(connectors).queryByText(/no adapters registered/i)).toBeNull();
-  });
-
   it("keeps the workspace as it was when its panel is closed and opened again: the shell session survives", async () => {
     const { workspace } = await loaded();
     press(/^files$/i);
@@ -1006,7 +982,7 @@ describe("App shell", () => {
     await settle();
     expect(workspace.pty.spawns).toHaveLength(1);
     press(/^files$/i);
-    openSecondary("connectors");
+    openAudit();
     press(/^files$/i);
     await settle();
     expect(workspace.pty.spawns).toHaveLength(1);
@@ -1088,12 +1064,12 @@ describe("App shell", () => {
     expect(shell().classList.contains("has-panel")).toBe(false);
     expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(true);
     expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
-    openSecondary("connectors");
+    openAudit();
     expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
   });
 
-  it("stops watching git when the whole panel is closed or Connectors is opened, on the Changes tab too", async () => {
+  it("stops watching git when the whole panel is closed or Audit is opened, on the Changes tab too", async () => {
     storage.setItem("dream-command.workspace-root", "C:/last");
     const { workspace } = await loaded();
     press(/^files$/i);
@@ -1106,7 +1082,7 @@ describe("App shell", () => {
     press(/^files$/i);
     await settle();
     expect(workspace.git.watching).toBe(1);
-    openSecondary("connectors");
+    openAudit();
     await settle();
     expect(workspace.git.watching).toBe(0);
   });
@@ -1119,8 +1095,8 @@ describe("App shell", () => {
     await screen.findByText(/no projects found in dream studio/i);
     press(/^files$/i);
     expect(open()).not.toBeNull();
-    openSecondary("connectors");
-    expect(screen.getByRole("region", { name: /studio adapters/i })).toBeTruthy();
+    openAudit();
+    expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
     expect(screen.getByText(/no projects found in dream studio/i)).toBeTruthy();
   });
 });

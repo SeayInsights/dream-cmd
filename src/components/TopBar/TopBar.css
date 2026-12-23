@@ -24,8 +24,7 @@
   border-left: 1px solid var(--ui-border-faint);
 }
 
-.tb-buttons > button,
-.tb-more > button {
+.tb-buttons > button {
   display: grid;
   place-items: center;
   flex: none;
@@ -56,36 +55,6 @@
   outline-offset: 1px;
 }
 
-.tb-more { position: relative; }
-.tb-more-popover {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 6px);
-  right: 0;
-  display: grid;
-  gap: 3px;
-  min-width: 180px;
-  padding: 5px;
-  background: var(--ui-raised);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-lg);
-  box-shadow: 0 10px 30px var(--ui-shadow);
-}
-.tb-more-popover button {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-  width: 100%;
-  min-height: 36px;
-  padding: 0 var(--ui-space-2);
-  background: transparent;
-  color: var(--ui-foreground);
-  border: 1px solid transparent;
-  border-radius: var(--ui-radius-md);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
 .top-bar > .workspace-modes { flex: 0 1 292px; width: 292px; }
 
 @media (max-width: 700px) {

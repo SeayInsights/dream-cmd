@@ -23,15 +23,15 @@ describe("README", () => {
     const unbuilt = readme.match(/Not yet built:([^.]*)\./)?.[1] ?? "";
     for (const built of ["terminal", "editor", "git"]) expect(unbuilt.toLowerCase()).not.toContain(built);
     for (const missing of ["agent sessions", "threads", "approvals", "credential handling"]) expect(unbuilt).toContain(missing);
-    for (const built of ["file tree", "terminal", "Connectors"]) expect(readme).toContain(built);
+    for (const built of ["file tree", "terminal", "Connections"]) expect(readme).toContain(built);
+    expect(readme).not.toContain("Connectors button");
     // the task list, in the words that say what it is and what it is not
     expect(readme).toContain("the Tasks button lists the selected project's open work orders in dependency order");
     expect(readme).toContain("a Review tab that shows what each worktree's branch committed that a base lacks, file by file (read-only, and not a merge)");
     expect(readme).toContain("read-only");
     // the audit page, in the words that say what it shows and that nothing writes to it yet
     expect(readme).toContain("the Audit button shows Dream Command's own hash-chained audit log and says whether its chain holds (nothing writes to it yet, so it is empty)");
-    // the adapter list is profiles with a derived state, and must not be described as a live one
-    expect(readme).toContain("not a live one");
+    expect(readme).toContain("Agents handles provider setup and Connections handles tool access");
   });
 
   it("points at the ADRs", () => {

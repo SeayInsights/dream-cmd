@@ -22,7 +22,6 @@ import {
 import { createDreamCommandClient, getConfiguredDataMode } from "./api/client";
 import { tauriAnalyticsReader, type AnalyticsReader } from "./api/analytics";
 import type {
-  AdapterState,
   AttentionLevel,
   Capability,
   DreamCommandDashboardData,
@@ -32,8 +31,6 @@ import type {
 import { bootstrap } from "./api/bootstrap";
 import { latestOpenWork } from "./api/nextAction";
 import { roomQueue } from "./api/roomQueue";
-import { AdapterList } from "./components/AdapterList";
-import { ConnectorsPanel } from "./components/ConnectorsPanel";
 import { AuditLogPanel } from "./components/AuditLogPanel";
 import type { AuditLogClient } from "./components/AuditLogPanel/auditLog";
 import { AgentsPanel } from "./components/AgentsPanel";
@@ -80,7 +77,7 @@ function saveShellWidth(key: string, value: number): void {
   }
 }
 
-function postureClass(posture: AttentionLevel | FreshnessState | AdapterState): string {
+function postureClass(posture: AttentionLevel | FreshnessState): string {
   return `state state-${posture}`;
 }
 
@@ -334,21 +331,13 @@ function RightRail({ data, selectedProject }: { data: DreamCommandDashboardData;
 
       <section className="side-panel">
         <div className="panel-heading">
-          <span className="section-label">Adapter Status</span>
-          <TerminalSquare size={18} aria-hidden="true" />
-        </div>
-        <AdapterList adapters={data.adapters} />
-      </section>
-
-      <section className="side-panel">
-        <div className="panel-heading">
           <span className="section-label">Approvals</span>
           <Lock size={18} aria-hidden="true" />
         </div>
         <div className="approval-list">
-          {approvalsFailed && <p className="adapter-list-empty">Could not load approvals.</p>}
+          {approvalsFailed && <p className="status-empty">Could not load approvals.</p>}
           {!approvalsFailed && data.approvals.approvals.length === 0 && (
-            <p className="adapter-list-empty">No approval requests recorded in Dream Studio.</p>
+            <p className="status-empty">No approval requests recorded in Dream Studio.</p>
           )}
           {data.approvals.approvals.map((approval) => (
             <div className="approval-row" key={approval.id}>
@@ -652,7 +641,6 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     setRoot(next);
     setToolTarget(null);
   };
-  const adaptersError = data.errors.find((routeError) => routeError.route === "adapters")?.message ?? null;
   // the project the screen is showing, as AppView picks it: the selected one, else the first
   const shownProject = data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
   const requestProject = (projectId: string, afterPanel?: PanelId) => {
@@ -733,7 +721,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={shownProject?.id ?? null} projectName={shownProject?.name} /> : undefined}
       topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} />}
       panel={
-        workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "connectors" || panel === "tasks" || panel === "audit" ? (
+        workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "tasks" || panel === "audit" ? (
           <>
             <div className="workspace-slot" hidden={panel !== "files" && mode !== "ide"}>
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} /> : null}
@@ -749,7 +737,6 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
             </div>
             {panel === "tasks" ? <TasksPanel projectId={shownProject?.id ?? null} projectName={shownProject?.name} client={tasks} /> : null}
             {panel === "audit" ? <AuditLogPanel client={audit} /> : null}
-            {panel === "connectors" ? <ConnectorsPanel adapters={data.adapters} error={adaptersError} /> : null}
           </>
         ) : undefined
       }

@@ -277,19 +277,6 @@ describe("AppView", () => {
     expect(html).toContain("Blocked: waiting on review");
   });
 
-  it("lists every adapter by name", async () => {
-    const data = await baseData();
-    data.adapters = [
-      { id: "a1", name: "Adapter Alpha", state: "unknown", scope: "s1", note: "" },
-      { id: "a2", name: "Adapter Beta", state: "offline", scope: "s2", note: "" }
-    ];
-    const html = renderToStaticMarkup(
-      <AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />
-    );
-    expect(html).toContain("Adapter Alpha");
-    expect(html).toContain("Adapter Beta");
-  });
-
   it("shows the authority mode and the data mode it was given", async () => {
     const data = await baseData();
     data.status.authority.mode = "read_only";
