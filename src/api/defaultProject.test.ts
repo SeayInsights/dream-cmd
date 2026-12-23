@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickDefaultProjectId } from "./defaultProject";
+import { pickDefaultProjectId, projectForFolder } from "./defaultProject";
 import type { DreamProject } from "./types";
 
 const project = (id: string): DreamProject => ({
@@ -11,6 +11,19 @@ const project = (id: string): DreamProject => ({
   summary: "",
   signals: [],
   updatedAt: ""
+});
+
+describe("projectForFolder", () => {
+  it("matches a registered Windows folder across slash style, case and trailing separator", () => {
+    const projects = [{ ...project("studio"), path: "C:\\Users\\danni\\builds\\dream-studio" }];
+    expect(projectForFolder(projects, "c:/users/danni/builds/DREAM-STUDIO/" )?.id).toBe("studio");
+  });
+
+  it("does not bind an unrelated or unregistered folder to a project", () => {
+    const projects = [{ ...project("studio"), path: "C:/builds/dream-studio" }];
+    expect(projectForFolder(projects, "C:/builds/dream-command")).toBeNull();
+    expect(projectForFolder(projects, "")).toBeNull();
+  });
 });
 
 describe("pickDefaultProjectId", () => {
