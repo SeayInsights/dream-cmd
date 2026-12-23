@@ -53,9 +53,21 @@ describe("App load wiring", () => {
     expect(shell.classList.contains("has-conversation")).toBe(true);
     expect(container.querySelector(".command-surface")).toBeNull();
     expect(container.querySelector(".command-bar")).toBeNull();
+    expect(container.querySelector(".left-rail .sidebar")).toBeNull();
     const sessionSlot = container.querySelector(".sessions-slot");
     fireEvent.click(screen.getByRole("button", { name: "Overview" }));
     expect(container.querySelector(".hero-strip h2")).not.toBeNull();
+    expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
+    expect((sessionSlot as HTMLElement).hidden).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Agents" }));
+    expect(container.querySelector(".hero-strip h2")).toBeNull();
+    expect((container.querySelector(".agents-slot") as HTMLElement).hidden).toBe(false);
+    expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
+    expect((sessionSlot as HTMLElement).hidden).toBe(false);
+    const separator = screen.getByRole("separator", { name: "Resize detail panel" });
+    const before = Number(separator.getAttribute("aria-valuenow"));
+    fireEvent.keyDown(separator, { key: "ArrowRight" });
+    expect(Number(separator.getAttribute("aria-valuenow"))).toBeLessThan(before);
     fireEvent.click(screen.getByRole("button", { name: "Sessions" }));
     expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
     expect(shell.classList.contains("has-conversation")).toBe(true);
@@ -312,7 +324,7 @@ describe("App shell", () => {
     await waitFor(() => expect(screen.getByRole("alertdialog", { name: "Unsaved changes" })).toBeTruthy());
     fireEvent.click(second);
     await waitFor(() => expect(screen.queryByRole("alertdialog", { name: "Unsaved changes" })).toBeNull());
-    expect(screen.getByRole("alert").textContent).toContain("no registered folder path");
+    expect(screen.getByText(/has no registered folder path in Dream Studio/i)).toBeTruthy();
     expect((view.container.querySelector(".room-button.is-active") as HTMLButtonElement).textContent).not.toContain(unavailable.name);
     expect((screen.getByRole("textbox", { name: "Folder" }) as HTMLInputElement).value).toBe("C:/current");
     expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
@@ -328,7 +340,7 @@ describe("App shell", () => {
     const active = container.querySelector(".room-button.is-active") as HTMLButtonElement;
     const target = [...container.querySelectorAll(".room-button")].find((room) => room.textContent?.includes(response.projects[1].name)) as HTMLButtonElement;
     fireEvent.click(target);
-    expect(screen.getByRole("alert").textContent).toContain("no registered folder path");
+    expect(screen.getByText(/has no registered folder path in Dream Studio/i)).toBeTruthy();
     expect(active.classList.contains("is-active")).toBe(true);
   });
 
@@ -340,7 +352,7 @@ describe("App shell", () => {
     const active = container.querySelector(".room-button.is-active") as HTMLButtonElement;
     const target = [...container.querySelectorAll(".room-button")].find((room) => room !== active) as HTMLButtonElement;
     fireEvent.click(target);
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("folder was removed"));
+    await waitFor(() => expect(screen.getByText(/folder was removed/i)).toBeTruthy());
     expect(active.classList.contains("is-active")).toBe(true);
     expect(storage.getItem("dream-command.workspace-root")).toBeNull();
   });
@@ -350,12 +362,12 @@ describe("App shell", () => {
     press(/^files$/i);
     const workspace = container.querySelector(".workspace-slot");
     expect(workspace).not.toBeNull();
-    const project = container.querySelector(".hero-strip h2")?.textContent;
+    const project = container.querySelector(".room-button.is-active .room-copy strong")?.textContent;
     press(/use light theme/i);
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(storage.getItem("dream-command.theme")).toBe("light");
     expect(container.querySelector(".workspace-slot")).toBe(workspace);
-    expect(container.querySelector(".hero-strip h2")?.textContent).toBe(project);
+    expect(container.querySelector(".room-button.is-active .room-copy strong")?.textContent).toBe(project);
     press(/use dark theme/i);
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
@@ -497,7 +509,7 @@ describe("App shell", () => {
     await settle();
     expect(workspace.pty.spawns).toHaveLength(1);
     const slot = container.querySelector(".workspace-slot");
-    const project = container.querySelector(".hero-strip h2")?.textContent;
+    const project = container.querySelector(".room-button.is-active .room-copy strong")?.textContent;
 
     switchWorkspace("ide");
     await settle();
@@ -596,7 +608,7 @@ describe("App shell", () => {
     await settle();
     expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
     switchWorkspace("command");
-    expect(slot.hidden).toBe(true);
+    expect(slot.hidden).toBe(false);
     switchWorkspace("zen");
     expect(container.querySelector(".sessions-slot")).toBe(slot);
     expect(slot.hidden).toBe(false);
@@ -639,17 +651,18 @@ describe("App shell", () => {
     sessions.seed("a", "idle");
     const { container } = render(<App workspace={stands()} sessions={sessions} />);
     await showOverview(container);
+    switchWorkspace("ide");
     const input = screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement;
     const continueButton = screen.getByRole("button", { name: "Continue in Sessions" });
     expect(continueButton.hasAttribute("disabled")).toBe(true);
     fireEvent.change(input, { target: { value: "  Investigate the failing build  " } });
     expect(continueButton.hasAttribute("disabled")).toBe(false);
-    switchWorkspace("ide");
     switchWorkspace("command");
-    await showOverview(container);
-    expect((screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement).value).toBe("  Investigate the failing build  ");
-    fireEvent.submit(input.closest("form")!);
     expect(screen.queryByRole("textbox", { name: "Command" })).toBeNull();
+    switchWorkspace("ide");
+    expect((screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement).value).toBe("  Investigate the failing build  ");
+    fireEvent.submit(screen.getByRole("textbox", { name: "Command" }).closest("form")!);
+    expect((screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement).value).toBe("");
     await waitFor(() => expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false));
     expect(sessions.calls.some((call) => call.startsWith("send"))).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: /idle/i }));
@@ -728,7 +741,7 @@ describe("App shell", () => {
     await settle();
     press(/^tasks$/i);
     expect(screen.queryByRole("region", { name: /^work orders$/i })).toBeNull();
-    expect(screen.getByText("Latest open work")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Workspace conversations" })).toBeTruthy();
     press(/^tasks$/i);
     await settle();
     expect(tasks.calls).toEqual([id, id]);
@@ -779,9 +792,9 @@ describe("App shell", () => {
     press(/start a claude session/i);
     await settle();
     expect(sessions.log("s1")[0].kind).toEqual({ type: "session_started", backend: "claude", cwd: "C:/last" });
-    // closed, the panel is hidden but kept: its chat and its feed stay, and it reads nothing again when it is opened again
+    // Closing the session detail returns to the shared conversation without losing its feed.
     press(/^sessions$/i);
-    expect(screen.queryByRole("region", { name: /agent sessions/i })).toBeNull();
+    expect(screen.getByRole("region", { name: /agent sessions/i })).toBeTruthy();
     expect(sessions.listening).toBe(1);
     press(/^sessions$/i);
     await settle();
@@ -789,7 +802,7 @@ describe("App shell", () => {
     expect(screen.getByText("Session started with claude in C:/last.")).toBeTruthy();
   });
 
-  it("hides the sessions panel when another panel is opened, keeps it, and shows it again with its chat", async () => {
+  it("keeps the conversation beside another tool, and returns to it with its chat", async () => {
     storage.setItem("dream-command.workspace-root", "C:/last");
     const sessions = new FakeSessionsClient();
     const view = render(<App workspace={stands()} sessions={sessions} />);
@@ -802,7 +815,7 @@ describe("App shell", () => {
     await settle();
     openAudit();
     await settle();
-    expect(screen.queryByRole("region", { name: /agent sessions/i })).toBeNull();
+    expect(screen.getByRole("region", { name: /agent sessions/i })).toBeTruthy();
     expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
     press(/^sessions$/i);
     await settle();
@@ -1000,23 +1013,26 @@ describe("App shell", () => {
     expect(tasks.calls).toEqual([]);
   });
 
-  it("starts with no panel open, and the operational rail where it was", async () => {
-    await loaded();
+  it("starts with the shared conversation as the main canvas", async () => {
+    const { container } = await loaded();
     expect(open()).toBeNull();
     expect(screen.queryByText("Adapter Status")).toBeNull();
     expect(screen.queryByRole("button", { name: "Studio adapters" })).toBeNull();
-    expect(screen.getByText("Latest open work")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Workspace conversations" })).toBeTruthy();
+    expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
   });
 
-  it("opens the workspace from the Files button and closes it from the same button, in place of the rail", async () => {
-    await loaded();
+  it("opens Files beside the conversation and closes only the Files dock", async () => {
+    const { container } = await loaded();
     press(/^files$/i);
     expect(open()).not.toBeNull();
-    expect(screen.queryByText("Latest open work")).toBeNull();
+    expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
+    expect(container.querySelector(".app-shell")?.classList.contains("has-context-panel")).toBe(true);
     expect(screen.getByRole("button", { name: /^files$/i }).getAttribute("aria-pressed")).toBe("true");
     press(/^files$/i);
     expect(screen.getByRole("button", { name: /^files$/i }).getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByText("Latest open work")).toBeTruthy();
+    expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
+    expect(container.querySelector(".app-shell")?.classList.contains("has-context-panel")).toBe(false);
   });
 
   it("keeps the workspace as it was when its panel is closed and opened again: the shell session survives", async () => {
@@ -1095,18 +1111,19 @@ describe("App shell", () => {
     expect(open()).not.toBeNull();
   });
 
-  it("hides the panel and its workspace when closed, and shows the rail and no panel class", async () => {
+  it("hides the Files dock when closed and keeps the conversation canvas", async () => {
     await loaded();
     const shell = () => document.querySelector(".app-shell") as HTMLElement;
     expect(shell().classList.contains("has-top-bar")).toBe(true);
-    expect(shell().classList.contains("has-panel")).toBe(false);
+    expect(shell().classList.contains("has-panel")).toBe(true);
     press(/^files$/i);
     expect(shell().classList.contains("has-panel")).toBe(true);
     expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
     press(/^files$/i);
-    expect(shell().classList.contains("has-panel")).toBe(false);
-    expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(true);
+    expect(shell().classList.contains("has-panel")).toBe(true);
+    expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(false);
+    expect((document.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
     openAudit();
     expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(false);

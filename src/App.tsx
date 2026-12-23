@@ -45,7 +45,6 @@ import { SessionsPanel } from "./components/SessionsPanel";
 import type { SessionsClient } from "./components/SessionsPanel/sessions";
 import { TasksPanel } from "./components/TasksPanel";
 import type { WorkOrderGraphClient } from "./components/TasksPanel/workOrderGraph";
-import { Sidebar } from "./components/Sidebar";
 import { TopBar, type PanelId } from "./components/TopBar";
 import { WorkspacePanel, type WorkspacePanelProps } from "./components/WorkspacePanel";
 import { ResizeHandle } from "./components/ResizeHandle/ResizeHandle";
@@ -122,10 +121,6 @@ export function ProjectSelector({
         </div>
       </div>
 
-      <div className="rail-section">
-        <Sidebar />
-      </div>
-
     </aside>
   );
 }
@@ -134,18 +129,21 @@ function CommandSurface({
   data,
   selectedProject,
   onSelectProject,
-  onOpenPanel
+  onOpenPanel,
+  embedded = false
 }: {
   data: DreamCommandDashboardData;
   selectedProject: DreamProject;
   onSelectProject: (id: string) => void;
   onOpenPanel?: (panel: PanelId) => void;
+  embedded?: boolean;
 }) {
   const queue = roomQueue(data.workOrders.workOrders, selectedProject.id);
   const projectEvidence = data.evidence.evidence.filter((item) => item.projectId === selectedProject.id);
 
+  const Surface = embedded ? "section" : "main";
   return (
-    <main className="command-surface">
+    <Surface className="command-surface" aria-label={embedded ? "Workspace overview" : undefined}>
       <CommandCenterOverview data={data} selectedProjectId={selectedProject.id} onSelectProject={onSelectProject} onOpenPanel={onOpenPanel} />
       {data.errors.length > 0 && (
         <section className="load-errors" role="alert">
@@ -258,7 +256,7 @@ function CommandSurface({
           )}
         </div>
       </section>
-    </main>
+    </Surface>
   );
 }
 
@@ -676,7 +674,9 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     if (accepted) {
       setSelectedId(projectRequest.projectId);
       changeRoot(projectRequest.path);
-      const returnPanel = projectRequest.afterPanel ?? projectRequest.returnPanel;
+      // Selecting a project from Overview should reveal the newly opened folder.
+      // A tool-specific request may still return to its explicit destination.
+      const returnPanel = projectRequest.afterPanel ?? (projectRequest.returnPanel === "overview" ? null : projectRequest.returnPanel);
       if (returnPanel) setModePanels((current) => ({ ...current, [projectRequest.mode]: returnPanel }));
       setProjectSwitchError(null);
     } else if (reason) setProjectSwitchError(reason);
@@ -718,7 +718,8 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       onCommandContinue={continueCommand}
       mode={mode}
       ideSidecar={mode === "ide" && panel !== null && panel !== "files"}
-      conversationActive={mode === "command" && panel === "sessions"}
+      conversationActive={mode === "command" && shownProject !== null}
+      contextPanelOpen={mode === "command" && panel !== null && panel !== "sessions"}
       timeline={timelineBuilt ? (
         <TimelineWorkspace
           client={timeline ?? client}
@@ -738,9 +739,10 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
             <div className="workspace-slot" hidden={panel !== "files" && mode !== "ide"}>
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} /> : null}
             </div>
-            <div className="sessions-slot" hidden={panel !== "sessions"}>
-              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: null })) : undefined} /> : null}
+            <div className="sessions-slot" hidden={mode !== "command" && panel !== "sessions"}>
+              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} /> : null}
             </div>
+            {mode === "command" && panel === "overview" && shownProject ? <div className="overview-slot"><CommandSurface data={data} selectedProject={shownProject} onSelectProject={requestProject} onOpenPanel={openPanel} embedded /></div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>
               {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} shown={panel === "agents"} onAgentsChange={() => setAgentsVersion((v) => v + 1)} /> : null}
             </div>
@@ -752,7 +754,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
           </>
         ) : undefined
       }
-      panelOpen={panel !== null}
+      panelOpen={panel !== null || (mode === "command" && shownProject !== null)}
     />
     {projectSwitchError ? <div className="project-switch-error" role="alert">{projectSwitchError}<button type="button" onClick={() => setProjectSwitchError(null)} aria-label="Dismiss project folder error">×</button></div> : null}
     </>
@@ -773,6 +775,7 @@ export function AppView({
   mode = "command",
   ideSidecar = false,
   conversationActive = false,
+  contextPanelOpen = false,
   timeline,
   analytics,
   board,
@@ -795,6 +798,8 @@ export function AppView({
   ideSidecar?: boolean;
   /** The shared conversation takes the main canvas in Command mode. */
   conversationActive?: boolean;
+  /** Command keeps its conversation visible while a tool occupies the detail dock. */
+  contextPanelOpen?: boolean;
   /** Built Timeline content remains mounted while another workspace is selected. */
   timeline?: ReactNode;
   /** Built Analytics content remains mounted while another workspace is selected. */
@@ -822,7 +827,7 @@ export function AppView({
     data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
 
   const panelShown = panel !== undefined && panelOpen;
-  const spaceForDetail = conversationActive ? 0 : panelShown ? panelWidth : mode === "command" ? railWidth : mode === "ide" ? 280 : 0;
+  const spaceForDetail = contextPanelOpen ? panelWidth : conversationActive ? 0 : panelShown ? panelWidth : mode === "command" ? railWidth : mode === "ide" ? 280 : 0;
   const projectMax = Math.max(220, Math.min(420, viewportWidth - spaceForDetail - 360));
   const shownProjectWidth = Math.max(220, Math.min(projectWidth, projectMax));
   const detailMin = panelShown ? 360 : 280;
@@ -839,11 +844,11 @@ export function AppView({
   };
   const handles = topBar ? <>
     {mode !== "zen" ? <ResizeHandle className="shell-handle-project" label="Resize project rail" value={shownProjectWidth} min={220} max={projectMax} onChange={resizeProject} /> : null}
-    {((panelShown && mode !== "ide") || (mode === "command" && !panelShown)) && !conversationActive ? <ResizeHandle className="shell-handle-detail" label={panelShown ? "Resize detail panel" : "Resize right rail"} value={shownDetailWidth} min={detailMin} max={detailMax} onChange={resizeDetail} reverse /> : null}
+    {contextPanelOpen || (((panelShown && mode !== "ide") || (mode === "command" && !panelShown)) && !conversationActive) ? <ResizeHandle className="shell-handle-detail" label={panelShown ? "Resize detail panel" : "Resize right rail"} value={shownDetailWidth} min={detailMin} max={detailMax} onChange={resizeDetail} reverse /> : null}
   </> : null;
   const slot =
     panel !== undefined ? (
-      <aside className="panel-slot" role={mode === "ide" ? "main" : undefined} aria-label={mode === "ide" ? "Development workspace" : "Panel"} hidden={!panelOpen}>
+      <aside className="panel-slot" role={mode === "ide" || mode === "command" ? "main" : undefined} aria-label={mode === "ide" ? "Development workspace" : mode === "command" ? "Workspace conversation and tools" : "Panel"} hidden={!panelOpen}>
         {panel}
       </aside>
     ) : null;
@@ -873,7 +878,7 @@ export function AppView({
   }
 
   return (
-    <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}${conversationActive ? " has-conversation" : ""}`} style={topBar ? shellWidthStyle : undefined}>
+    <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}${conversationActive ? " has-conversation" : ""}${contextPanelOpen ? " has-context-panel" : ""}`} style={topBar ? shellWidthStyle : undefined}>
       {topBar}
       <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
       {mode === "timeline" || mode === "analytics" || mode === "board" || conversationActive ? null : mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : mode === "zen" ? <ZenSurface project={selectedProject} projects={data.projects.projects} onSelectProject={onSelect} recentWork={latestOpenWork(data.workOrders.workOrders, selectedProject.id)} errors={data.errors} onOpenPanel={onOpenPanel} draft={zenDraft} onDraftChange={onZenDraftChange} onContinue={onZenContinue} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} />}
