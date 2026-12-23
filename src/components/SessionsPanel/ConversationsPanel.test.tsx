@@ -111,6 +111,7 @@ it("targets_a_thread_participant", async () => {
   threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:\\work", created_ms: 1 });
   threads.memberRows.push({ session_id: "s-alpha", attached_after_event_id: 0 }, { session_id: "s-beta", attached_after_event_id: 0 }, { session_id: "unknown", attached_after_event_id: 0 });
   render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Work & agents" }));
   const participant = await screen.findByRole("button", { name: "Message Alpha" });
   expect(screen.queryByRole("button", { name: "Message Beta" })).toBeNull();
   const message = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
@@ -162,6 +163,9 @@ it("shows participant work and project hand-offs without claiming a thread link"
   await settle();
   await settle();
 
+  expect(screen.queryByRole("complementary", { name: "Agent work and hand-offs" })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Work & agents" }));
+  await screen.findByText("Other project work · unlinked");
   const inspector = screen.getByRole("complementary", { name: "Agent work and hand-offs" });
   expect(within(inspector).getByText("Agents in this conversation")).toBeTruthy();
   expect(within(inspector).getByText(/Older project hand-offs remain separate/)).toBeTruthy();
@@ -192,6 +196,8 @@ it("shows a hand-off only in its recorded conversation and keeps older work unli
   render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
   await settle();
   await settle();
+  fireEvent.click(await screen.findByRole("button", { name: "Work & agents" }));
+  await screen.findByText("In this conversation");
   const inspector = screen.getByRole("complementary", { name: "Agent work and hand-offs" });
   expect(within(inspector).getByText("In this conversation")).toBeTruthy();
   expect(within(inspector).getByText("Other project work · unlinked")).toBeTruthy();
@@ -217,6 +223,8 @@ it("drops old hand-off detail and list responses when the thread or folder chang
   const view = render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
   await settle();
   await settle();
+  fireEvent.click(await screen.findByRole("button", { name: "Work & agents" }));
+  await screen.findByRole("button", { name: /Alpha → Beta.*Project task/ });
   const releaseRead = handoffs.holdNext("read");
   fireEvent.click(screen.getByRole("button", { name: /Alpha → Beta.*Project task/ }));
   fireEvent.click(screen.getByRole("button", { name: "Second conversation" }));

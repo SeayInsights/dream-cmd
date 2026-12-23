@@ -6,8 +6,7 @@
   min-height: 0;
   overflow: auto;
   padding: var(--ui-space-2);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border-left: 1px solid var(--ui-border-faint);
   background: var(--ui-surface);
 }
 .tw-section { display: flex; flex-direction: column; gap: var(--ui-space-2); min-width: 0; }
@@ -17,7 +16,7 @@
 .tw-muted { margin: 0; color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
 .tw-error { margin: 0; color: var(--ui-danger); }
 .tw-participants, .tw-handoffs { display: flex; flex-direction: column; gap: var(--ui-space-1); margin: 0; padding: 0; list-style: none; }
-.tw-participants li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--ui-space-2); padding: var(--ui-space-2); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); }
+.tw-participants li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--ui-space-2); padding: var(--ui-space-2); border-bottom: 1px solid var(--ui-border-faint); }
 .tw-participants strong, .tw-participants small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tw-participants span, .tw-participants small, .tw-handoffs small { color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
 .tw-participants small { grid-column: 1; align-self: center; }

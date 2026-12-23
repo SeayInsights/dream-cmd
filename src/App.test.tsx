@@ -45,6 +45,22 @@ afterEach(() => {
 });
 
 describe("App load wiring", () => {
+  it("opens the shared conversation on the main canvas with one composer and keeps Overview available", async () => {
+    current.client = new FixtureDreamCommandClient();
+    const { container } = render(<App />);
+    await screen.findByRole("region", { name: "Workspace conversations" });
+    const shell = container.querySelector(".app-shell") as HTMLElement;
+    expect(shell.classList.contains("has-conversation")).toBe(true);
+    expect(container.querySelector(".command-surface")).toBeNull();
+    expect(container.querySelector(".command-bar")).toBeNull();
+    const sessionSlot = container.querySelector(".sessions-slot");
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    expect(container.querySelector(".hero-strip h2")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Sessions" }));
+    expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
+    expect(shell.classList.contains("has-conversation")).toBe(true);
+  });
+
   it("shows the loaded dashboard with the default project selected", async () => {
     const fixture = new FixtureDreamCommandClient();
     current.client = fixture;
@@ -53,6 +69,7 @@ describe("App load wiring", () => {
 
     const { container } = render(<App />);
 
+    fireEvent.click(await screen.findByRole("button", { name: "Overview" }));
     await waitFor(() => expect(container.querySelector(".hero-strip h2")?.textContent).toBe(expected));
   });
 
@@ -92,6 +109,7 @@ describe("App load wiring", () => {
 
     const { container } = render(<App />);
 
+    fireEvent.click(await screen.findByRole("button", { name: "Overview" }));
     await waitFor(() => expect(container.querySelector(".hero-strip h2")?.textContent).toBe(reshaped[1].name));
   });
 
@@ -102,7 +120,8 @@ describe("App load wiring", () => {
     const target = projects[projects.length - 1];
 
     const { container, findByText } = render(<App workspace={{ fs: new FakeFsClient() }} />);
-    await waitFor(() => expect(container.querySelector(".hero-strip h2")).not.toBeNull());
+    fireEvent.click(await screen.findByRole("button", { name: "Overview" }));
+    await waitFor(() => expect(container.querySelector(".hero-strip h2")).toBeTruthy());
     const roomButton = (await findByText(target.name, { selector: ".room-copy strong" })).closest("button");
     expect(roomButton).not.toBeNull();
     fireEvent.click(roomButton as HTMLButtonElement);
@@ -167,10 +186,15 @@ describe("App shell", () => {
   });
   const loaded = async (workspace = stands()) => {
     const view = render(<App workspace={workspace} />);
-    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(view.container);
     return { ...view, workspace };
   };
   const press = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+  const showOverview = async (container: HTMLElement) => {
+    await waitFor(() => expect(container.querySelector(".app-shell.mode-command")).not.toBeNull());
+    if (!container.querySelector(".hero-strip h2")) fireEvent.click(await screen.findByRole("button", { name: "Overview" }));
+    await waitFor(() => expect(container.querySelector(".hero-strip h2")).toBeTruthy());
+  };
   const openAudit = () => fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
   const workspaceNames = { command: "Command Center", ide: "Modern IDE", analytics: "Analytics", zen: "Minimalist Zen", timeline: "Timeline" } as const;
   const switchWorkspace = (mode: keyof typeof workspaceNames) => fireEvent.click(screen.getByRole("button", { name: `Open ${workspaceNames[mode]} workspace` }));
@@ -204,7 +228,7 @@ describe("App shell", () => {
   };
   const loadedWithTasks = async (tasks: FakeWorkOrderGraphClient) => {
     const view = render(<App workspace={stands()} tasks={tasks} />);
-    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(view.container);
     return view;
   };
 
@@ -424,7 +448,7 @@ describe("App shell", () => {
     };
     const reader = { read: vi.fn(async () => result) };
     const view = render(<App analytics={reader} />);
-    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(view.container);
     fireEvent.keyDown(window, { key: "3", ctrlKey: true, altKey: true });
     await screen.findByRole("main", { name: "Analytics workspace" });
     expect(view.container.querySelector(".app-shell")?.classList.contains("mode-analytics")).toBe(true);
@@ -480,7 +504,7 @@ describe("App shell", () => {
     const sessions = new FakeSessionsClient();
     const workspace = stands();
     const { container } = render(<App workspace={workspace} sessions={sessions} />);
-    await waitFor(() => expect(container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(container);
     switchWorkspace("ide");
     await settle();
     fireEvent.click(screen.getAllByRole("treeitem").find((el) => el.getAttribute("data-name") === "README.md")!);
@@ -503,7 +527,7 @@ describe("App shell", () => {
   it("remembers each mode's open panel and the selected project when switching back and forth", async () => {
     const sessions = new FakeSessionsClient();
     const { container } = render(<App workspace={stands()} sessions={sessions} />);
-    await waitFor(() => expect(container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(container);
     const other = [...container.querySelectorAll(".room-button")].find((room) => !room.classList.contains("is-active")) as HTMLButtonElement;
     fireEvent.click(other);
     await waitFor(() => expect(other.classList.contains("is-active")).toBe(true));
@@ -523,7 +547,8 @@ describe("App shell", () => {
     expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
 
     switchWorkspace("command");
-    expect(container.querySelector(".hero-strip h2")?.textContent).toBe(selected);
+    expect(container.querySelector(".app-shell")?.classList.contains("has-conversation")).toBe(true);
+    expect(container.querySelector(".room-button.is-active .room-copy strong")?.textContent).toBe(selected);
     expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
     expect(sessionSlot.hidden).toBe(false);
     expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
@@ -532,7 +557,7 @@ describe("App shell", () => {
   it("opens Zen on the focus prompt and keeps a requested Sessions panel across mode changes", async () => {
     const sessions = new FakeSessionsClient();
     const { container } = render(<App workspace={stands()} sessions={sessions} />);
-    await waitFor(() => expect(container.querySelector("main h2")).not.toBeNull());
+    await showOverview(container);
     const other = [...container.querySelectorAll(".room-button")].find((room) => !room.classList.contains("is-active")) as HTMLButtonElement;
     fireEvent.click(other);
     await waitFor(() => expect(other.classList.contains("is-active")).toBe(true));
@@ -543,7 +568,7 @@ describe("App shell", () => {
     const first = (await new FixtureDreamCommandClient().getProjects()).projects[0];
     fireEvent.change(screen.getByRole("combobox", { name: "Project" }), { target: { value: first.id } });
     await waitFor(() => expect(screen.getByRole("main", { name: "Zen focus workspace" }).querySelector("h2")?.textContent).toBe(first.name));
-    expect(container.querySelector(".sessions-slot")).toBeNull();
+    expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(true);
     expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(0);
     press(/open sessions/i);
     await settle();
@@ -579,7 +604,7 @@ describe("App shell", () => {
   it("keeps a Zen prompt across mode changes and hands it to the existing Sessions composer without sending", async () => {
     const sessions = new FakeSessionsClient();
     const { container } = render(<App workspace={stands()} sessions={sessions} />);
-    await waitFor(() => expect(container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(container);
     switchWorkspace("zen");
     fireEvent.change(screen.getByRole("textbox", { name: "What would you like to work on?" }), { target: { value: "Investigate the failing build" } });
     switchWorkspace("command");
@@ -595,7 +620,7 @@ describe("App shell", () => {
     const sessions = new FakeSessionsClient();
     sessions.seed("a", "idle");
     const { container } = render(<App workspace={stands()} sessions={sessions} />);
-    await waitFor(() => expect(container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(container);
     const input = screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement;
     const continueButton = screen.getByRole("button", { name: "Continue in Sessions" });
     expect(continueButton.hasAttribute("disabled")).toBe(true);
@@ -603,9 +628,10 @@ describe("App shell", () => {
     expect(continueButton.hasAttribute("disabled")).toBe(false);
     switchWorkspace("ide");
     switchWorkspace("command");
+    await showOverview(container);
     expect((screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement).value).toBe("  Investigate the failing build  ");
     fireEvent.submit(input.closest("form")!);
-    expect((screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement).value).toBe("");
+    expect(screen.queryByRole("textbox", { name: "Command" })).toBeNull();
     await waitFor(() => expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false));
     expect(sessions.calls.some((call) => call.startsWith("send"))).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: /idle/i }));
@@ -701,7 +727,7 @@ describe("App shell", () => {
   it("reads no audit log until the owner presses Audit, then reads it once with no search, and drops it when the panel is closed", async () => {
     const audit = new FakeAuditLogClient(emptyAudit());
     const view = render(<App workspace={stands()} audit={audit} />);
-    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(view.container);
     await settle();
     expect(audit.calls).toEqual([]);
     openAudit();
@@ -717,13 +743,13 @@ describe("App shell", () => {
     expect(audit.calls).toEqual([null, null]);
   });
 
-  it("reads no sessions until the owner presses Sessions, starts a session in the folder the workspace remembered, and keeps the panel built when it is closed", async () => {
+  it("loads the conversation first, starts an individual session in the remembered folder, and keeps its chat when closed", async () => {
     storage.setItem("dream-command.workspace-root", "C:/last");
     const sessions = new FakeSessionsClient();
     const view = render(<App workspace={stands()} sessions={sessions} />);
-    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(view.container);
     await settle();
-    expect(sessions.calls).toEqual([]);
+    expect(sessions.calls).toEqual(["list", "backends"]);
     press(/^sessions$/i);
     await settle();
     expect(screen.getByRole("region", { name: "Workspace conversations" })).toBeTruthy();
@@ -749,7 +775,7 @@ describe("App shell", () => {
     storage.setItem("dream-command.workspace-root", "C:/last");
     const sessions = new FakeSessionsClient();
     const view = render(<App workspace={stands()} sessions={sessions} />);
-    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(view.container);
     press(/^sessions$/i);
     await settle();
     press(/individual sessions/i);
@@ -768,18 +794,18 @@ describe("App shell", () => {
     expect(sessions.calls.filter((c) => c === "subscribe")).toHaveLength(1);
   });
 
-  it("reads no agents until the owner presses Agents, lists those of the folder the workspace remembered, and keeps the panel built when it is closed", async () => {
+  it("shares the conversation's agent roster with the Agents panel without losing its form", async () => {
     storage.setItem("dream-command.workspace-root", "C:/last");
     const agents = new FakeAgentsClient();
     agents.seed({ name: "writer", model: "claude-opus-5-5" }, "C:/last");
     agents.seed({ name: "elsewhere" }, "C:/other");
     const view = render(<App workspace={stands()} agents={agents} />);
-    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(view.container);
     await settle();
-    expect(agents.calls).toEqual([]);
+    expect(agents.calls).toEqual(["list C:/last"]);
     press(/^agents$/i);
     await settle();
-    expect(agents.calls).toEqual(["list C:/last", "backends"]);
+    expect(agents.calls).toEqual(["list C:/last", "list C:/last", "backends"]);
     expect(screen.getByRole("region", { name: /^agents$/i })).toBeTruthy();
     expect(screen.getByText("writer")).toBeTruthy();
     expect(screen.queryByText("elsewhere")).toBeNull();
@@ -791,7 +817,7 @@ describe("App shell", () => {
     press(/^agents$/i);
     await settle();
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("half");
-    expect(agents.calls).toEqual(["list C:/last", "backends"]);
+    expect(agents.calls).toEqual(["list C:/last", "list C:/last", "backends"]);
   });
 
   it("reads no connection until the owner presses Connections, offers the agents of the remembered folder, and keeps the panel built when it is closed", async () => {
@@ -801,7 +827,7 @@ describe("App shell", () => {
     const connections = new FakeConnectionsClient();
     connections.seed({ name: "notion" });
     const view = render(<App workspace={stands()} agents={agents} connections={connections} />);
-    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(view.container);
     await settle();
     expect(connections.calls).toEqual([]);
     press(/^connections$/i);
@@ -830,7 +856,7 @@ describe("App shell", () => {
     const notion = connections.seed({ name: "notion" }, [{ name: "search", description: "Finds pages", input_schema: { type: "object" } }]);
     connections.seedStored(notion);
     const view = render(<App workspace={stands()} agents={agents} connections={connections} />);
-    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(view.container);
     press(/^agents$/i);
     await settle();
     press(/configure tools for reviewer/i);
@@ -857,7 +883,7 @@ describe("App shell", () => {
     sessions.seed(`session-of-${writer.id}`, "idle", [{ type: "session_started", backend: "claude", cwd: "C:/last" }], { cwd: "C:/last" });
     sessions.seed("another", "idle", [{ type: "session_started", backend: "claude", cwd: "C:/elsewhere" }], { cwd: "C:/elsewhere" });
     const view = render(<App workspace={stands()} agents={agents} sessions={sessions} />);
-    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(view.container);
     press(/^agents$/i);
     await settle();
     press(/chat with writer/i);
@@ -882,7 +908,7 @@ describe("App shell", () => {
     storage.setItem("dream-command.workspace-root", "C:/last");
     const sessions = new FakeSessionsClient();
     const view = render(<App workspace={stands()} sessions={sessions} />);
-    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(view.container);
     press(/^files$/i);
     await settle();
     fireEvent.change(screen.getByRole("textbox", { name: /folder/i }), { target: { value: "C:/next" } });
@@ -900,7 +926,7 @@ describe("App shell", () => {
   it("cannot start a session while no folder is open, and says so", async () => {
     const sessions = new FakeSessionsClient();
     const view = render(<App workspace={stands()} sessions={sessions} />);
-    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(view.container);
     press(/^sessions$/i);
     await settle();
     press(/individual sessions/i);
@@ -914,7 +940,7 @@ describe("App shell", () => {
     const tasks = new FakeWorkOrderGraphClient({ [id]: taskGraph(id, [["a", "x"]]) });
     const audit = new FakeAuditLogClient(emptyAudit());
     const view = render(<App workspace={stands()} tasks={tasks} audit={audit} />);
-    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(view.container);
     press(/^tasks$/i);
     await settle();
     openAudit();
@@ -929,7 +955,7 @@ describe("App shell", () => {
   it("says why the audit log could not be read, in the panel, when the read fails", async () => {
     const audit = new FakeAuditLogClient(new Error("the audit log could not be read: access denied"));
     const view = render(<App workspace={stands()} audit={audit} />);
-    await waitFor(() => expect(view.container.querySelector(".hero-strip h2")).not.toBeNull());
+    await showOverview(view.container);
     openAudit();
     await settle();
     expect(within(screen.getByRole("region", { name: /^audit log$/i })).getByRole("alert").textContent).toContain("access denied");

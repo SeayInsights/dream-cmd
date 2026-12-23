@@ -4,7 +4,7 @@
   gap: var(--ui-space-3);
   min-height: 0;
   height: 100%;
-  padding: var(--ui-space-4);
+  padding: 0;
   color: var(--ui-foreground);
   background: var(--ui-surface);
   font: var(--ui-type-body) var(--ui-font);
@@ -24,12 +24,14 @@
   font-size: var(--ui-type-small);
 }
 .wc-folder { max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ui-font-code); }
+.wc-head { padding: var(--ui-space-3) var(--ui-space-4); border-bottom: 1px solid var(--ui-border-faint); }
 .wc-error { margin: 0; padding: var(--ui-space-2); color: var(--ui-danger); background: var(--ui-danger-surface); border-radius: var(--ui-radius-sm); }
-.wc-layout { display: grid; grid-template-columns: minmax(180px, 24%) minmax(0, 1fr); gap: var(--ui-space-3); flex: 1; min-height: 0; }
-.wc-sidebar, .wc-main { min-width: 0; min-height: 0; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-raised); }
-.wc-sidebar { display: flex; flex-direction: column; overflow: auto; padding: var(--ui-space-2); gap: var(--ui-space-3); }
-.wc-main { display: flex; flex-direction: column; padding: var(--ui-space-3); gap: var(--ui-space-2); }
-.wc-thread-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 32%); gap: var(--ui-space-2); flex: 1; min-height: 0; }
+.wc-layout { display: grid; grid-template-columns: minmax(170px, 220px) minmax(0, 1fr); gap: 0; flex: 1; min-height: 0; }
+.wc-sidebar, .wc-main { min-width: 0; min-height: 0; background: var(--ui-surface); }
+.wc-sidebar { display: flex; flex-direction: column; overflow: auto; padding: var(--ui-space-3); gap: var(--ui-space-3); border-right: 1px solid var(--ui-border-faint); }
+.wc-main { display: flex; flex-direction: column; padding: var(--ui-space-3) var(--ui-space-4); gap: var(--ui-space-2); }
+.wc-thread-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-2); flex: 1; min-height: 0; }
+.wc-thread-content.has-inspector { grid-template-columns: minmax(0, 1fr) minmax(230px, 30%); }
 .wc-thread-primary { display: flex; flex-direction: column; gap: var(--ui-space-2); min-width: 0; min-height: 0; }
 .wc-create, .wc-compose { display: flex; flex-direction: column; gap: var(--ui-space-1); }
 .wc-create label, .wc-compose label, .wc-attach label { font-weight: 600; color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
@@ -50,9 +52,9 @@
 .wc-thread-list button { width: 100%; text-align: left; overflow-wrap: anywhere; }
 .wc-thread-list button[aria-current="page"] { border-color: var(--ui-accent); color: var(--ui-accent); background: var(--ui-accent-surface); }
 .wc-pager { justify-content: flex-start; }
-.wc-log { display: flex; flex-direction: column; gap: var(--ui-space-2); flex: 1; min-height: 120px; overflow: auto; padding: var(--ui-space-2); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-surface); }
-.wc-message { max-width: 85%; padding: var(--ui-space-2); background: var(--ui-raised); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); }
-.wc-message-owner { align-self: flex-end; border-color: var(--ui-accent); }
+.wc-log { display: flex; flex-direction: column; gap: var(--ui-space-2); flex: 1; min-height: 120px; overflow: auto; padding: var(--ui-space-3) 0; background: var(--ui-surface); }
+.wc-message { max-width: 85%; padding: var(--ui-space-2) var(--ui-space-3); border-left: 2px solid var(--ui-border); }
+.wc-message-owner { align-self: flex-end; border-color: var(--ui-accent); background: var(--ui-accent-surface); }
 .wc-message-meta { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--ui-space-1) var(--ui-space-3); color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
 .wc-message-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ui-space-2); }
 .wc-panel .wc-message-actions button { padding: 2px var(--ui-space-1); background: transparent; color: var(--ui-accent-strong); border-color: transparent; font-size: var(--ui-type-small); }
@@ -65,7 +67,7 @@
 
 @media (max-width: 1100px) {
   .wc-main { overflow: auto; }
-  .wc-thread-content { grid-template-columns: minmax(0, 1fr); }
+  .wc-thread-content.has-inspector { grid-template-columns: minmax(0, 1fr); }
   .wc-log { min-height: 280px; }
 }
 

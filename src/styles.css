@@ -1126,3 +1126,19 @@ small,
   .mode-zen.has-panel .zen-content h2 { font-size: var(--ui-type-title); }
   .mode-zen.has-panel .panel-slot { flex: 1 1 0; min-height: 0; }
 }
+
+/* The shared conversation owns the canvas; the dashboard remains available through Overview. */
+@media (min-width: 821px) {
+  .app-shell.mode-command.has-conversation {
+    grid-template-columns: var(--shell-project-width, 292px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .app-shell.mode-command.has-conversation .panel-slot {
+    grid-column: 2;
+    grid-row: 2;
+    height: auto;
+  }
+
+  .app-shell.mode-command.has-conversation > .shell-handle-project { bottom: 0; }
+}
