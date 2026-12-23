@@ -64,7 +64,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
   const [writing, setWriting] = useState(false);
   const [pendingEvent, setPendingEvent] = useState<{ action: string } | null>(null);
   const [checkingPending, setCheckingPending] = useState(false);
-  const [pendingReadFailed, setPendingReadFailed] = useState(false);
+  const [pendingReadError, setPendingReadError] = useState<string | null>(null);
   const [reasonedCloseSupported, setReasonedCloseSupported] = useState<boolean | null>(writer.capabilities ? null : true);
   const [governedSupported, setGovernedSupported] = useState<boolean | null>(writer.capabilities ? null : Boolean(writer.change));
   const [orderDraft, setOrderDraft] = useState("");
@@ -80,7 +80,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
     setCloseReason("");
     setWriteError(null);
     setPendingEvent(null);
-    setPendingReadFailed(false);
+    setPendingReadError(null);
   }, [projectId]);
 
   useEffect(() => {
@@ -159,18 +159,18 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
   const selectedWork = model?.all.find((work) => work.id === selectedWorkId) ?? null;
 
   useEffect(() => {
-    if (!projectId || !selectedWorkId || !writer.pending || governedSupported !== true) { setPendingEvent(null); setCheckingPending(false); setPendingReadFailed(false); return; }
+    if (!projectId || !selectedWorkId || !writer.pending || governedSupported !== true) { setPendingEvent(null); setCheckingPending(false); setPendingReadError(null); return; }
     let active = true;
     setCheckingPending(true);
-    setPendingReadFailed(false);
+    setPendingReadError(null);
     writer.pending(projectId, selectedWorkId).then((pending) => {
-      if (active) { setPendingEvent(pending); setCheckingPending(false); setPendingReadFailed(false); }
+      if (active) { setPendingEvent(pending); setCheckingPending(false); setPendingReadError(null); }
     }, (cause: unknown) => {
-      if (active) { setPendingEvent(null); setCheckingPending(false); setPendingReadFailed(true); setWriteError(`Could not read pending Board events: ${cause instanceof Error ? cause.message : String(cause)}. Refresh the Board before editing.`); }
+      if (active) { setPendingEvent(null); setCheckingPending(false); setPendingReadError(`Could not read pending Board events: ${cause instanceof Error ? cause.message : String(cause)}. Refresh the Board before editing.`); }
     });
     return () => { active = false; };
   }, [projectId, selectedWorkId, writer, refreshKey, governedSupported]);
-  const boardWriteBlocked = writing || checkingPending || pendingReadFailed || pendingEvent !== null;
+  const boardWriteBlocked = writing || checkingPending || pendingReadError !== null || pendingEvent !== null;
   const selectedTasks = selectedWork ? model?.tasksByWork.get(selectedWork.id) ?? [] : [];
   const selectedTask = selectedTasks.find((task) => task.id === selectedTaskId) ?? null;
   const selectedMilestone = graph?.milestones.find((item) => item.id === selectedWork?.milestoneId);
@@ -301,6 +301,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
               {selectedWork.dependsOn.length ? <div><dt>Depends on</dt><dd>{selectedWork.dependsOn.map((id) => graph.referenced.find((item) => item.id === id)?.title ?? model.all.find((item) => item.id === id)?.title ?? id.slice(0, 8)).join(", ")}</dd></div> : null}
             </dl>
             {selectedWork.status !== "closed" && selectedWork.status !== "cancelled" ? <button type="button" onClick={() => openDoneDecision(selectedWork)}>Move toward Done…</button> : null}
+            {pendingReadError && !pendingDone ? <p role="alert" className="board-error">{pendingReadError}</p> : null}
             {writeError && !pendingDone ? <p role="alert" className="board-error">{writeError}</p> : null}
             {pendingEvent ? <div role="status" className="board-pending"><p>Dream Studio saved this {pendingActionLabel(pendingEvent.action)} change, but its event is still pending publication. Retry it before making another edit.</p><button type="button" disabled={writing || !writer.recover} onClick={() => void retryPendingEvent()}>Retry event publication</button></div> : null}
             {selectedWork.status !== "closed" && selectedWork.status !== "cancelled" && selectedWork.status !== "deleted" ? <section className="board-edit" aria-label="Edit work order">
@@ -342,6 +343,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
       }}>
       <h3 id="board-decision-title">Move {pendingDone.title} toward Done</h3>
       <p>Send this work for review, or close it now with a recorded reason. Closing now leaves unfinished tasks unfinished.</p>
+      {pendingReadError ? <p role="alert" className="board-error">{pendingReadError}</p> : null}
       {writeError ? <p role="alert" className="board-error">{writeError}</p> : null}
       {pendingEvent ? <div role="status" className="board-pending"><p>A saved {pendingActionLabel(pendingEvent.action)} change still needs its event published before another decision.</p><button type="button" disabled={writing || !writer.recover} onClick={() => void retryPendingEvent()}>Retry event publication</button></div> : null}
       <div className="board-decision-actions">

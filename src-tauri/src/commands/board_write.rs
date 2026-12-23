@@ -237,6 +237,10 @@ fn recover_with(
         .ok_or("Dream Studio did not confirm publication of the pending Board event.".into())
 }
 
+fn replay_native(ds: &DreamStudio, args: &[String]) -> Result<(), String> {
+    run_existing_request(ds, args).map_err(|error| error.to_string())
+}
+
 fn transition_with(db_path: &Path, ds: &DreamStudio, request: BoardTransitionRequest) -> Result<BoardTransitionResult, String> {
     if request.action == BoardTransition::ReadyForReview {
         let result = change_with(db_path, ds, BoardChangeRequest {
@@ -303,9 +307,7 @@ pub async fn board_pending(project_id: String, work_order_id: String) -> Result<
 pub async fn board_recover(project_id: String, work_order_id: String) -> Result<BoardChangeResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let ds = DreamStudio::locate().map_err(|error| error.to_string())?;
-        recover_with(&dream_studio_db_path()?, project_id, work_order_id, |args| {
-            run_existing_request(&ds, args).map_err(|error| error.to_string())
-        })
+        recover_with(&dream_studio_db_path()?, project_id, work_order_id, |args| replay_native(&ds, args))
     }).await.map_err(|error| format!("Board recovery did not finish: {error}"))?
 }
 
@@ -454,5 +456,36 @@ mod tests {
         assert!(replayed.get());
         assert_eq!((result.status.as_str(), result.updated_at.as_str()), ("blocked", "next"));
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn native_replay_sends_the_saved_request_to_the_installed_cli() {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("dc-board-native-{}-{stamp}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let source = dir.join("standin.rs");
+        let program = dir.join(if cfg!(windows) { "ds.exe" } else { "ds" });
+        let record = dir.join("argv.txt");
+        std::fs::write(&source, r#"fn main() {
+            let mut args = std::env::args().skip(1);
+            assert_eq!(args.next().as_deref(), Some("--home"));
+            let record = args.next().expect("home argument");
+            std::fs::write(record, args.collect::<Vec<_>>().join("\n")).expect("record arguments");
+        }"#).unwrap();
+        let built = std::process::Command::new("rustc").args(["--edition", "2021"])
+            .arg(&source).arg("-o").arg(&program).output().expect("compile stand-in CLI");
+        assert!(built.status.success(), "stand-in CLI failed to compile: {}", String::from_utf8_lossy(&built.stderr));
+        let ds = DreamStudio::with_program(record.clone(), program.clone()).unwrap();
+        let request = BoardChangeRequest { project_id: "p1".into(), work_order_id: "w1".into(),
+            expected_status: "blocked".into(), expected_updated_at: "next".into(),
+            action: BoardChangeAction::Block, value: "waiting".into() };
+        replay_native(&ds, &governed_args(&request, "saved-id")).unwrap();
+        let seen = std::fs::read_to_string(&record).unwrap();
+        assert!(seen.contains("--request-id\nsaved-id"));
+        assert!(seen.contains("--project\np1"));
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            std::fs::remove_file(entry.unwrap().path()).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
     }
 }

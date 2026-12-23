@@ -216,12 +216,15 @@ describe("BoardWorkspace", () => {
     expect((within(editor).getByRole("button", { name: "Unblock" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
     const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("alert").textContent).toContain("Refresh the Board before editing");
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Why close now?" }), { target: { value: "Superseded" } });
     expect((within(dialog).getByRole("button", { name: "Close now with reason" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("alert").textContent).toContain("Refresh the Board before editing");
     unavailable = false;
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect((within(editor).getByRole("button", { name: "Unblock" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(writer.change).not.toHaveBeenCalled();
     expect(writer.transition).not.toHaveBeenCalled();
   });
