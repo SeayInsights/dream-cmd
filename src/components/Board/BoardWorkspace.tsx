@@ -14,6 +14,15 @@ const columns: { id: Column; title: string }[] = [
   { id: "done", title: "Done" }
 ];
 
+const pendingActionLabels: Record<string, string> = {
+  review: "review", pushed: "publish", block: "block", unblock: "unblock",
+  set_order: "ordering", add_dep: "dependency", remove_dep: "dependency"
+};
+
+function pendingActionLabel(action: string): string {
+  return pendingActionLabels[action] ?? "Board";
+}
+
 export interface BoardWorkspaceProps {
   projectId: string | null;
   projectName?: string;
@@ -148,7 +157,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
   const selectedWork = model?.all.find((work) => work.id === selectedWorkId) ?? null;
 
   useEffect(() => {
-    if (!projectId || !selectedWorkId || !writer.pending) { setPendingEvent(null); setCheckingPending(false); return; }
+    if (!projectId || !selectedWorkId || !writer.pending || governedSupported !== true) { setPendingEvent(null); setCheckingPending(false); return; }
     let active = true;
     setCheckingPending(true);
     writer.pending(projectId, selectedWorkId).then((pending) => {
@@ -157,7 +166,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
       if (active) { setPendingEvent(null); setCheckingPending(false); setWriteError(`Could not read pending Board events: ${cause instanceof Error ? cause.message : String(cause)}`); }
     });
     return () => { active = false; };
-  }, [projectId, selectedWorkId, writer, refreshKey]);
+  }, [projectId, selectedWorkId, writer, refreshKey, governedSupported]);
   const selectedTasks = selectedWork ? model?.tasksByWork.get(selectedWork.id) ?? [] : [];
   const selectedTask = selectedTasks.find((task) => task.id === selectedTaskId) ?? null;
   const selectedMilestone = graph?.milestones.find((item) => item.id === selectedWork?.milestoneId);
@@ -289,7 +298,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
             </dl>
             {selectedWork.status !== "closed" && selectedWork.status !== "cancelled" ? <button type="button" onClick={() => openDoneDecision(selectedWork)}>Move toward Done…</button> : null}
             {writeError && !pendingDone ? <p role="alert" className="board-error">{writeError}</p> : null}
-            {pendingEvent ? <div role="status" className="board-pending"><p>Dream Studio saved this {pendingEvent.action} change, but its event is still pending publication. Retry it before making another edit.</p><button type="button" disabled={writing || !writer.recover} onClick={() => void retryPendingEvent()}>Retry event publication</button></div> : null}
+            {pendingEvent ? <div role="status" className="board-pending"><p>Dream Studio saved this {pendingActionLabel(pendingEvent.action)} change, but its event is still pending publication. Retry it before making another edit.</p><button type="button" disabled={writing || !writer.recover} onClick={() => void retryPendingEvent()}>Retry event publication</button></div> : null}
             {selectedWork.status !== "closed" && selectedWork.status !== "cancelled" && selectedWork.status !== "deleted" ? <section className="board-edit" aria-label="Edit work order">
               <h4>Edit work order</h4>
               {governedSupported === false ? <p className="board-muted">Install a Dream Studio version with governed Board edits to change order, blockers and dependencies here.</p> : null}
@@ -316,12 +325,12 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
         </aside>
       </div>
     </> : null}
-    {pendingDone ? <div className="board-decision-backdrop"><div className="board-decision" role="dialog" aria-modal="true" aria-labelledby="board-decision-title" ref={decisionRef}
+    {pendingDone ? <div className="board-decision-backdrop"><div className="board-decision" role="dialog" aria-modal="true" aria-labelledby="board-decision-title" tabIndex={-1} ref={decisionRef}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !writing) { setPendingDoneId(null); setWriteError(null); return; }
         if (event.key !== "Tab") return;
         const focusable = Array.from(decisionRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled), textarea:not(:disabled)") ?? []);
-        if (!focusable.length) return;
+        if (!focusable.length) { event.preventDefault(); decisionRef.current?.focus(); return; }
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -330,7 +339,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
       <h3 id="board-decision-title">Move {pendingDone.title} toward Done</h3>
       <p>Send this work for review, or close it now with a recorded reason. Closing now leaves unfinished tasks unfinished.</p>
       {writeError ? <p role="alert" className="board-error">{writeError}</p> : null}
-      {pendingEvent ? <div role="status" className="board-pending"><p>A saved {pendingEvent.action} change still needs its event published before another decision.</p><button type="button" disabled={writing || !writer.recover} onClick={() => void retryPendingEvent()}>Retry event publication</button></div> : null}
+      {pendingEvent ? <div role="status" className="board-pending"><p>A saved {pendingActionLabel(pendingEvent.action)} change still needs its event published before another decision.</p><button type="button" disabled={writing || !writer.recover} onClick={() => void retryPendingEvent()}>Retry event publication</button></div> : null}
       <div className="board-decision-actions">
         <button type="button" disabled={writing || checkingPending || !!pendingEvent || governedSupported !== true || pendingDone.status !== "in_progress"} onClick={() => void requestTransition(pendingDone, "readyForReview")}>Ready for review</button>
         {pendingDone.status !== "in_progress" ? <span className="board-muted">Start this work order before sending it to review.</span> : null}

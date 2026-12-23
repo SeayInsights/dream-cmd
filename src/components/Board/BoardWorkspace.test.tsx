@@ -107,6 +107,23 @@ describe("BoardWorkspace", () => {
     expect(document.activeElement).toBe(cancel);
   });
 
+  it("keeps keyboard focus on the decision while its write disables every control", async () => {
+    let finish!: (value: { status: string }) => void;
+    const writer = { capabilities: vi.fn(async () => ({ reasonedClose: false, governedBoardChanges: true })),
+      transition: vi.fn(() => new Promise<{ status: string }>((resolve) => { finish = resolve; })) };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
+    const dialog = screen.getByRole("dialog");
+    const review = within(dialog).getByRole("button", { name: "Ready for review" }) as HTMLButtonElement;
+    await waitFor(() => expect(review.disabled).toBe(false));
+    fireEvent.click(review);
+    await waitFor(() => expect(review.disabled).toBe(true));
+    fireEvent.keyDown(dialog, { key: "Tab" });
+    expect(document.activeElement).toBe(dialog);
+    finish({ status: "in_review" });
+  });
+
   it("keeps review disabled when the installed Dream Studio lacks governed Board edits", async () => {
     const writer = { capabilities: vi.fn(async () => ({ reasonedClose: false, governedBoardChanges: false })),
       transition: vi.fn(async () => ({ status: "in_review" })) };

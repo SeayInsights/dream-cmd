@@ -376,4 +376,23 @@ mod tests {
         db.execute("UPDATE business_work_orders SET last_updated_at = 'later' WHERE work_order_id = 'w1'", []).unwrap();
         assert!(governed_read_back_conn(&db, &request, "saved-id").unwrap().is_none());
     }
+
+    #[test]
+    fn governed_readback_opens_authority_and_confirms_the_published_marker() {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("dc-board-readback-{}-{stamp}.db", std::process::id()));
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("CREATE TABLE business_work_orders (work_order_id TEXT, project_id TEXT, status TEXT, last_updated_at TEXT, updated_at TEXT, created_at TEXT);
+            CREATE TABLE business_work_order_artifacts (work_order_id TEXT, kind TEXT, instance_key TEXT, content TEXT);
+            INSERT INTO business_work_orders VALUES ('w1', 'p1', 'blocked', 'next', 'old', 'old');
+            INSERT INTO business_work_order_artifacts VALUES ('w1', 'operator_decision', 'board:saved-id',
+              '{\"action\":\"block\",\"caller\":\"Dream Command operator\",\"status\":\"blocked\",\"updated_at\":\"next\",\"_board_event_sent\":true}');").unwrap();
+        drop(db);
+        let request = BoardChangeRequest { project_id: "p1".into(), work_order_id: "w1".into(),
+            expected_status: "in_progress".into(), expected_updated_at: "old".into(),
+            action: BoardChangeAction::Block, value: "waiting".into() };
+        let result = governed_read_back(&path, &request, "saved-id").unwrap().unwrap();
+        assert_eq!((result.status.as_str(), result.updated_at.as_str()), ("blocked", "next"));
+        std::fs::remove_file(path).unwrap();
+    }
 }

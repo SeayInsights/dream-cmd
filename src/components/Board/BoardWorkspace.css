@@ -86,7 +86,8 @@
 .board-workspace button:focus-visible, .board-workspace input:focus-visible, .board-workspace select:focus-visible, .board-workspace summary:focus-visible, .board-scroller:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
 .board-workspace textarea:focus-visible { outline: 2px solid var(--ui-focus); }
 .board-decision-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: var(--ui-space-4); background: var(--ui-shadow); }
-.board-decision { width: min(100%, 480px); padding: var(--ui-space-5); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); box-shadow: 0 18px 40px var(--ui-shadow); }
+.board-decision { box-sizing: border-box; width: min(100%, 480px); max-height: 100%; overflow-y: auto; padding: var(--ui-space-5); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); box-shadow: 0 18px 40px var(--ui-shadow); }
+.board-decision:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
 .board-decision h3 { margin: 0 0 var(--ui-space-3); font-size: var(--ui-type-title); }
 .board-decision p { margin: 0 0 var(--ui-space-4); }
 .board-decision label { display: grid; gap: var(--ui-space-2); margin: var(--ui-space-4) 0; font-size: var(--ui-type-small); }
