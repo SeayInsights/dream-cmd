@@ -377,6 +377,15 @@ describe("App shell", () => {
     expect((container.querySelector("#timeline-scope option[value='project']") as HTMLOptionElement).disabled).toBe(true);
     switchWorkspace("command");
     await waitFor(() => expect(container.querySelector(".wc-head")?.textContent).toContain("C:/custom-worktree"));
+    switchWorkspace("zen");
+    expect(container.querySelector(".zen-surface h2")?.textContent).toBe("Custom folder");
+    expect(container.querySelector(".zen-surface .zen-summary")?.textContent).toBe("C:/custom-worktree");
+    expect((container.querySelector("#zen-project") as HTMLSelectElement).value).toBe("");
+    expect(container.querySelector(".zen-work")).toBeNull();
+    expect(container.querySelector(".zen-context")).toBeNull();
+    switchWorkspace("ide");
+    expect(container.querySelector(".ide-inspector")).toBeNull();
+    expect((screen.getByRole("textbox", { name: "Folder" }) as HTMLInputElement).value).toBe("C:/custom-worktree");
   });
 
   it("keeps the current project and unsaved file when a requested folder switch is cancelled", async () => {
