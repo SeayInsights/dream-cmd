@@ -46,6 +46,7 @@ impl SessionsState {
         // the hand-offs the agents make are delivered from here on (ADR 0022)
         if let Ok(supervisor) = &opened {
             supervisor.attach_delivery();
+            supervisor.watch_turns();
         }
         let _ = self.supervisor.set(opened);
     }

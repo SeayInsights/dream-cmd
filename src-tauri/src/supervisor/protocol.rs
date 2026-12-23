@@ -92,6 +92,9 @@ pub enum EventKind {
     AgentText { text: String },
     /// The backend says the turn is over. A supervisor never decides that for it (ADR 0016: hooks can run after the reply).
     TurnEnded { ok: bool, reason: Option<String> },
+    /// The project's own check command finished after the turn. `exit_code` is absent when the command did not finish.
+    /// The model does not supply this result.
+    CheckRan { exit_code: Option<i32>, timed_out: bool },
     ApprovalRequested {
         request_id: String,
         tool: String,
@@ -211,6 +214,7 @@ pub fn next_state(state: Option<SessionState>, kind: &EventKind) -> Option<Sessi
         // An interrupt of a turn that waits for an approval ends the turn: the CLI withdraws the request and prints an
         // aborted `result` (ADR 0018), and the approval that waited is then moot.
         (EventKind::TurnEnded { .. }, Running | WaitingApproval) => Some(Idle),
+        (EventKind::CheckRan { .. }, Idle) => Some(Idle),
         (EventKind::ApprovalRequested { .. }, Running) => Some(WaitingApproval),
         (EventKind::ApprovalAnswered { .. }, WaitingApproval) => Some(Running),
         (EventKind::ApprovalDecided { .. }, WaitingApproval) => Some(Running),

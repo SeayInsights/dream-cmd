@@ -18,6 +18,10 @@ pub struct UsageReport {
     pub provider: String,
     pub model: String,
     pub session_id: String,
+    /// The folder the session ran in. The reporter uses it to find a Studio project. It is not a project id.
+    pub cwd: String,
+    /// Set by the reporter when exactly one Studio project folder matches `cwd`.
+    pub project_id: Option<String>,
     pub usage: TurnUsage,
 }
 
@@ -27,7 +31,7 @@ pub trait UsageReporter: Send + Sync {
 
 /// Arguments after `ds` for one turn. `token` is the write's own token, and it is the report id.
 pub fn record_arguments(report: &UsageReport, token: &str) -> Vec<String> {
-    vec![
+    let mut args = vec![
         "usage".into(),
         "record".into(),
         "--provider".into(),
@@ -46,7 +50,12 @@ pub fn record_arguments(report: &UsageReport, token: &str) -> Vec<String> {
         report.usage.cache_read_tokens.to_string(),
         "--report-token".into(),
         token.to_string(),
-    ]
+    ];
+    if let Some(project) = &report.project_id {
+        args.push("--project".into());
+        args.push(project.clone());
+    }
+    args
 }
 
 /// Counts from a turn payload. `None` when the payload does not report a positive count, or a count is not a whole number.
@@ -134,11 +143,16 @@ mod tests {
             provider: "ollama".into(),
             model: "llama3.2:latest".into(),
             session_id: "s1".into(),
+            cwd: "C:/work".into(),
+            project_id: None,
             usage: TurnUsage { input_tokens: 3, output_tokens: 4, cache_creation_tokens: 1, cache_read_tokens: 2, model: None },
         };
         assert_eq!(
             record_arguments(&report, "dc-token"),
             vec!["usage", "record", "--provider", "ollama", "--model", "llama3.2:latest", "--session", "s1", "--input", "3", "--output", "4", "--cache-write", "1", "--cache-read", "2", "--report-token", "dc-token"]
         );
+        let named = UsageReport { project_id: Some("p1".into()), ..report };
+        let args = record_arguments(&named, "dc-token");
+        assert!(args.windows(2).any(|pair| pair == ["--project", "p1"]), "{args:?}");
     }
 }

@@ -1,0 +1,25 @@
+name: session gates
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  replay:
+    runs-on: windows-latest
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_TERM_COLOR: never
+      CARGO_TERM_PROGRESS_WHEN: never
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: A denied command never starts, and a Grok shell Ask does not run
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib a_deny_and_a_silent_ask
+      - name: A turn with no usage field writes no token row
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib usage::
+      - name: Analytics keeps an absent session table empty
+        run: cargo test --manifest-path src-tauri/Cargo.toml --test analytics
+      - name: A turn that reports counts is handed to the writer
+        run: cargo test --manifest-path src-tauri/Cargo.toml --test supervisor_core a_turn_that_reports_counts

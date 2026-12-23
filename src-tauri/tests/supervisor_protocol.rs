@@ -63,6 +63,7 @@ fn kinds() -> Vec<(EventKind, &'static str)> {
         (EventKind::AgentText { text: "hello".into() }, r#"{"type":"agent_text","text":"hello"}"#),
         (EventKind::TurnEnded { ok: true, reason: None }, r#"{"type":"turn_ended","ok":true,"reason":null}"#),
         (EventKind::TurnEnded { ok: false, reason: Some("boom".into()) }, r#"{"type":"turn_ended","ok":false,"reason":"boom"}"#),
+        (EventKind::CheckRan { exit_code: Some(0), timed_out: false }, r#"{"type":"check_ran","exit_code":0,"timed_out":false}"#),
         (EventKind::ApprovalRequested { request_id: "r1".into(), tool: "Bash".into(), detail: None }, r#"{"type":"approval_requested","request_id":"r1","tool":"Bash"}"#),
         (EventKind::ApprovalAnswered { request_id: "r1".into(), allow: false }, r#"{"type":"approval_answered","request_id":"r1","allow":false}"#),
         (
@@ -84,6 +85,7 @@ fn kind_name(k: &EventKind) -> &'static str {
         EventKind::MessageSent { .. } => "message_sent",
         EventKind::AgentText { .. } => "agent_text",
         EventKind::TurnEnded { .. } => "turn_ended",
+        EventKind::CheckRan { .. } => "check_ran",
         EventKind::ApprovalRequested { .. } => "approval_requested",
         EventKind::ApprovalAnswered { .. } => "approval_answered",
         EventKind::ApprovalDecided { .. } => "approval_decided",
@@ -145,12 +147,12 @@ fn the_table_names_every_command_and_event_kind_once() {
     names.sort();
     names.dedup();
     assert_eq!(names.len(), 10, "each of the ten commands has one row");
-    // turn_ended has two rows (ok and failed), every other kind has one: thirteen kinds, fourteen rows.
+    // turn_ended has two rows (ok and failed), every other kind has one: fourteen kinds, fifteen rows.
     let mut kinds_seen: Vec<_> = kinds().iter().map(|(k, _)| kind_name(k)).collect();
     kinds_seen.sort();
     kinds_seen.dedup();
-    assert_eq!(kinds_seen.len(), 13);
-    assert_eq!(kinds().len(), 14);
+    assert_eq!(kinds_seen.len(), 14);
+    assert_eq!(kinds().len(), 15);
 }
 
 #[test]

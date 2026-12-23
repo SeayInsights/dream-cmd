@@ -7,7 +7,7 @@ Status: proposed (2026-12-22).
 ADR 0021 is still proposed. Its sentences stay as they were written. They described the code of that record, including these:
 
 - **The app registers Claude only.**
-- **The orchestrator does nothing yet.**
+- **The orchestrator does nothing yet.** That sentence described the code then. ADR 0021 now says the orchestrator hands work to the agents that answer to it.
 - **One gate profile still applies to every session**
 - The window reaches agents through seven commands.
 - **Both are layout 1.** That sentence is about `agents.db` and the session log as they were then.
@@ -18,7 +18,7 @@ The code has moved since that record. This record says what moved, and records t
 
 - The router registers Claude. Codex (ADR 0020) is registered when that CLI is signed in. An agent whose backend is not registered is still refused with the backends that can be started.
 - `agents.db` is layout 2. A file at layout 1 with this application's id (`0x44434147`) gains a `profile` column and keeps its rows. A layout newer than 2 is still refused and left byte for byte. The session log stays layout 1. The seven commands named in ADR 0021 still exist.
-- **The orchestrator does nothing yet** remains true of the product. Storing who an agent answers to is unchanged.
+- The orchestrator now hands the owner's message to each agent that answers to it, and a different provider reviews an edit. Storing who an agent answers to is unchanged.
 
 ## Decision
 
@@ -29,6 +29,6 @@ The code has moved since that record. This record says what moved, and records t
 
 ## What this does not change
 
-- ADR 0021's text, including the sentences quoted above.
+- ADR 0021's text, except the orchestrator sentence. That sentence now says the orchestrator hands work to the agents that answer to it. The other sentences quoted above stay as they were written, including "The app registers Claude only.", "One gate profile still applies to every session", the seven commands, and "Both are layout 1".
 - One rules file, one audit log, and the decision order in ADR 0019: a deny rule still beats the profile.
 - Which backends are registered. This record does not add a backend.

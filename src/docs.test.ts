@@ -223,9 +223,9 @@ describe("ADR 0017", () => {
     const commands = variants("Command");
     const kinds = variants("EventKind");
     expect(commands).toHaveLength(10);
-    expect(kinds).toHaveLength(13);
+    expect(kinds).toHaveLength(14);
     expect(adr).toContain("ten commands");
-    expect(adr).toContain("thirteen kinds of event");
+    expect(adr).toContain("fourteen kinds of event");
     // what the decision had when it was made, and who added the rest
     expect(adr).toContain("This decision had nine commands and twelve kinds of event when it was made; work order 8aba9518 added `allow_always` and `approval_decided`");
     // the two sentences that list them, in the order the source declares them
@@ -1276,7 +1276,7 @@ describe("ADR 0021: the agents of a project", () => {
   it("says what was and was not checked, in the words that say it", () => {
     for (const part of [
       "**No real Claude or Codex run was made with a model named by an agent when this was written.**",
-      "**The orchestrator does nothing yet.**",
+      "**The orchestrator hands work to the agents that answer to it and a different provider reviews the edit.**",
       "**One gate profile still applies to every session**",
       "Removing an agent leaves the `agent_id` in the log of the sessions it ran",
       "**Seventy-six hand breakages** of the new code",

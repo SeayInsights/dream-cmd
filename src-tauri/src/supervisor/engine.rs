@@ -79,6 +79,8 @@ struct Live {
     claimed: Option<String>,
     /// How many messages the log holds for it: whether a conversation can be resumed.
     messages: u64,
+    /// Gate decisions in the turn that has not ended yet. Cleared when the turn is reported or a new message starts.
+    gate_notes: Vec<super::gate_report::GateDecision>,
 }
 
 struct Inner {
@@ -102,6 +104,8 @@ struct Shared {
     gate: Option<Arc<dyn ApprovalGate>>,
     /// Where a turn's reported counts are written. None in a test that does not set one, and then no row is written.
     usage: Mutex<Option<Arc<dyn UsageReporter>>>,
+    /// Where a turn's gate decisions are copied. None in a test that does not set one. The audit log is unchanged.
+    gate_report: Mutex<Option<Arc<dyn super::gate_report::GateReporter>>>,
 }
 
 #[derive(Clone)]
@@ -241,7 +245,18 @@ impl Inner {
                 live.pending_tool = Some(tool.clone());
                 live.claimed = None;
             }
-            EventKind::MessageSent { .. } => live.messages += 1,
+            EventKind::MessageSent { .. } => {
+                live.messages += 1;
+                live.gate_notes.clear();
+            }
+            EventKind::ApprovalDecided { allow, .. } => {
+                let tool = live.pending_tool.clone().unwrap_or_else(|| "unknown".to_string());
+                live.gate_notes.push(super::gate_report::decision(&tool, *allow, false));
+            }
+            EventKind::ApprovalAnswered { allow, .. } => {
+                let tool = live.pending_tool.clone().unwrap_or_else(|| "unknown".to_string());
+                live.gate_notes.push(super::gate_report::decision(&tool, *allow, true));
+            }
             _ => {}
         }
         // a request is waited on only while the session waits for an approval: whatever ends that wait (an answer, a withdrawal, words, the
@@ -271,7 +286,7 @@ impl Inner {
         };
         self.live.insert(
             session.to_string(),
-            Live { backend_name: backend.to_string(), cwd: cwd.to_string(), agent_id, model, state, last_seq: event.seq, generation: 0, backend: None, pending_request: None, pending_tool: None, claimed: None, messages: 0 },
+            Live { backend_name: backend.to_string(), cwd: cwd.to_string(), agent_id, model, state, last_seq: event.seq, generation: 0, backend: None, pending_request: None, pending_tool: None, claimed: None, messages: 0, gate_notes: Vec::new() },
         );
         self.order.push(session.to_string());
         self.publish(&event);
@@ -384,7 +399,7 @@ impl Supervisor {
                     };
                     inner.live.insert(
                         session.clone(),
-                        Live { backend_name, cwd, agent_id, model, state, last_seq: events.len() as u64, generation: 0, backend: None, pending_request: None, pending_tool: None, claimed: None, messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64 },
+                        Live { backend_name, cwd, agent_id, model, state, last_seq: events.len() as u64, generation: 0, backend: None, pending_request: None, pending_tool: None, claimed: None, messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64, gate_notes: Vec::new() },
                     );
                     inner.order.push(session);
                 }
@@ -398,12 +413,28 @@ impl Supervisor {
                 Err(Rec::Log(e)) => inner.set_aside(&session, e.to_string()),
             }
         }
-        Ok(Supervisor { shared: Arc::new(Shared { inner: Mutex::new(inner), delivery_locks: Mutex::new(HashMap::new()), factory, gate, usage: Mutex::new(None) }) })
+        Ok(Supervisor { shared: Arc::new(Shared { inner: Mutex::new(inner), delivery_locks: Mutex::new(HashMap::new()), factory, gate, usage: Mutex::new(None), gate_report: Mutex::new(None) }) })
     }
 
     /// The writer for counts a turn reports. The shipped app sets Dream Studio. A session with no writer keeps the turn and writes no usage row.
     pub fn set_usage_reporter(&self, reporter: Arc<dyn UsageReporter>) {
         *self.shared.usage.lock().unwrap_or_else(|e| e.into_inner()) = Some(reporter);
+    }
+
+    /// The writer for a turn's gate decisions. The audit log is still written by the gate before any allow.
+    pub fn set_gate_reporter(&self, reporter: Arc<dyn super::gate_report::GateReporter>) {
+        *self.shared.gate_report.lock().unwrap_or_else(|e| e.into_inner()) = Some(reporter);
+    }
+
+    /// Records the project's check after the turn, while the session is idle. A session that has moved on is left as it is.
+    pub fn note_check(&self, session: &str, exit_code: Option<i32>, timed_out: bool) -> Result<(), String> {
+        let mut inner = self.inner();
+        match inner.record(session, EventKind::CheckRan { exit_code, timed_out }) {
+            Ok(_) => Ok(()),
+            Err(Rec::NotAllowed(why) | Rec::Conflict(why)) => Err(why),
+            Err(Rec::Log(error)) => Err(error.to_string()),
+            Err(Rec::Exists) => Err("the session was not there to record the check".into()),
+        }
     }
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -864,6 +895,8 @@ impl Supervisor {
             return;
         }
         let mut consult: Option<(Arc<dyn ApprovalGate>, ApprovalRequest, u64)> = None;
+        let mut gate_copy: Option<super::gate_report::GateReport> = None;
+        let profile_gate = self.shared.gate.clone();
         let to_stop = {
             let mut inner = self.inner();
             let current = match inner.live.get(session) {
@@ -894,6 +927,20 @@ impl Supervisor {
             } else {
                 inner.record(session, kind.clone())
             };
+            if let (Ok(_), EventKind::TurnEnded { .. }) = (&recorded, &kind) {
+                if let Some(live) = inner.live.get_mut(session) {
+                    if !live.gate_notes.is_empty() {
+                        let profile = profile_gate.as_ref().and_then(|gate| gate.profile_word(session));
+                        gate_copy = Some(super::gate_report::GateReport {
+                            session_id: session.to_string(),
+                            cwd: live.cwd.clone(),
+                            project_id: None,
+                            profile,
+                            decisions: std::mem::take(&mut live.gate_notes),
+                        });
+                    }
+                }
+            }
             if let (Ok(_), EventKind::ApprovalRequested { request_id, tool, .. }, Some(gate)) = (&recorded, &kind, self.shared.gate.clone()) {
                 let request = ApprovalRequest { session_id: session.to_string(), cwd: inner.live[session].cwd.clone(), request_id: request_id.clone(), tool: tool.clone() };
                 consult = Some((gate, request, generation));
@@ -919,7 +966,19 @@ impl Supervisor {
         if let Some((gate, request, generation)) = consult {
             self.consult_gate(gate, request, generation);
         }
+        if let Some(report) = gate_copy {
+            self.report_gate(report);
+        }
         self.flush_stops();
+    }
+
+    /// Hands this turn's decisions to the Studio copy, off the session lock. An empty turn writes nothing.
+    fn report_gate(&self, report: super::gate_report::GateReport) {
+        if report.decisions.is_empty() {
+            return;
+        }
+        let Some(reporter) = self.shared.gate_report.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+        std::thread::spawn(move || reporter.report(&report));
     }
 
     /// Hands reported counts to the writer, off the session lock. A missing model is recorded as `unspecified`, which has no rate.
@@ -934,6 +993,8 @@ impl Supervisor {
                 provider: live.backend_name.clone(),
                 model: usage.model.clone().or_else(|| live.model.clone()).unwrap_or_else(|| "unspecified".to_string()),
                 session_id: session.to_string(),
+                cwd: live.cwd.clone(),
+                project_id: None,
                 usage: usage.clone(),
             }
         };

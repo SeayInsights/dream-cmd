@@ -77,6 +77,14 @@ pub trait ApprovalGate: Send + Sync {
     /// The profile this session uses instead of the one in the rules file. `None` clears it.
     /// A gate with one profile for every session ignores it (the default).
     fn bind_session_profile(&self, _session_id: &str, _profile: Option<&str>) {}
+    /// Whether this session's profile allows file edits. False when this gate has one profile for every session.
+    fn allows_file_edits(&self, _session_id: &str) -> bool {
+        false
+    }
+    /// The profile word bound to this session, when the gate has one.
+    fn profile_word(&self, _session_id: &str) -> Option<String> {
+        None
+    }
     /// The decision a request would get now, without an audit record. Ask when this gate does not preview,
     /// so a caller does not treat silence as Allow.
     fn preview(&self, _request: &ApprovalRequest) -> Preview {
