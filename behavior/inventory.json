@@ -163,25 +163,12 @@
         "command:get_approvals",
         "command:get_evidence",
         "command:get_contract_atlas",
-        "command:get_adapters",
-        "component:Sidebar",
-        "component:AdapterList",
-        "component:AdapterCard"
+        "component:Sidebar"
       ],
-      "reached": "The main view and the sidebar, filled from the nine read-only get_* commands against Dream Studio's database",
+      "reached": "Overview and the sidebar, filled from eight read-only get_* commands against Dream Studio's database",
       "fixture": "dream-studio-database",
       "evidence": ["screenshot", "text", "calls"],
       "risk": "medium",
-      "scenario": null
-    },
-    {
-      "id": "connectors-panel",
-      "area": "Connectors",
-      "covers": ["component:ConnectorsPanel"],
-      "reached": "More sections, then Studio adapters; the read-only Dream Studio adapter profiles and their derived state",
-      "fixture": "dream-studio-database",
-      "evidence": ["screenshot", "text"],
-      "risk": "low",
       "scenario": null
     },
     {
@@ -264,5 +251,10 @@
       "scenario": null
     }
   ],
-  "excluded": []
+  "excluded": [
+    {
+      "target": "command:get_adapters",
+      "reason": "The Dream Studio adapter read contract remains for compatibility, but its redundant UI was removed in work order 3b68a18f."
+    }
+  ]
 }
