@@ -709,6 +709,8 @@ describe("App shell", () => {
     await settle();
     expect(screen.getByRole("banner", { name: "Zen workspace context" }).querySelector("h2")?.textContent).toBe(name);
     expect(screen.getByRole("region", { name: "Workspace conversations" })).toBeTruthy();
+    expect(container.querySelectorAll(".zen-surface textarea")).toHaveLength(0);
+    expect(screen.queryByRole("textbox", { name: "What would you like to work on?" })).toBeNull();
     const first = (await new FixtureDreamCommandClient().getProjects()).projects[0];
     fireEvent.click(screen.getByRole("button", { name: "Choose project" }));
     fireEvent.click(within(screen.getByRole("group", { name: "Projects" })).getByRole("button", { name: first.name }));
