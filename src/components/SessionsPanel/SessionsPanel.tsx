@@ -25,15 +25,17 @@ export interface SessionsPanelProps {
   threadsClient?: ThreadsClient;
   agentsClient?: AgentsClient;
   handoffsClient?: HandoffsClient;
+  onOverview?: () => void;
 }
 
-export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, ...props }: SessionsPanelProps) {
+export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, onOverview, ...props }: SessionsPanelProps) {
   const [view, setView] = useState<"conversation" | "individual">(props.show || props.prefill ? "individual" : "conversation");
   useEffect(() => { if (props.show || props.prefill) setView("individual"); }, [props.show, props.prefill]);
   return <div className="sp-workspace">
     <nav className="sp-view-tabs" aria-label="Session views">
       <button type="button" aria-pressed={view === "conversation"} onClick={() => setView("conversation")}>Workspace conversations</button>
       <button type="button" aria-pressed={view === "individual"} onClick={() => setView("individual")}>Individual sessions</button>
+      {onOverview ? <button type="button" className="sp-overview" onClick={onOverview}>Overview</button> : null}
     </nav>
     {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} /> : <IndividualSessionsPanel {...props} />}
   </div>;

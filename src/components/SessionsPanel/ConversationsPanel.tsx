@@ -45,6 +45,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const [hasOlder, setHasOlder] = useState(false);
   const [historical, setHistorical] = useState(false);
   const [newerAvailable, setNewerAvailable] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const lastId = useRef(0);
   const historicalRef = useRef(false);
   historicalRef.current = historical;
@@ -317,8 +318,8 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
       </aside>
       <div className="wc-main">
         {thread ? <>
-          <div className="wc-thread-head"><h3>{thread.title}</h3><span>{members.length} {members.length === 1 ? "session" : "sessions"}</span></div>
-          <div className="wc-thread-content"><div className="wc-thread-primary">
+          <div className="wc-thread-head"><h3>{thread.title}</h3><span>{members.length} {members.length === 1 ? "session" : "sessions"}</span><button type="button" aria-expanded={inspectorOpen} onClick={() => setInspectorOpen((open) => !open)}>Work & agents</button></div>
+          <div className={`wc-thread-content${inspectorOpen ? " has-inspector" : ""}`}><div className="wc-thread-primary">
           <div className="wc-pager">
             <button type="button" onClick={older} disabled={!hasOlder || busy !== null}>Earlier messages</button>
             {historical ? <button type="button" onClick={newer} disabled={busy !== null}>{newerAvailable ? "New messages · Next" : "Newer messages"}</button> : null}
@@ -364,7 +365,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
             <button type="button" disabled={!attachChoice || busy !== null} onClick={attach}>Add session</button>
             <p>Only messages after attachment join this conversation. Earlier messages stay in Individual sessions.</p>
           </div> : null}
-          </div><ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={agents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /></div>
+          </div>{inspectorOpen ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={agents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /> : null}</div>
         </> : <p className="wc-empty">Create or choose a conversation to begin.</p>}
       </div>
     </div> : null}
