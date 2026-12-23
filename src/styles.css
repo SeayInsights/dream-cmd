@@ -1172,6 +1172,7 @@ small,
 }
 .room-button:hover { border: 0; background: var(--ui-hover); }
 .room-button.is-active { border: 0; background: var(--ui-accent-surface); box-shadow: inset 2px 0 var(--ui-accent); }
+.room-custom, .room-custom:hover { cursor: default; background: var(--ui-accent-surface); }
 .room-glyph { width: 22px; height: 22px; border-radius: 0; background: transparent; }
 .mode-board .left-rail > .rail-section:not(.rooms) { display: none; }
 
@@ -1237,7 +1238,7 @@ small,
 .mode-command .overview-slot .command-action-list { grid-template-columns: minmax(0, 1fr); }
 
 @media (max-width: 820px) {
-  .app-shell.mode-command.has-conversation .panel-slot { display: flex; flex-direction: column; flex: 1 1 0; height: auto; min-height: 0; border: 0; }
+  .app-shell.mode-command.has-conversation .panel-slot { display: flex; flex-direction: column; flex: 1 1 0; height: auto; min-height: 0; overflow-x: hidden; overflow-y: auto; border: 0; }
   .app-shell.mode-command.has-conversation .sessions-slot { flex: 1 1 60%; height: auto; min-height: 220px; overflow: hidden; }
   .app-shell.mode-command.has-conversation .panel-slot > :not(.sessions-slot):not([hidden]) { flex: 1 1 40%; min-height: 180px; overflow: auto; border-top: 1px solid var(--ui-border-faint); }
   .left-rail .room-list { flex-direction: row; width: max-content; }
