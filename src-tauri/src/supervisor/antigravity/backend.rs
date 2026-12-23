@@ -716,6 +716,9 @@ impl Pump {
         for rpc_id in pending_to_cancel {
             self.shared.write_later(protocol::permission_cancelled(&rpc_id));
         }
+        if let Some(usage) = crate::supervisor::usage::usage_of(result) {
+            self.say(BackendEvent::UsageReported(usage));
+        }
         let (ok, reason) = protocol::turn_end(result);
         self.say(BackendEvent::TurnEnded { ok, reason });
     }

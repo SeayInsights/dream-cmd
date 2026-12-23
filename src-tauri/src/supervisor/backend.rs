@@ -82,6 +82,8 @@ pub enum BackendEvent {
     Text(String),
     /// The backend's own word that the turn is over. The supervisor does not guess it.
     TurnEnded { ok: bool, reason: Option<String> },
+    /// Counts the turn's payload reported. A turn that does not send this has no usage row.
+    UsageReported(crate::supervisor::usage::TurnUsage),
     ApprovalRequested { request_id: String, tool: String, detail: Option<String> },
     /// The backend's own word that a request it put to the owner is withdrawn (the CLI took it back). One that is not the
     /// request the log waits for any more (it was answered, or the turn ended) is dropped by the supervisor.
