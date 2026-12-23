@@ -266,8 +266,10 @@ describe("App shell", () => {
   it("waits for the registered folder before changing the selected project", async () => {
     current.mode = "tauri";
     const workspace = stands();
-    const release = workspace.fs.holdNext("list:");
     const { container } = await loaded(workspace);
+    press(/^files$/i);
+    await waitFor(() => expect(workspace.fs.listCalls.length).toBeGreaterThan(0));
+    const release = workspace.fs.holdNext("list:");
     const active = container.querySelector(".room-button.is-active") as HTMLButtonElement;
     const target = [...container.querySelectorAll(".room-button")].find((room) => room !== active) as HTMLButtonElement;
     const name = target.querySelector(".room-copy strong")?.textContent;
@@ -277,9 +279,57 @@ describe("App shell", () => {
     expect(active.classList.contains("is-active")).toBe(true);
     release();
     await waitFor(() => expect(target.classList.contains("is-active")).toBe(true));
-    press(/^files$/i);
     expect((screen.getByRole("textbox", { name: "Folder" }) as HTMLInputElement).value).toBe(project.path);
     expect(storage.getItem("dream-command.workspace-root")).toBe(project.path);
+  });
+
+  it("opens the project belonging to the remembered folder in the desktop app", async () => {
+    current.mode = "tauri";
+    const projects = (await new FixtureDreamCommandClient().getProjects()).projects;
+    const remembered = projects.find((project) => project.id !== pickDefaultProjectId(projects))!;
+    storage.setItem("dream-command.workspace-root", remembered.path!.replace(/\//g, "\\").toUpperCase());
+    const { container } = await loaded();
+    expect((container.querySelector(".room-button.is-active") as HTMLButtonElement).textContent).toContain(remembered.name);
+    press(/^files$/i);
+    expect((screen.getByRole("textbox", { name: "Folder" }) as HTMLInputElement).value).toBe(remembered.path);
+    expect(storage.getItem("dream-command.workspace-root")).toBe(remembered.path);
+  });
+
+  it("replaces an unregistered remembered folder with the selected project's folder", async () => {
+    current.mode = "tauri";
+    storage.setItem("dream-command.workspace-root", "C:/unregistered");
+    const projects = (await new FixtureDreamCommandClient().getProjects()).projects;
+    const selected = projects.find((project) => project.id === pickDefaultProjectId(projects))!;
+    const { container } = await loaded();
+    expect((container.querySelector(".room-button.is-active") as HTMLButtonElement).textContent).toContain(selected.name);
+    expect(screen.getAllByRole("alert").some((alert) => alert.textContent?.includes("not registered to a project"))).toBe(true);
+    press(/^files$/i);
+    expect((screen.getByRole("textbox", { name: "Folder" }) as HTMLInputElement).value).toBe(selected.path);
+    expect(storage.getItem("dream-command.workspace-root")).toBe(selected.path);
+  });
+
+  it("uses the registered folder when the app starts directly in the IDE", async () => {
+    current.mode = "tauri";
+    storage.setItem("dream-command.default-workspace-mode", "ide");
+    storage.setItem("dream-command.workspace-root", "C:/unregistered");
+    const projects = (await new FixtureDreamCommandClient().getProjects()).projects;
+    const selected = projects.find((project) => project.id === pickDefaultProjectId(projects))!;
+    const { container } = render(<App workspace={stands()} />);
+    await waitFor(() => expect(container.querySelector(".app-shell.mode-ide")).toBeTruthy());
+    expect((screen.getByRole("textbox", { name: "Folder" }) as HTMLInputElement).value).toBe(selected.path);
+  });
+
+  it("shows an explicit empty folder when the default project has no registered path", async () => {
+    current.mode = "tauri";
+    const fixture = new FixtureDreamCommandClient();
+    const response = await fixture.getProjects();
+    response.projects.find((project) => project.id === pickDefaultProjectId(response.projects))!.path = null;
+    current.client = Object.assign(Object.create(fixture), { getProjects: async () => response }) as DreamCommandClient;
+    const { container } = await loaded();
+    expect(screen.getByRole("alert").textContent).toContain("no registered folder path");
+    press(/^files$/i);
+    expect((screen.getByRole("textbox", { name: "Folder" }) as HTMLInputElement).value).toBe("");
+    expect(container.querySelector(".room-button.is-active")).toBeTruthy();
   });
 
   it("keeps the current project and unsaved file when a requested folder switch is cancelled", async () => {
@@ -349,14 +399,18 @@ describe("App shell", () => {
   it("keeps the current project when its registered folder is unreadable", async () => {
     current.mode = "tauri";
     const workspace = stands();
-    workspace.fs.failNext("list:", new FsError("notFound", "folder was removed"));
     const { container } = await loaded(workspace);
+    press(/^files$/i);
+    await waitFor(() => expect(workspace.fs.listCalls.length).toBeGreaterThan(0));
+    workspace.fs.failNext("list:", new FsError("notFound", "folder was removed"));
     const active = container.querySelector(".room-button.is-active") as HTMLButtonElement;
     const target = [...container.querySelectorAll(".room-button")].find((room) => room !== active) as HTMLButtonElement;
     fireEvent.click(target);
     await waitFor(() => expect(screen.getByText(/folder was removed/i)).toBeTruthy());
     expect(active.classList.contains("is-active")).toBe(true);
-    expect(storage.getItem("dream-command.workspace-root")).toBeNull();
+    const projects = (await new FixtureDreamCommandClient().getProjects()).projects;
+    const selected = projects.find((project) => project.id === pickDefaultProjectId(projects))!;
+    expect(storage.getItem("dream-command.workspace-root")).toBe(selected.path);
   });
 
   it("switches the light and dark theme without dropping an open workspace", async () => {

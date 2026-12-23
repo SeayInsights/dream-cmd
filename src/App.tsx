@@ -29,6 +29,7 @@ import type {
   FreshnessState
 } from "./api/types";
 import { bootstrap } from "./api/bootstrap";
+import { projectForFolder } from "./api/defaultProject";
 import { latestOpenWork } from "./api/nextAction";
 import { roomQueue } from "./api/roomQueue";
 import { AuditLogPanel } from "./components/AuditLogPanel";
@@ -434,9 +435,8 @@ function IdeInspector({ data, selectedProject }: { data: DreamCommandDashboardDa
   );
 }
 
-// The folder the workspace opened last, kept so the next launch opens it again. It belongs to the window, not to a
-// project: Dream Studio's project read carries no folder, and a panel keyed to the project would lose unsaved text
-// when the owner clicked another room.
+// The folder the workspace opened last. On desktop boot it is reconciled against registered
+// project paths so the selected project and conversation cannot point at different folders.
 const ROOT_KEY = "dream-command.workspace-root";
 const THEME_KEY = "dream-command.theme";
 const DEFAULT_MODE_KEY = "dream-command.default-workspace-mode";
@@ -512,7 +512,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   const [timelineBuilt, setTimelineBuilt] = useState(defaultMode === "timeline");
   const [analyticsBuilt, setAnalyticsBuilt] = useState(defaultMode === "analytics");
   const [boardBuilt, setBoardBuilt] = useState(defaultMode === "board");
-  const [initialRoot] = useState(readRoot);
+  const [initialRoot, setInitialRoot] = useState(readRoot);
   // The folder the workspace has open, for the sessions panel to start a session in. It is what the workspace last reported,
   // else the one remembered from the last launch.
   const [root, setRoot] = useState(initialRoot);
@@ -577,12 +577,25 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
         setError(result.error);
         return;
       }
-      setData(result.data);
-      setSelectedId(result.selectedId);
       if (getConfiguredDataMode() === "tauri") {
-        const selectedProject = result.data.projects.projects.find((project) => project.id === result.selectedId);
-        setRoot((current) => current || selectedProject?.path?.trim() || "");
+        const projects = result.data.projects.projects;
+        const remembered = readRoot().trim();
+        const matched = projectForFolder(projects, remembered);
+        const selectedProject = matched ?? projects.find((project) => project.id === result.selectedId);
+        const nextRoot = selectedProject?.path?.trim() ?? (projects.length ? "" : remembered);
+        setSelectedId(selectedProject?.id ?? result.selectedId);
+        setInitialRoot(nextRoot);
+        setRoot(nextRoot);
+        if (remembered && !matched && projects.length) {
+          setProjectSwitchError(`The previously opened folder is not registered to a project. Opened ${selectedProject?.name ?? "the default project"} instead.`);
+        } else if (selectedProject && !nextRoot) {
+          setProjectSwitchError(`${selectedProject.name} has no registered folder path in Dream Studio. Choose another project before starting an agent.`);
+        }
+        if (remembered !== nextRoot) writeRoot(nextRoot);
+      } else {
+        setSelectedId(result.selectedId);
       }
+      setData(result.data);
     });
 
     return () => {
