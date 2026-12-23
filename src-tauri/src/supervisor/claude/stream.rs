@@ -100,7 +100,8 @@ pub enum Incoming {
     /// Words of the main agent's reply, as they stream.
     Text(String),
     /// The CLI's own word that a turn is over. `ok` is false for a failed or aborted turn, with the reason.
-    Result { ok: bool, reason: Option<String> },
+    /// `usage` is present only when this result carried token counts.
+    Result { ok: bool, reason: Option<String>, usage: Option<crate::supervisor::usage::TurnUsage> },
     /// The CLI asks the host whether a tool may run, and waits for the answer.
     PermissionRequest { request_id: String, tool: String, input: Value },
     /// The CLI withdraws a request it made (it is ending the turn, after an interrupt, so no answer is wanted any more).
@@ -164,8 +165,9 @@ fn text_of(value: &Value) -> Option<String> {
 }
 
 fn result_of(value: &Value) -> Incoming {
+    let usage = crate::supervisor::usage::usage_of(value);
     if value.get("is_error").and_then(Value::as_bool) != Some(true) {
-        return Incoming::Result { ok: true, reason: None };
+        return Incoming::Result { ok: true, reason: None, usage };
     }
     let subtype = value.get("subtype").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "success");
     let terminal = value.get("terminal_reason").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "completed");
@@ -182,7 +184,7 @@ fn result_of(value: &Value) -> Incoming {
         (true, Some(text)) => text.to_string(),
         (true, None) => "the turn failed".to_string(),
     };
-    Incoming::Result { ok: false, reason: Some(clip(&plain(&reason), MAX_REASON_BYTES)) }
+    Incoming::Result { ok: false, reason: Some(clip(&plain(&reason), MAX_REASON_BYTES)), usage }
 }
 
 fn request_of(value: &Value) -> Incoming {

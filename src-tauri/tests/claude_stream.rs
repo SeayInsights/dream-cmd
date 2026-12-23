@@ -5,6 +5,7 @@
 //! worked on lines somebody imagined would prove nothing, so every fixture line goes through it.
 
 use dream_command_lib::supervisor::claude::stream::{classify, Frame, Incoming, LineFramer, MAX_LINE_BYTES};
+use dream_command_lib::supervisor::usage::TurnUsage;
 
 const PLAIN: &str = include_str!("fixtures/claude/plain-turn.jsonl");
 const INTERRUPT: &str = include_str!("fixtures/claude/interrupt.jsonl");
@@ -75,7 +76,14 @@ fn a_plain_turn_is_an_init_then_its_text_then_an_ok_result() {
     }
     assert_eq!(text_of(&incoming), "OK");
     let results: Vec<_> = incoming.iter().filter(|i| matches!(i, Incoming::Result { .. })).collect();
-    assert_eq!(results, vec![&Incoming::Result { ok: true, reason: None }]);
+    assert_eq!(
+        results,
+        vec![&Incoming::Result {
+            ok: true,
+            reason: None,
+            usage: Some(TurnUsage { input_tokens: 2, output_tokens: 4, cache_creation_tokens: 9176, cache_read_tokens: 17651, model: None }),
+        }]
+    );
     // the result is the last thing said of the turn that matters: nothing after it is text
     let at = incoming.iter().position(|i| matches!(i, Incoming::Result { .. })).unwrap();
     assert!(incoming[at + 1..].iter().all(|i| !matches!(i, Incoming::Text(_))));
@@ -86,7 +94,7 @@ fn an_interrupted_turn_ends_with_a_failed_result_that_says_why_and_the_next_turn
     let incoming = classify_all(INTERRUPT);
     let results: Vec<_> = incoming
         .iter()
-        .filter_map(|i| if let Incoming::Result { ok, reason } = i { Some((*ok, reason.clone())) } else { None })
+        .filter_map(|i| if let Incoming::Result { ok, reason, .. } = i { Some((*ok, reason.clone())) } else { None })
         .collect();
     assert_eq!(results.len(), 2, "the aborted turn and the turn after it");
     assert!(!results[0].0);
@@ -144,7 +152,7 @@ fn two_tool_calls_in_one_step_were_asked_about_one_at_a_time() {
 fn a_model_the_account_does_not_have_fails_the_turn_in_the_cli_s_own_words_and_no_text_is_streamed() {
     let incoming = classify_all(MODEL_ERROR);
     assert_eq!(text_of(&incoming), "", "the words are in a message of the CLI's, not in a delta");
-    let results: Vec<_> = incoming.iter().filter_map(|i| if let Incoming::Result { ok, reason } = i { Some((*ok, reason.clone().unwrap_or_default())) } else { None }).collect();
+    let results: Vec<_> = incoming.iter().filter_map(|i| if let Incoming::Result { ok, reason, .. } = i { Some((*ok, reason.clone().unwrap_or_default())) } else { None }).collect();
     assert_eq!(results.len(), 1);
     assert!(!results[0].0);
     assert!(results[0].1.starts_with("api_error: There's an issue with the selected model (no-such-model-5180)"), "{}", results[0].1);
@@ -209,7 +217,7 @@ fn without_a_prompt_tool_the_cli_never_asks() {
 fn resuming_a_session_that_has_no_history_is_a_failed_result_that_says_so() {
     let incoming = classify_all(RESUME_MISSING);
     assert_eq!(incoming.len(), 1);
-    let Incoming::Result { ok, reason } = &incoming[0] else { panic!("{incoming:?}") };
+    let Incoming::Result { ok, reason, .. } = &incoming[0] else { panic!("{incoming:?}") };
     assert!(!ok);
     assert!(reason.as_deref().unwrap().contains("error_during_execution"));
 }
@@ -325,13 +333,13 @@ fn only_the_main_agent_s_non_empty_text_is_text() {
 
 #[test]
 fn a_result_is_ok_unless_it_says_it_is_an_error_and_then_it_says_why() {
-    assert_eq!(classify(r#"{"type":"result","subtype":"success","is_error":false,"result":"OK"}"#), Incoming::Result { ok: true, reason: None });
-    assert_eq!(classify(r#"{"type":"result","subtype":"success"}"#), Incoming::Result { ok: true, reason: None });
-    let Incoming::Result { ok, reason } = classify(r#"{"type":"result","subtype":"success","is_error":true,"result":"API Error: 400 model_not_found","terminal_reason":"completed"}"#) else { panic!() };
+    assert_eq!(classify(r#"{"type":"result","subtype":"success","is_error":false,"result":"OK"}"#), Incoming::Result { ok: true, reason: None, usage: None });
+    assert_eq!(classify(r#"{"type":"result","subtype":"success"}"#), Incoming::Result { ok: true, reason: None, usage: None });
+    let Incoming::Result { ok, reason, .. } = classify(r#"{"type":"result","subtype":"success","is_error":true,"result":"API Error: 400 model_not_found","terminal_reason":"completed"}"#) else { panic!() };
     assert!(!ok);
     let reason = reason.unwrap();
     assert_eq!(reason, "API Error: 400 model_not_found", "no `success` and no `completed` in front of what the CLI said");
-    let Incoming::Result { ok, reason } = classify(r#"{"type":"result","is_error":true}"#) else { panic!() };
+    let Incoming::Result { ok, reason, .. } = classify(r#"{"type":"result","is_error":true}"#) else { panic!() };
     assert!(!ok);
     assert_eq!(reason.as_deref(), Some("the turn failed"));
     // what names the failure goes in front of what the CLI said, and only what says something

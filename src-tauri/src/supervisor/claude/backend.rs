@@ -642,9 +642,12 @@ impl Pump {
                     self.promote();
                 }
             }
-            Incoming::Result { ok, reason } => {
+            Incoming::Result { ok, reason, usage } => {
                 self.flush_text();
                 lock(&self.shared.approvals).clear();
+                if let Some(usage) = usage {
+                    self.say(BackendEvent::UsageReported(usage));
+                }
                 self.say(BackendEvent::TurnEnded { ok, reason });
             }
             Incoming::PermissionRequest { request_id, tool, input } => {

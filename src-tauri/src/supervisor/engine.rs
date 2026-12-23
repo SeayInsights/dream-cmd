@@ -36,6 +36,7 @@ use serde_json::Value;
 
 use super::approval::{ApprovalGate, ApprovalRequest, GateOutcome, Recheck};
 use super::backend::{valid_model, BackendEvent, BackendFactory, BackendSink, SessionBackend, StartSpec};
+use super::usage::{UsageReport, UsageReporter};
 use super::event_log::{EventLog, LogError};
 use super::protocol::{check_version, AlwaysScope, next_state, replay, Command, Event, EventKind, Outcome, RejectCode, ReplayError, Request, Response, SessionState, SessionSummary, PROTOCOL_VERSION};
 
@@ -99,6 +100,8 @@ struct Shared {
     factory: Arc<dyn BackendFactory>,
     /// The approval gate, when there is one: with none, every request waits for the owner, as before the gate.
     gate: Option<Arc<dyn ApprovalGate>>,
+    /// Where a turn's reported counts are written. None in a test that does not set one, and then no row is written.
+    usage: Mutex<Option<Arc<dyn UsageReporter>>>,
 }
 
 #[derive(Clone)]
@@ -395,7 +398,12 @@ impl Supervisor {
                 Err(Rec::Log(e)) => inner.set_aside(&session, e.to_string()),
             }
         }
-        Ok(Supervisor { shared: Arc::new(Shared { inner: Mutex::new(inner), delivery_locks: Mutex::new(HashMap::new()), factory, gate }) })
+        Ok(Supervisor { shared: Arc::new(Shared { inner: Mutex::new(inner), delivery_locks: Mutex::new(HashMap::new()), factory, gate, usage: Mutex::new(None) }) })
+    }
+
+    /// The writer for counts a turn reports. The shipped app sets Dream Studio. A session with no writer keeps the turn and writes no usage row.
+    pub fn set_usage_reporter(&self, reporter: Arc<dyn UsageReporter>) {
+        *self.shared.usage.lock().unwrap_or_else(|e| e.into_inner()) = Some(reporter);
     }
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -851,6 +859,10 @@ impl Supervisor {
 
     /// What a backend reports, on whatever thread it reports it.
     fn on_backend_event(&self, session: &str, generation: u64, event: BackendEvent) {
+        if let BackendEvent::UsageReported(usage) = &event {
+            self.report_usage(session, generation, usage);
+            return;
+        }
         let mut consult: Option<(Arc<dyn ApprovalGate>, ApprovalRequest, u64)> = None;
         let to_stop = {
             let mut inner = self.inner();
@@ -867,6 +879,7 @@ impl Supervisor {
             let (kind, ends_backend) = match event {
                 BackendEvent::Text(text) => (EventKind::AgentText { text }, false),
                 BackendEvent::TurnEnded { ok, reason } => (EventKind::TurnEnded { ok, reason: reason.map(clip) }, false),
+                BackendEvent::UsageReported(_) => unreachable!("a usage report returns before the session log"),
                 BackendEvent::ApprovalRequested { request_id, tool, detail } => (EventKind::ApprovalRequested { request_id, tool, detail: detail.map(clip) }, false),
                 BackendEvent::ApprovalWithdrawn { request_id } => (EventKind::ApprovalWithdrawn { request_id }, false),
                 BackendEvent::Failed(reason) => (EventKind::BackendFailed { reason: clip(reason) }, true),
@@ -907,6 +920,25 @@ impl Supervisor {
             self.consult_gate(gate, request, generation);
         }
         self.flush_stops();
+    }
+
+    /// Hands reported counts to the writer, off the session lock. A missing model is recorded as `unspecified`, which has no rate.
+    fn report_usage(&self, session: &str, generation: u64, usage: &super::usage::TurnUsage) {
+        let report = {
+            let inner = self.inner();
+            let Some(live) = inner.live.get(session) else { return };
+            if live.generation != generation || matches!(live.state, SessionState::Ended) {
+                return;
+            }
+            UsageReport {
+                provider: live.backend_name.clone(),
+                model: usage.model.clone().or_else(|| live.model.clone()).unwrap_or_else(|| "unspecified".to_string()),
+                session_id: session.to_string(),
+                usage: usage.clone(),
+            }
+        };
+        let Some(reporter) = self.shared.usage.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+        std::thread::spawn(move || reporter.report(&report));
     }
 }
 
