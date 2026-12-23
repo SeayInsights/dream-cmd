@@ -380,3 +380,13 @@ fn run_ds(ds: &DreamStudio, args: &[&str], timeout: Duration) -> Result<Ran, Wri
     let until = Instant::now() + OUTPUT_WAIT;
     Ok(Ran { code, elapsed, stdout: taken(&stdout, &stdout_ended, until), stderr: taken(&stderr, &stderr_ended, until) })
 }
+
+/// Checks a fixed Dream Studio help command for a capability without exposing program or
+/// argument choice to the webview. The caller supplies only Rust-owned constant arguments.
+pub(crate) fn supports_flag(ds: &DreamStudio, args: &[&str], flag: &str) -> Result<bool, WriteFailure> {
+    let ran = run_ds(ds, args, Duration::from_secs(5))?;
+    if ran.code != Some(0) {
+        return Err(WriteFailure::CommandFailed { code: ran.code, said: ran.said() });
+    }
+    Ok(ran.stdout.contains(flag))
+}
