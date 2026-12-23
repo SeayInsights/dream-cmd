@@ -30,6 +30,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const [threads, setThreads] = useState<WorkspaceThread[] | null>(null);
   const [loadedFolder, setLoadedFolder] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [backends, setBackends] = useState<string[]>([]);
@@ -92,6 +93,8 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     setThreads(null);
     setLoadedFolder("");
     setSelected(null);
+    setCreating(false);
+    setTitle("");
     setRows([]);
     setMembers([]);
     setRecipient("");
@@ -201,6 +204,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
       if (scopeRef.current !== scope || folderRef.current !== cwd) return;
       setThreads((held) => [made, ...(held ?? [])]);
       setSelected(made.thread_id);
+      setCreating(false);
       setTitle("");
     } catch (reason) { if (scopeRef.current === scope && folderRef.current === cwd) setError(errorWords(reason)); }
     finally { if (scopeRef.current === scope && folderRef.current === cwd) setBusy(null); }
@@ -296,6 +300,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   };
 
   const attachable = sessions.filter((session) => session.cwd === folder && session.state !== "ended" && !memberIds.has(session.session_id));
+  const showStart = visibleThreads !== null && (creating || !thread);
 
   return <section className="wc-panel" aria-label="Workspace conversations">
     <header className="wc-head">
@@ -304,20 +309,16 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     </header>
     {!folder ? <p role="status">Open a project folder to start a conversation.</p> : null}
     {error ? <p className="wc-error" role="alert">{error}</p> : null}
-    {folder ? <div className="wc-layout">
-      <aside className="wc-sidebar" aria-label="Conversation threads">
-        <form onSubmit={create} className="wc-create">
-          <label htmlFor="wc-title">New conversation</label>
-          <input id="wc-title" value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} placeholder="Name this conversation" />
-          <button type="submit" disabled={!title.trim() || busy !== null}>Create</button>
-        </form>
-        {visibleThreads === null ? <p role="status">Loading conversations…</p> : visibleThreads.length === 0 ? <p>No conversation in this folder yet.</p> :
+    {folder ? <div className={`wc-layout${visibleThreads?.length === 0 ? " is-empty" : ""}`}>
+      {visibleThreads?.length === 0 ? null : <aside className="wc-sidebar" aria-label="Conversation threads">
+        <div className="wc-sidebar-head"><span>Conversations</span>{visibleThreads?.length ? <button type="button" onClick={() => setCreating(true)} aria-label="New conversation" title="New conversation">New</button> : null}</div>
+        {visibleThreads === null ? <p role="status">Loading conversations…</p> :
           <ul className="wc-thread-list">{visibleThreads.map((item) => <li key={item.thread_id}>
-            <button type="button" aria-current={item.thread_id === thread?.thread_id ? "page" : undefined} onClick={() => setSelected(item.thread_id)}>{item.title}</button>
+            <button type="button" aria-current={!creating && item.thread_id === thread?.thread_id ? "page" : undefined} onClick={() => { setSelected(item.thread_id); setCreating(false); }}>{item.title}</button>
           </li>)}</ul>}
-      </aside>
-      <div className="wc-main">
-        {thread ? <>
+      </aside>}
+      <div className={`wc-main${showStart ? " is-start" : ""}`}>
+        {thread && !creating ? <>
           <div className="wc-thread-head"><h3>{thread.title}</h3><span>{members.length} {members.length === 1 ? "session" : "sessions"}</span><button type="button" aria-expanded={inspectorOpen} onClick={() => setInspectorOpen((open) => !open)}>Work & agents</button></div>
           <div className={`wc-thread-content${inspectorOpen ? " has-inspector" : ""}`}><div className="wc-thread-primary">
           <div className="wc-pager">
@@ -366,7 +367,17 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
             <p>Only messages after attachment join this conversation. Earlier messages stay in Individual sessions.</p>
           </div> : null}
           </div>{inspectorOpen ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={agents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /> : null}</div>
-        </> : <p className="wc-empty">Create or choose a conversation to begin.</p>}
+        </> : showStart ? <div className="wc-start">
+          <span className="wc-start-eyebrow">Your workspace</span>
+          <h3>What would you like to work on?</h3>
+          <p>Start a shared conversation, then choose an agent to work with. You can bring other agents into the same thread as you go.</p>
+          <form onSubmit={create} className="wc-create">
+            <label htmlFor="wc-title">New conversation</label>
+            <div className="wc-create-row"><input id="wc-title" value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} placeholder="Give this work a name" autoFocus={creating} />
+              <button type="submit" disabled={!title.trim() || busy !== null}>{busy === "create" ? "Creating…" : "Create"}</button></div>
+          </form>
+          {creating && thread ? <button className="wc-start-cancel" type="button" onClick={() => setCreating(false)}>Back to conversation</button> : null}
+        </div> : <p className="wc-empty" role="status">Opening conversations…</p>}
       </div>
     </div> : null}
   </section>;

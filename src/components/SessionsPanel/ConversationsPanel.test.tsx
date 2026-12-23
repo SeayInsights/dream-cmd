@@ -61,6 +61,30 @@ function fixture() {
   return { agents, sessions, threads, handoffs, alpha, beta };
 }
 
+it("starts a workspace conversation from the main canvas and returns there from an existing thread", async () => {
+  const { agents, sessions, threads, handoffs } = fixture();
+  const view = render(<ConversationsPanel folder="C:\\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  await settle();
+  const main = view.container.querySelector(".wc-main") as HTMLElement;
+  expect(within(main).getByRole("heading", { name: "What would you like to work on?" })).toBeTruthy();
+  expect(screen.queryByRole("complementary", { name: "Conversation threads" })).toBeNull();
+
+  fireEvent.change(within(main).getByRole("textbox", { name: "New conversation" }), { target: { value: "Build review" } });
+  fireEvent.click(within(main).getByRole("button", { name: "Create" }));
+  await settle();
+  expect(threads.threads).toHaveLength(1);
+  expect(within(main).getByRole("heading", { name: "Build review" })).toBeTruthy();
+  const sidebar = screen.getByRole("complementary", { name: "Conversation threads" });
+  expect(within(sidebar).getByRole("button", { name: "Build review" }).getAttribute("aria-current")).toBe("page");
+
+  fireEvent.click(within(sidebar).getByRole("button", { name: "New conversation" }));
+  expect(within(main).getByRole("heading", { name: "What would you like to work on?" })).toBeTruthy();
+  expect(within(sidebar).getByRole("button", { name: "Build review" }).getAttribute("aria-current")).toBeNull();
+  fireEvent.click(within(main).getByRole("button", { name: "Back to conversation" }));
+  expect(within(main).getByRole("heading", { name: "Build review" })).toBeTruthy();
+  expect(threads.threads).toHaveLength(1);
+});
+
 it("keeps one workspace thread and its draft while switching recipient agents", async () => {
   const { agents, sessions, threads, handoffs, alpha, beta } = fixture();
   render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
