@@ -15,7 +15,8 @@ import type { GraphWorkOrder, WorkOrderGraph } from "./components/TasksPanel/wor
 import { FakePtyClient } from "./components/Terminal/fakePty";
 import { FixtureDreamCommandClient } from "./api/FixtureDreamCommandClient";
 import { pickDefaultProjectId } from "./api/defaultProject";
-import layoutStyles from "./styles.css?raw";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { AnalyticsResponse } from "./api/analytics";
 import type { DreamCommandClient } from "./api/types";
 
@@ -66,7 +67,9 @@ describe("App load wiring", () => {
     expect((container.querySelector(".agents-slot") as HTMLElement).hidden).toBe(false);
     expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
     expect((sessionSlot as HTMLElement).hidden).toBe(false);
-    // jsdom does not apply media queries. Guard the CSS visibility contract as well as the mounted DOM.
+    // jsdom does not apply media queries. Read the source CSS from disk because
+    // Vitest transforms a ?raw CSS import to an empty string in this environment.
+    const layoutStyles = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8");
     const hiddenChatRules = [...layoutStyles.matchAll(/([^{}]+)\{([^{}]+)\}/g)].filter(([, selector, declarations]) =>
       selector.includes(".mode-command.has-conversation") && selector.includes(".sessions-slot") && /(?:display\s*:\s*none|visibility\s*:\s*hidden)/.test(declarations)
     );
