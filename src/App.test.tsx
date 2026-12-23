@@ -15,6 +15,7 @@ import type { GraphWorkOrder, WorkOrderGraph } from "./components/TasksPanel/wor
 import { FakePtyClient } from "./components/Terminal/fakePty";
 import { FixtureDreamCommandClient } from "./api/FixtureDreamCommandClient";
 import { pickDefaultProjectId } from "./api/defaultProject";
+import layoutStyles from "./styles.css?raw";
 import type { AnalyticsResponse } from "./api/analytics";
 import type { DreamCommandClient } from "./api/types";
 
@@ -65,6 +66,11 @@ describe("App load wiring", () => {
     expect((container.querySelector(".agents-slot") as HTMLElement).hidden).toBe(false);
     expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
     expect((sessionSlot as HTMLElement).hidden).toBe(false);
+    // jsdom does not apply media queries. Guard the CSS visibility contract as well as the mounted DOM.
+    const hiddenChatRules = [...layoutStyles.matchAll(/([^{}]+)\{([^{}]+)\}/g)].filter(([, selector, declarations]) =>
+      selector.includes(".mode-command.has-conversation") && selector.includes(".sessions-slot") && /(?:display\s*:\s*none|visibility\s*:\s*hidden)/.test(declarations)
+    );
+    expect(hiddenChatRules).toEqual([]);
     const separator = screen.getByRole("separator", { name: "Resize detail panel" });
     const before = Number(separator.getAttribute("aria-valuenow"));
     fireEvent.keyDown(separator, { key: "ArrowRight" });
@@ -330,6 +336,32 @@ describe("App shell", () => {
     press(/^files$/i);
     expect((screen.getByRole("textbox", { name: "Folder" }) as HTMLInputElement).value).toBe("");
     expect(container.querySelector(".room-button.is-active")).toBeTruthy();
+  });
+
+  it("selects the registered project when its folder is opened manually", async () => {
+    current.mode = "tauri";
+    const projects = (await new FixtureDreamCommandClient().getProjects()).projects;
+    const target = projects.find((project) => project.id !== pickDefaultProjectId(projects))!;
+    const { container } = await loaded();
+    press(/^files$/i);
+    fireEvent.change(screen.getByRole("textbox", { name: "Folder" }), { target: { value: target.path } });
+    press(/^open$/i);
+    await waitFor(() => expect((container.querySelector("button.room-button[aria-current='page']") as HTMLButtonElement)?.textContent).toContain(target.name));
+    press(/^sessions$/i);
+    await waitFor(() => expect(container.querySelector(".wc-head")?.textContent).toContain(target.path));
+  });
+
+  it("labels an unregistered folder without disabling its conversation or highlighting another project", async () => {
+    current.mode = "tauri";
+    const { container } = await loaded();
+    press(/^files$/i);
+    fireEvent.change(screen.getByRole("textbox", { name: "Folder" }), { target: { value: "C:/custom-worktree" } });
+    press(/^open$/i);
+    await waitFor(() => expect(screen.getByRole("status", { name: "Custom folder: C:/custom-worktree" })).toBeTruthy());
+    expect(container.querySelector("button.room-button[aria-current='page']")).toBeNull();
+    expect(screen.getAllByRole("alert").some((alert) => alert.textContent?.includes("not registered to a Dream Studio project"))).toBe(true);
+    press(/^sessions$/i);
+    await waitFor(() => expect(container.querySelector(".wc-head")?.textContent).toContain("C:/custom-worktree"));
   });
 
   it("keeps the current project and unsaved file when a requested folder switch is cancelled", async () => {

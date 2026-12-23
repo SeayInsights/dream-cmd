@@ -7,6 +7,7 @@ import {
   CircleDashed,
   ClipboardCheck,
   FileSearch,
+  FolderOpen,
   Gauge,
   GitBranch,
   LayoutDashboard,
@@ -91,10 +92,12 @@ function frameIcon(frame: Capability["frame"]) {
 export function ProjectSelector({
   projects,
   selectedId,
+  customFolder = null,
   onSelect
 }: {
   projects: DreamProject[];
   selectedId: string;
+  customFolder?: string | null;
   onSelect: (id: string) => void;
 }) {
   return (
@@ -102,10 +105,14 @@ export function ProjectSelector({
       <div className="rail-section rooms">
         <div className="section-label">Dream Rooms</div>
         <div className="room-list">
+          {customFolder ? <div className="room-button room-custom is-active" role="status" aria-label={`Custom folder: ${customFolder}`} title={customFolder}>
+            <span className="room-glyph"><FolderOpen size={17} aria-hidden="true" /></span>
+            <span className="room-copy"><strong>Custom folder</strong><small>{customFolder}</small></span>
+          </div> : null}
           {projects.map((project) => (
             <button
-              className={`room-button ${project.id === selectedId ? "is-active" : ""}`}
-              aria-current={project.id === selectedId ? "page" : undefined}
+              className={`room-button ${!customFolder && project.id === selectedId ? "is-active" : ""}`}
+              aria-current={!customFolder && project.id === selectedId ? "page" : undefined}
               key={project.id}
               onClick={() => onSelect(project.id)}
               type="button"
@@ -660,9 +667,17 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     writeRoot(next);
     setRoot(next);
     setToolTarget(null);
+    const registered = projectForFolder(data.projects.projects, next);
+    if (registered) {
+      setSelectedId(registered.id);
+      setProjectSwitchError(null);
+    } else if (next.trim()) {
+      setProjectSwitchError(`This folder is not registered to a Dream Studio project. Files and conversations use ${next}; project views still show the last selected project.`);
+    }
   };
   // the project the screen is showing, as AppView picks it: the selected one, else the first
   const shownProject = data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
+  const customFolder = getConfiguredDataMode() === "tauri" && root.trim() && !projectForFolder(data.projects.projects, root) ? root.trim() : null;
   const requestProject = (projectId: string, afterPanel?: PanelId) => {
     const project = data.projects.projects.find((candidate) => candidate.id === projectId);
     if (!project) return;
@@ -722,6 +737,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     <AppView
       data={data}
       selectedId={selectedId}
+      customFolder={customFolder}
       onSelect={requestProject}
       onOpenPanel={mode === "zen" ? openPanel : toggle}
       zenDraft={zenDraft}
@@ -778,6 +794,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
 export function AppView({
   data,
   selectedId,
+  customFolder = null,
   onSelect,
   onOpenPanel,
   zenDraft = "",
@@ -799,6 +816,7 @@ export function AppView({
 }: {
   data: DreamCommandDashboardData;
   selectedId: string;
+  customFolder?: string | null;
   onSelect: (id: string) => void;
   onOpenPanel?: (panel: PanelId) => void;
   zenDraft?: string;
@@ -894,7 +912,7 @@ export function AppView({
   return (
     <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}${conversationActive ? " has-conversation" : ""}${contextPanelOpen ? " has-context-panel" : ""}`} style={topBar ? shellWidthStyle : undefined}>
       {topBar}
-      <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
+      <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} customFolder={customFolder} onSelect={onSelect} />
       {mode === "timeline" || mode === "analytics" || mode === "board" || conversationActive ? null : mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : mode === "zen" ? <ZenSurface project={selectedProject} projects={data.projects.projects} onSelectProject={onSelect} recentWork={latestOpenWork(data.workOrders.workOrders, selectedProject.id)} errors={data.errors} onOpenPanel={onOpenPanel} draft={zenDraft} onDraftChange={onZenDraftChange} onContinue={onZenContinue} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} />}
       {timeline ? <div className="timeline-slot" hidden={mode !== "timeline"}>{timeline}</div> : null}
       {analytics ? <div className="analytics-slot" hidden={mode !== "analytics"}>{analytics}</div> : null}
