@@ -23,7 +23,7 @@ describe("TopBar", () => {
   it("keeps primary destinations as labeled, hoverable icon buttons", () => {
     const { rerender } = render(<TopBar panel={null} onToggle={() => {}} />);
     const tools = screen.getByRole("navigation", { name: "Workspace tools" });
-    const names = ["Files", "Sessions", "Agents", "Connections", "Tasks"];
+    const names = ["Files", "Sessions", "Agents", "Connections", "Tasks", "Audit log"];
     for (const name of names) {
       const button = within(tools).getByRole("button", { name });
       expect(button.textContent).toBe("");
@@ -34,22 +34,15 @@ describe("TopBar", () => {
     expect(within(tools).getByRole("button", { name: "Agents" }).getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("puts Audit and Studio adapters in More and closes it on selection or Escape", () => {
+  it("opens Audit directly and leaves the agent and tool controls available", () => {
     const onToggle = vi.fn();
     render(<TopBar panel={null} onToggle={onToggle} />);
-    expect(screen.queryByRole("button", { name: "Studio adapters" })).toBeNull();
-    const more = screen.getByRole("button", { name: "More sections" });
-    fireEvent.click(more);
-    expect(more.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Studio adapters" }));
-    expect(onToggle).toHaveBeenCalledWith("connectors");
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(more);
-    fireEvent.keyDown(screen.getByRole("group", { name: "More sections" }), { key: "Escape" });
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(more);
     fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
-    expect(onToggle).toHaveBeenLastCalledWith("audit");
+    expect(onToggle).toHaveBeenCalledWith("audit");
+    expect(screen.queryByRole("button", { name: "Studio adapters" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More sections" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Agents" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Connections" })).toBeTruthy();
   });
 
   it("routes primary actions and keeps the theme control accessible", () => {
