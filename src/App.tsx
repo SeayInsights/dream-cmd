@@ -678,6 +678,8 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   // the project the screen is showing, as AppView picks it: the selected one, else the first
   const shownProject = data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
   const customFolder = getConfiguredDataMode() === "tauri" && root.trim() && !projectForFolder(data.projects.projects, root) ? root.trim() : null;
+  // An unregistered folder has a conversation but no Dream Studio project scope.
+  const scopedProject = customFolder ? null : shownProject;
   const requestProject = (projectId: string, afterPanel?: PanelId) => {
     const project = data.projects.projects.find((candidate) => candidate.id === projectId);
     if (!project) return;
@@ -753,15 +755,15 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       timeline={timelineBuilt ? (
         <TimelineWorkspace
           client={timeline ?? client}
-          projectId={shownProject?.id ?? null}
-          projectName={shownProject?.name}
+          projectId={scopedProject?.id ?? null}
+          projectName={scopedProject?.name}
           projects={data.projects.projects}
           onOpenProject={requestProject}
           onOpenTasks={openTimelineTasks}
         />
       ) : undefined}
-      analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={shownProject?.id ?? null} projectName={shownProject?.name} /> : undefined}
-      board={boardBuilt ? <BoardWorkspace projectId={shownProject?.id ?? null} projectName={shownProject?.name} client={tasks} onOpenChat={() => openPanel("sessions")} /> : undefined}
+      analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} /> : undefined}
+      board={boardBuilt ? <BoardWorkspace projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} client={tasks} onOpenChat={() => openPanel("sessions")} /> : undefined}
       topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "tasks" || panel === "audit" ? (
@@ -772,14 +774,14 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
             <div className="sessions-slot" hidden={mode !== "command" && panel !== "sessions"}>
               {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} /> : null}
             </div>
-            {mode === "command" && panel === "overview" && shownProject ? <div className="overview-slot"><CommandSurface data={data} selectedProject={shownProject} onSelectProject={requestProject} onOpenPanel={openPanel} embedded /></div> : null}
+            {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={data} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>
               {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} shown={panel === "agents"} onAgentsChange={() => setAgentsVersion((v) => v + 1)} /> : null}
             </div>
             <div className="connections-slot" hidden={panel !== "connections"}>
               {connectionsBuilt ? <ConnectionsPanel client={connections} agents={agents} folder={root} requestedAgent={toolTarget} onOpenAgents={() => openPanel("agents")} agentsVersion={agentsVersion} /> : null}
             </div>
-            {panel === "tasks" ? <TasksPanel projectId={shownProject?.id ?? null} projectName={shownProject?.name} client={tasks} /> : null}
+            {panel === "tasks" ? <TasksPanel projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} client={tasks} /> : null}
             {panel === "audit" ? <AuditLogPanel client={audit} /> : null}
           </>
         ) : undefined

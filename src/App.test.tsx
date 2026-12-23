@@ -365,6 +365,18 @@ describe("App shell", () => {
     expect(screen.getAllByRole("alert").some((alert) => alert.textContent?.includes("not registered to a Dream Studio project"))).toBe(true);
     press(/^sessions$/i);
     await waitFor(() => expect(container.querySelector(".wc-head")?.textContent).toContain("C:/custom-worktree"));
+    press(/^tasks$/i);
+    expect(within(container.querySelector(".tasks-panel") as HTMLElement).getByText("No project selected.")).toBeTruthy();
+    switchWorkspace("board");
+    expect(container.querySelector(".board-workspace")?.textContent).toContain("Select a project to see its work.");
+    switchWorkspace("analytics");
+    expect((container.querySelector("#analytics-scope") as HTMLSelectElement).value).toBe("all");
+    expect((container.querySelector("#analytics-scope option[value='project']") as HTMLOptionElement).disabled).toBe(true);
+    switchWorkspace("timeline");
+    expect((container.querySelector("#timeline-scope") as HTMLSelectElement).value).toBe("all");
+    expect((container.querySelector("#timeline-scope option[value='project']") as HTMLOptionElement).disabled).toBe(true);
+    switchWorkspace("command");
+    await waitFor(() => expect(container.querySelector(".wc-head")?.textContent).toContain("C:/custom-worktree"));
   });
 
   it("keeps the current project and unsaved file when a requested folder switch is cancelled", async () => {
