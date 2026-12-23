@@ -39,6 +39,7 @@ import { ConnectionsPanel, type AgentToolTarget } from "./components/Connections
 import { CommandCenterOverview } from "./components/CommandCenterOverview/CommandCenterOverview";
 import { CommandInput } from "./components/CommandInput";
 import { AnalyticsWorkspace } from "./components/Analytics";
+import { BoardWorkspace } from "./components/Board";
 import type { ConnectionsClient } from "./components/ConnectionsPanel/connections";
 import { SessionsPanel } from "./components/SessionsPanel";
 import type { SessionsClient } from "./components/SessionsPanel/sessions";
@@ -444,7 +445,7 @@ const DEFAULT_MODE_KEY = "dream-command.default-workspace-mode";
 function readDefaultMode(): AvailableWorkspaceMode {
   try {
     const saved = window.localStorage.getItem(DEFAULT_MODE_KEY);
-    return saved === "ide" || saved === "analytics" || saved === "zen" || saved === "timeline" ? saved : "command";
+    return saved === "ide" || saved === "analytics" || saved === "zen" || saved === "timeline" || saved === "board" ? saved : "command";
   } catch {
     return "command";
   }
@@ -503,7 +504,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   const [projectRequest, setProjectRequest] = useState<{ projectId: string; path: string; sequence: number; mode: AvailableWorkspaceMode; returnPanel: PanelId | null; afterPanel?: PanelId } | null>(null);
   const [projectSwitchError, setProjectSwitchError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [modePanels, setModePanels] = useState<Record<AvailableWorkspaceMode, PanelId | null>>({ command: "sessions", ide: "files", analytics: null, zen: null, timeline: null });
+  const [modePanels, setModePanels] = useState<Record<AvailableWorkspaceMode, PanelId | null>>({ command: "sessions", ide: "files", analytics: null, zen: null, timeline: null, board: null });
   const panel = modePanels[mode];
   // The workspace is built the first time it is opened and kept after, shown or not: closing the panel must not end
   // the shell session or drop a file's unsaved text. Until then it costs nothing: no folder is read, nothing runs.
@@ -511,6 +512,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   // Build on first use, then keep Timeline's scope and range while another mode is open.
   const [timelineBuilt, setTimelineBuilt] = useState(defaultMode === "timeline");
   const [analyticsBuilt, setAnalyticsBuilt] = useState(defaultMode === "analytics");
+  const [boardBuilt, setBoardBuilt] = useState(defaultMode === "board");
   const [initialRoot] = useState(readRoot);
   // The folder the workspace has open, for the sessions panel to start a session in. It is what the workspace last reported,
   // else the one remembered from the last launch.
@@ -553,13 +555,14 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       if (!event.ctrlKey || !event.altKey || event.shiftKey || event.repeat || event.defaultPrevented) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']"))) return;
-      const next = event.key === "1" ? "command" : event.key === "2" ? "ide" : event.key === "3" ? "analytics" : event.key === "4" ? "zen" : event.key === "5" ? "timeline" : null;
+      const next = event.key === "1" ? "command" : event.key === "2" ? "ide" : event.key === "3" ? "analytics" : event.key === "4" ? "zen" : event.key === "5" ? "timeline" : event.key === "6" ? "board" : null;
       if (!next) return;
       event.preventDefault();
       if (next === "ide") setWorkspaceBuilt(true);
       if (next === "command") setSessionsBuilt(true);
       if (next === "timeline") setTimelineBuilt(true);
       if (next === "analytics") setAnalyticsBuilt(true);
+      if (next === "board") setBoardBuilt(true);
       setMode(next);
     };
     window.addEventListener("keydown", onShortcut);
@@ -684,6 +687,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     if (next === "ide") setWorkspaceBuilt(true);
     if (next === "timeline") setTimelineBuilt(true);
     if (next === "analytics") setAnalyticsBuilt(true);
+    if (next === "board") setBoardBuilt(true);
     setMode(next);
   };
   const setDefaultWorkspace = (next: AvailableWorkspaceMode) => {
@@ -726,6 +730,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
         />
       ) : undefined}
       analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={shownProject?.id ?? null} projectName={shownProject?.name} /> : undefined}
+      board={boardBuilt ? <BoardWorkspace projectId={shownProject?.id ?? null} projectName={shownProject?.name} client={tasks} onOpenChat={() => openPanel("sessions")} /> : undefined}
       topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "tasks" || panel === "audit" ? (
@@ -770,6 +775,7 @@ export function AppView({
   conversationActive = false,
   timeline,
   analytics,
+  board,
   topBar,
   panel,
   panelOpen = panel !== undefined
@@ -793,6 +799,8 @@ export function AppView({
   timeline?: ReactNode;
   /** Built Analytics content remains mounted while another workspace is selected. */
   analytics?: ReactNode;
+  /** Built Board content keeps its filters and selection across mode changes. */
+  board?: ReactNode;
   /** A bar across the top of the screen. Without one there is none. */
   topBar?: ReactNode;
   /** What fills the right side while it is open, in place of the operational rail. Keep it the same element to keep its state. */
@@ -801,7 +809,7 @@ export function AppView({
   panelOpen?: boolean;
 }) {
   const [viewportWidth, setViewportWidth] = useState(() => typeof window === "undefined" ? 1440 : window.innerWidth);
-  const [projectWidth, setProjectWidth] = useState(() => readShellWidth(SHELL_WIDTH_KEYS.project, 292));
+  const [projectWidth, setProjectWidth] = useState(() => readShellWidth(SHELL_WIDTH_KEYS.project, 240));
   const [railWidth, setRailWidth] = useState(() => readShellWidth(SHELL_WIDTH_KEYS.rail, 344));
   const [panelWidth, setPanelWidth] = useState(() => readShellWidth(SHELL_WIDTH_KEYS.panel, Math.round((typeof window === "undefined" ? 1440 : window.innerWidth) / 2)));
   useEffect(() => {
@@ -852,12 +860,13 @@ export function AppView({
       </div>
     );
     // The workspace does not depend on a project, so with none the top bar and its panels are still there.
-    if (!topBar && panel === undefined && !timeline && !analytics) return none;
+    if (!topBar && panel === undefined && !timeline && !analytics && !board) return none;
     return (
       <div className={`app-shell mode-${mode} no-project${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}`}>
         {topBar}
-        {mode === "timeline" && timeline ? <div className="timeline-slot no-project-timeline">{timeline}</div> : mode === "analytics" && analytics ? null : <div className="empty-centre">{none}</div>}
+        {mode === "timeline" && timeline ? <div className="timeline-slot no-project-timeline">{timeline}</div> : mode === "analytics" && analytics ? null : mode === "board" && board ? null : <div className="empty-centre">{none}</div>}
         {analytics ? <div className="analytics-slot" hidden={mode !== "analytics"}>{analytics}</div> : null}
+        {board ? <div className="board-slot" hidden={mode !== "board"}>{board}</div> : null}
         {slot}
       </div>
     );
@@ -867,13 +876,14 @@ export function AppView({
     <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}${conversationActive ? " has-conversation" : ""}`} style={topBar ? shellWidthStyle : undefined}>
       {topBar}
       <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} onSelect={onSelect} />
-      {mode === "timeline" || mode === "analytics" || conversationActive ? null : mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : mode === "zen" ? <ZenSurface project={selectedProject} projects={data.projects.projects} onSelectProject={onSelect} recentWork={latestOpenWork(data.workOrders.workOrders, selectedProject.id)} errors={data.errors} onOpenPanel={onOpenPanel} draft={zenDraft} onDraftChange={onZenDraftChange} onContinue={onZenContinue} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} />}
+      {mode === "timeline" || mode === "analytics" || mode === "board" || conversationActive ? null : mode === "ide" ? <IdeInspector data={data} selectedProject={selectedProject} /> : mode === "zen" ? <ZenSurface project={selectedProject} projects={data.projects.projects} onSelectProject={onSelect} recentWork={latestOpenWork(data.workOrders.workOrders, selectedProject.id)} errors={data.errors} onOpenPanel={onOpenPanel} draft={zenDraft} onDraftChange={onZenDraftChange} onContinue={onZenContinue} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} />}
       {timeline ? <div className="timeline-slot" hidden={mode !== "timeline"}>{timeline}</div> : null}
       {analytics ? <div className="analytics-slot" hidden={mode !== "analytics"}>{analytics}</div> : null}
+      {board ? <div className="board-slot" hidden={mode !== "board"}>{board}</div> : null}
       {slot}
-      {panelShown || mode === "timeline" || mode === "analytics" || mode === "zen" ? null : <RightRail data={data} selectedProject={selectedProject} />}
+      {panelShown || mode === "timeline" || mode === "analytics" || mode === "board" || mode === "zen" ? null : <RightRail data={data} selectedProject={selectedProject} />}
       {handles}
-      {mode === "zen" || mode === "analytics" || conversationActive ? null : <CommandBar data={data} draft={commandDraft} onDraftChange={onCommandDraftChange} onContinue={onCommandContinue} />}
+      {mode === "zen" || mode === "analytics" || mode === "board" || conversationActive ? null : <CommandBar data={data} draft={commandDraft} onDraftChange={onCommandDraftChange} onContinue={onCommandContinue} />}
     </div>
   );
 }

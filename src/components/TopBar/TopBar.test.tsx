@@ -12,7 +12,7 @@ describe("TopBar", () => {
     render(<TopBar panel={null} onToggle={() => {}} mode="analytics" defaultMode="command" onModeChange={onModeChange} onSetDefaultMode={onSetDefaultMode} />);
     const header = document.querySelector(".top-bar") as HTMLElement;
     expect(within(header).getByRole("heading", { level: 1, name: "Analytics" })).toBeTruthy();
-    expect(within(header).getByRole("group", { name: "Workspace modes" }).querySelectorAll("button")).toHaveLength(5);
+    expect(within(header).getByRole("group", { name: "Workspace modes" }).querySelectorAll("button")).toHaveLength(6);
     expect(within(header).queryByText("Dream Command")).toBeNull();
     fireEvent.click(within(header).getByRole("button", { name: "Open Timeline workspace" }));
     fireEvent.click(within(header).getByRole("button", { name: "Make Analytics the default workspace" }));

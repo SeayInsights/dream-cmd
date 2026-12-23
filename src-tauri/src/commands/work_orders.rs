@@ -53,11 +53,26 @@ pub struct StatusCount {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct GraphTask {
+    pub id: String,
+    pub work_order_id: String,
+    pub title: String,
+    pub status: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkOrderGraph {
     pub route: String,
     pub project_id: String,
     pub milestones: Vec<GraphMilestone>,
+    /// Open work orders, kept separate for the existing Tasks panel.
     pub work_orders: Vec<GraphWorkOrder>,
+    /// Closed work orders for the Board's Done column; cancelled and deleted items are not Done.
+    pub closed_work_orders: Vec<GraphWorkOrder>,
+    /// Cancelled work orders remain visible on the Board but never appear as Done.
+    pub cancelled_work_orders: Vec<GraphWorkOrder>,
+    pub tasks: Vec<GraphTask>,
     pub referenced: Vec<Referenced>,
     pub counts_by_status: Vec<StatusCount>,
 }
@@ -96,14 +111,14 @@ pub fn work_order_graph(db: &Connection, project_id: &str) -> Result<WorkOrderGr
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
 
-    let open_sql = format!(
+    let board_sql = format!(
         "SELECT work_order_id, COALESCE(title, '(untitled)'), status, COALESCE(work_order_type, ''), COALESCE(milestone_id, ''),
                 sequence_order, block_reason, COALESCE(created_at, ''), COALESCE(last_updated_at, updated_at, created_at, '')
-         FROM business_work_orders WHERE project_id = ?1 AND status IN ({OPEN_STATUSES})
+         FROM business_work_orders WHERE project_id = ?1 AND (status IN ({OPEN_STATUSES}) OR status IN ('closed', 'cancelled'))
          ORDER BY work_order_id"
     );
-    let mut stmt = db.prepare(&open_sql).map_err(|e| e.to_string())?;
-    let mut work_orders = stmt
+    let mut stmt = db.prepare(&board_sql).map_err(|e| e.to_string())?;
+    let all_work_orders = stmt
         .query_map(params![project_id], |row| {
             Ok(GraphWorkOrder {
                 id: row.get(0)?,
@@ -121,6 +136,21 @@ pub fn work_order_graph(db: &Connection, project_id: &str) -> Result<WorkOrderGr
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
+    let (active_work_orders, terminal_work_orders): (Vec<_>, Vec<_>) =
+        all_work_orders.into_iter().partition(|work| work.status != "closed" && work.status != "cancelled");
+    let mut work_orders = active_work_orders;
+    let (closed_work_orders, cancelled_work_orders): (Vec<_>, Vec<_>) =
+        terminal_work_orders.into_iter().partition(|work| work.status == "closed");
+
+    let mut stmt = db.prepare(
+        "SELECT t.task_id, t.work_order_id, COALESCE(t.title, ''), COALESCE(t.status, '')
+         FROM business_tasks t
+         JOIN business_work_orders w ON w.work_order_id = t.work_order_id AND w.project_id = t.project_id
+         WHERE t.project_id = ?1 ORDER BY t.work_order_id, t.created_at, t.task_id",
+    ).map_err(|e| e.to_string())?;
+    let tasks = stmt.query_map(params![project_id], |row| Ok(GraphTask {
+        id: row.get(0)?, work_order_id: row.get(1)?, title: row.get(2)?, status: row.get(3)?,
+    })).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
 
     let dep_sql = format!(
         "SELECT DISTINCT d.work_order_id, d.depends_on_id
@@ -177,6 +207,9 @@ pub fn work_order_graph(db: &Connection, project_id: &str) -> Result<WorkOrderGr
         project_id: project_id.to_string(),
         milestones,
         work_orders,
+        closed_work_orders,
+        cancelled_work_orders,
+        tasks,
         referenced,
         counts_by_status,
     })

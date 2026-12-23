@@ -34,7 +34,7 @@ describe("workspace widths", () => {
     const first = render(<AppView {...props} />);
     const shell = first.container.querySelector(".app-shell") as HTMLElement;
     fireEvent.keyDown(screen.getByRole("separator", { name: "Resize project rail" }), { key: "ArrowRight" });
-    expect(shell.style.getPropertyValue("--shell-project-width")).toBe("312px");
+    expect(shell.style.getPropertyValue("--shell-project-width")).toBe("260px");
     const detail = screen.getByRole("separator", { name: "Resize right rail" });
     fireEvent.pointerDown(detail, { button: 0, pointerId: 1, clientX: 700 });
     fireEvent.pointerMove(detail, { pointerId: 1, clientX: 680 });
@@ -42,7 +42,7 @@ describe("workspace widths", () => {
     expect(shell.style.getPropertyValue("--shell-detail-width")).toBe("364px");
     first.unmount();
     const second = render(<AppView {...props} />);
-    expect((second.container.querySelector(".app-shell") as HTMLElement).style.getPropertyValue("--shell-project-width")).toBe("312px");
+    expect((second.container.querySelector(".app-shell") as HTMLElement).style.getPropertyValue("--shell-project-width")).toBe("260px");
     expect((second.container.querySelector(".app-shell") as HTMLElement).style.getPropertyValue("--shell-detail-width")).toBe("364px");
   });
 

@@ -41,11 +41,25 @@ export interface StatusCount {
   count: number;
 }
 
+export interface GraphTask {
+  id: string;
+  workOrderId: string;
+  title: string;
+  status: string;
+}
+
 export interface WorkOrderGraph {
   route: string;
   projectId: string;
   milestones: GraphMilestone[];
+  /** The existing Tasks panel still receives only open work here. */
   workOrders: GraphWorkOrder[];
+  /** Present on board-capable runtimes; excludes cancelled and deleted work. */
+  closedWorkOrders?: GraphWorkOrder[];
+  /** Present on board-capable runtimes; visible separately from Done. */
+  cancelledWorkOrders?: GraphWorkOrder[];
+  /** Project-scoped task rows in Dream Studio order. */
+  tasks?: GraphTask[];
   referenced: Referenced[];
   /** Every one of the project's work orders by status, the ones not listed too. */
   countsByStatus: StatusCount[];

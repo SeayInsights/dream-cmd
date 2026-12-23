@@ -15,7 +15,7 @@
       "id": "workspace-mode-switch",
       "area": "Shell",
       "covers": ["component:WorkspaceModes"],
-      "reached": "Choose Command Center, Modern IDE, Analytics, Minimalist Zen, or Timeline from the left rail mode buttons (or the top bar in Zen); choose Set default, then reopen the app",
+      "reached": "Choose Command Center, Modern IDE, Analytics, Minimalist Zen, Timeline or Board from the persistent left icon rail; set the current mode as default, then reopen the app",
       "fixture": null,
       "evidence": ["screenshot", "text", "a11y"],
       "risk": "medium",
@@ -35,10 +35,20 @@
       "id": "command-center-overview",
       "area": "Command Center",
       "covers": ["component:CommandCenterOverview"],
-      "reached": "Choose Command Center; inspect project health, work orders, blockers, approvals, adapter counts and open Agents, Sessions or Tasks from its action buttons",
+      "reached": "Choose Command Center, then Overview; inspect project health, work orders, blockers and approvals, or open Agents, Sessions or Tasks",
       "fixture": "dream-studio-database",
       "evidence": ["screenshot", "text", "a11y"],
       "risk": "medium",
+      "scenario": null
+    },
+    {
+      "id": "kanban-board-read",
+      "area": "Board",
+      "covers": ["command:get_work_order_graph", "component:Board"],
+      "reached": "Choose Board from the left icon rail; inspect actual milestone lanes, work order statuses and task progress, filter the read-only board, then select a work order to inspect its tasks and dependencies",
+      "fixture": "dream-studio-database",
+      "evidence": ["screenshot", "text", "a11y", "calls"],
+      "risk": "high",
       "scenario": null
     },
     {
