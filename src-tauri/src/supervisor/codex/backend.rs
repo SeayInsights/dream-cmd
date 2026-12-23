@@ -668,6 +668,9 @@ impl Pump {
                     parts.push(unfinished_words(unfinished));
                 }
                 let reason = if parts.is_empty() { None } else { Some(parts.join("; ")) };
+                if let Some(usage) = crate::supervisor::usage::usage_of(params) {
+                    self.say(BackendEvent::UsageReported(usage));
+                }
                 self.say(BackendEvent::TurnEnded { ok, reason });
             }
             "serverRequest/resolved" => {

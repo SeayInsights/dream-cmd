@@ -16,6 +16,7 @@ pub mod event_log;
 pub mod loopback;
 pub mod protocol;
 pub mod router;
+pub mod usage;
 
 pub use engine::{system_clock, Clock, Supervisor};
 pub use loopback::Loopback;

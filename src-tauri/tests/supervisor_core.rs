@@ -10,6 +10,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use dream_command_lib::supervisor::backend::{BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec};
+use dream_command_lib::supervisor::usage::{TurnUsage, UsageReport, UsageReporter};
 use dream_command_lib::supervisor::router::RouterFactory;
 use dream_command_lib::supervisor::event_log::EventLog;
 use dream_command_lib::supervisor::protocol::{Event, EventKind, Outcome, RejectCode, Response, SessionState, SessionSummary};
@@ -1780,4 +1781,61 @@ fn a_withdrawal_of_another_request_than_the_one_that_waits_is_dropped() {
     assert_eq!(rig.state("s1"), Some(SessionState::WaitingApproval), "the request that waits is still waited for");
     rig.ok(json!({"type": "answer_approval", "session_id": "s1", "request_id": "req-1", "allow": false}));
     assert_eq!(rig.world.count("answer"), 1);
+}
+
+struct Remember(Mutex<Vec<UsageReport>>);
+
+impl UsageReporter for Remember {
+    fn report(&self, report: &UsageReport) {
+        self.0.lock().unwrap().push(report.clone());
+    }
+}
+
+fn wait_for_reports(seen: &Mutex<Vec<UsageReport>>, n: usize) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while seen.lock().unwrap().len() < n {
+        assert!(Instant::now() < deadline, "the writer was called {} times, not {n}", seen.lock().unwrap().len());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_turn_that_reports_counts_is_handed_to_the_writer_and_one_that_does_not_is_not() {
+    let rig = Rig::new();
+    let seen = Arc::new(Remember(Mutex::new(Vec::new())));
+    rig.sup.set_usage_reporter(seen.clone());
+    rig.ok(json!({"type": "start_session", "session_id": "s1", "backend": "claude", "cwd": "C:/work", "model": "session-model"}));
+    rig.send("s1", "quiet-turn");
+    rig.wait_for("s1", SessionState::Running);
+    let before = rig.log("s1").len();
+    let sink = rig.world.sinks.lock().unwrap()["s1"].clone();
+    sink(BackendEvent::UsageReported(TurnUsage { input_tokens: 3, output_tokens: 4, cache_creation_tokens: 0, cache_read_tokens: 1, model: Some("from-payload".into()) }));
+    assert_eq!(rig.log("s1").len(), before, "a usage report is not a session-log event");
+    sink(BackendEvent::TurnEnded { ok: true, reason: None });
+    rig.wait_for("s1", SessionState::Idle);
+    wait_for_reports(&seen.0, 1);
+    let reports = seen.0.lock().unwrap().clone();
+    assert_eq!(reports[0].provider, "claude");
+    assert_eq!(reports[0].model, "from-payload");
+    assert_eq!(reports[0].session_id, "s1");
+    assert_eq!(reports[0].usage.input_tokens, 3);
+    assert_eq!(reports[0].usage.cache_read_tokens, 1);
+
+    rig.send("s1", "again");
+    rig.wait_for("s1", SessionState::Idle);
+    std::thread::sleep(Duration::from_millis(30));
+    assert_eq!(seen.0.lock().unwrap().len(), 1, "a turn that sends no counts does not call the writer");
+
+    sink(BackendEvent::UsageReported(TurnUsage { input_tokens: 9, output_tokens: 1, cache_creation_tokens: 0, cache_read_tokens: 0, model: None }));
+    assert_eq!(rig.state("s1"), Some(SessionState::Idle), "counts reported while idle do not move the session");
+    wait_for_reports(&seen.0, 2);
+    assert_eq!(seen.0.lock().unwrap()[1].model, "session-model");
+
+    rig.ok(json!({"type": "end", "session_id": "s1"}));
+    sink(BackendEvent::UsageReported(TurnUsage { input_tokens: 8, output_tokens: 8, cache_creation_tokens: 0, cache_read_tokens: 0, model: None }));
+    std::thread::sleep(Duration::from_millis(30));
+    assert_eq!(seen.0.lock().unwrap().len(), 2, "a report from a session that has ended is dropped");
+    let kinds = types(&rig.log("s1"));
+    assert!(kinds.iter().any(|kind| kind == "turn_ended"));
+    assert!(kinds.iter().all(|kind| kind != "usage_reported"));
 }

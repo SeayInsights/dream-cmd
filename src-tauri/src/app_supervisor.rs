@@ -45,10 +45,38 @@ use crate::supervisor::grok::{self, Approvals as GrokApprovals, GrokFactory, Gro
 use crate::supervisor::event_log::{EventLog, LogError, Thread, ThreadEvent, ThreadMember};
 use crate::supervisor::protocol::{Command, Event, Outcome, RejectCode, Request, SessionState, SessionSummary, PROTOCOL_VERSION};
 use crate::supervisor::router::RouterFactory;
+use crate::commands::ds_write::{row_exists, write_confirmed, DreamStudio, Limits};
+use crate::supervisor::usage::{record_arguments, UsageReport, UsageReporter};
 use crate::supervisor::{system_clock, Supervisor};
 
 /// Who an owner's message says it is from. The supervisor keeps it in the log.
 const OWNER: &str = "owner";
+
+/// Writes one turn through the installed `ds`. A missing install, a refused write, or a row that cannot be read back is logged.
+/// The turn in the session log still stands.
+struct StudioUsage(DreamStudio);
+
+impl UsageReporter for StudioUsage {
+    fn report(&self, report: &UsageReport) {
+        let database = self.0.home().join("state").join("studio.db");
+        let result = write_confirmed(
+            &self.0,
+            &Limits::default(),
+            |token| record_arguments(report, token.as_str()),
+            |token| {
+                let id = token.as_str();
+                row_exists(
+                    &database,
+                    "SELECT 1 FROM ai_canonical_events WHERE event_type = 'token.consumed' AND json_extract(payload, '$.report_token') = ?1",
+                    &[&id],
+                )
+            },
+        );
+        if let Err(why) = result {
+            log::warn!("usage was not recorded: {why}");
+        }
+    }
+}
 
 /// How many sessions may be live (not ended) at once. Each one is a process of the agent's CLI, started by the window's
 /// command, so the window is held to what the terminal is held to (`pty::session::MAX_SESSIONS`).
@@ -167,7 +195,12 @@ impl AppSupervisor {
         });
         log::info!("CLI sign-in: claude={claude_sign_in:?}, codex={codex_sign_in:?}");
         let codex = (codex_sign_in == CliStatus::SignedIn).then_some(codex);
-        AppSupervisor::open_with_codex(app_data_dir, app_options(claude.program), codex, Arc::new(Gate::new(app_data_dir)))
+        let app = AppSupervisor::open_with_codex(app_data_dir, app_options(claude.program), codex, Arc::new(Gate::new(app_data_dir)))?;
+        match DreamStudio::locate() {
+            Ok(studio) => app.supervisor.set_usage_reporter(Arc::new(StudioUsage(studio))),
+            Err(why) => log::warn!("usage was not recorded: {why}"),
+        }
+        Ok(app)
     }
 
     /// `open_in_app`, with the program that stands for `claude` given (a test gives the stand-in).
