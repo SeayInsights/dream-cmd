@@ -12,7 +12,7 @@ export interface AnalyticsResponse {
     byOutcome: { label: string; count: number }[];
   };
   usage: {
-    source: "ai_usage_operational_records";
+    source: "ai_usage_operational_records" | "ai_usage_operational_records+session_turns";
     recordCount: number;
     tokenRecordCount: number;
     costRecordCount: number;

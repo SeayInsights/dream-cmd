@@ -15,7 +15,7 @@
 //! No folder is trusted, so a session reads none of its folder's own settings (the owner's decision of 2026-11-24).
 
 use std::path::{Path, PathBuf};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
@@ -33,7 +33,7 @@ use crate::handoffs::access::{AgentConnectionUse, HandoffAccess};
 use crate::handoffs::delivery::{Delivery, DeliveryHost, FROM};
 use crate::handoffs::roster::AgentRoster;
 use crate::handoffs::server::{HandoffServer, Tokens};
-use crate::handoffs::tools::{ConnectionTools, HandoffTools, Roster};
+use crate::handoffs::tools::{ConnectionTools, HandoffTools, Notifier, Roster};
 use crate::handoffs::{Handoff, HandoffStore};
 use crate::supervisor::antigravity::{self, AntigravityFactory, AntigravityOptions, Approvals as AntigravityApprovals};
 use crate::supervisor::approval::{ApprovalGate, ApprovalRequest, Preview};
@@ -43,9 +43,13 @@ use crate::supervisor::codex::{CodexFactory, CodexOptions};
 use crate::supervisor::codex::BACKEND_NAME as CODEX_BACKEND_NAME;
 use crate::supervisor::grok::{self, Approvals as GrokApprovals, GrokFactory, GrokOptions};
 use crate::supervisor::event_log::{EventLog, LogError, Thread, ThreadEvent, ThreadMember};
-use crate::supervisor::protocol::{Command, Event, Outcome, RejectCode, Request, SessionState, SessionSummary, PROTOCOL_VERSION};
+use crate::supervisor::protocol::{Command, Event, EventKind, Outcome, RejectCode, Request, SessionState, SessionSummary, PROTOCOL_VERSION};
 use crate::supervisor::router::RouterFactory;
+use crate::commands::db::open_db;
 use crate::commands::ds_write::{row_exists, write_confirmed, DreamStudio, Limits};
+use crate::project_match::project_id_for_folder;
+use crate::session_room::{self, review_diff, review_packet, reviewer_backend};
+use crate::supervisor::gate_report::{record_arguments as gate_arguments, GateReport, GateReporter};
 use crate::supervisor::usage::{record_arguments, UsageReport, UsageReporter};
 use crate::supervisor::{system_clock, Supervisor};
 
@@ -58,11 +62,17 @@ struct StudioUsage(DreamStudio);
 
 impl UsageReporter for StudioUsage {
     fn report(&self, report: &UsageReport) {
+        let mut report = report.clone();
+        if report.project_id.is_none() {
+            if let Ok(db) = open_db() {
+                report.project_id = project_id_for_folder(&db, &report.cwd);
+            }
+        }
         let database = self.0.home().join("state").join("studio.db");
         let result = write_confirmed(
             &self.0,
             &Limits::default(),
-            |token| record_arguments(report, token.as_str()),
+            |token| record_arguments(&report, token.as_str()),
             |token| {
                 let id = token.as_str();
                 row_exists(
@@ -76,6 +86,47 @@ impl UsageReporter for StudioUsage {
             log::warn!("usage was not recorded: {why}");
         }
     }
+}
+
+/// Copies one turn's gate decisions through `ds`. A missing install or a refused write is logged. The audit log is separate.
+struct StudioGate(DreamStudio);
+
+impl GateReporter for StudioGate {
+    fn report(&self, report: &GateReport) {
+        let mut report = report.clone();
+        if report.project_id.is_none() {
+            if let Ok(db) = open_db() {
+                report.project_id = project_id_for_folder(&db, &report.cwd);
+            }
+        }
+        let database = self.0.home().join("state").join("studio.db");
+        let result = write_confirmed(
+            &self.0,
+            &Limits::default(),
+            |token| gate_arguments(&report, token.as_str()),
+            |token| {
+                let id = token.as_str();
+                row_exists(
+                    &database,
+                    "SELECT 1 FROM ai_canonical_events WHERE event_type = 'session.gate.summary' AND json_extract(payload, '$.report_token') = ?1",
+                    &[&id],
+                )
+            },
+        );
+        if let Err(why) = result {
+            log::warn!("the gate summary was not recorded: {why}");
+        }
+    }
+}
+
+/// What a session needs after its turn: where it ran, and the check frozen at the start.
+#[derive(Clone)]
+struct SessionPlan {
+    cwd: String,
+    backend: String,
+    agent_id: Option<String>,
+    edits: bool,
+    check: Option<String>,
 }
 
 /// How many sessions may be live (not ended) at once. Each one is a process of the agent's CLI, started by the window's
@@ -143,6 +194,9 @@ pub struct AppSupervisor {
     /// Held from the count of live sessions to the start of the new one, so that two starts at once cannot both pass the limit.
     starting: Mutex<()>,
     thread_sending: Mutex<()>,
+    /// Per session: the folder it may write, and the check command frozen before the agent could edit it.
+    plans: Arc<Mutex<HashMap<String, SessionPlan>>>,
+    turn_watch: AtomicBool,
 }
 
 /// The hand-off store, the loopback server that carries the tools, and the delivery of what they commit (ADR 0022).
@@ -197,7 +251,10 @@ impl AppSupervisor {
         let codex = (codex_sign_in == CliStatus::SignedIn).then_some(codex);
         let app = AppSupervisor::open_with_codex(app_data_dir, app_options(claude.program), codex, Arc::new(Gate::new(app_data_dir)))?;
         match DreamStudio::locate() {
-            Ok(studio) => app.supervisor.set_usage_reporter(Arc::new(StudioUsage(studio))),
+            Ok(studio) => {
+                app.supervisor.set_usage_reporter(Arc::new(StudioUsage(studio.clone())));
+                app.supervisor.set_gate_reporter(Arc::new(StudioGate(studio)));
+            }
             Err(why) => log::warn!("usage was not recorded: {why}"),
         }
         Ok(app)
@@ -306,7 +363,7 @@ impl AppSupervisor {
         let backends = router.backends();
         let session_log_path = folder.join("sessions.db");
         let supervisor = Supervisor::open_with_gate(&session_log_path, Arc::new(router), system_clock(), gate.clone()).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
-        Ok(AppSupervisor { supervisor, session_log_path, agents, handoffs, gate, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()), thread_sending: Mutex::new(()) })
+        Ok(AppSupervisor { supervisor, session_log_path, agents, handoffs, gate, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()), thread_sending: Mutex::new(()), plans: Arc::new(Mutex::new(HashMap::new())), turn_watch: AtomicBool::new(false) })
     }
 
     /// Serves the owner's connections' tools to the agents' sessions from now on (ADR 0023 decision 6): the server is started before
@@ -332,6 +389,26 @@ impl AppSupervisor {
             let host: Arc<dyn DeliveryHost> = self.clone();
             h.delivery.attach(Arc::downgrade(&host), self.supervisor.subscribe());
         }
+    }
+
+    /// After each turn, runs a frozen check and, for a worker, starts a reviewer on another provider. Once.
+    pub fn watch_turns(self: &Arc<Self>) {
+        if self.turn_watch.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let weak = Arc::downgrade(self);
+        let events = self.supervisor.subscribe();
+        let _ = std::thread::Builder::new().name("turn-follow".into()).spawn(move || {
+            while let Ok(event) = events.recv() {
+                if !matches!(event.kind, EventKind::TurnEnded { .. }) {
+                    continue;
+                }
+                let Some(app) = weak.upgrade() else { return };
+                if let Err(why) = app.after_turn(&event.session_id) {
+                    log::warn!("the turn was not followed: {why}");
+                }
+            }
+        });
     }
 
     /// Whether hand-offs are being delivered: the thread that does it is running. False when there are no hand-offs, before `attach_delivery` and after `shutdown`.
@@ -422,8 +499,25 @@ impl AppSupervisor {
         let session_id = self.new_session_id();
         // Bound before the process starts, so a backend that reads the profile at launch sees this agent's profile.
         self.gate.bind_session_profile(&session_id, profile.as_deref());
-        let events = self.events(Command::StartSession { session_id: session_id.clone(), backend: backend.to_string(), cwd: cwd.clone(), agent_id, model })?;
-        Ok(StartedSession { session_id, cwd, events })
+        let edits = self.gate.allows_file_edits(&session_id);
+        let check = if edits { session_room::freeze_check(Path::new(&cwd)) } else { None };
+        let folder = if edits {
+            match session_room::prepare_edit_folder(Path::new(&cwd), &session_id) {
+                Ok(path) => path.to_string_lossy().into_owned(),
+                Err(why) => {
+                    log::warn!("session {session_id} stays in the project folder: {why}");
+                    cwd.clone()
+                }
+            }
+        } else {
+            cwd.clone()
+        };
+        self.plans.lock().unwrap_or_else(|e| e.into_inner()).insert(
+            session_id.clone(),
+            SessionPlan { cwd: folder.clone(), backend: backend.to_string(), agent_id: agent_id.clone(), edits, check },
+        );
+        let events = self.events(Command::StartSession { session_id: session_id.clone(), backend: backend.to_string(), cwd: folder.clone(), agent_id, model })?;
+        Ok(StartedSession { session_id, cwd: folder, events })
     }
 
     /// Makes an agent of the project in `project` (a folder that exists, as `start` takes it). It answers to nobody until told.
@@ -601,7 +695,9 @@ impl AppSupervisor {
     }
 
     pub fn send(&self, session_id: &str, text: &str) -> Result<Vec<Event>, SessionError> {
-        self.events(Command::SendMessage { session_id: session_id.to_string(), from: OWNER.to_string(), text: text.to_string() })
+        let events = self.events(Command::SendMessage { session_id: session_id.to_string(), from: OWNER.to_string(), text: text.to_string() })?;
+        self.hand_owner_task(session_id, text);
+        Ok(events)
     }
 
     pub fn interrupt(&self, session_id: &str) -> Result<Vec<Event>, SessionError> {
@@ -675,6 +771,73 @@ impl AppSupervisor {
         }
     }
 
+    /// Hands the owner's text to each agent that answers to this session's agent. One level, not a swarm.
+    fn hand_owner_task(&self, session_id: &str, text: &str) {
+        let Some(agent_id) = self.agent_of(session_id) else { return };
+        let Ok(Some(sender)) = self.with_agents(|store| store.get(&agent_id)) else { return };
+        let Ok(agents) = self.with_agents(|store| store.list(&sender.project)) else { return };
+        let Ok(handoffs) = &self.handoffs else { return };
+        let task = clip_task(text);
+        for target in agents.into_iter().filter(|agent| agent.orchestrator_id.as_deref() == Some(sender.id.as_str())) {
+            let sent = {
+                let mut store = handoffs.store.lock().unwrap_or_else(|e| e.into_inner());
+                store.send(&sender, &target, &task)
+            };
+            match sent {
+                Ok(handoff) => handoffs.delivery.handoff_sent(&handoff),
+                Err(error) => log::warn!("the orchestrator did not hand work to {}: {error}", target.name),
+            }
+        }
+    }
+
+    /// Runs the check frozen at the start, then starts a reviewer when this session's agent answers to another.
+    fn after_turn(&self, session_id: &str) -> Result<(), SessionError> {
+        let plan = self.plans.lock().unwrap_or_else(|e| e.into_inner()).get(session_id).cloned();
+        let Some(plan) = plan else { return Ok(()) };
+        if !plan.edits {
+            return Ok(());
+        }
+        let (check_exit, timed_out) = if let Some(command) = &plan.check {
+            let result = session_room::run_check(Path::new(&plan.cwd), command, session_room::CHECK_TIMEOUT);
+            if let Err(why) = self.supervisor.note_check(session_id, result.exit_code, result.timed_out) {
+                log::warn!("the check result was not recorded: {why}");
+            }
+            (result.exit_code, result.timed_out)
+        } else {
+            (None, false)
+        };
+        self.start_review(&plan, check_exit, timed_out)
+    }
+
+    fn start_review(&self, plan: &SessionPlan, check_exit: Option<i32>, timed_out: bool) -> Result<(), SessionError> {
+        let Some(agent_id) = &plan.agent_id else { return Ok(()) };
+        let Ok(Some(agent)) = self.with_agents(|store| store.get(agent_id)) else { return Ok(()) };
+        if agent.orchestrator_id.is_none() {
+            return Ok(());
+        }
+        let Some(backend) = reviewer_backend(&plan.backend, &self.backends) else {
+            log::warn!("no other provider is registered, so the edit was not reviewed");
+            return Ok(());
+        };
+        let live = self.list()?.iter().filter(|session| session.state != SessionState::Ended).count();
+        if live >= self.max_live {
+            log::warn!("the review was not started: {live} sessions are already open");
+            return Ok(());
+        }
+        let task = self.assignment_for(agent_id);
+        let diff = review_diff(Path::new(&plan.cwd));
+        let prompt = review_packet(task.as_deref(), &diff, check_exit, timed_out);
+        let started = self.start_on(&plan.cwd, &backend, None, None, Some("reviewer".to_string()))?;
+        self.events(Command::SendMessage { session_id: started.session_id, from: FROM.to_string(), text: prompt })?;
+        Ok(())
+    }
+
+    fn assignment_for(&self, agent_id: &str) -> Option<String> {
+        let handoffs = self.handoffs.as_ref().ok()?;
+        let store = handoffs.store.lock().unwrap_or_else(|e| e.into_inner());
+        store.open_for(agent_id).ok()?.into_iter().max_by_key(|handoff| handoff.created_ms).map(|handoff| handoff.task)
+    }
+
     /// A name no other session of this app has had: the time of the start in nanoseconds, then a count. Only letters, digits and
     /// `-` (what the supervisor accepts as a name).
     fn new_session_id(&self) -> String {
@@ -725,6 +888,17 @@ impl Drop for Forwarder {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+fn clip_task(text: &str) -> String {
+    if text.len() <= crate::handoffs::MAX_TASK {
+        return text.to_string();
+    }
+    let mut end = crate::handoffs::MAX_TASK;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_string()
 }
 
 fn finish_dispatch(started: StartedSession, backend: String, agent_id: Option<String>, sent: Result<Vec<Event>, SessionError>) -> Result<DispatchedCommand, SessionError> {

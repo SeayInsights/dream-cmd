@@ -91,6 +91,14 @@ export function transcript(events: SessionEvent[]): TranscriptItem[] {
       case "turn_ended":
         items.push(kind.ok ? { kind: "notice", seq, tone: "plain", text: "The reply is finished." } : { kind: "notice", seq, tone: "warn", text: `The reply ended with a failure${kind.reason ? `: ${kind.reason}` : "."}` });
         break;
+      case "check_ran":
+        items.push({
+          kind: "notice",
+          seq,
+          tone: kind.timed_out || kind.exit_code !== 0 ? "warn" : "plain",
+          text: kind.timed_out ? "The project's check timed out." : `The project's check exited ${kind.exit_code}.`
+        });
+        break;
       case "approval_requested":
         tools.set(kind.request_id, kind.tool);
         items.push({

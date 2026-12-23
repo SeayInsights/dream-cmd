@@ -7,7 +7,9 @@ pub mod connections;
 pub mod gate;
 pub mod handoffs;
 pub mod process_tree;
+pub mod project_match;
 pub mod pty;
+pub mod session_room;
 pub mod supervisor;
 
 use commands::agents::{agent_backends, agent_create, agent_list, agent_models, agent_remove, agent_set_orchestrator, agent_signed_in, agent_start, agent_update};

@@ -52,6 +52,7 @@ fn analytics_reports_empty_sources_and_rejects_bad_scope() {
     let db = db();
     let empty = read_analytics_at(&db, Some("p1"), 7, now(&db)).unwrap();
     assert_eq!(empty.execution.event_count, 0);
+    assert_eq!(empty.usage.source, "ai_usage_operational_records");
     assert_eq!(empty.usage.record_count, 0);
     assert!(empty.usage.tokens.is_empty());
     assert!(empty.usage.costs.is_empty());
@@ -89,6 +90,33 @@ fn cost_groups_sum_decimal_values_without_binary_float_drift() {
             .amount,
         "0.20000000"
     );
+}
+
+#[test]
+fn a_session_turn_is_counted_beside_operational_usage_and_an_unpriced_turn_has_no_cost() {
+    let db = db();
+    db.execute_batch(
+        "CREATE TABLE ai_canonical_events (event_type TEXT, event_timestamp TEXT, trace TEXT, payload TEXT);
+        INSERT INTO ai_canonical_events VALUES
+        ('token.consumed','2026-12-20T12:00:00Z','{\"project_id\":\"p1\"}','{\"provider\":\"claude\",\"model\":\"claude-sonnet-5\",\"input_tokens\":10,\"output_tokens\":5,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"granularity\":\"session_turn\",\"cost_status\":\"priced\",\"cost_usd\":0.25}'),
+        ('token.consumed','2026-12-20T13:00:00Z','{\"project_id\":\"p1\"}','{\"provider\":\"ollama\",\"model\":\"llama3.2:latest\",\"input_tokens\":8,\"output_tokens\":2,\"granularity\":\"session_turn\",\"cost_status\":\"unpriced\",\"cost_usd\":null}'),
+        ('token.consumed','2026-12-20T14:00:00Z','{\"project_id\":\"p2\"}','{\"provider\":\"grok\",\"model\":\"grok-4\",\"input_tokens\":3,\"output_tokens\":1,\"granularity\":\"session_turn\",\"cost_status\":\"priced\",\"cost_usd\":1}'),
+        ('token.consumed','2026-12-01T12:00:00Z','{\"project_id\":\"p1\"}','{\"provider\":\"claude\",\"model\":\"claude-sonnet-5\",\"input_tokens\":99,\"output_tokens\":1,\"granularity\":\"session_turn\",\"cost_status\":\"priced\",\"cost_usd\":9}');",
+    )
+    .unwrap();
+    let scoped = read_analytics_at(&db, Some("p1"), 7, now(&db)).unwrap();
+    assert_eq!(scoped.usage.source, "ai_usage_operational_records+session_turns");
+    assert_eq!(scoped.usage.record_count, 2);
+    assert_eq!(scoped.usage.token_record_count, 2);
+    assert_eq!(scoped.usage.cost_record_count, 1);
+    let claude = scoped.usage.tokens.iter().find(|group| group.provider == "claude").unwrap();
+    assert_eq!(claude.total_tokens, 15);
+    assert_eq!(claude.visibility, "exact");
+    assert_eq!(scoped.usage.costs.len(), 1);
+    assert_eq!(scoped.usage.costs[0].amount, "0.25000000");
+    assert_eq!(scoped.usage.costs[0].source, "published_rate");
+    let ollama = scoped.usage.tokens.iter().find(|group| group.model_id == "llama3.2:latest").unwrap();
+    assert_eq!(ollama.total_tokens, 10);
 }
 
 fn hierarchy_db() -> Connection {

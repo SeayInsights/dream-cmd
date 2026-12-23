@@ -91,6 +91,20 @@ impl Gate {
         }
     }
 
+    /// The profile this session is decided by, and that profile's spec. None when the rules file cannot be read.
+    fn bound_spec(&self, session_id: &str) -> Option<(policy::ProfileName, policy::ProfileSpec)> {
+        match load(&self.rules_file) {
+            Loaded::Unusable(_) => None,
+            loaded => {
+                let rules = loaded.rules()?;
+                let bound = self.session_profiles.lock().unwrap_or_else(|e| e.into_inner()).get(session_id).copied();
+                let name = bound.unwrap_or(rules.profile);
+                let spec = named_spec(name, &rules.custom);
+                Some((name, spec))
+            }
+        }
+    }
+
     /// The decision for a request, from the rules file as it is now and the session rules. Fails closed.
     pub fn verdict(&self, request: &ApprovalRequest) -> Verdict {
         let as_request = Request { session_id: &request.session_id, cwd: &request.cwd, tool: &request.tool, first_use: self.first_use(request) };
@@ -222,6 +236,14 @@ impl ApprovalGate for Gate {
 
     fn attach_connection_use(&self, connection_use: Arc<dyn ConnectionUse>) {
         *self.connection_use.write().unwrap_or_else(|e| e.into_inner()) = Some(connection_use);
+    }
+
+    fn allows_file_edits(&self, session_id: &str) -> bool {
+        self.bound_spec(session_id).is_some_and(|(_, spec)| spec.policy(policy::Capability::EditFiles) == Decision::Allow)
+    }
+
+    fn profile_word(&self, session_id: &str) -> Option<String> {
+        self.bound_spec(session_id).map(|(name, _)| name.word().to_string())
     }
 
     fn bind_session_profile(&self, session_id: &str, profile: Option<&str>) {

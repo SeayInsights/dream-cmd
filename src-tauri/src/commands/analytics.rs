@@ -442,7 +442,7 @@ pub fn read_analytics_at(
             .ok_or("Analytics cost sum overflow")?;
         entry.1 += 1;
     }
-    let costs = costs_by_key
+    let mut costs: Vec<CostGroup> = costs_by_key
         .into_iter()
         .map(
             |((currency, billing_mode, visibility, source), (amount, record_count))| CostGroup {
@@ -455,12 +455,59 @@ pub fn read_analytics_at(
             },
         )
         .collect();
+    let mut tokens = tokens;
+    let mut record_count = record_count;
+    let mut token_record_count = token_record_count;
+    let mut cost_record_count = cost_record_count;
+    let session_rows = session_turn_rows(db, &scope.from, &scope.to, project_id)?;
+    let source = if session_rows.is_empty() {
+        "ai_usage_operational_records"
+    } else {
+        "ai_usage_operational_records+session_turns"
+    };
+    for row in session_rows {
+        record_count += 1;
+        if row.total_tokens >= 0 {
+            token_record_count += 1;
+            add_token(
+                &mut tokens,
+                TokenGroup {
+                    provider: row.provider,
+                    model_id: row.model_id,
+                    billing_mode: "unavailable".into(),
+                    visibility: "exact".into(),
+                    total_tokens: row.total_tokens,
+                    record_count: 1,
+                },
+            );
+        }
+        if let Some(amount) = row.priced_usd {
+            cost_record_count += 1;
+            add_cost(&mut costs, amount)?;
+        }
+    }
+    tokens.sort_by(|left, right| {
+        (&left.provider, &left.model_id, &left.billing_mode, &left.visibility).cmp(&(
+            &right.provider,
+            &right.model_id,
+            &right.billing_mode,
+            &right.visibility,
+        ))
+    });
+    costs.sort_by(|left, right| {
+        (&left.currency, &left.billing_mode, &left.visibility, &left.source).cmp(&(
+            &right.currency,
+            &right.billing_mode,
+            &right.visibility,
+            &right.source,
+        ))
+    });
     Ok(AnalyticsResponse {
         schema_version: 1,
         scope,
         execution,
         usage: UsageMetrics {
-            source: "ai_usage_operational_records",
+            source,
             record_count,
             token_record_count,
             cost_record_count,
@@ -468,6 +515,86 @@ pub fn read_analytics_at(
             costs,
         },
     })
+}
+
+struct SessionTurn {
+    provider: String,
+    model_id: String,
+    total_tokens: i64,
+    priced_usd: Option<String>,
+}
+
+fn session_turn_rows(db: &Connection, from: &str, to: &str, project_id: Option<&str>) -> Result<Vec<SessionTurn>, String> {
+    let present: Option<i64> = db
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ai_canonical_events'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if present.is_none() {
+        return Ok(Vec::new());
+    }
+    let mut statement = db
+        .prepare(
+            "SELECT COALESCE(json_extract(payload, '$.provider'), 'unknown'), COALESCE(json_extract(payload, '$.model'), 'unknown'), COALESCE(json_extract(payload, '$.input_tokens'), 0) + COALESCE(json_extract(payload, '$.output_tokens'), 0) + COALESCE(json_extract(payload, '$.cache_creation_input_tokens'), 0) + COALESCE(json_extract(payload, '$.cache_read_input_tokens'), 0), json_extract(payload, '$.cost_status'), CAST(json_extract(payload, '$.cost_usd') AS TEXT) FROM ai_canonical_events WHERE event_type = 'token.consumed' AND json_extract(payload, '$.granularity') = 'session_turn' AND julianday(event_timestamp) >= julianday(?1) AND julianday(event_timestamp) < julianday(?2) AND (?3 IS NULL OR json_extract(trace, '$.project_id') = ?3)",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = statement
+        .query_map(params![from, to, project_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut turns = Vec::new();
+    for row in rows {
+        let (provider, model_id, total_tokens, status, cost) = row.map_err(|e| e.to_string())?;
+        let priced_usd = if status.as_deref() == Some("priced") {
+            cost.filter(|text| !text.is_empty() && text != "null")
+        } else {
+            None
+        };
+        turns.push(SessionTurn { provider, model_id, total_tokens, priced_usd });
+    }
+    Ok(turns)
+}
+
+fn add_token(tokens: &mut Vec<TokenGroup>, group: TokenGroup) {
+    if let Some(existing) = tokens.iter_mut().find(|item| {
+        item.provider == group.provider && item.model_id == group.model_id && item.billing_mode == group.billing_mode && item.visibility == group.visibility
+    }) {
+        existing.total_tokens += group.total_tokens;
+        existing.record_count += group.record_count;
+    } else {
+        tokens.push(group);
+    }
+}
+
+fn add_cost(costs: &mut Vec<CostGroup>, raw_amount: String) -> Result<(), String> {
+    let value = decimal_eight(&raw_amount)?;
+    if let Some(existing) = costs.iter_mut().find(|item| {
+        item.currency == "USD" && item.billing_mode == "unavailable" && item.visibility == "exact" && item.source == "published_rate"
+    }) {
+        let sum = decimal_eight(&existing.amount)?.checked_add(value).ok_or("Analytics cost sum overflow")?;
+        existing.amount = format_decimal_eight(sum);
+        existing.record_count += 1;
+    } else {
+        costs.push(CostGroup {
+            currency: "USD".into(),
+            billing_mode: "unavailable".into(),
+            visibility: "exact".into(),
+            source: "published_rate".into(),
+            amount: format_decimal_eight(value),
+            record_count: 1,
+        });
+    }
+    Ok(())
 }
 
 fn decimal_eight(raw: &str) -> Result<i128, String> {

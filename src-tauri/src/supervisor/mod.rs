@@ -14,6 +14,7 @@ pub mod grok;
 pub mod engine;
 pub mod event_log;
 pub mod loopback;
+pub mod gate_report;
 pub mod protocol;
 pub mod router;
 pub mod usage;
