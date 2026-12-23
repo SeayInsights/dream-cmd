@@ -797,3 +797,31 @@ fn a_rule_acts_on_a_connection_tool_as_it_does_on_a_command_held_for_git() {
     assert_eq!(connection_call(ProfileName::Custom, &spec, &allow, true).0, Decision::Allow, "the owner's own allow rule loosens the held ask, as it loosens any ask");
     assert_eq!(connection_call(ProfileName::Reviewer, &reviewer(), &allow, true).0, Decision::Deny, "and never opens a profile's deny");
 }
+
+// ---- a rule that asks about one connection ------------------------------------------------------------------------------
+
+const WRITE_PR: &str = "mcp__dream-command__github-write__create_pull_request";
+
+fn connections_are(decision: Decision) -> ProfileSpec {
+    ProfileSpec { capabilities: [(Capability::Connections, decision)].into_iter().collect(), unknown_tools: Decision::Deny }
+}
+
+// A rule never opens what the profile denies, and an ask is an opening: the owner could answer it with a yes.
+#[test]
+fn an_ask_about_a_connection_does_not_open_what_the_profile_denies() {
+    let rules = [rule("ask-write", Target::Connection("github-write".into()), Decision::Ask, Scope::User)];
+    let (decision, why) = verdict(ProfileName::Custom, &connections_are(Decision::Deny), &rules, WRITE_PR);
+    assert_eq!(decision, Decision::Deny);
+    assert!(matches!(why, Why::Profile { .. }), "{why:?}");
+}
+
+// What no allow can loosen is an ask about a connection and nothing else: an ask about a capability is still turned into an allow
+// by an owner's allow-always, as ADR 0019 decision 3(c) says.
+#[test]
+fn an_ask_about_a_capability_is_still_loosened_by_an_allow_always() {
+    let rules = [
+        rule("ask-connections", Target::Capability(Capability::Connections), Decision::Ask, Scope::User),
+        rule("allow-pr", tool(WRITE_PR), Decision::Allow, Scope::User),
+    ];
+    assert_eq!(verdict(ProfileName::Custom, &connections_are(Decision::Ask), &rules, WRITE_PR).0, Decision::Allow);
+}
