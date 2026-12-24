@@ -180,6 +180,15 @@ impl Default for PtyManager {
     }
 }
 
+/// A vendor credential or login setting a terminal child must not inherit (Dream Studio dd204719): an inherited
+/// `ANTHROPIC_API_KEY` switches Claude Code's print mode from the subscription login to API billing, and the others
+/// hand a child a credential the approval gate never granted (ADR 0009). Whole families are matched, not a fixed
+/// list, so a variable a vendor adds later is removed too. Ordinary variables (`PATH`, `HOME`, ...) are kept.
+fn is_vendor_credential(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    upper.starts_with("ANTHROPIC_") || upper.starts_with("CODEX_") || upper == "CLAUDE_CODE_OAUTH_TOKEN"
+}
+
 fn check_size(rows: u16, cols: u16) -> Result<(), PtyError> {
     if rows == 0 || cols == 0 || rows > MAX_ROWS || cols > MAX_COLS {
         return Err(PtyError::InvalidSize { rows, cols });
@@ -226,6 +235,11 @@ impl PtyManager {
             .map_err(|e| PtyError::Spawn(e.to_string()))?;
         let mut command = CommandBuilder::new(&spec.program);
         command.args(&spec.args);
+        for (name, _) in std::env::vars_os() {
+            if name.to_str().is_some_and(is_vendor_credential) {
+                command.env_remove(name);
+            }
+        }
         if let Some(dir) = &spec.cwd {
             command.cwd(dir);
         }
