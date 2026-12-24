@@ -1,6 +1,0 @@
-# How Dream Studio verifies this project's work orders. Its TEST-CHECK criteria name a Vitest file or
-# a Rust integration test, optionally with a test name (file::name). The default runner is pytest,
-# which this project does not use, so the project declares its own.
-test:
-  command: npm test
-  with_target: node scripts/run-test-check.mjs "{target}"
