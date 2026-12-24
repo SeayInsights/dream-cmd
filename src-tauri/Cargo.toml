@@ -3,8 +3,8 @@ name = "dream-command"
 version = "0.1.0"
 description = "Dream Command — central AI operations hub for Dream Studio"
 authors = ["SeayInsights"]
-license = "MIT"
-repository = ""
+license = "Apache-2.0"
+repository = "https://github.com/SeayInsights/dream-command"
 edition = "2021"
 rust-version = "1.77.2"
 
