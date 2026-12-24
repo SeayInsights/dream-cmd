@@ -43,6 +43,6 @@ Dream Command is licensed under the Apache License, Version 2.0. The terms are i
 
 None of these are required to run Dream Command.
 
-[Dream Studio](https://github.com/SeayInsights/dream-studio) is the system of record for projects and work orders. When it is installed on this computer, Dream Command reads that record and can ask `ds` to write a change.
+[Dream Studio](https://github.com/SeayInsights/dream-studio) is the system of record for projects and work orders. When it is installed with Dream Command, it reads that record and can ask `ds` to write a change.
 
 Agents and skills are files you import. An agent file is JSON with a name and a provider. A skill file is Markdown or JSON with a name and a body. Import them from the Agents panel. A catalog you keep elsewhere is just the folder those files come from.
