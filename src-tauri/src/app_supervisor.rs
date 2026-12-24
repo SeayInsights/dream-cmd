@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::agents::{Agent, AgentChanges, AgentError, AgentStore, NewAgent};
+use crate::agents::{Agent, AgentChanges, AgentError, AgentStore, NewAgent, SkillDraft, SkillLibrary, SkillLink};
 use crate::command_routing::{decide_route, RouteContext, RouteError, RouteSelection};
 use crate::cli_signin::{claude_status, codex_status, CliStatus};
 use crate::gate::policy::Decision;
@@ -577,8 +577,21 @@ impl AppSupervisor {
     }
 
     /// Removes an agent. Refused while other agents answer to it. Its sessions stay in the log with its id.
+    /// Equipment of a skill on this agent goes with it. The skill stays in the project.
     pub fn remove_agent(&self, id: &str) -> Result<(), SessionError> {
         self.with_agents(|store| store.remove(id))
+    }
+
+    /// The skills imported for the project in `project`, and which agent each is equipped on.
+    pub fn list_skills(&self, project: &str) -> Result<SkillLibrary, SessionError> {
+        let project = canonical_folder(project)?;
+        self.with_agents(|store| store.list_skills(&project))
+    }
+
+    /// Replaces the skills of the project in `project`, and which agent each is equipped on.
+    pub fn save_skills(&self, project: &str, skills: Vec<SkillDraft>, equipped: Vec<SkillLink>) -> Result<SkillLibrary, SessionError> {
+        let project = canonical_folder(project)?;
+        self.with_agents(move |store| store.save_skills(&project, &skills, &equipped))
     }
 
     /// The backends this app can start an agent on, by name: what the panel offers as a provider.

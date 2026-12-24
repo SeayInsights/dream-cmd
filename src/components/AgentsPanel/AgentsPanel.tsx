@@ -95,18 +95,30 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const wasShown = useRef(shown);
 
   useEffect(() => {
+    let cancel = false;
     setPendingSkills([]);
-    setLibrary(folder === "" ? emptyLibrary() : skills.read(folder));
+    if (folder === "") {
+      setLibrary(emptyLibrary());
+      return;
+    }
+    void skills.read(folder).then((next) => {
+      if (!cancel && folderRef.current === folder) setLibrary(next);
+    }).catch((error) => {
+      if (!cancel && folderRef.current === folder) setActionError(words(error));
+    });
+    return () => {
+      cancel = true;
+    };
   }, [folder, skills]);
 
   const writeLibrary = (next: FolderLibrary) => {
     setLibrary(next);
     if (folder === "") return;
-    try {
-      skills.write(folder, next);
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : String(error));
-    }
+    void skills.write(folder, next).then((stored) => {
+      if (alive.current && folderRef.current === folder) setLibrary(stored);
+    }).catch((error) => {
+      if (alive.current) setActionError(words(error));
+    });
   };
 
   // The hand-offs of the folder that is open NOW, and the one that is shown open, read again. A read that finishes after the folder

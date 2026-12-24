@@ -18,9 +18,13 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use crate::supervisor::backend::valid_model;
 use crate::supervisor::engine::valid_field;
 
-/// The layout of the file, kept in SQLite's `user_version`. Layout 2 adds `profile`.
-/// A file at layout 1 with this application's mark is altered in place. A newer layout is refused.
-const LAYOUT_VERSION: i64 = 2;
+/// The layout of the file, kept in SQLite's `user_version`. Layout 2 adds `profile`. Layout 3 adds `skills` and
+/// `skill_equipment`. A file at an older layout with this application's mark is altered in place. A newer layout is refused.
+const LAYOUT_VERSION: i64 = 3;
+const MAX_SKILLS: usize = 40;
+const MAX_SKILL_NAME: usize = 80;
+const MAX_SKILL_DESCRIPTION: usize = 400;
+const MAX_SKILL_BODY: usize = 6_000;
 /// What marks the file as this one, kept in SQLite's `application_id` ("DCAG"). The session log is layout 1 as well, so the
 /// layout number alone cannot tell the two files of Dream Command apart.
 pub const APPLICATION_ID: i64 = 0x4443_4147;
@@ -201,18 +205,21 @@ impl AgentStore {
                          profile TEXT,
                          UNIQUE (project, name)
                      );
+                     {SKILL_TABLES}
                      PRAGMA application_id = {APPLICATION_ID};
                      PRAGMA user_version = {LAYOUT_VERSION};"
                 ))
                 .map_err(sql)?;
             } else {
-                let has_profile: i64 = tx
-                    .query_row("SELECT COUNT(*) FROM pragma_table_info('agents') WHERE name = 'profile'", [], |r| r.get(0))
-                    .map_err(sql)?;
-                if has_profile == 0 {
-                    tx.execute("ALTER TABLE agents ADD COLUMN profile TEXT", []).map_err(sql)?;
+                if found < 2 {
+                    let has_profile: i64 = tx
+                        .query_row("SELECT COUNT(*) FROM pragma_table_info('agents') WHERE name = 'profile'", [], |r| r.get(0))
+                        .map_err(sql)?;
+                    if has_profile == 0 {
+                        tx.execute("ALTER TABLE agents ADD COLUMN profile TEXT", []).map_err(sql)?;
+                    }
                 }
-                tx.execute_batch(&format!("PRAGMA user_version = {LAYOUT_VERSION};")).map_err(sql)?;
+                tx.execute_batch(&format!("{SKILL_TABLES} PRAGMA user_version = {LAYOUT_VERSION};")).map_err(sql)?;
             }
             tx.commit().map_err(sql)?;
         }
@@ -337,4 +344,181 @@ impl AgentStore {
         tx.commit().map_err(sql)?;
         Ok(())
     }
+
+    /// The skills imported for one project, and which agent each is equipped on, in the order they were saved.
+    pub fn list_skills(&self, project: &str) -> Result<SkillLibrary, AgentError> {
+        if !valid_field(project) {
+            return Err(AgentError::Invalid("a skill belongs to a project: the folder, 1 to 4096 bytes with no control characters or invisible formatting marks".to_string()));
+        }
+        let skills = query_skills(&self.conn, project)?;
+        let equipped = query_equipment(&self.conn, project)?;
+        Ok(SkillLibrary { skills, equipped })
+    }
+
+    /// Replaces the skills of one project, and which agent each is equipped on. An id that already belongs to another
+    /// project is refused and nothing is written. Removing an agent drops its equipment; the skill stays.
+    pub fn save_skills(&mut self, project: &str, drafts: &[SkillDraft], links: &[SkillLink]) -> Result<SkillLibrary, AgentError> {
+        if !valid_field(project) {
+            return Err(AgentError::Invalid("a skill belongs to a project: the folder, 1 to 4096 bytes with no control characters or invisible formatting marks".to_string()));
+        }
+        if drafts.len() > MAX_SKILLS {
+            return Err(AgentError::Invalid(format!("a project holds at most {MAX_SKILLS} skills")));
+        }
+        let skills = normalize_skills(drafts)?;
+        let equipped = normalize_links(&skills, links)?;
+        let tx = Transaction::new(&mut self.conn, TransactionBehavior::Immediate).map_err(sql)?;
+        for skill in &skills {
+            let owner: Option<String> = tx.query_row("SELECT project FROM skills WHERE id = ?1", [&skill.id], |r| r.get(0)).optional().map_err(sql)?;
+            if let Some(owner) = owner {
+                if owner != project {
+                    return Err(AgentError::Invalid(format!("skill {:?} already belongs to another project", skill.id)));
+                }
+            }
+        }
+        for link in &equipped {
+            let owner: Option<String> = tx.query_row("SELECT project FROM agents WHERE id = ?1", [&link.agent_id], |r| r.get(0)).optional().map_err(sql)?;
+            match owner {
+                Some(owner) if owner == project => {}
+                Some(_) => return Err(AgentError::Invalid(format!("agent {:?} is in another project", link.agent_id))),
+                None => return Err(AgentError::NotFound(link.agent_id.clone())),
+            }
+        }
+        tx.execute("DELETE FROM skills WHERE project = ?1", [project]).map_err(sql)?;
+        for skill in &skills {
+            tx.execute(
+                "INSERT INTO skills (id, project, name, description, body) VALUES (?1, ?2, ?3, ?4, ?5)",
+                rusqlite::params![skill.id, project, skill.name, skill.description, skill.body],
+            )
+            .map_err(sql)?;
+        }
+        for link in &equipped {
+            tx.execute("INSERT INTO skill_equipment (agent_id, skill_id) VALUES (?1, ?2)", rusqlite::params![link.agent_id, link.skill_id]).map_err(sql)?;
+        }
+        tx.commit().map_err(sql)?;
+        self.list_skills(project)
+    }
+}
+
+const SKILL_TABLES: &str = "CREATE TABLE IF NOT EXISTS skills (
+    id TEXT PRIMARY KEY CHECK (length(id) > 0),
+    project TEXT NOT NULL CHECK (length(project) > 0),
+    name TEXT NOT NULL CHECK (length(name) > 0),
+    description TEXT NOT NULL,
+    body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS skill_equipment (
+    agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+    skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+    PRIMARY KEY (agent_id, skill_id)
+);";
+
+/// One imported skill. The id is the one the importer assigned, so equipping it survives a later save.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Skill {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub body: String,
+}
+
+/// What a save sends for one skill, before the store checks it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct SkillDraft {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub body: String,
+}
+
+/// One skill equipped on one agent.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SkillLink {
+    pub agent_id: String,
+    pub skill_id: String,
+}
+
+/// The skills of one project and the equipment rows that point at them.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SkillLibrary {
+    pub skills: Vec<Skill>,
+    pub equipped: Vec<SkillLink>,
+}
+
+fn skill_id_ok(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    !bytes.is_empty() && bytes.len() <= 80 && bytes[0].is_ascii_alphanumeric() && bytes.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+}
+
+fn skill_line(label: &str, text: &str, max_chars: usize) -> Result<String, AgentError> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > max_chars || text.chars().any(|c| c.is_control() || crate::supervisor::engine::misleading(c)) {
+        return Err(AgentError::Invalid(format!("a skill's {label} is 1 to {max_chars} characters with no control characters or invisible formatting marks")));
+    }
+    Ok(text.to_string())
+}
+
+fn skill_body(text: &str) -> Result<String, AgentError> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > MAX_SKILL_BODY || text.chars().any(|c| (c.is_control() && c != '\n' && c != '\t') || crate::supervisor::engine::misleading(c)) {
+        return Err(AgentError::Invalid(format!("a skill's text is 1 to {MAX_SKILL_BODY} characters; a line break is kept, other control characters are not")));
+    }
+    Ok(text.to_string())
+}
+
+fn normalize_skills(drafts: &[SkillDraft]) -> Result<Vec<Skill>, AgentError> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut skills = Vec::with_capacity(drafts.len());
+    for draft in drafts {
+        if !skill_id_ok(&draft.id) {
+            return Err(AgentError::Invalid("a skill id is 1 to 80 letters, digits and hyphens, and starts with a letter or digit".to_string()));
+        }
+        if !seen.insert(draft.id.clone()) {
+            return Err(AgentError::Invalid(format!("skill {:?} is listed twice", draft.id)));
+        }
+        skills.push(Skill {
+            id: draft.id.clone(),
+            name: skill_line("name", &draft.name, MAX_SKILL_NAME)?,
+            description: {
+                let text = draft.description.trim();
+                if text.chars().count() > MAX_SKILL_DESCRIPTION || text.chars().any(|c| c.is_control() || crate::supervisor::engine::misleading(c)) {
+                    return Err(AgentError::Invalid(format!("a skill's description is at most {MAX_SKILL_DESCRIPTION} characters with no control characters or invisible formatting marks")));
+                }
+                text.to_string()
+            },
+            body: skill_body(&draft.body)?,
+        });
+    }
+    Ok(skills)
+}
+
+fn normalize_links(skills: &[Skill], links: &[SkillLink]) -> Result<Vec<SkillLink>, AgentError> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut equipped = Vec::with_capacity(links.len());
+    for link in links {
+        if !skills.iter().any(|skill| skill.id == link.skill_id) {
+            return Err(AgentError::Invalid(format!("skill {:?} is not one of this project's skills", link.skill_id)));
+        }
+        if link.agent_id.is_empty() || link.agent_id.len() > 128 {
+            return Err(AgentError::Invalid("equipment names an agent by its id".to_string()));
+        }
+        if !seen.insert((link.agent_id.clone(), link.skill_id.clone())) {
+            continue;
+        }
+        equipped.push(SkillLink { agent_id: link.agent_id.clone(), skill_id: link.skill_id.clone() });
+    }
+    Ok(equipped)
+}
+
+fn query_skills(conn: &Connection, project: &str) -> Result<Vec<Skill>, AgentError> {
+    let mut statement = conn.prepare("SELECT id, name, description, body FROM skills WHERE project = ?1 ORDER BY rowid").map_err(sql)?;
+    let rows = statement.query_map([project], |r| Ok(Skill { id: r.get(0)?, name: r.get(1)?, description: r.get(2)?, body: r.get(3)? })).map_err(sql)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(sql)
+}
+
+fn query_equipment(conn: &Connection, project: &str) -> Result<Vec<SkillLink>, AgentError> {
+    let mut statement = conn
+        .prepare("SELECT e.agent_id, e.skill_id FROM skill_equipment e JOIN skills s ON s.id = e.skill_id WHERE s.project = ?1 ORDER BY e.rowid")
+        .map_err(sql)?;
+    let rows = statement.query_map([project], |r| Ok(SkillLink { agent_id: r.get(0)?, skill_id: r.get(1)? })).map_err(sql)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(sql)
 }

@@ -14,6 +14,7 @@ pub mod session_room;
 pub mod supervisor;
 
 use commands::agents::{agent_backends, agent_create, agent_list, agent_models, agent_remove, agent_set_orchestrator, agent_signed_in, agent_start, agent_update};
+use commands::skills::{skill_list, skill_save};
 use commands::analytics::{get_analytics, get_analytics_work};
 use commands::audit_log::{audit_log_read, audit_log_repair};
 use commands::handoffs::{handoff_list, handoff_read};
@@ -139,6 +140,8 @@ pub fn run() {
             agent_set_orchestrator,
             agent_remove,
             agent_start,
+            skill_list,
+            skill_save,
             handoff_list,
             handoff_read,
             connection_list,

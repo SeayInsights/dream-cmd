@@ -160,7 +160,7 @@ fn valid_session_id(id: &str) -> bool {
 /// character Unicode adds later passes until it is added here. The joiners, direction marks and emoji presentation
 /// selectors that real names need are allowed: U+200C to U+200F (Persian, emoji sequences, Hebrew), U+061C (Arabic) and
 /// U+FE0E and U+FE0F.
-fn misleading(c: char) -> bool {
+pub(crate) fn misleading(c: char) -> bool {
     matches!(
         c,
         '\u{200B}' // zero-width space

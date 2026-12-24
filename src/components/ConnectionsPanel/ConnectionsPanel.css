@@ -31,13 +31,20 @@
 
 .connections-panel button {
   flex: none;
-  padding: var(--ui-space-1) var(--ui-space-3);
-  background: var(--ui-sidebar);
-  color: var(--ui-foreground);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  height: 28px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--ui-foreground-secondary);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
   font: inherit;
+  font-size: var(--ui-type-small);
   cursor: pointer;
+}
+
+.connections-panel button:hover:not(:disabled) {
+  background: var(--ui-hover);
+  color: var(--ui-foreground);
 }
 
 .connections-panel button:disabled {
@@ -49,8 +56,9 @@
 .connections-panel input:focus-visible,
 .connections-panel select:focus-visible,
 .connections-panel textarea:focus-visible {
-  outline: 2px solid var(--ui-accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 3px var(--ui-accent-surface);
 }
 
 .cp-note {
@@ -137,12 +145,25 @@
 }
 
 .cp-agent select {
-  padding: var(--ui-space-1) var(--ui-space-2);
-  background: var(--ui-surface);
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  padding: 0 28px 0 10px;
+  appearance: none;
+  background-color: var(--ui-canvas);
+  background-image: linear-gradient(45deg, transparent 50%, var(--ui-foreground-muted) 50%), linear-gradient(135deg, var(--ui-foreground-muted) 50%, transparent 50%);
+  background-position: right 12px center, right 7px center;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
   color: var(--ui-foreground);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
   font: inherit;
+  font-size: var(--ui-type-small);
+  cursor: pointer;
 }
 
 .cp-connection-head {
@@ -240,41 +261,78 @@
 .cp-form input,
 .cp-form select,
 .cp-form textarea {
-  padding: var(--ui-space-1) var(--ui-space-2);
-  background: var(--ui-surface);
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  min-width: 0;
+  flex: none;
+  margin: 0;
+  padding: 0 10px;
+  background-color: var(--ui-canvas);
   color: var(--ui-foreground);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
   font: inherit;
+  font-size: var(--ui-type-small);
+}
+
+.cp-form select {
+  appearance: none;
+  padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ui-foreground-muted) 50%), linear-gradient(135deg, var(--ui-foreground-muted) 50%, transparent 50%);
+  background-position: right 12px center, right 7px center;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+.cp-form input:hover,
+.cp-form select:hover,
+.cp-form textarea:hover,
+.cp-agent select:hover {
+  border-color: var(--ui-border);
 }
 
 .cp-form textarea {
+  height: auto;
+  min-height: 64px;
+  max-height: 120px;
+  padding: 8px 10px;
   resize: vertical;
+  line-height: 1.4;
   font-family: var(--ui-font-code);
 }
 
 .cp-place {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: var(--ui-space-1) 0 0;
+  gap: 8px;
+  margin: var(--ui-space-2) 0 0;
   padding: var(--ui-space-2);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-canvas);
 }
 
 .cp-place-line {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  gap: 8px;
   align-items: end;
-  gap: 6px;
 }
 
-.cp-place-line input,
-.cp-place-line select,
-.cp-place > input {
-  flex: 1 1 140px;
-  min-width: 0;
+.cp-place-line > label,
+.cp-place > label {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+
+.cp-place-line > button {
+  grid-column: 2;
+  grid-row: 1;
+  width: 32px;
+  height: 32px;
+  padding: 0;
 }
 
 .cp-form .cp-actions {
