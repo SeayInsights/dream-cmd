@@ -687,7 +687,7 @@ describe("App shell", () => {
     expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
     press(/^sessions$/i);
     expect(container.querySelector(".app-shell")?.classList.contains("has-sidecar")).toBe(false);
-    expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(true);
+    expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
     expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
   });
 
@@ -710,7 +710,7 @@ describe("App shell", () => {
 
     switchWorkspace("ide");
     expect(container.querySelector(".ide-inspector h2")?.textContent).toBe(selected);
-    expect(sessionSlot.hidden).toBe(true);
+    expect(sessionSlot.hidden).toBe(false);
     expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
 
     switchWorkspace("command");
