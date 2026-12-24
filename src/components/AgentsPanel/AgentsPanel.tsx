@@ -365,11 +365,11 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
       }
       if (form.id === null && pendingSkills.length > 0) {
         try {
-          const current = skills.read(project);
+          const current = await skills.read(project);
           const next = { ...current, equipped: { ...current.equipped, [saved.id]: pendingSkills } };
-          skills.write(project, next);
+          const stored = await skills.write(project, next);
           if (alive.current && folderRef.current === project) {
-            setLibrary(next);
+            setLibrary(stored);
             setPendingSkills([]);
           }
         } catch (error) {
