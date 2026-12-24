@@ -10,6 +10,7 @@ pub mod git_watch;
 pub mod work_orders;
 pub mod sessions;
 pub mod agents;
+pub mod skills;
 pub mod handoffs;
 pub mod connections;
 pub mod profiles;

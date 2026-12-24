@@ -1091,8 +1091,9 @@ describe("AgentsPanel imported skills", () => {
     const onOpenChat = vi.fn();
     render(<AgentsPanel client={client} handoffs={none} folder={writer.project} onOpenChat={onOpenChat} skills={store} />);
     expect(await screen.findByRole("button", { name: "Chat with writer" })).toBeTruthy();
+    expect(await screen.findByRole("list", { name: "Imported agents" })).toBeTruthy();
     expect(screen.getByRole("list", { name: "Imported agents" }).textContent).toContain("Reader");
-    expect(screen.getByRole("list", { name: "Imported skills" }).textContent).toContain("Name the risk.");
+    expect((await screen.findByRole("list", { name: "Imported skills" })).textContent).toContain("Name the risk.");
     fireEvent.click(screen.getByRole("checkbox", { name: "Equip Review" }));
     expect(store.library.equipped[writer.id]).toEqual(["review"]);
     press("Build from this");

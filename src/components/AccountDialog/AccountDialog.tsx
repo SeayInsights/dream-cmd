@@ -141,28 +141,32 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
         {page === "profile" ? (
           <section className="account-page" aria-label="Account profiles">
             <p className="account-note">Each profile keeps its own Grok, Codex, Claude, GitHub, and 1Password logins, and its own connection secrets. This computer keeps the logins you already have. Antigravity still uses this computer&apos;s login. A gate profile on an agent is separate: it only decides what a session is allowed to do.</p>
-            <label htmlFor="account-profile">Account profile</label>
-            <select
-              id="account-profile"
-              value={accounts?.active ?? ""}
-              onChange={(event) => {
-                const id = event.target.value;
-                void accountRun(async () => {
-                  await api.select(id);
-                  setSignInNote(null);
-                });
-              }}
-            >
-              {(accounts?.profiles ?? []).map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name}
-                </option>
-              ))}
-            </select>
-            <form className="account-row" onSubmit={submitCreate}>
+            <label className="account-field" htmlFor="account-profile">
+              Account profile
+              <select
+                id="account-profile"
+                value={accounts?.active ?? ""}
+                onChange={(event) => {
+                  const id = event.target.value;
+                  void accountRun(async () => {
+                    await api.select(id);
+                    setSignInNote(null);
+                  });
+                }}
+              >
+                {(accounts?.profiles ?? []).map((profile) => (
+                  <option key={profile.id} value={profile.id}>
+                    {profile.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <form className="account-field" onSubmit={submitCreate}>
               <label htmlFor="account-name">New profile name</label>
-              <input id="account-name" value={profileName} onChange={(event) => setProfileName(event.target.value)} autoComplete="off" />
-              <button type="submit">Create profile</button>
+              <span className="account-inline">
+                <input id="account-name" value={profileName} onChange={(event) => setProfileName(event.target.value)} autoComplete="off" />
+                <button type="submit">Create profile</button>
+              </span>
             </form>
           </section>
         ) : null}
@@ -185,15 +189,19 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
         {page === "vaults" ? (
           <section className="account-page" aria-label="Vault setup">
             <p className="account-note">The Bitwarden token is the Secrets Manager machine-account access token. The 1Password token is the service-account token (it starts with ops_). Neither is shown again. Connections then point at bitwarden:SECRET_ID or op:vault/item/field.</p>
-            <form className="account-row" onSubmit={submitBws}>
+            <form className="account-field" onSubmit={submitBws}>
               <label htmlFor="account-bws">Bitwarden machine-account token</label>
-              <input id="account-bws" type="password" value={bwsToken} onChange={(event) => setBwsToken(event.target.value)} autoComplete="new-password" />
-              <button type="submit">Save Bitwarden token</button>
+              <span className="account-inline">
+                <input id="account-bws" type="password" value={bwsToken} onChange={(event) => setBwsToken(event.target.value)} autoComplete="new-password" />
+                <button type="submit">Save Bitwarden token</button>
+              </span>
             </form>
-            <form className="account-row" onSubmit={submitOp}>
+            <form className="account-field" onSubmit={submitOp}>
               <label htmlFor="account-op">1Password service-account token</label>
-              <input id="account-op" type="password" value={opToken} onChange={(event) => setOpToken(event.target.value)} autoComplete="new-password" />
-              <button type="submit">Save 1Password token</button>
+              <span className="account-inline">
+                <input id="account-op" type="password" value={opToken} onChange={(event) => setOpToken(event.target.value)} autoComplete="new-password" />
+                <button type="submit">Save 1Password token</button>
+              </span>
             </form>
             {vaultNote !== null ? <p className="account-note">{vaultNote}</p> : null}
           </section>

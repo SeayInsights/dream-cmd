@@ -10,6 +10,8 @@ import tauriAgentsRaw from "./components/AgentsPanel/tauriAgents.ts?raw";
 import handoffsCommandsRaw from "../src-tauri/src/commands/handoffs.rs?raw";
 import connectionsCommandsRaw from "../src-tauri/src/commands/connections.rs?raw";
 import profilesCommandsRaw from "../src-tauri/src/commands/profiles.rs?raw";
+import skillsCommandsRaw from "../src-tauri/src/commands/skills.rs?raw";
+import tauriSkillsRaw from "./components/AgentsPanel/tauriSkills.ts?raw";
 import tauriProfilesRaw from "./components/AgentsPanel/tauriProfiles.ts?raw";
 import tauriHandoffsRaw from "./components/AgentsPanel/tauriHandoffs.ts?raw";
 import tauriConnectionsRaw from "./components/ConnectionsPanel/tauriConnections.ts?raw";
@@ -62,7 +64,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|git(_watch)?|fs|work_orders|ds_write|audit_log|sessions|agents|handoffs|connections|profiles)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|git(_watch)?|fs|work_orders|ds_write|audit_log|sessions|agents|skills|handoffs|connections|profiles)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -202,6 +204,7 @@ describe("Tauri hardening", () => {
     const handoffs = names(handoffsCommandsRaw);
     const connections = names(connectionsCommandsRaw);
     const accountProfiles = names(profilesCommandsRaw);
+    const skills = names(skillsCommandsRaw);
     const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
       .map((m) => m[1].split("::").pop() as string)
       .sort();
@@ -230,7 +233,8 @@ describe("Tauri hardening", () => {
     // and the Connections panel calls every one of them
     expect(connections).toEqual(["connection_add", "connection_allow", "connection_disallow", "connection_list", "connection_refresh", "connection_remove", "connection_secret_exists", "connection_secret_remove", "connection_secret_set", "connection_set_strict", "connection_strict", "connection_tools"]);
     expect(accountProfiles).toEqual(["profile_create", "profile_github_status", "profile_list", "profile_select", "profile_sign_in"]);
-    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...workOrders, ...audit, ...sessions, ...agents, ...handoffs, ...connections, ...accountProfiles].sort());
+    expect(skills).toEqual(["skill_list", "skill_save"]);
+    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...workOrders, ...audit, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect(calledAnalytics).toEqual(analytics);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
@@ -254,6 +258,8 @@ describe("Tauri hardening", () => {
     expect(tauriHandoffsRaw).not.toMatch(/api\/event/);
     const calledConnections = [...tauriConnectionsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect([...new Set(calledConnections)].sort()).toEqual(connections);
+    const calledSkills = [...tauriSkillsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect([...new Set(calledSkills)].sort()).toEqual(skills);
     const calledProfiles = [...tauriProfilesRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect([...new Set(calledProfiles)].sort()).toEqual([...accountProfiles, "connection_secret_set"].sort());
     expect(tauriConnectionsRaw).not.toMatch(/api\/event/);

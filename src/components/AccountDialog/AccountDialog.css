@@ -40,24 +40,39 @@
 
 .account-pages {
   display: flex;
-  gap: var(--ui-space-1);
+  gap: 2px;
+  width: fit-content;
+  padding: 2px;
+  background: var(--ui-sidebar);
+  border-radius: var(--ui-radius-md);
 }
 
 .account-dialog button {
   flex: none;
-  padding: var(--ui-space-1) var(--ui-space-3);
-  background: var(--ui-sidebar);
-  color: var(--ui-foreground);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  height: 28px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--ui-foreground-secondary);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
   font: inherit;
+  font-size: var(--ui-type-small);
   cursor: pointer;
 }
 
+.account-dialog button:hover {
+  background: var(--ui-hover);
+  color: var(--ui-foreground);
+}
+
+.account-pages button {
+  border-color: transparent;
+}
+
 .account-pages button[aria-selected="true"] {
-  color: var(--ui-accent-strong);
-  background: var(--ui-accent-surface);
-  border-color: var(--ui-accent-border);
+  color: var(--ui-foreground);
+  background: var(--ui-surface);
+  border-color: var(--ui-border-subtle);
 }
 
 .account-page {
@@ -73,16 +88,57 @@
   gap: var(--ui-space-2);
 }
 
+.account-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  color: var(--ui-foreground-secondary);
+  font-size: var(--ui-type-small);
+}
+
+.account-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-width: 0;
+}
+
 .account-dialog select,
 .account-dialog input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
   min-width: 0;
-  flex: 1 1 160px;
-  background: var(--ui-sidebar);
+  flex: none;
+  margin: 0;
+  padding: 0 10px;
+  background-color: var(--ui-canvas);
   color: var(--ui-foreground);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
   font: inherit;
-  padding: var(--ui-space-1) var(--ui-space-2);
+  font-size: var(--ui-type-small);
+}
+
+.account-dialog select {
+  appearance: none;
+  padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ui-foreground-muted) 50%), linear-gradient(135deg, var(--ui-foreground-muted) 50%, transparent 50%);
+  background-position: right 12px center, right 7px center;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+.account-inline input {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+.account-dialog select:hover,
+.account-dialog input:hover {
+  border-color: var(--ui-border);
 }
 
 .account-note {
@@ -103,6 +159,7 @@
 .account-dialog button:focus-visible,
 .account-dialog input:focus-visible,
 .account-dialog select:focus-visible {
-  outline: 2px solid var(--ui-accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 3px var(--ui-accent-surface);
 }
