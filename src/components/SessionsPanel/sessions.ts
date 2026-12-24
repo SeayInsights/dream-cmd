@@ -66,8 +66,8 @@ export class SessionCallError extends Error {
 export interface SessionsClient {
   /** Every session the supervisor has, with the state its log leaves it in. Rejects with a `SessionCallError`. */
   list(): Promise<SessionSummary[]>;
-  /** Starts a Claude session in a folder. */
-  start(cwd: string): Promise<StartedSession>;
+  /** Starts a session in a folder on `backend`, or on Claude when no provider is named. */
+  start(cwd: string, backend?: string): Promise<StartedSession>;
   /** Backends the supervisor can start now, from the existing agent provider roster. */
   registeredBackends(): Promise<string[]>;
   /** An explicit owner action: start a selected backend and send reviewed text through the session supervisor. */

@@ -336,4 +336,35 @@ describe("ConnectionsPanel", () => {
     expect(client.secrets.get("notion")).toBe("the-working-token");
     expect(screen.getAllByRole("alert").map((a) => a.textContent).join(" ")).toMatch(/not been read/);
   });
+
+  it("points a secret place at a Bitwarden id or a 1Password field without storing a value", async () => {
+    const { client } = await open();
+    press("New connection");
+    field("Name", "db");
+    field("Command", "db-server");
+    press("Add a secret place");
+    field("Secret place name", "PASSWORD");
+    fireEvent.change(screen.getByLabelText("Secret source"), { target: { value: "bitwarden" } });
+    field("Bitwarden secret id", "fc3a93f4-2a16-445b-b0c4-aeaf0102f0ff");
+    expect(screen.queryByLabelText(/^Secret value/)).toBeNull();
+    expect((screen.getByLabelText("Secret reference") as HTMLInputElement).value).toBe("bitwarden:fc3a93f4-2a16-445b-b0c4-aeaf0102f0ff");
+    press("Save");
+    await settle();
+    expect(client.connections[0].secrets).toEqual([{ name: "PASSWORD", reference: "bitwarden:fc3a93f4-2a16-445b-b0c4-aeaf0102f0ff" }]);
+    expect(client.calls.some((call) => call.startsWith("secretSet"))).toBe(false);
+
+    press("New connection");
+    field("Name", "mail");
+    field("Command", "mail-server");
+    press("Add a secret place");
+    field("Secret place name", "TOKEN");
+    fireEvent.change(screen.getByLabelText("Secret source"), { target: { value: "op" } });
+    field("1Password vault", "Work");
+    field("1Password item", "Database");
+    field("1Password field", "password");
+    expect((screen.getByLabelText("Secret reference") as HTMLInputElement).value).toBe("op:Work/Database/password");
+    press("Save");
+    await settle();
+    expect(client.connections.map((connection) => connection.secrets[0]?.reference)).toContain("op:Work/Database/password");
+  });
 });

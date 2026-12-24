@@ -43,7 +43,7 @@ export function createTauriSessionsClient(): SessionsClient {
 
   return {
     list: () => rethrow(invoke("session_list")),
-    start: (cwd) => rethrow(invoke("session_start", { cwd })),
+    start: (cwd, backend) => rethrow(invoke("session_start", backend ? { cwd, backend } : { cwd })),
     registeredBackends: () => rethrow(invoke("agent_backends")),
     dispatch: (cwd, text, backend, agentId = null) => rethrow(invoke("session_dispatch", { cwd, text, backend, agentId })),
     send: (sessionId, text) => rethrow(invoke("session_send", { sessionId, text })),

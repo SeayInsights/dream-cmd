@@ -3,9 +3,12 @@
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: var(--ui-space-3);
-  min-height: 40px;
-  padding: 0 16px 0 64px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 12px 0 12px;
+  overflow: hidden;
   background: var(--ui-canvas);
   border-bottom: 1px solid var(--ui-border-faint);
   color: var(--ui-foreground);
@@ -15,35 +18,64 @@
 
 .tb-title {
   display: flex;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 8px;
+  min-width: 0;
   margin: 0;
 }
 
-.tb-title span:first-child { font-weight: 650; white-space: nowrap; }
-.tb-title span + span { color: var(--ui-foreground-secondary); }
-.tb-title span + span::before { content: ""; display: inline-block; width: 1px; height: 12px; margin-right: 8px; background: var(--ui-border); vertical-align: -1px; }
+.tb-title span { overflow: hidden; font-weight: 650; white-space: nowrap; text-overflow: ellipsis; }
+
+.tb-project {
+  flex: 0 1 168px;
+  min-width: 72px;
+  height: 22px;
+  max-width: 168px;
+  padding: 0 18px 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ui-foreground-muted) 50%), linear-gradient(135deg, var(--ui-foreground-muted) 50%, transparent 50%);
+  background-position: calc(100% - 11px) 8px, calc(100% - 7px) 8px;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+  color: var(--ui-foreground);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.tb-project:hover { background-color: var(--ui-sidebar); }
 
 .tb-tabs {
   display: flex;
+  flex: 1 1 auto;
   align-items: stretch;
   min-width: 0;
-  height: 40px;
+  height: 32px;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .tb-tab {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   min-width: 0;
   border-right: 1px solid var(--ui-border-faint);
 }
 
 .tb-tab button[role="tab"] {
-  height: 40px;
-  padding: 0 10px;
+  max-width: 148px;
+  height: 28px;
+  padding: 0 8px;
+  overflow: hidden;
   border: 0;
   background: transparent;
   color: var(--ui-foreground-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
@@ -70,8 +102,8 @@
 .tb-add > button {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 40px;
+  width: 28px;
+  height: 28px;
   border: 0;
   background: transparent;
   color: var(--ui-foreground-secondary);
@@ -100,19 +132,15 @@
 .tb-add > div button:hover { background: var(--ui-hover); }
 
 .tb-buttons {
-  position: fixed;
-  z-index: 11;
-  left: 0;
-  bottom: 0;
   display: flex;
-  flex-direction: column;
+  flex: none;
+  flex-direction: row;
   align-items: center;
-  gap: 4px;
-  width: 48px;
-  margin: 0;
-  padding: 6px 5px 8px;
-  border-right: 1px solid var(--ui-border-faint);
-  background: var(--ui-sidebar);
+  gap: 2px;
+  width: auto;
+  margin: 0 0 0 auto;
+  padding: 0;
+  background: transparent;
 }
 
 .tb-mode-owned {
@@ -132,8 +160,10 @@
   display: grid;
   place-items: center;
   flex: none;
-  min-width: 36px;
-  min-height: 36px;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
   padding: 0;
   background: transparent;
   color: var(--ui-foreground-secondary);
@@ -159,10 +189,35 @@
   outline-offset: 1px;
 }
 
+.tb-theme {
+  position: fixed;
+  z-index: 12;
+  bottom: 8px;
+  left: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-foreground-secondary);
+  cursor: pointer;
+}
+
+.tb-theme:hover { background: var(--ui-hover); color: var(--ui-foreground); }
+.tb-theme:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+
 @media (max-width: 700px) {
   .top-bar {
+    gap: 6px;
     padding-block: var(--ui-space-2);
+    padding-inline: 8px;
   }
+
+  .tb-project { max-width: 120px; }
+  .tb-tab button[role="tab"] { max-width: 108px; }
 }
 
 @media (max-width: 520px) {

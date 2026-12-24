@@ -4,8 +4,12 @@ import { SessionCallError } from "../SessionsPanel/sessions";
 import type { Agent, AgentsClient } from "./agents";
 import { tauriAgentsClient } from "./tauriAgents";
 import { modelsOf, PROVIDERS } from "./choices";
+import { browserSkillStore, type SkillStore } from "./skillStore";
+import { emptyLibrary, instructionBytes, MAX_ROLE_BYTES, roleWithSkills, type AgentTemplate, type FolderLibrary } from "./skills";
+import { SkillsSection } from "./SkillsSection";
 import type { Handoff, HandoffsClient, HandoffStatus } from "./handoffs";
 import { tauriHandoffsClient } from "./tauriHandoffs";
+
 
 /** How often the hand-offs are read again while the panel is open: there is no event to wait for, and a hand-off changes as its agent works. */
 const HANDOFF_POLL_MS = 5000;
@@ -32,6 +36,8 @@ export interface AgentsPanelProps {
   shown?: boolean;
   /** Called after agents are created, updated, re-parented, or removed so sibling panels refresh. */
   onAgentsChange?: () => void;
+  /** Imported agents and skills for the open folder. Defaults to this app's saved library. */
+  skills?: SkillStore;
 }
 
 const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
@@ -56,7 +62,7 @@ const blank = (backend: string): Draft => ({ id: null, name: "", backend, model:
  * the agents file holds, read back after each change, and a refusal is shown in the store's own words. A provider that this app
  * cannot start is shown in the agent's row, and its chat button is off with that reason: the agent can still be kept and edited.
  */
-export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClient = tauriHandoffsClient, folder, onOpenChat, onOpenTools, shown = true, onAgentsChange }: AgentsPanelProps) {
+export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClient = tauriHandoffsClient, folder, onOpenChat, onOpenTools, shown = true, onAgentsChange, skills = browserSkillStore }: AgentsPanelProps) {
   const [agents, setAgents] = useState<Agent[] | null>(null);
   // true only while the list held is what the latest read of the agents returned and no newer read has started. Not read yet, a read on its way
   // (after a save, say) or a read that failed all leave it false: the list held then may be older than the file and cannot say an agent is gone.
@@ -74,6 +80,9 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const [handoffError, setHandoffError] = useState<string | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ id: string; handoff: Handoff | null; error: string | null } | null>(null);
+  const [library, setLibrary] = useState<FolderLibrary>(emptyLibrary);
+  const [pendingSkills, setPendingSkills] = useState<string[]>([]);
+  const [profileVersion, setProfileVersion] = useState(0);
 
   const alive = useRef(true);
   const round = useRef(0);
@@ -84,6 +93,21 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   openedRef.current = opened;
   const formRef = useRef<HTMLFormElement>(null);
   const wasShown = useRef(shown);
+
+  useEffect(() => {
+    setPendingSkills([]);
+    setLibrary(folder === "" ? emptyLibrary() : skills.read(folder));
+  }, [folder, skills]);
+
+  const writeLibrary = (next: FolderLibrary) => {
+    setLibrary(next);
+    if (folder === "") return;
+    try {
+      skills.write(folder, next);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : String(error));
+    }
+  };
 
   // The hand-offs of the folder that is open NOW, and the one that is shown open, read again. A read that finishes after the folder
   // changed, or after a newer read started, is dropped.
@@ -234,7 +258,14 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     };
   }, [client, draftBackend]);
 
+  useEffect(() => {
+    const bump = () => setProfileVersion((version) => version + 1);
+    window.addEventListener("dream-command-profile", bump);
+    return () => window.removeEventListener("dream-command-profile", bump);
+  }, []);
+
   // One probe for the mark beside Grok. A client without signedIn (the tests' stand-in) shows nothing.
+  // A profile change asks again, because each account profile has its own login.
   useEffect(() => {
     if (client.signedIn === undefined) return;
     let stale = false;
@@ -249,7 +280,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     return () => {
       stale = true;
     };
-  }, [client]);
+  }, [client, profileVersion]);
 
   // Only a list that is current says an agent is gone; otherwise an id the list lacks is all there is: the agent may have been made after the list was read.
   const lacking = (id: string) => (agentsCurrent ? "an agent that is no longer there" : id);
@@ -320,6 +351,19 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
           return;
         }
       }
+      if (form.id === null && pendingSkills.length > 0) {
+        try {
+          const current = skills.read(project);
+          const next = { ...current, equipped: { ...current.equipped, [saved.id]: pendingSkills } };
+          skills.write(project, next);
+          if (alive.current && folderRef.current === project) {
+            setLibrary(next);
+            setPendingSkills([]);
+          }
+        } catch (error) {
+          if (alive.current) setActionError(words(error));
+        }
+      }
       if (alive.current && folderRef.current === project) {
         setDraft(null);
         if (form.id === null) setNewAgent({ id: saved.id, name: saved.name });
@@ -344,10 +388,51 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
 
   const chat = (agent: Agent) =>
     void run("chat", async () => {
-      const started = await client.start(agent.id);
+      const equipped = (library.equipped[agent.id] ?? []).flatMap((id) => {
+        const skill = library.skills.find((item) => item.id === id);
+        return skill ? [skill] : [];
+      });
+      const merged = roleWithSkills(agent.role, equipped);
+      const fields = { name: agent.name, backend: agent.backend, model: agent.model, role: agent.role, profile: agent.profile ?? null };
+      if (merged !== agent.role) {
+        if (instructionBytes(merged) > MAX_ROLE_BYTES) throw new Error(`Equipped skills do not fit in the ${MAX_ROLE_BYTES} byte instructions. Shorten a skill or unequip one.`);
+        await client.update(agent.id, { ...fields, role: merged });
+      }
+      let started: Awaited<ReturnType<typeof client.start>> | null = null;
+      let startError: unknown = null;
+      try {
+        started = await client.start(agent.id);
+      } catch (error) {
+        startError = error;
+      }
+      if (merged !== agent.role) {
+        try {
+          await client.update(agent.id, fields);
+        } catch (error) {
+          if (startError === null) startError = error;
+        }
+      }
       // the session was started; it is shown whichever folder is open now, since the Sessions panel lists every session
-      if (alive.current) onOpenChat(started.session_id);
+      if (alive.current && started) onOpenChat(started.session_id);
+      if (startError) throw startError;
     }, agent.id);
+
+  const buildFrom = (template: AgentTemplate) => {
+    setConfirming(null);
+    setNewAgent(null);
+    setPendingSkills([]);
+    setDraft({ id: null, name: template.name, backend: template.backend, model: template.model ?? "", role: template.role, orchestrator: "", profile: template.profile ?? "" });
+  };
+
+  const addFrom = (template: AgentTemplate) => {
+    if (folder === "") return;
+    const project = folder;
+    void run("save", async () => {
+      const saved = await client.create(project, { name: template.name, backend: template.backend, model: template.model, role: template.role, profile: template.profile });
+      if (alive.current && folderRef.current === project) setNewAgent({ id: saved.id, name: saved.name });
+      onAgentsChange?.();
+    });
+  };
 
   const others = (draft?.id === null || draft === null ? agents : agents?.filter((a) => a.id !== draft.id)) ?? [];
   // the providers to offer: those the app can start, those it knows of and cannot start yet, and the one this agent already has
@@ -367,6 +452,10 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
         </button>
       </div>
       <p className="ap-note">{folder === "" ? "Open a folder in Files first: the agents are the project's, and the project is the folder that is open." : <>Agents of <code>{folder}</code></>}</p>
+
+      {folder === "" ? null : (
+        <SkillsSection folder={folder} agents={agents ?? []} library={library} busy={busy !== null} onLibrary={writeLibrary} onBuild={buildFrom} onAdd={addFrom} />
+      )}
 
       {loadError !== null ? (
         <p className="ap-error" role="alert">
@@ -475,6 +564,44 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             <option value="custom">Custom</option>
           </select>
           {draft.backend === "grok" ? <p className="ap-note">A running session keeps the flags it started with. A profile change applies the next time that session starts.</p> : null}
+          {draft.id === null && library.templates.length > 0 ? (
+            <>
+              <label htmlFor="ap-template">Start from</label>
+              <select id="ap-template" value="" onChange={(event) => {
+                const template = library.templates.find((item) => item.id === event.target.value);
+                if (template) buildFrom(template);
+              }}>
+                <option value="">Blank agent</option>
+                {library.templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+              </select>
+            </>
+          ) : null}
+          {library.skills.length > 0 ? (
+            <fieldset className="ap-skill-picks">
+              <legend>Skills</legend>
+              {library.skills.map((skill) => {
+                const picked = draft.id === null ? pendingSkills.includes(skill.id) : (library.equipped[draft.id] ?? []).includes(skill.id);
+                return (
+                  <label key={skill.id}>
+                    <input
+                      type="checkbox"
+                      checked={picked}
+                      onChange={() => {
+                        if (draft.id === null) {
+                          setPendingSkills((ids) => ids.includes(skill.id) ? ids.filter((id) => id !== skill.id) : [...ids, skill.id]);
+                          return;
+                        }
+                        const current = library.equipped[draft.id] ?? [];
+                        const nextIds = current.includes(skill.id) ? current.filter((id) => id !== skill.id) : [...current, skill.id];
+                        writeLibrary({ ...library, equipped: { ...library.equipped, [draft.id]: nextIds } });
+                      }}
+                    />
+                    {skill.name}
+                  </label>
+                );
+              })}
+            </fieldset>
+          ) : null}
           <label htmlFor="ap-role">Instructions</label>
           <textarea
             id="ap-role"

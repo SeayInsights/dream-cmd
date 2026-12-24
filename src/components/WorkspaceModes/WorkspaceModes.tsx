@@ -1,4 +1,4 @@
-import { ChartNoAxesCombined, Clock3, Code2, Columns3, MessageSquare, Scan, Star, type LucideIcon } from "lucide-react";
+import { ChartNoAxesCombined, Clock3, Code2, Columns3, MessageSquare, Scan, type LucideIcon } from "lucide-react";
 import "./WorkspaceModes.css";
 
 export type WorkspaceMode = "command" | "ide" | "analytics" | "zen" | "timeline" | "board";
@@ -15,10 +15,8 @@ const modes: { id: WorkspaceMode; label: string; icon: LucideIcon }[] = [
 
 export function WorkspaceModes({
   mode,
-  defaultMode,
   saveError,
-  onChange,
-  onSetDefault
+  onChange
 }: {
   mode: AvailableWorkspaceMode;
   defaultMode: AvailableWorkspaceMode;
@@ -31,16 +29,6 @@ export function WorkspaceModes({
     <div className="workspace-modes">
       <div className="workspace-modes-heading">
         <div><span>Workspace</span><h1>{current.label}</h1></div>
-        <button
-          type="button"
-          className="workspace-modes-default"
-          disabled={mode === defaultMode}
-          onClick={() => onSetDefault(mode)}
-          aria-label={mode === defaultMode ? "Current default workspace" : `Make ${current.label} the default workspace`}
-          title={mode === defaultMode ? "Opens in this workspace" : "Open in this workspace next time"}
-        >
-          <Star size={15} fill={mode === defaultMode ? "currentColor" : "none"} aria-hidden="true" />
-        </button>
       </div>
       <div className="workspace-mode-buttons" role="group" aria-label="Workspace modes" aria-describedby="workspace-mode-help">
         {modes.map(({ id, label, icon: Icon }) => (

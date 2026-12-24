@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Bot, Cable, Files, ListChecks, MessageSquare, Moon, ScrollText, Sun } from "lucide-react";
+import { Bot, Cable, CircleUser, Files, ListChecks, MessageSquare, Moon, ScrollText, Sun } from "lucide-react";
+import { AccountDialog } from "../AccountDialog/AccountDialog";
+import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import { WorkspaceModes, type AvailableWorkspaceMode } from "../WorkspaceModes";
 import "./TopBar.css";
 
@@ -20,6 +22,12 @@ export interface TopBarProps {
   /** Workspaces the owner has opened. Absent keeps the single title, for callers that do not host tabs. */
   openTabs?: AvailableWorkspaceMode[];
   onCloseTab?: (mode: AvailableWorkspaceMode) => void;
+  /** Registered projects. Absent leaves the header without a project menu. */
+  projects?: { id: string; name: string }[];
+  selectedProjectId?: string;
+  onSelectProject?: (id: string) => void;
+  /** Account profiles. Tests pass a stand-in. The desktop app is used when this is omitted. */
+  profiles?: ProfilesClient;
 }
 
 const modeLabel: Record<AvailableWorkspaceMode, string> = {
@@ -34,12 +42,18 @@ const modeLabel: Record<AvailableWorkspaceMode, string> = {
 const tabModes: AvailableWorkspaceMode[] = ["command", "ide", "analytics", "zen", "timeline", "board"];
 
 /** Where the owner is. Files, conversations, and work orders are the workspace modes, not a second toolbar. */
-export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, openTabs, onCloseTab }: TopBarProps) {
+export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, openTabs, onCloseTab, projects, selectedProjectId, onSelectProject, profiles }: TopBarProps) {
   const tabs = openTabs && openTabs.length > 0 ? openTabs : mode ? [mode] : [];
   const [addOpen, setAddOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   return (
     <header className="top-bar">
-      <p className="tb-title"><span>Dream Command</span>{mode && !openTabs ? <span>{modeLabel[mode]}</span> : null}</p>
+      {mode && !openTabs ? <p className="tb-title"><span>{modeLabel[mode]}</span></p> : null}
+      {projects && projects.length > 0 && onSelectProject ? (
+        <select className="tb-project" aria-label="Project" value={selectedProjectId ?? ""} onChange={(event) => onSelectProject(event.target.value)}>
+          {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select>
+      ) : null}
       {openTabs && mode ? (
         <div className="tb-tabs" role="tablist" aria-label="Open tabs">
           {tabs.map((id) => (
@@ -75,7 +89,7 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
             <ListChecks size={17} aria-hidden="true" />
           </button>
         </div>
-        <button type="button" aria-label="Agents" aria-pressed={panel === "agents"} title="Agents and provider setup" onClick={() => onToggle("agents")}>
+        <button type="button" aria-label="Agents" aria-pressed={panel === "agents"} title="Agents, provider setup, and sign-in" onClick={() => onToggle("agents")}>
           <Bot size={17} aria-hidden="true" />
         </button>
         <button type="button" aria-label="Connections" aria-pressed={panel === "connections"} title="Tool connections and agent access" onClick={() => onToggle("connections")}>
@@ -84,12 +98,16 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
         <button type="button" aria-label="Audit log" aria-pressed={panel === "audit"} title="Audit log" onClick={() => onToggle("audit")}>
           <ScrollText size={17} aria-hidden="true" />
         </button>
-        {onThemeChange && (
-          <button type="button" onClick={onThemeChange} aria-label={`Use ${theme === "light" ? "dark" : "light"} theme`} title={`Use ${theme === "light" ? "dark" : "light"} theme`}>
-            {theme === "light" ? <Moon size={17} aria-hidden="true" /> : <Sun size={17} aria-hidden="true" />}
-          </button>
-        )}
+        <button type="button" aria-label="Account" aria-pressed={accountOpen} title="Account profile, sign-in, and vaults" onClick={() => setAccountOpen((open) => !open)}>
+          <CircleUser size={17} aria-hidden="true" />
+        </button>
       </nav>
+      {accountOpen ? <AccountDialog profiles={profiles} onClose={() => setAccountOpen(false)} /> : null}
+      {onThemeChange ? (
+        <button type="button" className="tb-theme" onClick={onThemeChange} aria-label={`Use ${theme === "light" ? "dark" : "light"} theme`} title={`Use ${theme === "light" ? "dark" : "light"} theme`}>
+          {theme === "light" ? <Moon size={17} aria-hidden="true" /> : <Sun size={17} aria-hidden="true" />}
+        </button>
+      ) : null}
     </header>
   );
 }

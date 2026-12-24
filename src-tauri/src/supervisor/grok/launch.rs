@@ -6,8 +6,7 @@ use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::gate::policy::Decision;
@@ -38,8 +37,8 @@ pub struct GrokOptions {
     pub check_sign_in: bool,
     /// Arguments placed before the `agent` subcommand, from a gate preview. `None` adds none.
     pub holds: Option<Arc<dyn Fn(&StartSpec) -> Vec<String> + Send + Sync>>,
-    /// A successful sign-in probe is remembered for this factory. A failure is checked again on the next start.
-    signed_in_ok: Arc<AtomicBool>,
+    /// The account profile id whose sign-in probe succeeded. Another profile is checked again.
+    signed_in_for: Arc<Mutex<Option<String>>>,
 }
 
 impl std::fmt::Debug for GrokOptions {
@@ -66,19 +65,20 @@ impl Default for GrokOptions {
             handshake_timeout: Duration::from_secs(60),
             check_sign_in: false,
             holds: None,
-            signed_in_ok: Arc::new(AtomicBool::new(false)),
+            signed_in_for: Arc::new(Mutex::new(None)),
         }
     }
 }
 
 impl GrokOptions {
-    /// True when a previous probe in this factory already saw a signed-in CLI.
+    /// True when a previous probe in this factory already saw a signed-in CLI for the active account profile.
     pub fn sign_in_cached(&self) -> bool {
-        self.signed_in_ok.load(Ordering::Relaxed)
+        let active = crate::profiles::active_id();
+        self.signed_in_for.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_deref() == Some(active.as_str())
     }
 
     pub fn remember_signed_in(&self) {
-        self.signed_in_ok.store(true, Ordering::Relaxed);
+        *self.signed_in_for.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(crate::profiles::active_id());
     }
 
     /// Starts from the defaults, then applies `edit`. Use this outside this module: the sign-in cache is not a field a caller sets.

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import "./WorkspacePanel.css";
 import { FilesPanel } from "../FilesPanel";
 import { GitPanel } from "../GitPanel";
@@ -60,6 +60,8 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
   // set the first time the Review tab is shown
   const [reviewOpened, setReviewOpened] = useState(false);
   const [terminalStart, setTerminalStart] = useState<{ cwd: string | undefined } | null>(null);
+  const [dockHeight, setDockHeight] = useState(300);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const ids = useId();
   const tabs = useRef<Record<TabId, HTMLButtonElement | null>>({ files: null, changes: null, review: null, terminal: null });
 
@@ -89,9 +91,60 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
 
   const tabId = (id: TabId) => `${ids}-tab-${id}`;
   const panelId = (id: TabId) => `${ids}-panel-${id}`;
+  const filesWithTerminal = active === "files" || active === "terminal";
+
+  const resizeTerminal = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const startY = event.clientY;
+    const startHeight = dockHeight;
+    const move = (ev: PointerEvent) => {
+      const room = bodyRef.current?.getBoundingClientRect().height ?? 480;
+      const next = startHeight - (ev.clientY - startY);
+      setDockHeight(Math.min(Math.max(140, next), Math.max(140, room - 120)));
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+  };
 
   return (
-    <div className="workspace-panel">
+    <div className="workspace-panel" ref={bodyRef} style={active === "terminal" ? { ["--dock-height" as string]: `${dockHeight}px` } : undefined}>
+      <div className="wp-stage">
+        <div id={panelId("files")} role="tabpanel" aria-labelledby={tabId("files")} className="wp-panel" hidden={!filesWithTerminal}>
+          <FilesPanel
+            client={fs}
+            initialRoot={initialRoot}
+            requestedRoot={requestedRoot}
+            onRootRequestResult={onRootRequestResult}
+            onDirtyChange={onDirtyChange}
+            onRootChange={(next) => {
+              setRoot(next);
+              onRootChange?.(next);
+            }}
+          />
+        </div>
+
+        <div id={panelId("changes")} role="tabpanel" aria-labelledby={tabId("changes")} className="wp-panel" hidden={active !== "changes"}>
+          {active !== "changes" || !shown ? null : root === "" ? (
+            <div className="wp-empty">Open a folder in Files first.</div>
+          ) : (
+            <GitPanel repo={root} client={git} />
+          )}
+        </div>
+
+        <div id={panelId("review")} role="tabpanel" aria-labelledby={tabId("review")} className="wp-panel" hidden={active !== "review"}>
+          {!reviewOpened ? null : root === "" ? (
+            <div className="wp-empty">Open a folder in Files first.</div>
+          ) : (
+            <ReviewPanel repo={root} client={review} />
+          )}
+        </div>
+      </div>
+
       <div className="wp-tabs" role="tablist" aria-label="Workspace">
         {TABS.map((tab, index) => (
           <button
@@ -113,38 +166,27 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
           </button>
         ))}
       </div>
-
-      <div id={panelId("files")} role="tabpanel" aria-labelledby={tabId("files")} className="wp-panel" hidden={active !== "files"}>
-        <FilesPanel
-          client={fs}
-          initialRoot={initialRoot}
-          requestedRoot={requestedRoot}
-          onRootRequestResult={onRootRequestResult}
-          onDirtyChange={onDirtyChange}
-          onRootChange={(next) => {
-            setRoot(next);
-            onRootChange?.(next);
+      {active === "terminal" ? (
+        <div
+          className="wp-resize"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize terminal"
+          aria-valuemin={140}
+          aria-valuenow={Math.round(dockHeight)}
+          tabIndex={0}
+          onPointerDown={resizeTerminal}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowUp") {
+              const room = bodyRef.current?.getBoundingClientRect().height ?? 480;
+              setDockHeight((height) => Math.min(height + 24, Math.max(140, room - 120)));
+            }
+            if (event.key === "ArrowDown") setDockHeight((height) => Math.max(140, height - 24));
           }}
         />
-      </div>
+      ) : null}
 
-      <div id={panelId("changes")} role="tabpanel" aria-labelledby={tabId("changes")} className="wp-panel" hidden={active !== "changes"}>
-        {active !== "changes" || !shown ? null : root === "" ? (
-          <div className="wp-empty">Open a folder in Files first.</div>
-        ) : (
-          <GitPanel repo={root} client={git} />
-        )}
-      </div>
-
-      <div id={panelId("review")} role="tabpanel" aria-labelledby={tabId("review")} className="wp-panel" hidden={active !== "review"}>
-        {!reviewOpened ? null : root === "" ? (
-          <div className="wp-empty">Open a folder in Files first.</div>
-        ) : (
-          <ReviewPanel repo={root} client={review} />
-        )}
-      </div>
-
-      <div id={panelId("terminal")} role="tabpanel" aria-labelledby={tabId("terminal")} className="wp-panel" hidden={active !== "terminal"}>
+      <div id={panelId("terminal")} role="tabpanel" aria-labelledby={tabId("terminal")} className="wp-dock" hidden={active !== "terminal"}>
         {terminalStart === null ? null : <Terminal client={pty} cwd={terminalStart.cwd} />}
       </div>
     </div>

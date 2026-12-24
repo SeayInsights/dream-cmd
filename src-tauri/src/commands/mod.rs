@@ -12,5 +12,6 @@ pub mod sessions;
 pub mod agents;
 pub mod handoffs;
 pub mod connections;
+pub mod profiles;
 pub mod timeline;
 pub mod analytics;

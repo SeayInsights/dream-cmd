@@ -10,15 +10,15 @@
 }
 
 .zen-content { display: flex; align-items: baseline; gap: var(--ui-space-3); min-width: 0; }
-.zen-eyebrow { flex: none; color: var(--ui-foreground-secondary); font-size: var(--ui-type-caption); text-transform: uppercase; letter-spacing: .12em; }
+.zen-eyebrow { display: none; }
 .zen-content h2 { flex: none; margin: 0; font-size: var(--ui-type-title); line-height: 1.2; }
 .zen-summary { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
 .zen-project-picker { position: relative; flex: none; }
-.zen-project-picker > button { min-height: 36px; padding: var(--ui-space-2) var(--ui-space-3); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: transparent; color: var(--ui-foreground); font: inherit; cursor: pointer; }
+.zen-project-picker > button { height: 22px; padding: 0 8px; border: 1px solid var(--ui-border-subtle); border-radius: 5px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: 11px; cursor: pointer; }
 .zen-project-picker > button:hover, .zen-project-list button:hover { background: var(--ui-hover); }
 .zen-project-picker button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 .zen-project-list { position: absolute; top: calc(100% + 4px); right: 0; z-index: 5; display: grid; width: min(320px, calc(100vw - 32px)); max-height: min(360px, 60vh); overflow: auto; padding: var(--ui-space-2); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); box-shadow: 0 8px 28px var(--ui-shadow); }
-.zen-project-list button { width: 100%; min-height: 36px; padding: var(--ui-space-2); border: 0; border-radius: var(--ui-radius-sm); background: transparent; color: var(--ui-foreground); font: inherit; text-align: left; cursor: pointer; }
+.zen-project-list button { width: 100%; height: 24px; min-height: 24px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .zen-project-list button[aria-current="page"] { background: var(--ui-accent-surface); }
 .zen-warning { margin: 0; color: var(--ui-warning); font-size: var(--ui-type-small); }
 

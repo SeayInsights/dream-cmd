@@ -198,9 +198,10 @@ describe("WorkspacePanel", () => {
     expect(panels).toHaveLength(4);
     expect(panelOf0(panels, /^review$/i).hidden).toBe(true);
     const panelOf = (name: RegExp) => panels.find((el) => el.id === tab(name).getAttribute("aria-controls"))!;
-    expect(panelOf(/^files$/i).hidden).toBe(true);
+    expect(panelOf(/^files$/i).hidden).toBe(false);
     expect(panelOf(/^changes$/i).hidden).toBe(true);
     expect(panelOf(/^terminal$/i).hidden).toBe(false);
+    expect(screen.getByRole("separator", { name: "Resize terminal" })).toBeTruthy();
   });
 
   it("does not keep a git watcher running for the Changes tab while it is not showing", async () => {

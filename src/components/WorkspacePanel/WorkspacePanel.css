@@ -4,27 +4,54 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  overflow: hidden;
   background: var(--ui-canvas);
   color: var(--ui-foreground);
   font-family: var(--ui-font);
   font-size: var(--ui-type-body);
 }
 
+.wp-stage {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.wp-stage > .wp-panel {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .wp-tabs {
   display: flex;
-  flex: none;
-  background: var(--ui-surface);
-  border-bottom: 1px solid var(--ui-raised);
+  flex: 0 0 28px;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  height: 28px;
+  min-height: 28px;
+  max-height: 28px;
+  overflow: hidden;
+  background: var(--ui-canvas);
+  border-top: 1px solid var(--ui-border-subtle);
 }
 
 .wp-tab {
-  padding: var(--ui-space-2) var(--ui-space-4);
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 10px;
   background: transparent;
   color: var(--ui-foreground-secondary);
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-bottom: 1px solid transparent;
   font: inherit;
+  font-size: 11px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .wp-tab:hover {
@@ -41,14 +68,59 @@
   outline-offset: -2px;
 }
 
-.wp-panel {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
+.wp-resize {
+  display: flex;
+  flex: 0 0 14px;
+  align-items: center;
+  justify-content: center;
+  height: 14px;
+  min-height: 14px;
+  cursor: row-resize;
+  background: var(--ui-sidebar);
+  border-top: 1px solid var(--ui-border-subtle);
+  border-bottom: 1px solid var(--ui-border-subtle);
+  touch-action: none;
 }
 
+.wp-resize::before {
+  content: "";
+  width: 42px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--ui-foreground-muted);
+}
+
+.wp-resize:hover,
+.wp-resize:focus-visible {
+  background: var(--ui-accent);
+}
+
+.wp-dock {
+  flex: 0 1 auto;
+  height: var(--dock-height, 300px);
+  min-height: 0;
+  max-height: calc(100% - 160px);
+  overflow: hidden;
+  background: var(--ui-sidebar);
+}
+
+.terminal-host,
+.terminal-host .xterm {
+  height: 100%;
+  width: 100%;
+  max-width: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+.terminal-host { position: relative; overflow: hidden; }
+.terminal-host .xterm { position: absolute; inset: 0; }
+.terminal-host .xterm-viewport { overflow-y: auto; background-color: transparent; }
+
+
+
 /* a rule that sets `display` would otherwise beat the browser's own `hidden` */
-.wp-panel[hidden] {
+.wp-panel[hidden],
+.wp-dock[hidden] {
   display: none;
 }
 

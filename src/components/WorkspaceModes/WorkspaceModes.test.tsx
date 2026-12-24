@@ -21,14 +21,12 @@ describe("WorkspaceModes", () => {
     expect(onChange.mock.calls.map(([mode]) => mode)).toEqual(["ide", "zen", "timeline", "analytics", "board"]);
   });
 
-  it("offers a separate default preference for the current live workspace", () => {
-    const onSetDefault = vi.fn();
-    render(<WorkspaceModes mode="ide" defaultMode="command" onChange={vi.fn()} onSetDefault={onSetDefault} />);
-    fireEvent.click(screen.getByRole("button", { name: "Make Modern IDE the default workspace" }));
-    expect(onSetDefault).toHaveBeenCalledWith("ide");
+  it("does not offer a default-workspace star", () => {
+    render(<WorkspaceModes mode="ide" defaultMode="command" onChange={vi.fn()} onSetDefault={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /default workspace/i })).toBeNull();
   });
 
-  it("announces a failed preference save without claiming this is the default", () => {
+  it("announces a failed preference save without a default-workspace star", () => {
     render(
       <WorkspaceModes
         mode="ide"
@@ -39,6 +37,6 @@ describe("WorkspaceModes", () => {
       />
     );
     expect(screen.getByRole("alert").textContent).toMatch(/could not save/i);
-    expect(screen.getByRole("button", { name: "Make Modern IDE the default workspace" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /default workspace/i })).toBeNull();
   });
 });

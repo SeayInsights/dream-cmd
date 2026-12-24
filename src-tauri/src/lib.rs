@@ -6,6 +6,7 @@ pub mod commands;
 pub mod connections;
 pub mod gate;
 pub mod handoffs;
+pub mod profiles;
 pub mod process_tree;
 pub mod project_match;
 pub mod pty;
@@ -16,6 +17,7 @@ use commands::agents::{agent_backends, agent_create, agent_list, agent_models, a
 use commands::analytics::{get_analytics, get_analytics_work};
 use commands::audit_log::{audit_log_read, audit_log_repair};
 use commands::handoffs::{handoff_list, handoff_read};
+use commands::profiles::{profile_create, profile_github_status, profile_list, profile_select, profile_sign_in};
 use commands::connections::{
     connection_add, connection_allow, connection_disallow, connection_list, connection_refresh, connection_remove, connection_secret_exists, connection_secret_remove, connection_secret_set,
     connection_set_strict, connection_strict, connection_tools, ConnectionsState,
@@ -27,7 +29,7 @@ use commands::intelligence::{get_capabilities, get_contract_atlas, get_evidence,
 use commands::projects::{get_approvals, get_projects, get_work_orders};
 use commands::sessions::{
     session_answer, session_dispatch, session_end, session_interrupt, session_list, session_replay, session_resume, session_send, session_start, session_watch, SessionsState,
-    thread_attach, thread_create, thread_events, thread_list, thread_members, thread_send,
+    thread_attach, thread_create, thread_delete, thread_events, thread_list, thread_members, thread_send,
 };
 use commands::status::{get_adapters, get_status};
 use commands::timeline::get_timeline;
@@ -73,6 +75,11 @@ pub fn run() {
             app.state::<SessionsState>().start(app.handle());
             // after the sessions: the connections read the agents from the supervisor
             app.state::<ConnectionsState>().start(app.handle(), &app.state::<SessionsState>());
+            if let (Ok(dir), Some(keychain)) = (app.path().app_data_dir(), app.state::<ConnectionsState>().keychain()) {
+                if let Err(why) = profiles::install(&dir, keychain) {
+                    log::error!("account profiles are unavailable: {why}");
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -118,6 +125,7 @@ pub fn run() {
             session_watch,
             thread_list,
             thread_create,
+            thread_delete,
             thread_members,
             thread_events,
             thread_attach,
@@ -145,6 +153,11 @@ pub fn run() {
             connection_secret_set,
             connection_secret_remove,
             connection_secret_exists,
+            profile_list,
+            profile_create,
+            profile_select,
+            profile_github_status,
+            profile_sign_in,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

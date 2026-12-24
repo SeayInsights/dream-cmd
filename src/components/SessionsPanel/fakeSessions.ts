@@ -115,16 +115,17 @@ export class FakeSessionsClient implements SessionsClient {
     return this.order.map((id) => this.summary(id));
   }
 
-  async start(cwd: string): Promise<StartedSession> {
+  async start(cwd: string, backend = "claude"): Promise<StartedSession> {
     await this.enter("start");
     if (cwd.trim() === "") throw new SessionCallError("bad_folder", "a session needs a folder to run in");
+    if (!this.availableBackends.includes(backend)) throw new SessionCallError("provider_unavailable", `${backend} is unavailable`);
     const id = `s${this.next++}`;
     this.order.push(id);
     this.states.set(id, "idle");
-    this.backends.set(id, "claude");
+    this.backends.set(id, backend);
     this.cwds.set(id, cwd);
     this.logs.set(id, []);
-    const events = this.appended(id, [[{ type: "session_started", backend: "claude", cwd }, undefined]]);
+    const events = this.appended(id, [[{ type: "session_started", backend, cwd }, undefined]]);
     for (const [kind, state] of this.duringStart.splice(0)) this.push(id, kind, state);
     return { session_id: id, cwd, events };
   }

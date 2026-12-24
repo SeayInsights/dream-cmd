@@ -77,7 +77,7 @@ export function TimelineWorkspace({
   onOpenTasks?: (projectId: string) => void;
 }) {
   const [scope, setScope] = useState<"project" | "all">("project");
-  const [view, setView] = useState<"flow" | "log" | "gantt">("flow");
+  const [view, setView] = useState<"flow" | "log" | "gantt">("gantt");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [range, setRange] = useState<Range>("week");
   const [anchor, setAnchor] = useState(() => Date.now());
@@ -99,24 +99,34 @@ export function TimelineWorkspace({
 
   return (
     <main className="timeline-workspace" aria-label="Timeline workspace">
+      <aside className="timeline-filters">
       <header className="timeline-heading">
         <div>
-          <span className="timeline-eyebrow">Investigation workspace</span>
-          <h2>Timeline</h2>
-          <p>Inspect recorded execution and planned dates with their source and project links.</p>
+          <h2>Filters</h2>
+          <p>{projectName ?? "Recorded project"} · {records.length} source record{records.length === 1 ? "" : "s"}</p>
         </div>
         <div className="timeline-scope-control">
           <label htmlFor="timeline-scope">Scope</label>
-          <select id="timeline-scope" value={projectId ? scope : "all"} onChange={(event) => setScope(event.target.value as "project" | "all")}>
+          <select id="timeline-scope" aria-label="Scope" value={projectId ? scope : "all"} onChange={(event) => setScope(event.target.value as "project" | "all")}>
             <option value="project" disabled={!projectId}>{projectName ? `This project: ${projectName}` : "This project"}</option>
             <option value="all">All projects</option>
           </select>
         </div>
       </header>
 
+      {!loading ? (
+        <details className="timeline-sources">
+          <summary>Source coverage: {connected} available, {sources.length - connected} unavailable</summary>
+          <ul>
+            {sources.map((source) => <li key={source.id}><strong>{source.id}</strong> · {source.status}. {source.note}</li>)}
+          </ul>
+        </details>
+      ) : null}
+      </aside>
+      <div className="timeline-stage">
       <section className="timeline-controls" aria-label="Timeline range">
-        <label htmlFor="timeline-range">Range</label>
-        <select id="timeline-range" value={range} onChange={(event) => setRange(event.target.value as Range)}>
+        <label htmlFor="timeline-range">Time range</label>
+        <select id="timeline-range" aria-label="Range" value={range} onChange={(event) => setRange(event.target.value as Range)}>
           <option value="hour">Hour</option>
           <option value="day">Day</option>
           <option value="week">Week</option>
@@ -126,7 +136,7 @@ export function TimelineWorkspace({
         </select>
         <button type="button" onClick={() => setAnchor((time) => shift(time, range, -1))} disabled={range === "all" || range === "custom"} aria-label="Previous time window">Previous</button>
         <button type="button" onClick={() => setAnchor((time) => shift(time, range, 1))} disabled={range === "all" || range === "custom"} aria-label="Next time window">Next</button>
-        <button type="button" onClick={() => setAnchor(Date.now())} disabled={range === "all" || range === "custom"}>Jump to now</button>
+        <button type="button" onClick={() => setAnchor(Date.now())} disabled={range === "all" || range === "custom"}>Today</button>
         {range === "custom" ? (
           <div className="timeline-custom-range">
             <label htmlFor="timeline-from">From</label>
@@ -157,15 +167,6 @@ export function TimelineWorkspace({
         {loading ? "Loading source records…" : `${records.length} source record${records.length === 1 ? "" : "s"} in view`}
       </div>
 
-      {!loading ? (
-        <details className="timeline-sources">
-          <summary>Source coverage: {connected} available, {sources.length - connected} unavailable</summary>
-          <ul>
-            {sources.map((source) => <li key={source.id}><strong>{source.id}</strong> · {source.status}. {source.note}</li>)}
-          </ul>
-        </details>
-      ) : null}
-
       {records.length > 0 ? (
         <>
           <div className="timeline-view-tabs" role="group" aria-label="Timeline view">
@@ -193,6 +194,7 @@ export function TimelineWorkspace({
       ) : !loading && !window.error && !error ? (
         <p className="timeline-empty">{connected === 0 ? "No live Timeline source is connected in this mode." : "No source records match this scope and time range."}</p>
       ) : null}
+      </div>
     </main>
   );
 }

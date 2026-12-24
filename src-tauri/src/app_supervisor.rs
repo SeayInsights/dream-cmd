@@ -456,7 +456,24 @@ impl AppSupervisor {
 
     /// Starts a Claude session in `cwd`, under a name made here. Refused when `max_live` sessions are already open: every session not ended counts, a suspended one too.
     pub fn start(&self, cwd: &str) -> Result<StartedSession, SessionError> {
-        self.start_on(cwd, BACKEND_NAME, None, None, None)
+        self.start_selected(cwd, None)
+    }
+
+    /// Starts `backend` when the owner picked one this app has registered. `None` keeps the original Claude start.
+    pub fn start_selected(&self, cwd: &str, backend: Option<&str>) -> Result<StartedSession, SessionError> {
+        match backend.map(str::trim).filter(|name| !name.is_empty()) {
+            None => self.start_on(cwd, BACKEND_NAME, None, None, None),
+            Some(name) => {
+                if !self.backends.iter().any(|item| item == name) {
+                    let can = self.backends.join(", ");
+                    return Err(SessionError::new(
+                        "provider_unavailable",
+                        format!("{name:?} is not a provider this app can start (it can start: {can})"),
+                    ));
+                }
+                self.start_on(cwd, name, None, None, None)
+            }
+        }
     }
 
     /// Starts a session as the stored agent `agent_id`: in the agent's project folder, on its backend and its model, with its id
@@ -579,7 +596,8 @@ impl AppSupervisor {
         if !program.is_file() {
             return Some(false);
         }
-        let environment = grok::launch::environment(std::env::vars_os());
+        let mut environment = grok::launch::environment(std::env::vars_os());
+        crate::profiles::overlay_backend("grok", &mut environment.kept);
         Some(match grok::launch::capture(&program, &["models"], &environment.kept, Duration::from_secs(20)) {
             Ok((code, text)) => grok::launch::signed_in_text(&text, code),
             Err(_) => false,
@@ -596,7 +614,8 @@ impl AppSupervisor {
         if !program.is_file() {
             return grok::launch::fallback_models();
         }
-        let environment = grok::launch::environment(std::env::vars_os());
+        let mut environment = grok::launch::environment(std::env::vars_os());
+        crate::profiles::overlay_backend("grok", &mut environment.kept);
         match grok::launch::capture(&program, &["models"], &environment.kept, Duration::from_secs(20)) {
             Ok((code, text)) if code == 0 => {
                 let parsed = grok::launch::parse_models(&text);
@@ -626,6 +645,11 @@ impl AppSupervisor {
     pub fn list_threads(&self, cwd: &str) -> Result<Vec<Thread>, SessionError> {
         let cwd = canonical_folder(cwd)?;
         self.thread_log()?.list_threads(Path::new(&cwd), 200).map_err(thread_error)
+    }
+
+    pub fn delete_thread(&self, thread_id: &str, cwd: &str) -> Result<(), SessionError> {
+        let cwd = canonical_folder(cwd)?;
+        self.thread_log()?.delete_thread(thread_id, Path::new(&cwd)).map_err(thread_error)
     }
 
     pub fn thread_members(&self, thread_id: &str, cwd: &str, after_session_id: Option<&str>) -> Result<Vec<ThreadMember>, SessionError> {

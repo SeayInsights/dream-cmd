@@ -74,7 +74,13 @@ impl ConnectionsApi {
         let folder = app_data_dir.join("connections");
         std::fs::create_dir_all(&folder).map_err(|e| CommandError::new("connections_unavailable", format!("the connections folder {} could not be made: {e}", folder.display())))?;
         let store = ConnectionStore::open(&folder.join("connections.db")).map_err(|e| from_connections(e.into()))?;
-        let secrets = Arc::new(Secrets::empty().with("env", Box::new(EnvProvider)).with("keychain", Box::new(keychain.clone())));
+        let secrets = Arc::new(
+            Secrets::empty()
+                .with("env", Box::new(EnvProvider))
+                .with("keychain", Box::new(keychain.clone()))
+                .with("bitwarden", Box::new(crate::profiles::BitwardenProvider::native(keychain.clone())))
+                .with("op", Box::new(crate::profiles::OnePasswordProvider::native(keychain.clone()))),
+        );
         let service = Arc::new(Connections::new(store, secrets.clone(), Limits::default()));
         Ok(ConnectionsApi { service, secrets, keychain, agents })
     }
@@ -160,11 +166,17 @@ impl ConnectionsApi {
 /// Holds the api, or the reason there is none: the app still opens when the connections file cannot, and every command then says why.
 pub struct ConnectionsState {
     api: OnceLock<Result<Arc<ConnectionsApi>, CommandError>>,
+    keychain: OnceLock<Arc<KeychainProvider>>,
 }
 
 impl ConnectionsState {
     pub fn new() -> ConnectionsState {
-        ConnectionsState { api: OnceLock::new() }
+        ConnectionsState { api: OnceLock::new(), keychain: OnceLock::new() }
+    }
+
+    /// The store account profiles scope. The same value `start_in` gave the connections.
+    pub fn keychain(&self) -> Option<Arc<KeychainProvider>> {
+        self.keychain.get().cloned()
     }
 
     /// Opens the connections from the app's data directory. Called once, at start, after the sessions: the agents are read
@@ -186,6 +198,7 @@ impl ConnectionsState {
     /// `start`, with the folder and the keychain given (a test gives its own). The connections' tools are attached to the
     /// supervisor's hand-offs server, so that an agent's session is offered those allowed to it (ADR 0023 decision 6).
     pub fn start_in(&self, dir: &Path, keychain: Arc<KeychainProvider>, sessions: &SessionsState) {
+        let _ = self.keychain.set(keychain.clone());
         let supervisor = sessions.get();
         let agents: AgentIds = {
             let supervisor = supervisor.clone();

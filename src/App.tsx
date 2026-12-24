@@ -382,9 +382,9 @@ function RightRail({ data, selectedProject }: { data: DreamCommandDashboardData;
 function CommandBar({ data, draft, onDraftChange, onContinue, onOpenConversation }: { data: DreamCommandDashboardData; draft?: string; onDraftChange?: (draft: string) => void; onContinue?: () => void; onOpenConversation?: () => void }) {
   return (
     <footer className="command-bar">
-      <span>{data.status.operator.environmentName}</span>
-      <span>mode: {data.status.operator.dataMode}</span>
-      <span>generated: {new Date(data.status.generatedAt).toLocaleString()}</span>
+      <span className="command-meta">{data.status.operator.environmentName}</span>
+      <span className="command-meta">mode: {data.status.operator.dataMode}</span>
+      <span className="command-meta">generated: {new Date(data.status.generatedAt).toLocaleString()}</span>
       {onOpenConversation ? <button type="button" onClick={onOpenConversation}>Open agent conversation</button> : null}
       {onDraftChange && onContinue ? <CommandInput draft={draft ?? ""} onDraftChange={onDraftChange} onContinue={onContinue} /> : <button type="button" disabled>
         <TerminalSquare size={16} aria-hidden="true" />
@@ -799,9 +799,9 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
           onOpenTasks={openTimelineTasks}
         />
       ) : undefined}
-      analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} /> : undefined}
-      board={boardBuilt ? <BoardWorkspace projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} client={tasks} onOpenChat={() => openPanel("sessions")} /> : undefined}
-      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} openTabs={openTabs} onCloseTab={closeTab} />}
+      analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={data.projects.projects} onSelectProject={requestProject} /> : undefined}
+      board={boardBuilt ? <BoardWorkspace projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={data.projects.projects} onSelectProject={requestProject} client={tasks} onOpenChat={() => openPanel("sessions")} /> : undefined}
+      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} openTabs={openTabs} onCloseTab={closeTab} projects={data.projects.projects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "tasks" || panel === "audit" ? (
           <>
@@ -809,7 +809,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} /> : null}
             </div>
             <div className="sessions-slot" hidden={mode !== "command" && mode !== "zen" && mode !== "ide" && panel !== "sessions"}>
-              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} /> : null}
+              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} projects={data.projects.projects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "zen" ? "zen" : mode === "command" ? "command" : "workspace"} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} /> : null}
             </div>
             {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={data} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>
@@ -921,7 +921,7 @@ export function AppView({
   };
   const handles = topBar ? <>
     {mode !== "zen" && projectRailExpanded ? <ResizeHandle className="shell-handle-project" label="Resize project rail" value={shownProjectWidth} min={220} max={projectMax} onChange={resizeProject} /> : null}
-    {contextPanelOpen || zenContextOpen || (((panelShown && mode !== "ide" && mode !== "zen") || (mode === "command" && !panelShown)) && !conversationActive) ? <ResizeHandle className="shell-handle-detail" label={panelShown ? "Resize detail panel" : "Resize right rail"} value={shownDetailWidth} min={detailMin} max={detailMax} onChange={resizeDetail} reverse /> : null}
+    {contextPanelOpen || zenContextOpen || ideSidecar || (((panelShown && mode !== "ide" && mode !== "zen") || (mode === "command" && !panelShown)) && !conversationActive) ? <ResizeHandle className="shell-handle-detail" label={panelShown ? "Resize detail panel" : "Resize right rail"} value={shownDetailWidth} min={detailMin} max={detailMax} onChange={resizeDetail} reverse /> : null}
   </> : null;
   const slot =
     panel !== undefined ? (

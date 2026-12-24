@@ -5,15 +5,29 @@ import { timelineRecordKey, timelineRecordTime } from "./record";
 import { formatRecordTime } from "./time";
 
 const MAX_RECORDS = 200;
-const LABEL_WIDTH = 210;
-const AXIS_HEIGHT = 58;
-const ROW_HEIGHT = 58;
+const LABEL_WIDTH = 168;
+const AXIS_HEIGHT = 28;
 
-function laneKey(record: TimelineRecord): string {
-  if (record.taskId) return `task:${record.projectId ?? ""}:${record.taskId}`;
-  if (record.workOrderId) return `work-order:${record.projectId ?? ""}:${record.workOrderId}`;
-  if (record.milestoneId) return `milestone:${record.projectId ?? ""}:${record.milestoneId}`;
-  return `project:${record.projectId ?? "unlinked"}`;
+const LANE_ORDER = ["milestones", "agents", "tasks", "files", "decisions", "approvals", "deployments"] as const;
+const LANE_LABEL: Record<(typeof LANE_ORDER)[number], string> = {
+  milestones: "Milestones",
+  agents: "Agents",
+  tasks: "Tasks",
+  files: "Files",
+  decisions: "Decisions",
+  approvals: "Approvals",
+  deployments: "Deployments",
+};
+
+function laneId(record: TimelineRecord): (typeof LANE_ORDER)[number] {
+  const type = record.recordType.toLowerCase();
+  if (type.includes("deploy")) return "deployments";
+  if (type.includes("approv")) return "approvals";
+  if (type.includes("decision")) return "decisions";
+  if (type.includes("file")) return "files";
+  if (type.includes("agent") && !record.milestoneId && !type.includes("milestone")) return "agents";
+  if (record.milestoneId || type.includes("milestone")) return "milestones";
+  return "tasks";
 }
 
 function laneLabel(record: TimelineRecord): string {
@@ -33,6 +47,7 @@ export function GanttView({ records, from, to, selectedKey, onSelect }: {
 }) {
   const [zoom, setZoom] = useState(1);
   const [now, setNow] = useState(() => Date.now());
+  const [rowHeight, setRowHeight] = useState(36);
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -40,13 +55,7 @@ export function GanttView({ records, from, to, selectedKey, onSelect }: {
   }, []);
   const chart = useMemo(() => {
     const plotted = records.slice(0, MAX_RECORDS).filter((record) => Number.isFinite(timelineRecordTime(record)));
-    const lanesByKey = new Map<string, { key: string; label: string; latest: number }>();
-    for (const record of plotted) {
-      const key = laneKey(record);
-      const previous = lanesByKey.get(key);
-      lanesByKey.set(key, { key, label: laneLabel(record), latest: Math.max(previous?.latest ?? -Infinity, timelineRecordTime(record)) });
-    }
-    const lanes = [...lanesByKey.values()].sort((a, b) => b.latest - a.latest || a.label.localeCompare(b.label));
+    const lanes = LANE_ORDER.map((id) => ({ key: id, label: LANE_LABEL[id], count: plotted.filter((record) => laneId(record) === id).length }));
     const laneIndex = new Map(lanes.map((lane, index) => [lane.key, index]));
     const times = plotted.map(timelineRecordTime);
     const earliest = times.length ? Math.min(...times) : Date.now();
@@ -59,8 +68,20 @@ export function GanttView({ records, from, to, selectedKey, onSelect }: {
     const x = (time: number) => Math.max(10, Math.min(width - 10, (time - start) / span * width));
     return { plotted, lanes, laneIndex, start, end, width, x, spans: recordedSpans(plotted) };
   }, [records, from, to, zoom]);
-  const height = AXIS_HEIGHT + chart.lanes.length * ROW_HEIGHT;
+  const height = AXIS_HEIGHT + chart.lanes.length * rowHeight;
   const omitted = records.length - chart.plotted.length;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const next = Math.max(32, Math.floor((el.clientHeight - AXIS_HEIGHT) / LANE_ORDER.length));
+      setRowHeight((current) => (current === next ? current : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [chart.plotted.length]);
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || !chart.plotted.length) return;
@@ -82,17 +103,17 @@ export function GanttView({ records, from, to, selectedKey, onSelect }: {
             <div className="timeline-flow-axis-label">Source-linked lane</div>
             {Array.from({ length: 5 }, (_, index) => {
               const at = chart.start + (chart.end - chart.start) * index / 4;
-              return <div className="timeline-flow-tick" style={{ left: LABEL_WIDTH + chart.width * index / 4 }} key={index}><time dateTime={new Date(at).toISOString()}>{new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(at)}</time></div>;
+              return <div className="timeline-flow-tick" style={{ left: LABEL_WIDTH + chart.width * index / 4 }} key={index}><time dateTime={new Date(at).toISOString()}>{new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(at)}</time></div>;
             })}
-            {chart.lanes.map((lane, index) => <div className="timeline-gantt-lane" style={{ top: AXIS_HEIGHT + index * ROW_HEIGHT }} key={lane.key}><strong>{lane.label}</strong></div>)}
+            {chart.lanes.map((lane, index) => <div className="timeline-gantt-lane" style={{ top: AXIS_HEIGHT + index * rowHeight, height: rowHeight }} key={lane.key}><strong>{lane.label}<small>{lane.count}</small></strong></div>)}
             {now >= chart.start && now < chart.end ? <div className="timeline-flow-now" style={{ left: LABEL_WIDTH + chart.x(now) }}><span>Now</span></div> : null}
             {chart.spans.map(({ start, end }) => {
               const left = LABEL_WIDTH + chart.x(timelineRecordTime(start));
               const right = LABEL_WIDTH + chart.x(timelineRecordTime(end));
-              const top = AXIS_HEIGHT + (chart.laneIndex.get(laneKey(start)) ?? 0) * ROW_HEIGHT + 18;
+              const top = AXIS_HEIGHT + (chart.laneIndex.get(laneId(start)) ?? 0) * rowHeight + Math.max(4, (rowHeight - 18) / 2);
               return <button key={`${timelineRecordKey(start)}:${timelineRecordKey(end)}`} type="button" className="timeline-gantt-span" style={{ left, top, width: Math.max(4, right - left) }} onClick={() => onSelect(end)} aria-label={`Inspect recorded span for ${laneLabel(start)}, ${formatRecordTime(start)} to ${formatRecordTime(end)}`} aria-pressed={selectedKey === timelineRecordKey(end)} aria-controls="timeline-record-details" title={`${start.recordType} → ${end.recordType}`} />;
             })}
-            {chart.plotted.map((record) => <button key={timelineRecordKey(record)} type="button" className={`timeline-gantt-marker timeline-gantt-marker-${record.temporalKind}`} style={{ left: LABEL_WIDTH + chart.x(timelineRecordTime(record)), top: AXIS_HEIGHT + (chart.laneIndex.get(laneKey(record)) ?? 0) * ROW_HEIGHT + ROW_HEIGHT / 2 }} onClick={() => onSelect(record)} aria-label={`Inspect ${record.recordType} at ${formatRecordTime(record)}${record.subjectTitle ? `: ${record.subjectTitle}` : ""}`} aria-pressed={selectedKey === timelineRecordKey(record)} aria-controls="timeline-record-details" title={`${record.recordType} · ${record.sourceId}`} />)}
+            {chart.plotted.map((record) => <button key={timelineRecordKey(record)} type="button" className={`timeline-gantt-marker timeline-gantt-marker-${record.temporalKind}`} style={{ left: LABEL_WIDTH + chart.x(timelineRecordTime(record)), top: AXIS_HEIGHT + (chart.laneIndex.get(laneId(record)) ?? 0) * rowHeight + rowHeight / 2 }} onClick={() => onSelect(record)} aria-label={`Inspect ${record.recordType} at ${formatRecordTime(record)}${record.subjectTitle ? `: ${record.subjectTitle}` : ""}`} aria-pressed={selectedKey === timelineRecordKey(record)} aria-controls="timeline-record-details" title={`${record.recordType} · ${record.sourceId}`} />)}
           </div>
         </div>
       ) : <p className="timeline-empty">No source records have plot-ready times. Use Event Log for the full loaded set.</p>}

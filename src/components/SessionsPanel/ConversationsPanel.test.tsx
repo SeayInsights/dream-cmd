@@ -34,6 +34,9 @@ class FakeThreads implements ThreadsClient {
     return (beforeId !== null || afterId === 0 ? eligible.slice(-200) : eligible.slice(0, 200));
   }
   async attach(_threadId: string, _cwd: string, sessionId: string) { this.memberRows.push({ session_id: sessionId, attached_after_event_id: this.rows.at(-1)?.id ?? 0 }); return this.rows.at(-1)?.id ?? 0; }
+  async remove(threadId: string, cwd: string) {
+    this.threads = this.threads.filter((item) => item.thread_id !== threadId || item.workspace_cwd !== cwd);
+  }
   async send(_threadId: string, _cwd: string, agentId: string, text: string) {
     this.calls.push(`${agentId}:${text}`);
     if (this.failSend) throw new SessionCallError("thread_send_failed", "The agent did not receive the message");

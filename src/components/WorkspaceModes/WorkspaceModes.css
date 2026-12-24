@@ -8,12 +8,13 @@
   flex-direction: column;
   align-items: center;
   width: 48px;
-  padding: 44px 4px 150px;
+  padding: 44px 4px 48px;
+  overflow: hidden;
   border-right: 1px solid var(--ui-border-faint);
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
 }
-.workspace-modes-heading { order: 2; margin-top: auto; }
+.workspace-modes-heading { flex: none; }
 .workspace-modes-heading > div {
   position: absolute;
   width: 1px;
@@ -23,9 +24,8 @@
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
 }
-.workspace-mode-buttons { display: flex; flex-direction: column; width: 100%; gap: 4px; }
-.workspace-mode-buttons button,
-.workspace-modes-default {
+.workspace-mode-buttons { display: flex; flex: 1 1 auto; flex-direction: column; width: 100%; min-height: 0; gap: 4px; overflow-x: hidden; overflow-y: auto; }
+.workspace-mode-buttons button {
   display: grid;
   place-items: center;
   width: 32px;
@@ -38,14 +38,12 @@
   font: inherit;
   cursor: pointer;
 }
-.workspace-mode-buttons button:hover,
-.workspace-modes-default:hover:not(:disabled) { background: var(--ui-hover); color: var(--ui-foreground); }
+.workspace-mode-buttons button:hover { background: var(--ui-hover); color: var(--ui-foreground); }
 .workspace-mode-buttons button[aria-pressed="true"] {
   background: var(--ui-accent-surface);
   box-shadow: inset 3px 0 var(--ui-accent);
   color: var(--ui-accent-strong);
 }
-.workspace-modes-default:disabled { color: var(--ui-accent); cursor: default; }
 .workspace-modes-error {
   position: absolute;
   bottom: 10px;
@@ -57,8 +55,7 @@
   color: var(--ui-danger);
   font-size: var(--ui-type-small);
 }
-.workspace-mode-buttons button:focus-visible,
-.workspace-modes-default:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.workspace-mode-buttons button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 .sr-only {
   position: absolute;
   width: 1px;

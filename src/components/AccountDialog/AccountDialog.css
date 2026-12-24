@@ -1,0 +1,108 @@
+.account-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: var(--ui-space-4);
+  background: color-mix(in srgb, var(--ui-canvas) 42%, transparent);
+}
+
+.account-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  width: min(560px, 100%);
+  max-height: min(640px, 100%);
+  overflow: auto;
+  padding: var(--ui-space-4);
+  background: var(--ui-surface);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  box-shadow: 0 16px 48px var(--ui-shadow);
+  font-family: var(--ui-font);
+  font-size: var(--ui-type-body);
+}
+
+.account-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+}
+
+.account-head h2 {
+  margin: 0;
+  font-size: var(--ui-type-title-small);
+  font-weight: 600;
+}
+
+.account-pages {
+  display: flex;
+  gap: var(--ui-space-1);
+}
+
+.account-dialog button {
+  flex: none;
+  padding: var(--ui-space-1) var(--ui-space-3);
+  background: var(--ui-sidebar);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  font: inherit;
+  cursor: pointer;
+}
+
+.account-pages button[aria-selected="true"] {
+  color: var(--ui-accent-strong);
+  background: var(--ui-accent-surface);
+  border-color: var(--ui-accent-border);
+}
+
+.account-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+}
+
+.account-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+.account-dialog select,
+.account-dialog input {
+  min-width: 0;
+  flex: 1 1 160px;
+  background: var(--ui-sidebar);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  font: inherit;
+  padding: var(--ui-space-1) var(--ui-space-2);
+}
+
+.account-note {
+  margin: 0;
+  color: var(--ui-foreground-quiet);
+  font-size: var(--ui-type-small);
+}
+
+.account-error {
+  margin: 0;
+  padding: var(--ui-space-2) 10px;
+  background: var(--ui-danger-surface);
+  color: var(--ui-danger);
+  border-radius: var(--ui-radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.account-dialog button:focus-visible,
+.account-dialog input:focus-visible,
+.account-dialog select:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
+}

@@ -522,14 +522,14 @@ describe("App shell", () => {
     switchWorkspace("ide");
     expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
     expect(storage.getItem("dream-command.default-workspace-mode")).toBeNull();
-    press(/make modern ide the default workspace/i);
-    expect(storage.getItem("dream-command.default-workspace-mode")).toBe("ide");
+    expect(screen.queryByRole("button", { name: /default workspace/i })).toBeNull();
+    storage.setItem("dream-command.default-workspace-mode", "ide");
 
     unmount();
     const view = render(<App workspace={stands()} />);
     await waitFor(() => expect(view.container.querySelector(".ide-inspector h2")).not.toBeNull());
     expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
-    expect(screen.getByRole("button", { name: /current default workspace/i })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /default workspace/i })).toBeNull();
   });
 
   it("resizes and hides IDE project context while saving the layout across mode switches", async () => {
@@ -549,19 +549,12 @@ describe("App shell", () => {
     expect(screen.getByRole("separator", { name: "Resize project inspector" }).getAttribute("aria-valuenow")).toBe("300");
   });
 
-  it("does not claim a default was saved when storage fails, and can retry", async () => {
+  it("does not offer a default-workspace star on the rail", async () => {
     await loaded();
     switchWorkspace("ide");
-    storage.failing = true;
-    press(/make modern ide the default workspace/i);
     expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
-    expect(screen.getByRole("alert").textContent).toMatch(/could not save/i);
-    expect(screen.getByRole("button", { name: /make modern ide the default workspace/i })).toBeTruthy();
-
-    storage.failing = false;
-    press(/make modern ide the default workspace/i);
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(storage.getItem("dream-command.default-workspace-mode")).toBe("ide");
+    expect(screen.queryByRole("button", { name: /default workspace/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /use light theme/i })).toBeTruthy();
   });
 
   it("keeps_workspace_switching_in_the_header", async () => {
@@ -572,8 +565,7 @@ describe("App shell", () => {
     expect(projectRail.querySelector(".workspace-modes")).toBeNull();
     fireEvent.click(within(header).getByRole("button", { name: "Open Analytics workspace" }));
     expect(within(header).getByRole("heading", { level: 1, name: "Analytics" })).toBeTruthy();
-    fireEvent.click(within(header).getByRole("button", { name: "Make Analytics the default workspace" }));
-    expect(storage.getItem("dream-command.default-workspace-mode")).toBe("analytics");
+    expect(within(header).queryByRole("button", { name: /default workspace/i })).toBeNull();
     fireEvent.click(within(header).getByRole("button", { name: "Open Minimalist Zen workspace" }));
     expect(within(header).getByRole("heading", { level: 1, name: "Minimalist Zen" })).toBeTruthy();
     expect(container.querySelectorAll(".workspace-modes")).toHaveLength(1);
@@ -626,7 +618,7 @@ describe("App shell", () => {
     switchWorkspace("analytics");
     expect(screen.getByRole("combobox", { name: "Range" })).toBe(range);
     expect(range.value).toBe("90");
-    press(/make analytics the default workspace/i);
+    storage.setItem("dream-command.default-workspace-mode", "analytics");
     expect(storage.getItem("dream-command.default-workspace-mode")).toBe("analytics");
     view.unmount();
     const reopened = render(<App analytics={reader} />);
@@ -762,7 +754,7 @@ describe("App shell", () => {
     press(/^sessions$/i);
     expect(conversation.hidden).toBe(false);
     expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
-    press(/make minimalist zen the default workspace/i);
+    storage.setItem("dream-command.default-workspace-mode", "zen");
     expect(storage.getItem("dream-command.default-workspace-mode")).toBe("zen");
     unmount();
     const reopened = render(<App workspace={stands()} sessions={new FakeSessionsClient()} />);
@@ -926,10 +918,10 @@ describe("App shell", () => {
     expect(screen.getByRole("region", { name: "Workspace conversations" })).toBeTruthy();
     press(/individual sessions/i);
     await settle();
-    expect(sessions.calls.slice(-2)).toEqual(["subscribe", "list"]);
+    expect(sessions.calls.slice(-3)).toEqual(["backends", "subscribe", "list"]);
     expect(screen.getByRole("region", { name: /agent sessions/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^sessions$/i }).getAttribute("aria-pressed")).toBe("true");
-    press(/start a claude session/i);
+    press(/start session/i);
     await settle();
     expect(sessions.log("s1")[0].kind).toEqual({ type: "session_started", backend: "claude", cwd: "C:/last" });
     // Closing the session detail returns to the shared conversation without losing its feed.
@@ -951,7 +943,7 @@ describe("App shell", () => {
     await settle();
     press(/individual sessions/i);
     await settle();
-    press(/start a claude session/i);
+    press(/start session/i);
     await settle();
     openAudit();
     await settle();
@@ -1089,7 +1081,7 @@ describe("App shell", () => {
     await settle();
     press(/individual sessions/i);
     await settle();
-    press(/start a claude session/i);
+    press(/start session/i);
     await settle();
     expect(sessions.log("s1")[0].kind).toMatchObject({ cwd: "C:/next" });
   });
@@ -1102,7 +1094,7 @@ describe("App shell", () => {
     await settle();
     press(/individual sessions/i);
     await settle();
-    expect((screen.getByRole("button", { name: /start a claude session/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /start session/i }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/open a folder in files first/i)).toBeTruthy();
   });
 

@@ -117,7 +117,8 @@ impl BackendFactory for GrokFactory {
         };
         let release = access.map(|a| a.release);
 
-        let environment = environment(std::env::vars_os());
+        let mut environment = environment(std::env::vars_os());
+        crate::profiles::overlay_backend("grok", &mut environment.kept);
         if !environment.removed.is_empty() {
             log::debug!("the Grok backend leaves out {} variables of the app's environment: {}", environment.removed.len(), environment.removed.join(", "));
         }

@@ -23,7 +23,7 @@ export function CommandInput({ draft, onDraftChange, onContinue }: CommandInputP
         value={draft}
         onChange={(event) => onDraftChange(event.target.value)}
         aria-describedby="command-input-hint"
-        placeholder="Describe what you want to do…"
+        placeholder="Chat with Dream Command..."
       />
       <span id="command-input-hint" className="command-input-hint">Review in Sessions before sending</span>
       <button type="submit" disabled={!draft.trim()}>

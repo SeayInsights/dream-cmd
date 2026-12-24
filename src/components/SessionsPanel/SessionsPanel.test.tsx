@@ -91,7 +91,7 @@ describe("SessionsPanel list", () => {
   });
   it("listens first and then reads the sessions, and says when there are none", async () => {
     const { client } = await open();
-    expect(client.calls).toEqual(["subscribe", "list"]);
+    expect(client.calls).toEqual(["backends", "subscribe", "list"]);
     expect(screen.getByText("No session yet.")).toBeTruthy();
   });
 
@@ -124,7 +124,7 @@ describe("SessionsPanel list", () => {
     expect(screen.getByRole("alert").textContent).toContain("The live feed could not be started");
     expect(screen.getByRole("alert").textContent).toContain("no events (unexpected)");
     expect(screen.getByText("No session yet.")).toBeTruthy();
-    expect(client.calls).toEqual(["subscribe", "list"]);
+    expect(client.calls).toEqual(["backends", "subscribe", "list"]);
   });
 
   it("stops listening when it goes away, and does nothing with an event that comes after", async () => {
@@ -141,7 +141,7 @@ describe("SessionsPanel list", () => {
 describe("SessionsPanel start", () => {
   it("starts a Claude session in the open folder, selects it and shows it in the list", async () => {
     const { client } = await open();
-    press(/start a claude session/i);
+    press(/start session/i);
     await settle();
     expect(client.calls.filter((c) => c === "start")).toHaveLength(1);
     expect(screen.getByText(/C:\\work$/, { selector: ".sp-folder" })).toBeTruthy();
@@ -152,7 +152,7 @@ describe("SessionsPanel start", () => {
   it("keeps what the live feed brought for the new session while the start was being answered", async () => {
     const { client } = await open();
     client.duringNextStart({ type: "backend_failed", reason: "the process died at once" }, "suspended");
-    press(/start a claude session/i);
+    press(/start session/i);
     await settle();
     expect(chat().getByText("The agent's process failed: the process died at once")).toBeTruthy();
     expect(screen.getByText(/Suspended · claude/)).toBeTruthy();
@@ -160,14 +160,14 @@ describe("SessionsPanel start", () => {
 
   it("says where it starts, and cannot start with no folder open, and says what to do", async () => {
     await open(() => {}, "");
-    expect((screen.getByRole("button", { name: /start a claude session/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /start session/i }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/open a folder in files first/i)).toBeTruthy();
   });
 
   it("shows the supervisor's refusal of a folder in its words and leaves the list as it was", async () => {
     const { client } = await open();
     client.failNext("start", "bad_folder", "the folder \"C:\\\\work\" cannot be used");
-    press(/start a claude session/i);
+    press(/start session/i);
     await settle();
     expect(screen.getByRole("alert").textContent).toBe('the folder "C:\\\\work" cannot be used (bad_folder)');
     expect(screen.getByText("No session yet.")).toBeTruthy();
@@ -176,7 +176,7 @@ describe("SessionsPanel start", () => {
   it("starts one session for one press, however many presses come while it is starting", async () => {
     const { client } = await open();
     const release = client.holdNext("start");
-    press(/start a claude session/i);
+    press(/start session/i);
     await settle();
     expect((screen.getByRole("button", { name: /starting/i }) as HTMLButtonElement).disabled).toBe(true);
     release();

@@ -686,27 +686,51 @@ small,
 .command-bar {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: auto auto auto auto minmax(220px, 1fr);
+  grid-template-columns: 22px minmax(0, 1fr);
   align-items: center;
-  gap: 18px;
-  padding: 0 18px;
-  border-top: 1px solid var(--ui-border-faint);
-  background: var(--ui-rail);
+  gap: 8px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--ui-border-subtle);
+  background: var(--ui-canvas);
   color: var(--ui-foreground-secondary);
-  font-size: var(--ui-type-body);
+  font-size: 12px;
+}
+.command-meta,
+.command-input label,
+.command-input-hint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-.command-bar button {
+.command-bar > button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--ui-space-2);
-  min-height: 34px;
-  padding: 0 var(--ui-space-3);
-  border: 1px solid var(--ui-border-faint);
-  border-radius: var(--ui-radius-lg);
-  background: var(--ui-raised);
-  color: var(--ui-foreground-quiet);
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-foreground-secondary);
+  font-size: 0;
+}
+.command-bar > button::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-135deg) translate(-1px, -1px);
 }
 
 .command-input {
@@ -724,13 +748,14 @@ small,
 .command-input input {
   flex: 1 1 120px;
   min-width: 0;
-  min-height: 34px;
-  padding: 0 var(--ui-space-3);
-  border: 1px solid var(--ui-border-faint);
-  border-radius: var(--ui-radius-lg);
-  background: var(--ui-surface);
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 13px;
+  background: var(--ui-sidebar);
   color: var(--ui-foreground);
   font: inherit;
+  font-size: 12px;
 }
 
 .command-input input:focus-visible,
@@ -746,9 +771,17 @@ small,
 
 .command-input button {
   flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: var(--ui-accent-hover);
   color: var(--ui-foreground);
+  font-size: 0;
   white-space: nowrap;
 }
+.command-input button svg { width: 12px; height: 12px; }
 
 .command-input button:disabled {
   cursor: not-allowed;
@@ -1082,7 +1115,7 @@ small,
 /* Zen keeps the same live conversation in a quieter, full-width frame. */
 .app-shell.mode-zen.has-top-bar {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr) 58px;
+  grid-template-rows: auto auto minmax(0, 1fr);
 }
 .mode-zen .left-rail { display: none; }
 .mode-zen .zen-surface { grid-column: 1; grid-row: 2; }
@@ -1091,7 +1124,8 @@ small,
 .mode-zen .sessions-slot { min-width: 0; min-height: 0; }
 .mode-zen .sp-workspace { background: var(--ui-canvas); }
 .mode-zen .sessions-panel { width: min(100%, 960px); margin-inline: auto; padding: clamp(16px, 3vw, 36px); background: transparent; }
-.mode-zen .sp-view-tabs { justify-content: center; background: transparent; }
+.mode-zen .sp-view-tabs { justify-content: flex-start; background: transparent; min-height: 32px; }
+.app-shell.mode-zen .command-bar { display: none; }
 .mode-zen .wc-panel,
 .mode-zen .wc-sidebar,
 .mode-zen .wc-main,
@@ -1116,17 +1150,17 @@ small,
 /* The shared conversation owns the canvas; the dashboard remains available through Overview. */
 @media (min-width: 821px) {
   .app-shell.mode-command.has-conversation {
-    grid-template-columns: var(--shell-project-width, 240px) minmax(0, 1fr) var(--shell-detail-width, 344px);
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
 
   .app-shell.mode-command.has-conversation .panel-slot {
-    grid-column: 2 / -1;
+    grid-column: 1;
     grid-row: 2;
     height: auto;
   }
 
-  .app-shell.mode-command.has-conversation > .shell-handle-project { bottom: 0; }
+  .app-shell.mode-command.has-conversation > .shell-handle-project { display: none; }
 }
 
 /* Modes occupy a persistent, narrow icon rail beside every workspace. */
@@ -1141,7 +1175,8 @@ small,
   display: grid;
   grid-column: 1;
   grid-row: 2;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  padding-bottom: 40px;
 }
 .app-shell.mode-ide .workspace-slot { grid-column: 1; min-width: 0; min-height: 0; }
 .app-shell.mode-ide .sessions-slot {
@@ -1153,7 +1188,7 @@ small,
 }
 .app-shell.mode-board.has-top-bar,
 .app-shell.mode-analytics.has-top-bar,
-.app-shell.mode-timeline.has-top-bar { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 58px; }
+.app-shell.mode-timeline.has-top-bar { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 40px; }
 .app-shell.mode-analytics .command-bar,
 .app-shell.mode-board .command-bar,
 .app-shell.mode-zen .command-bar {
@@ -1163,13 +1198,13 @@ small,
   right: 0;
   bottom: 0;
   display: grid;
-  grid-template-columns: auto auto auto auto minmax(220px, 1fr);
-  min-height: 58px;
+  grid-template-columns: 22px minmax(0, 1fr);
+  min-height: 0;
   height: auto;
 }
 .app-shell.mode-analytics .analytics-slot,
 .app-shell.mode-board .board-slot,
-.app-shell.mode-zen .panel-slot { padding-bottom: 58px; }
+.app-shell.mode-zen .panel-slot { padding-bottom: 40px; }
 .app-shell.mode-board .left-rail,
 .app-shell.mode-analytics .left-rail,
 .app-shell.mode-timeline .left-rail { display: none; }
@@ -1178,7 +1213,7 @@ small,
 .app-shell.mode-timeline.has-top-bar .timeline-slot { grid-column: 1; grid-row: 2; }
 .app-shell.mode-board.has-panel,
 .app-shell.mode-analytics.has-panel,
-.app-shell.mode-timeline.has-panel { grid-template-columns: minmax(0, 1fr) minmax(280px, 34%); }
+.app-shell.mode-timeline.has-panel { grid-template-columns: minmax(0, 1fr) var(--shell-detail-width, 360px); }
 .board-slot { grid-column: 1; grid-row: 2; min-width: 0; min-height: 0; overflow: hidden; }
 .board-slot[hidden] { display: none; }
 .app-shell.mode-board.has-panel .board-slot,
@@ -1322,3 +1357,355 @@ small,
   .app-shell.mode-board.has-panel .left-rail, .app-shell.mode-board.has-panel .board-slot { display: none; }
   .app-shell.mode-board.has-panel .panel-slot { flex: 1 1 0; }
 }
+
+/* The reference screens choose a project from a menu. The initials rail stays in the document for tests and is not part of the layout. */
+.app-shell > .left-rail,
+.app-shell > .shell-handle-project { display: none; }
+@media (min-width: 821px) {
+  .app-shell.mode-command.has-conversation,
+  .app-shell.mode-command.has-conversation.project-rail-compact,
+  .app-shell.mode-command.has-conversation.project-rail-compact.has-panel,
+  .app-shell.mode-command.has-conversation.has-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-shell.mode-command.has-conversation .panel-slot { grid-column: 1; }
+}
+.app-shell.mode-zen .zen-surface,
+.app-shell.mode-zen .sp-view-tabs { display: none; }
+.app-shell.mode-zen:has(.sessions-panel) .sp-view-tabs { display: flex; }
+.app-shell.mode-zen .sessions-panel { width: 100%; max-width: none; margin: 0; padding: 0; }
+.app-shell.mode-zen .panel-slot { padding-bottom: 0; }
+
+/* A condensed window stays one screen. These follow the pinned media blocks and win on equal selectors by source order. */
+body { overflow: hidden; }
+.app-shell.has-top-bar {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-shell.has-top-bar:not(.has-panel) { display: grid; }
+.app-shell.has-top-bar .panel-slot,
+.app-shell.has-top-bar .board-slot,
+.app-shell.has-top-bar .analytics-slot,
+.app-shell.has-top-bar .timeline-slot {
+  min-width: 0;
+  min-height: 0;
+}
+@media (max-width: 1180px) {
+  .app-shell.mode-ide.has-top-bar,
+  .app-shell.mode-board.has-top-bar,
+  .app-shell.mode-analytics.has-top-bar,
+  .app-shell.mode-timeline.has-top-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-shell.mode-ide .panel-slot,
+  .app-shell.mode-board .board-slot,
+  .app-shell.mode-analytics .analytics-slot,
+  .app-shell.mode-timeline .timeline-slot {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+  }
+}
+@media (max-width: 960px) {
+  .app-shell.mode-ide .panel-slot,
+  .app-shell.mode-ide.has-sidecar .panel-slot {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .app-shell.mode-ide .workspace-slot:not([hidden]),
+  .app-shell.mode-ide .sessions-slot:not([hidden]) {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .app-shell.mode-ide .workspace-slot:not([hidden]) > .workspace-panel,
+  .app-shell.mode-ide .sessions-slot:not([hidden]) > .sp-workspace {
+    flex: 1 1 auto;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+  .app-shell.mode-ide .wc-main,
+  .app-shell.mode-ide .wc-thread-content,
+  .app-shell.mode-ide .wc-thread-primary {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+  }
+  .app-shell.mode-ide .wc-thread-primary,
+  .app-shell.mode-ide .wc-log { flex: 1 1 auto; }
+  .app-shell.mode-ide .wc-log { min-height: 0; }
+  .app-shell.mode-ide .wc-compose { flex: none; }
+  .app-shell.mode-ide .tw-inspector { flex: 0 1 88px; max-height: 88px; overflow: auto; }
+}
+@media (max-width: 820px) {
+  .app-shell.mode-ide.has-sidecar .workspace-slot:not([hidden]) { display: flex; }
+  .app-shell.mode-command.has-conversation .sessions-slot { flex: 1 1 auto; min-height: 0; height: auto; }
+  .app-shell.mode-board .board-slot,
+  .app-shell.mode-analytics .analytics-slot,
+  .app-shell.mode-timeline .timeline-slot { min-height: 0; overflow: hidden; }
+}
+
+/* Full-size IDE is one column. A narrower rule above 960px puts the workspace in the project column and shoves the chat off screen. */
+.app-shell.mode-ide.has-top-bar {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.app-shell.mode-ide.has-top-bar.has-panel {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.app-shell.mode-ide .command-bar { display: none; }
+.app-shell.mode-ide .panel-slot {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 34%);
+  grid-template-rows: minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding-bottom: 0;
+  overflow: hidden;
+}
+.app-shell.mode-ide .workspace-slot,
+.app-shell.mode-ide .sessions-slot {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-shell.mode-ide .workspace-slot { grid-column: 1; grid-row: 1; }
+.app-shell.mode-ide .sessions-slot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  grid-column: 2;
+  grid-row: 1;
+  background: var(--ui-canvas);
+}
+.app-shell.mode-ide .sessions-slot > .sp-workspace { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.app-shell.mode-ide .sp-workspace > .wc-panel,
+.app-shell.mode-ide .sp-workspace > .sessions-panel { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.app-shell.mode-ide .wc-layout,
+.app-shell.mode-ide .wc-main,
+.app-shell.mode-ide .wc-thread-content,
+.app-shell.mode-ide .wc-thread-primary { min-height: 0; min-width: 0; }
+.app-shell.mode-ide .wc-thread-content,
+.app-shell.mode-ide .wc-thread-primary { display: flex; flex-direction: column; flex: 1 1 auto; overflow: hidden; }
+.app-shell.mode-ide .wc-log { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.app-shell.mode-ide .wc-compose,
+.app-shell.mode-ide .wc-thread-head,
+.app-shell.mode-ide .wc-pager,
+.app-shell.mode-ide .sp-view-tabs { flex: none; }
+.app-shell.mode-ide .wc-compose,
+.app-shell.mode-ide .wc-start .wc-create {
+  grid-template-columns: minmax(0, 1fr);
+  box-sizing: border-box;
+  width: min(640px, calc(100% - 28px));
+  max-width: 640px;
+  margin: 12px auto 20px;
+}
+@media (max-width: 1100px), (max-height: 760px) {
+  .app-shell.mode-ide .panel-slot,
+  .app-shell.mode-ide.has-sidecar .panel-slot {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(168px, 38%);
+  }
+  .app-shell.mode-ide .workspace-slot { grid-column: 1; grid-row: 1; }
+  .app-shell.mode-ide .sessions-slot { grid-column: 1; grid-row: 2; border-left: 0; border-top: 1px solid var(--ui-border-faint); }
+}
+
+/* A tool opened from the rail takes the chat column. The conversation stays mounted. */
+.app-shell.mode-ide.has-sidecar .sessions-slot { display: none; }
+.app-shell.mode-ide.has-sidecar .panel-slot > :not(.workspace-slot):not(.sessions-slot):not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  grid-column: 2;
+  grid-row: 1;
+  width: auto;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--ui-canvas);
+}
+@media (max-width: 1100px), (max-height: 760px) {
+  .app-shell.mode-ide.has-sidecar .panel-slot > :not(.workspace-slot):not(.sessions-slot):not([hidden]) {
+    grid-column: 1;
+    grid-row: 2;
+    height: 100%;
+  }
+  .app-shell.mode-ide.has-sidecar > .shell-handle-detail { display: none; }
+}
+
+/* The shell fills the window, not the monitor. A 100vh shell is taller than the webview and the bottom row is clipped. */
+html, body, #root {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-shell.has-top-bar,
+.app-shell.has-panel,
+.app-shell.no-project.has-top-bar {
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-shell.mode-command.has-top-bar,
+.app-shell.mode-analytics.has-top-bar,
+.app-shell.mode-board.has-top-bar,
+.app-shell.mode-timeline.has-top-bar {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.app-shell.mode-command.has-conversation.has-top-bar,
+.app-shell.mode-ide.has-top-bar {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.app-shell.mode-zen.has-top-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+}
+.app-shell.mode-analytics .command-bar,
+.app-shell.mode-board .command-bar,
+.app-shell.mode-timeline .command-bar,
+.app-shell.mode-command .command-bar {
+  position: static;
+  grid-row: 3;
+  grid-column: 1 / -1;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  height: auto;
+}
+.app-shell.mode-analytics .analytics-slot,
+.app-shell.mode-board .board-slot,
+.app-shell.mode-timeline .timeline-slot,
+.app-shell.mode-zen .panel-slot,
+.app-shell.mode-command .panel-slot {
+  padding-bottom: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+/* Between 821px and 1180px the shared panel rule puts this pane in column 2. Zen has one column, so that pane sat off screen. */
+.app-shell.mode-zen .panel-slot {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  width: auto;
+  height: 100%;
+  max-height: 100%;
+}
+.app-shell.has-panel .panel-slot,
+.app-shell.has-top-bar .board-slot,
+.app-shell.has-top-bar .analytics-slot,
+.app-shell.has-top-bar .timeline-slot {
+  height: 100%;
+  max-height: 100%;
+}
+.app-shell.mode-zen .sessions-slot {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-shell.mode-zen .sessions-slot > .sp-workspace,
+.app-shell.mode-zen .wc-panel,
+.app-shell.mode-zen .wc-layout,
+.app-shell.mode-zen .wc-main,
+.app-shell.mode-zen .wc-thread-content,
+.app-shell.mode-zen .wc-thread-primary {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.app-shell.mode-zen .wc-main,
+.app-shell.mode-zen .wc-thread-content,
+.app-shell.mode-zen .wc-thread-primary {
+  display: flex;
+  flex-direction: column;
+}
+.app-shell.mode-zen .wc-compose,
+.app-shell.mode-zen .wc-thread-head,
+.app-shell.mode-zen .sp-view-tabs { flex: none; }
+.app-shell.mode-zen .wc-log { flex: 1 1 auto; min-height: 0; overflow: auto; }
+
+/* An open tool is its own column. The drag handle sets --shell-detail-width; the column has to read it or the bar moves and the split does not. */
+.app-shell.has-top-bar > .top-bar {
+  position: relative;
+  z-index: 8;
+  grid-row: 1;
+  grid-column: 1 / -1;
+}
+.app-shell.mode-board.has-panel,
+.app-shell.mode-analytics.has-panel,
+.app-shell.mode-timeline.has-panel {
+  grid-template-columns: minmax(0, 1fr) var(--shell-detail-width, 360px);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.app-shell.mode-board.has-panel .board-slot,
+.app-shell.mode-analytics.has-panel .analytics-slot,
+.app-shell.mode-timeline.has-panel .timeline-slot {
+  grid-column: 1;
+  grid-row: 2;
+  width: auto;
+  height: auto;
+  max-height: none;
+  overflow: hidden;
+}
+.app-shell.mode-board.has-panel .panel-slot,
+.app-shell.mode-analytics.has-panel .panel-slot,
+.app-shell.mode-timeline.has-panel .panel-slot {
+  grid-column: 2;
+  grid-row: 2;
+  width: auto;
+  height: auto;
+  max-height: none;
+  min-width: 0;
+  overflow: auto;
+  background: var(--ui-canvas);
+  border-left: 1px solid var(--ui-border-faint);
+}
+.app-shell.mode-board.has-panel > .shell-handle-detail,
+.app-shell.mode-analytics.has-panel > .shell-handle-detail,
+.app-shell.mode-timeline.has-panel > .shell-handle-detail,
+.app-shell.mode-ide.has-sidecar > .shell-handle-detail {
+  z-index: 7;
+  top: 36px;
+  bottom: 36px;
+  right: calc(var(--shell-detail-width) - 8px);
+}
+.app-shell.mode-ide.has-top-bar,
+.app-shell.mode-ide.has-top-bar.has-panel,
+.app-shell.mode-ide.has-top-bar.has-sidecar {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.app-shell.mode-ide.has-sidecar .panel-slot {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  grid-template-columns: minmax(0, 1fr) var(--shell-detail-width, 360px);
+  height: auto;
+  max-height: none;
+}
+.app-shell.mode-ide .workspace-slot { background: var(--ui-canvas); }
+
+.app-shell.mode-zen .command-bar { display: none; }
