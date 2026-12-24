@@ -106,8 +106,8 @@ pub async fn session_list(state: State<'_, SessionsState>) -> Result<Vec<Session
 }
 
 #[tauri::command]
-pub async fn session_start(state: State<'_, SessionsState>, cwd: String) -> Result<StartedSession, SessionError> {
-    with_supervisor(&state, move |s| s.start(&cwd)).await
+pub async fn session_start(state: State<'_, SessionsState>, cwd: String, backend: Option<String>) -> Result<StartedSession, SessionError> {
+    with_supervisor(&state, move |s| s.start_selected(&cwd, backend.as_deref())).await
 }
 
 /// Starts the chosen registered backend and sends a reviewed owner message through its supervisor.
@@ -154,6 +154,11 @@ pub async fn thread_list(state: State<'_, SessionsState>, cwd: String) -> Result
 #[tauri::command]
 pub async fn thread_create(state: State<'_, SessionsState>, cwd: String, title: String) -> Result<Thread, SessionError> {
     with_supervisor(&state, move |s| s.create_thread(&cwd, &title)).await
+}
+
+#[tauri::command]
+pub async fn thread_delete(state: State<'_, SessionsState>, thread_id: String, cwd: String) -> Result<(), SessionError> {
+    with_supervisor(&state, move |s| s.delete_thread(&thread_id, &cwd)).await
 }
 
 #[tauri::command]

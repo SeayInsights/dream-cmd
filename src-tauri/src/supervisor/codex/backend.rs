@@ -98,7 +98,8 @@ impl BackendFactory for CodexFactory {
             return Err(format!("this host has no record of the Codex thread of session {:?}, so its conversation cannot be continued: end this session and start another", spec.session_id));
         }
 
-        let environment = environment(std::env::vars_os());
+        let mut environment = environment(std::env::vars_os());
+        crate::profiles::overlay_backend("codex", &mut environment.kept);
         if !environment.removed.is_empty() {
             log::debug!("the Codex backend leaves out {} variables of the app's environment: {}", environment.removed.len(), environment.removed.join(", "));
         }

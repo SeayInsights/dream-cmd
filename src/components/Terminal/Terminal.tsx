@@ -105,5 +105,5 @@ export function Terminal({ client = tauriPtyClient, cwd, scrollback, onTerminal 
     };
   }, [client, cwd, scrollback]);
 
-  return <div ref={host} className="terminal-host" style={{ width: "100%", height: "100%", minHeight: 120 }} />;
+  return <div ref={host} className="terminal-host" style={{ width: "100%", height: "100%", minHeight: 0 }} />;
 }

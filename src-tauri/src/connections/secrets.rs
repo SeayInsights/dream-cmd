@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use keyring_core::{CredentialStore, Entry, Error as KeyError};
 use zeroize::{Zeroize, Zeroizing};
@@ -169,6 +169,8 @@ impl SecretProvider for EnvProvider {
 /// puts a secret there through [`KeychainProvider::store`] once and the panel asks [`SecretProvider::exists`] after that.
 pub struct KeychainProvider {
     store: Option<Arc<CredentialStore>>,
+    /// Empty uses the entry name as written. Any other scope prefixes it, so two account profiles do not share a secret.
+    scope: Mutex<String>,
 }
 
 const ENTRY_RULE: &str = "an entry's name is letters, digits, `.`, `_` and `-`, at most 128";
@@ -223,20 +225,32 @@ impl KeychainProvider {
 
     /// A given store: the in-memory one in tests.
     pub fn in_store(store: Arc<CredentialStore>) -> Self {
-        Self { store: Some(store) }
+        Self { store: Some(store), scope: Mutex::new(String::new()) }
     }
 
     /// A provider whose every lookup says there is no store, so a `keychain:` reference fails the call and is not skipped.
     pub fn without_store() -> Self {
-        Self { store: None }
+        Self { store: None, scope: Mutex::new(String::new()) }
+    }
+
+    /// The account profile whose entries this provider reads and writes. Empty is the original unprefixed store.
+    pub fn set_scope(&self, scope: &str) {
+        *self.scope.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = scope.to_string();
+    }
+
+    fn scoped_name(&self, name: &str) -> Result<String, SecretError> {
+        let scope = self.scope.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let full = if scope.is_empty() { name.to_string() } else { format!("{scope}.{name}") };
+        if !valid_entry_name(&full) {
+            return Err(bad(ENTRY_RULE));
+        }
+        Ok(full)
     }
 
     fn entry(&self, name: &str) -> Result<Entry, SecretError> {
-        if !valid_entry_name(name) {
-            return Err(bad(ENTRY_RULE));
-        }
+        let stored = self.scoped_name(name)?;
         let store = self.store.as_ref().ok_or_else(|| unavailable("keychain", name, Reason::NoStore))?;
-        Entry::new_in_store(store, KEYCHAIN_SERVICE, name).map_err(|e| unavailable("keychain", name, reason_of(&e)))
+        Entry::new_in_store(store, KEYCHAIN_SERVICE, &stored).map_err(|e| unavailable("keychain", name, reason_of(&e)))
     }
 
     /// Put a secret into the store, replacing what was there. The owner types it once, in the panel; it goes nowhere else.

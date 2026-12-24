@@ -110,7 +110,8 @@ impl BackendFactory for ClaudeFactory {
         if !std::path::Path::new(&spec.cwd).is_dir() {
             return Err(format!("the folder {:?} does not exist", spec.cwd));
         }
-        let environment = scrub_environment(std::env::vars_os());
+        let mut environment = scrub_environment(std::env::vars_os());
+        crate::profiles::overlay_backend("claude", &mut environment.kept);
         if !environment.removed.is_empty() {
             log::debug!("the Claude backend leaves out {} variables of the app's environment: {}", environment.removed.len(), environment.removed.join(", "));
         }

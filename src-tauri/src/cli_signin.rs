@@ -22,12 +22,14 @@ pub enum CliStatus {
 }
 
 pub fn claude_status(program: &Path) -> CliStatus {
-    let kept = scrub_environment(std::env::vars_os()).kept;
+    let mut kept = scrub_environment(std::env::vars_os()).kept;
+    crate::profiles::overlay_backend("claude", &mut kept);
     probe(program, &["auth", "status", "--json"], &kept, STATUS_TIMEOUT)
 }
 
 pub fn codex_status(program: &Path) -> CliStatus {
-    let kept = codex_environment(std::env::vars_os()).kept;
+    let mut kept = codex_environment(std::env::vars_os()).kept;
+    crate::profiles::overlay_backend("codex", &mut kept);
     probe(program, &["login", "status"], &kept, STATUS_TIMEOUT)
 }
 

@@ -13,11 +13,11 @@ describe("TopBar", () => {
     const header = document.querySelector(".top-bar") as HTMLElement;
     expect(within(header).getByRole("heading", { level: 1, name: "Analytics" })).toBeTruthy();
     expect(within(header).getByRole("group", { name: "Workspace modes" }).querySelectorAll("button")).toHaveLength(6);
-    expect(header.querySelector(".tb-title")?.textContent).toBe("Dream CommandAnalytics");
+    expect(header.querySelector(".tb-title")?.textContent).toBe("Analytics");
     fireEvent.click(within(header).getByRole("button", { name: "Open Timeline workspace" }));
-    fireEvent.click(within(header).getByRole("button", { name: "Make Analytics the default workspace" }));
+    expect(within(header).queryByRole("button", { name: /default workspace/i })).toBeNull();
     expect(onModeChange).toHaveBeenCalledWith("timeline");
-    expect(onSetDefaultMode).toHaveBeenCalledWith("analytics");
+    expect(onSetDefaultMode).not.toHaveBeenCalled();
   });
 
   it("adds and closes workspace tabs", () => {

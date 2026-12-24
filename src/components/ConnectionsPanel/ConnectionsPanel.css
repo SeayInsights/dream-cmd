@@ -254,12 +254,27 @@
 }
 
 .cp-place {
-  display: grid;
-  grid-template-columns: 1fr 1.4fr 1.4fr auto;
+  display: flex;
+  flex-direction: column;
   gap: 6px;
   margin: var(--ui-space-1) 0 0;
-  padding: 0;
-  border: 0;
+  padding: var(--ui-space-2);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+}
+
+.cp-place-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px;
+}
+
+.cp-place-line input,
+.cp-place-line select,
+.cp-place > input {
+  flex: 1 1 140px;
+  min-width: 0;
 }
 
 .cp-form .cp-actions {

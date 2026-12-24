@@ -322,6 +322,24 @@ impl EventLog {
         rows.collect::<Result<Vec<_>, _>>().map_err(sql)
     }
 
+    /// Removes one conversation in this folder. Membership rows go with it. Session events stay:
+    /// the log is append-only, and the sessions remain in the individual session list.
+    pub fn delete_thread(&mut self, thread_id: &str, workspace: &Path) -> Result<(), LogError> {
+        let cwd = canonical_workspace(workspace)?;
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sql)?;
+        let thread_cwd: Option<String> = tx.query_row(
+            "SELECT workspace_cwd FROM threads WHERE thread_id = ?1", params![thread_id], |r| r.get(0)
+        ).optional().map_err(sql)?;
+        let thread_cwd = thread_cwd.ok_or_else(|| LogError::ThreadNotFound(thread_id.to_string()))?;
+        if thread_cwd != cwd {
+            return Err(LogError::WorkspaceMismatch);
+        }
+        tx.execute("DELETE FROM thread_sessions WHERE thread_id = ?1", params![thread_id]).map_err(sql)?;
+        tx.execute("DELETE FROM threads WHERE thread_id = ?1", params![thread_id]).map_err(sql)?;
+        tx.commit().map_err(sql)?;
+        Ok(())
+    }
+
     /// Attaches a started supervisor session from this folder. The event boundary and unique membership are committed
     /// together while holding SQLite's writer lock, so concurrent app instances cannot move a session into two threads.
     pub fn attach_session(&mut self, thread_id: &str, session_id: &str, workspace: &Path) -> Result<u64, LogError> {

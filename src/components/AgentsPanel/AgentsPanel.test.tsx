@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentsPanel } from "./AgentsPanel";
 import { FakeAgentsClient } from "./fakeAgents";
 import { FakeHandoffsClient } from "./fakeHandoffs";
+import { MemorySkillStore } from "./skillStore";
+import type { FolderLibrary } from "./skills";
 
 afterEach(() => cleanup());
 
@@ -1074,3 +1076,32 @@ describe("AgentsPanel hand-offs", () => {
     expect(screen.getByText("No hand-off in this project yet.")).toBeTruthy();
   });
 });
+
+describe("AgentsPanel imported skills", () => {
+  it("shows an imported skill, equips it on the selected agent, and sends it only for that start", async () => {
+    const store = new MemorySkillStore();
+    const library: FolderLibrary = {
+      skills: [{ id: "review", name: "Review", description: "Looks at a diff", body: "Name the risk." }],
+      templates: [{ id: "tpl", name: "Reader", backend: "claude", model: null, role: "Reads.", profile: null }],
+      equipped: {}
+    };
+    store.library = library;
+    const client = new FakeAgentsClient();
+    const writer = client.seed({ name: "writer", role: "Drafts." });
+    const onOpenChat = vi.fn();
+    render(<AgentsPanel client={client} handoffs={none} folder={writer.project} onOpenChat={onOpenChat} skills={store} />);
+    expect(await screen.findByRole("button", { name: "Chat with writer" })).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Imported agents" }).textContent).toContain("Reader");
+    expect(screen.getByRole("list", { name: "Imported skills" }).textContent).toContain("Name the risk.");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Equip Review" }));
+    expect(store.library.equipped[writer.id]).toEqual(["review"]);
+    press("Build from this");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Reader");
+    press("Chat with writer");
+    await settle();
+    expect(onOpenChat).toHaveBeenCalledWith(`session-of-${writer.id}`);
+    expect(client.agents[0].role).toBe("Drafts.");
+    expect(client.calls.filter((call) => call.startsWith("update"))).toHaveLength(2);
+  });
+});
+

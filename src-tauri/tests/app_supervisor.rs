@@ -624,7 +624,7 @@ fn the_webview_has_no_way_to_send_supervisor_text_or_to_allow_always() {
     }
     let commands = code_of("src/commands/sessions.rs");
     let handlers: Vec<&str> = commands.lines().filter_map(|l| l.trim().strip_prefix("pub async fn ")).filter_map(|l| l.split('(').next()).collect();
-    assert_eq!(handlers, ["session_list", "session_start", "session_dispatch", "session_send", "session_interrupt", "session_answer", "session_end", "session_resume", "session_replay", "thread_list", "thread_create", "thread_members", "thread_events", "thread_attach", "thread_send", "session_watch"]);
+    assert_eq!(handlers, ["session_list", "session_start", "session_dispatch", "session_send", "session_interrupt", "session_answer", "session_end", "session_resume", "session_replay", "thread_list", "thread_create", "thread_delete", "thread_members", "thread_events", "thread_attach", "thread_send", "session_watch"]);
     let lib = code_of("src/lib.rs");
     for name in handlers {
         assert!(lib.contains(&format!("{name},")), "{name} is not registered in lib.rs");

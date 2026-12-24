@@ -26,6 +26,22 @@ const words = (error: unknown) => (error instanceof SessionCallError ? `${error.
 
 const KEYCHAIN = "keychain:";
 
+type SecretSource = "keychain" | "env" | "bitwarden" | "op";
+
+const sourceOf = (reference: string): SecretSource => {
+  const trimmed = reference.trim().toLowerCase();
+  if (trimmed.startsWith("env:")) return "env";
+  if (trimmed.startsWith("bitwarden:")) return "bitwarden";
+  if (trimmed.startsWith("op:")) return "op";
+  return "keychain";
+};
+
+const opParts = (reference: string) => {
+  const body = reference.trim().replace(/^op:/i, "");
+  const [vault = "", item = "", field = ""] = body.split("/");
+  return { vault, item, field };
+};
+
 interface Place {
   name: string;
   reference: string;
@@ -270,6 +286,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
         </button>
       </div>
       <p className="cp-note">Connections are shared; tool access is set per agent. Credentials stay in the source you choose.</p>
+      <p className="cp-note">Secrets saved here belong to the account profile chosen from the account icon. A new profile does not see them. Choose Bitwarden or 1Password to point a place at a secret those tools already hold.</p>
 
       <div className="cp-setup" role="group" aria-label="Agent tool setup">
         <div>
@@ -342,16 +359,68 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
               <input value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} autoComplete="off" />
             </label>
           )}
-          {draft.places.map((place, index) => (
+          {draft.places.map((place, index) => {
+            const source = sourceOf(place.reference);
+            const op = opParts(place.reference);
+            return (
             <fieldset key={index} className="cp-place">
-              <input aria-label="Secret place name" placeholder={draft.kind === "mcp-stdio" ? "Environment variable" : "Header"} value={place.name} onChange={(e) => setPlace(index, { name: e.target.value })} autoComplete="off" />
-              <input aria-label="Secret reference" placeholder="keychain:notion or env:NOTION_TOKEN" value={place.reference} onChange={(e) => setPlace(index, { reference: e.target.value })} autoComplete="off" />
-              <input aria-label="Secret value (kept in the keychain)" type="password" placeholder="Value to keep in the keychain (optional)" value={place.value} onChange={(e) => setPlace(index, { value: e.target.value })} autoComplete="new-password" />
-              <button type="button" onClick={() => setDraft({ ...draft, places: draft.places.filter((_, i) => i !== index) })} aria-label="Remove this secret place">
-                ×
-              </button>
+              <div className="cp-place-line">
+                <input aria-label="Secret place name" placeholder={draft.kind === "mcp-stdio" ? "Environment variable" : "Header"} value={place.name} onChange={(e) => setPlace(index, { name: e.target.value })} autoComplete="off" />
+                <label>
+                  Secret source
+                  <select
+                    aria-label="Secret source"
+                    value={source}
+                    onChange={(e) => {
+                      const next = e.target.value as SecretSource;
+                      setPlace(index, { reference: next === "keychain" ? "" : `${next}:`, value: next === "keychain" ? place.value : "" });
+                    }}
+                  >
+                    <option value="keychain">Keychain on this profile</option>
+                    <option value="env">Environment variable</option>
+                    <option value="bitwarden">Bitwarden secret</option>
+                    <option value="op">1Password field</option>
+                  </select>
+                </label>
+                <button type="button" onClick={() => setDraft({ ...draft, places: draft.places.filter((_, i) => i !== index) })} aria-label="Remove this secret place">
+                  ×
+                </button>
+              </div>
+              {source === "bitwarden" ? (
+                <label>
+                  Bitwarden secret id
+                  <input aria-label="Bitwarden secret id" value={place.reference.trim().replace(/^bitwarden:/i, "")} onChange={(e) => setPlace(index, { reference: `bitwarden:${e.target.value}` })} autoComplete="off" />
+                </label>
+              ) : null}
+              {source === "op" ? (
+                <div className="cp-place-line">
+                  <label>
+                    1Password vault
+                    <input aria-label="1Password vault" value={op.vault} onChange={(e) => setPlace(index, { reference: `op:${e.target.value}/${op.item}/${op.field}` })} autoComplete="off" />
+                  </label>
+                  <label>
+                    1Password item
+                    <input aria-label="1Password item" value={op.item} onChange={(e) => setPlace(index, { reference: `op:${op.vault}/${e.target.value}/${op.field}` })} autoComplete="off" />
+                  </label>
+                  <label>
+                    1Password field
+                    <input aria-label="1Password field" value={op.field} onChange={(e) => setPlace(index, { reference: `op:${op.vault}/${op.item}/${e.target.value}` })} autoComplete="off" />
+                  </label>
+                </div>
+              ) : null}
+              {source === "env" ? (
+                <label>
+                  Environment variable name
+                  <input aria-label="Environment variable name" value={place.reference.trim().replace(/^env:/i, "")} onChange={(e) => setPlace(index, { reference: `env:${e.target.value}` })} autoComplete="off" />
+                </label>
+              ) : null}
+              <input aria-label="Secret reference" placeholder="keychain:notion, env:NOTION_TOKEN, bitwarden:SECRET_ID, or op:vault/item/field" value={place.reference} onChange={(e) => setPlace(index, { reference: e.target.value, value: sourceOf(e.target.value) === "keychain" ? place.value : "" })} autoComplete="off" />
+              {source === "keychain" ? (
+                <input aria-label="Secret value (kept in the keychain)" type="password" placeholder="Value to keep in the keychain (optional)" value={place.value} onChange={(e) => setPlace(index, { value: e.target.value })} autoComplete="new-password" />
+              ) : null}
             </fieldset>
-          ))}
+            );
+          })}
           <div className="cp-actions">
             <button type="button" onClick={() => setDraft({ ...draft, places: [...draft.places, { name: "", reference: "", value: "" }] })}>
               Add a secret place

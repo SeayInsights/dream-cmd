@@ -12,10 +12,12 @@
 
 .fp-folder {
   display: flex;
-  gap: var(--ui-space-2);
-  padding: var(--ui-space-2) var(--ui-space-3);
-  background: var(--ui-surface);
-  border-bottom: 1px solid var(--ui-raised);
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px;
+  background: var(--ui-canvas);
+  border-bottom: 1px solid var(--ui-border-subtle);
 }
 
 .fp-folder input {
@@ -37,12 +39,14 @@
 
 .fp-folder button,
 .fp-confirm button {
-  padding: var(--ui-space-1) var(--ui-space-3);
-  background: var(--ui-sidebar);
+  height: 22px;
+  padding: 0 8px;
+  background: transparent;
   color: var(--ui-foreground);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 5px;
   font: inherit;
+  font-size: 11px;
   cursor: pointer;
 }
 

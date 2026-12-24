@@ -9,6 +9,8 @@ import agentsRaw from "../src-tauri/src/commands/agents.rs?raw";
 import tauriAgentsRaw from "./components/AgentsPanel/tauriAgents.ts?raw";
 import handoffsCommandsRaw from "../src-tauri/src/commands/handoffs.rs?raw";
 import connectionsCommandsRaw from "../src-tauri/src/commands/connections.rs?raw";
+import profilesCommandsRaw from "../src-tauri/src/commands/profiles.rs?raw";
+import tauriProfilesRaw from "./components/AgentsPanel/tauriProfiles.ts?raw";
 import tauriHandoffsRaw from "./components/AgentsPanel/tauriHandoffs.ts?raw";
 import tauriConnectionsRaw from "./components/ConnectionsPanel/tauriConnections.ts?raw";
 import tauriAuditLogRaw from "./components/AuditLogPanel/tauriAuditLog.ts?raw";
@@ -60,7 +62,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|git(_watch)?|fs|work_orders|ds_write|audit_log|sessions|agents|handoffs|connections)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|git(_watch)?|fs|work_orders|ds_write|audit_log|sessions|agents|handoffs|connections|profiles)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -199,6 +201,7 @@ describe("Tauri hardening", () => {
     const agents = names(agentsRaw);
     const handoffs = names(handoffsCommandsRaw);
     const connections = names(connectionsCommandsRaw);
+    const accountProfiles = names(profilesCommandsRaw);
     const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
       .map((m) => m[1].split("::").pop() as string)
       .sort();
@@ -217,7 +220,7 @@ describe("Tauri hardening", () => {
     expect(workOrders).toEqual(["get_work_order_graph"]);
     expect(audit).toEqual(["audit_log_read", "audit_log_repair"]);
     // the agent sessions (work order 2e5a9944): the Sessions panel (work orders d6ab2673 and 8aeb4465) calls every one of them
-    const threadCommands = ["thread_attach", "thread_create", "thread_events", "thread_list", "thread_members", "thread_send"];
+    const threadCommands = ["thread_attach", "thread_create", "thread_delete", "thread_events", "thread_list", "thread_members", "thread_send"];
     expect(sessions).toEqual(["session_answer", "session_dispatch", "session_end", "session_interrupt", "session_list", "session_replay", "session_resume", "session_send", "session_start", "session_watch", ...threadCommands]);
     // the agents of a project (work order b50b027b): the Agents panel calls every one of them
     expect(agents).toEqual(["agent_backends", "agent_create", "agent_list", "agent_models", "agent_remove", "agent_set_orchestrator", "agent_signed_in", "agent_start", "agent_update"]);
@@ -226,7 +229,8 @@ describe("Tauri hardening", () => {
     // the connections of ADR 0023 (work order 9b95afbf): they open connections.db and the agents file, never the Dream Studio database,
     // and the Connections panel calls every one of them
     expect(connections).toEqual(["connection_add", "connection_allow", "connection_disallow", "connection_list", "connection_refresh", "connection_remove", "connection_secret_exists", "connection_secret_remove", "connection_secret_set", "connection_set_strict", "connection_strict", "connection_tools"]);
-    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...workOrders, ...audit, ...sessions, ...agents, ...handoffs, ...connections].sort());
+    expect(accountProfiles).toEqual(["profile_create", "profile_github_status", "profile_list", "profile_select", "profile_sign_in"]);
+    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...workOrders, ...audit, ...sessions, ...agents, ...handoffs, ...connections, ...accountProfiles].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect(calledAnalytics).toEqual(analytics);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
@@ -250,6 +254,8 @@ describe("Tauri hardening", () => {
     expect(tauriHandoffsRaw).not.toMatch(/api\/event/);
     const calledConnections = [...tauriConnectionsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect([...new Set(calledConnections)].sort()).toEqual(connections);
+    const calledProfiles = [...tauriProfilesRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect([...new Set(calledProfiles)].sort()).toEqual([...accountProfiles, "connection_secret_set"].sort());
     expect(tauriConnectionsRaw).not.toMatch(/api\/event/);
     // the parameter of the feed command: a rename on one side (Rust `on_event`, the page's `onEvent`) leaves the feed with no channel
     expect(sessionsRaw).toMatch(/pub async fn session_watch\(state: State<'_, SessionsState>, on_event: Channel<Event>\)[^{]*\{\s*watch_into\(&state, on_event\)\s*\}/);

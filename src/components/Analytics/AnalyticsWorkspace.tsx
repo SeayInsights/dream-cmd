@@ -21,32 +21,55 @@ function CountChart({ title, values, selected, onSelect }: {
   selected: string | null;
   onSelect: (label: string) => void;
 }) {
-  const width = 640;
-  const height = 220;
-  const pad = 28;
+  const width = 720;
+  const height = 280;
+  const padLeft = 48;
+  const padRight = 16;
+  const padTop = 16;
+  const padBottom = 28;
   const maximum = Math.max(1, ...values.map((value) => value.count));
-  const points = values.map((value, index) => {
-    const x = values.length === 1 ? width / 2 : pad + (index / (values.length - 1)) * (width - pad * 2);
-    const y = height - pad - (value.count / maximum) * (height - pad * 2);
-    return { ...value, x, y };
-  });
-  const line = points.map((point) => `${point.x},${point.y}`).join(" ");
-  const area = points.length ? `M ${points[0].x} ${height - pad} L ${points.map((point) => `${point.x} ${point.y}`).join(" L ")} L ${points[points.length - 1].x} ${height - pad} Z` : "";
+  const innerWidth = width - padLeft - padRight;
+  const innerHeight = height - padTop - padBottom;
+  const slot = values.length ? innerWidth / values.length : innerWidth;
+  const barWidth = Math.max(3, Math.min(22, slot * 0.72));
+  const ticks = values.length ? [0, Math.floor(values.length / 2), values.length - 1].filter((index, position, all) => all.indexOf(index) === position) : [];
   return (
     <section className="analytics-card analytics-chart" aria-label={title}>
       <h3>{title}</h3>
       {values.length ? (
-        <svg className="analytics-area" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={values.map((value) => `${value.label}: ${number(value.count)}`).join("; ")}>
-          {[0, 0.5, 1].map((step) => {
-            const y = pad + (1 - step) * (height - pad * 2);
-            return <line key={step} x1={pad} x2={width - pad} y1={y} y2={y} className="analytics-grid-line" />;
+        <svg className="analytics-bars-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={values.map((value) => `${value.label}: ${number(value.count)}`).join("; ")}>
+          <rect className="analytics-plot" x={padLeft} y={padTop} width={innerWidth} height={innerHeight} />
+          {[0, 0.25, 0.5, 0.75, 1].map((step) => {
+            const y = padTop + (1 - step) * innerHeight;
+            return (
+              <g key={step}>
+                <line x1={padLeft} x2={width - padRight} y1={y} y2={y} className="analytics-grid-line" />
+                <text className="analytics-axis" x={padLeft - 8} y={y + 3} textAnchor="end">{number(Math.round(maximum * step))}</text>
+              </g>
+            );
           })}
-          <path d={area} className="analytics-area-fill" />
-          <polyline points={line} className="analytics-area-line" />
-          {points.map((point) => (
-            <circle key={point.label} cx={point.x} cy={point.y} r={point.label === selected ? 5 : 3} className={point.label === selected ? "is-selected" : undefined} onClick={() => onSelect(point.label)}>
-              <title>{`${point.label}: ${number(point.count)}`}</title>
-            </circle>
+          {values.map((value, index) => {
+            const barHeight = (value.count / maximum) * innerHeight;
+            const drawn = Math.max(barHeight, value.count > 0 ? 2 : 0);
+            const x = padLeft + index * slot + (slot - barWidth) / 2;
+            const y = padTop + innerHeight - drawn;
+            return (
+              <rect
+                key={value.label}
+                className={value.label === selected ? "analytics-bar-rect is-selected" : "analytics-bar-rect"}
+                x={x}
+                y={y}
+                width={barWidth}
+                height={drawn}
+                rx={2}
+                onClick={() => onSelect(value.label)}
+              >
+                <title>{`${value.label}: ${number(value.count)}`}</title>
+              </rect>
+            );
+          })}
+          {ticks.map((index) => (
+            <text className="analytics-axis" key={values[index].label} x={padLeft + index * slot + slot / 2} y={height - 8} textAnchor="middle">{values[index].label.slice(5)}</text>
           ))}
         </svg>
       ) : <p className="analytics-empty">No recorded events in this range.</p>}
@@ -68,12 +91,13 @@ function Breakdown({ title, values }: { title: string; values: { label: string; 
   );
 }
 
-export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader: AnalyticsReader | null; projectId: string | null; projectName?: string }) {
+export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader: AnalyticsReader | null; projectId: string | null; projectName?: string; projects?: { id: string; name: string }[]; onSelectProject?: (id: string) => void }) {
   const [scope, setScope] = useState<"project" | "all">("project");
   const [range, setRange] = useState<Range>(30);
   const [revision, setRevision] = useState(0);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [section, setSection] = useState<"usage" | "agents" | "costs" | "runs">("usage");
+  const [groupBy, setGroupBy] = useState<"hour" | "day" | "agent">("day");
   const [response, setResponse] = useState<AnalyticsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -114,7 +138,7 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
       </nav>
       <div className="analytics-main">
       <header className="analytics-heading">
-        <div><span className="analytics-eyebrow">Measured operations</span><h2>Analytics</h2><p>Investigate execution and AI usage from recorded sources.</p></div>
+        <div><h2>Cost & agent activity</h2><p>Recorded execution and AI usage. Empty series stay empty.</p></div>
         <div className="analytics-controls">
           <label htmlFor="analytics-scope">Scope</label>
           <select id="analytics-scope" value={projectId ? scope : "all"} onChange={(event) => setScope(event.target.value as "project" | "all")}>
@@ -140,10 +164,13 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
             <div className="analytics-stat"><span>Cost records</span><strong>{number(usage!.costRecordCount)}</strong><small>By currency and provenance below</small></div>
           </div>
           <div className="analytics-section-heading" id="analytics-agents"><h3>Execution</h3><span>Source: {execution!.source}</span></div>
+          <div className="analytics-legend" role="group" aria-label="Group by">
+            {(["hour", "day", "agent"] as const).map((id) => <button key={id} type="button" aria-pressed={groupBy === id} onClick={() => setGroupBy(id)}>{id === "hour" ? "Hour" : id === "day" ? "Day" : "Agent"}</button>)}
+          </div>
           <p className="analytics-card-note">No per-agent hourly series was recorded for this range.</p>
           <div className="analytics-stage">
           <div className="analytics-execution-grid">
-            <CountChart title="Events by day" values={execution!.byDay} selected={selectedDay} onSelect={setSelectedDay} />
+            {groupBy === "day" ? <CountChart title="Events by day" values={execution!.byDay} selected={selectedDay} onSelect={setSelectedDay} /> : <section className="analytics-card analytics-chart" aria-label="Events by day"><h3>Events by day</h3><p className="analytics-empty">This range has no {groupBy} series. The recorded series is by day.</p></section>}
             <Breakdown title="Event type" values={execution!.byType} />
             <Breakdown title="Outcome" values={execution!.byOutcome} />
           </div>
@@ -151,8 +178,18 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
             <h3>Drilldown</h3>
             {selectedDay ? <p>{selectedDay}<br />{number(execution!.byDay.find((day) => day.label === selectedDay)?.count ?? 0)} recorded events</p> : <p>Select a day on the chart.</p>}
             <p>An hourly cost line is drawn only when hourly cost was stored. This range has no hourly cost series.</p>
+            <h3>Summary</h3>
+            <dl>
+              <div><dt>Execution events</dt><dd>{number(execution!.eventCount)}</dd></div>
+              <div><dt>Usage records</dt><dd>{number(usage!.recordCount)}</dd></div>
+              <div><dt>Cost records</dt><dd>{number(usage!.costRecordCount)}</dd></div>
+            </dl>
           </aside>
           </div>
+          <section className="analytics-card" aria-label="Agent utilization">
+            <h3>Agent utilization</h3>
+            <p className="analytics-empty">No per-agent hourly series was recorded for this range.</p>
+          </section>
           <div className="analytics-section-heading" id="analytics-costs"><h3>AI usage</h3><span>Source: {usage!.source}</span></div>
           <div className="analytics-data-grid">
             <section className="analytics-card" id="analytics-runs" aria-label="Recorded runs">

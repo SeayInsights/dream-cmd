@@ -1,29 +1,50 @@
 .timeline-workspace {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-space-4);
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   height: 100%;
-  padding: var(--ui-space-5);
-  overflow: auto;
+  overflow: hidden;
   background: var(--ui-canvas);
   color: var(--ui-foreground);
+}
+.timeline-filters {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  border-right: 1px solid var(--ui-border-subtle);
+  background: var(--ui-canvas);
+}
+.timeline-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 12px 72px;
 }
 
 .timeline-heading {
   display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: var(--ui-space-4);
-  padding-bottom: var(--ui-space-4);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--ui-border-subtle);
 }
+.timeline-scope-control { flex-direction: column; align-items: stretch; gap: 4px; }
+.timeline-filters select { width: 100%; max-width: 100%; }
+.timeline-controls { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.timeline-controls button { flex: 0 0 auto; width: auto; }
 
 .timeline-heading h2 {
-  margin-top: var(--ui-space-1);
-  font-size: var(--ui-type-display-small);
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
 }
+.timeline-heading p { margin: 4px 0 0; font-size: 11px; }
 
 .timeline-heading p,
 .timeline-log-heading p,
@@ -70,15 +91,23 @@
 .timeline-scope-control select,
 .timeline-controls input,
 .timeline-controls button,
-.timeline-more {
-  min-height: 34px;
-  padding: 5px var(--ui-space-2);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-  background: var(--ui-surface);
+.timeline-more,
+.timeline-view-tabs button {
+  height: 22px;
+  min-height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 5px;
+  background: transparent;
   color: var(--ui-foreground);
   font: inherit;
+  font-size: 11px;
+  font-weight: 500;
 }
+.timeline-view-tabs { display: flex; gap: 4px; }
+.timeline-view-tabs button[aria-pressed="true"] { background: var(--ui-accent-surface); color: var(--ui-accent-strong); border-color: var(--ui-accent-hover); }
+.timeline-investigation { display: grid; grid-template-columns: minmax(0, 1fr) 280px; min-height: 0; gap: 0; }
+.timeline-investigation > :last-child { border-left: 1px solid var(--ui-border-subtle); }
 
 .timeline-controls button,
 .timeline-more {
@@ -293,7 +322,7 @@
   position: absolute;
   right: 0;
   left: 0;
-  height: 58px;
+  height: 32px;
   border-bottom: 1px solid var(--ui-border-faint);
 }
 
@@ -303,7 +332,7 @@
   left: 0;
   display: flex;
   align-items: center;
-  width: 210px;
+  width: 168px;
   height: 100%;
   padding: 0 var(--ui-space-3);
   overflow: hidden;
@@ -361,8 +390,8 @@
   top: 0;
   left: 0;
   display: grid;
-  width: 210px;
-  height: 58px;
+  width: 168px;
+  height: 28px;
   place-items: center start;
   padding-left: var(--ui-space-3);
   border-right: 1px solid var(--ui-border-subtle);
@@ -382,13 +411,26 @@
 
 .timeline-flow-tick time {
   position: absolute;
-  top: var(--ui-space-3);
-  left: var(--ui-space-2);
-  width: 155px;
+  top: 4px;
+  left: 4px;
+  width: 72px;
+  overflow: hidden;
   color: var(--ui-foreground-muted);
-  font-size: var(--ui-type-small);
+  font-size: 10px;
+  line-height: 1.2;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
+.timeline-gantt > .timeline-flow-note {
+  margin: 0;
+  padding: 2px 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.timeline-flow-heading { padding: 4px 8px; }
+.timeline-fact-lanes { max-height: 72px; overflow: auto; }
+.timeline-workspace { grid-template-columns: 200px minmax(0, 1fr); }
 
 .timeline-flow-lane {
   position: absolute;
@@ -410,7 +452,7 @@
   flex-direction: column;
   justify-content: center;
   gap: var(--ui-space-1);
-  width: 210px;
+  width: 168px;
   height: 100%;
   padding: 0 var(--ui-space-3);
   border-right: 1px solid var(--ui-border-subtle);
@@ -776,4 +818,35 @@
   .timeline-custom-range {
     flex-wrap: wrap;
   }
+}
+.timeline-stage { gap: 6px; padding: 8px 0 0; overflow: auto; }
+.timeline-fact-lanes { display: none; }
+.timeline-read-status { padding: 0 8px; font-size: 11px; }
+.timeline-investigation { flex: 1 1 auto; min-height: 0; }
+.timeline-gantt { display: flex; flex-direction: column; height: 100%; min-height: 200px; }
+.timeline-gantt .timeline-flow-scroll { flex: 1 1 auto; min-height: 140px; max-height: none; }
+.timeline-gantt .timeline-flow-tick { bottom: auto; height: 28px; pointer-events: none; }
+.timeline-gantt-lane strong { justify-content: space-between; gap: 8px; }
+.timeline-gantt-lane strong small { color: var(--ui-foreground-muted); font-size: 10px; font-weight: 500; }
+.timeline-gantt-span { height: 16px; }
+.timeline-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0 8px; min-height: 28px; }
+.timeline-gantt > .timeline-flow-note { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+@media (max-width: 1180px) {
+  .timeline-workspace { height: 100%; min-height: 0; }
+  .timeline-inspector { min-height: 0; max-height: 160px; overflow: auto; }
+  .timeline-investigation { min-height: 0; }
+}
+@media (max-width: 820px) {
+  .timeline-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .timeline-filters { max-height: 132px; border-right: 0; border-bottom: 1px solid var(--ui-border-subtle); }
+  .timeline-investigation { display: flex; flex-direction: column; min-height: 0; }
+  .timeline-gantt,
+  .timeline-flow { flex: 1 0 180px; height: auto; min-height: 180px; }
+  .timeline-inspector { flex: 0 1 auto; max-height: 72px; }
+}
+@media (max-height: 720px) {
+  .timeline-filters { max-height: 88px; }
+  .timeline-inspector { max-height: 88px; }
+  .timeline-stage { overflow: auto; }
+  .timeline-gantt .timeline-flow-scroll { min-height: 140px; }
 }

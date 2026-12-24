@@ -26,9 +26,15 @@ export interface SessionsPanelProps {
   agentsClient?: AgentsClient;
   handoffsClient?: HandoffsClient;
   onOverview?: () => void;
+  projects?: { id: string; name: string }[];
+  selectedProjectId?: string;
+  onSelectProject?: (id: string) => void;
+  /** Command and Zen share the conversation, with different chrome. */
+  layout?: "command" | "zen" | "workspace";
+  prompt?: string;
 }
 
-export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, onOverview, ...props }: SessionsPanelProps) {
+export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, onOverview, projects, selectedProjectId, onSelectProject, layout = "workspace", prompt = "Message Dream Command...", ...props }: SessionsPanelProps) {
   const [view, setView] = useState<"conversation" | "individual">(props.show || props.prefill ? "individual" : "conversation");
   useEffect(() => { if (props.show || props.prefill) setView("individual"); }, [props.show, props.prefill]);
   return <div className="sp-workspace">
@@ -37,7 +43,7 @@ export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, onO
       <button type="button" aria-pressed={view === "individual"} onClick={() => setView("individual")}>Individual sessions</button>
       {onOverview ? <button type="button" className="sp-overview" onClick={onOverview}>Overview</button> : null}
     </nav>
-    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} /> : <IndividualSessionsPanel {...props} />}
+    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} layout={layout} prompt={prompt} /> : <IndividualSessionsPanel {...props} />}
   </div>;
 }
 
@@ -69,9 +75,7 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
     if (prefill !== null) setDraft((current) => current.trim() ? `${current}\n\n${prefill.text}` : prefill.text);
   }, [prefill]);
 
-  const needsDispatchChoice = selected === null && draft.trim() !== "";
   useEffect(() => {
-    if (!needsDispatchChoice) return;
     let active = true;
     client.registeredBackends().then(
       (backends) => {
@@ -83,7 +87,7 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
       (error) => { if (active) { setAvailableBackends(null); setBackendError(words(error)); } }
     );
     return () => { active = false; };
-  }, [client, needsDispatchChoice]);
+  }, [client]);
 
   // What the live feed handler needs to read without being made again each time.
   const eventsRef = useRef(events);
@@ -224,10 +228,11 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
     );
   };
 
-  const start = () =>
+  const start = () => {
+    if (!availableBackends?.includes(backendChoice)) return;
     run(
       "start",
-      () => client.start(folder),
+      () => client.start(folder, backendChoice),
       (result) => {
         take(result.session_id, result.events);
         setSelected(result.session_id);
@@ -235,6 +240,7 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
         load(result.session_id);
       }
     );
+  };
 
   const current = sessions?.find((session) => session.session_id === selected) ?? null;
   const items = selected === null ? [] : transcript(events[selected] ?? []);
@@ -341,12 +347,19 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
     <section className="sessions-panel" aria-label="Agent sessions">
       <div className="sp-head">
         <h2>Sessions</h2>
-        <button type="button" onClick={start} disabled={folder === "" || busy !== null} aria-describedby="sp-folder-note">
-          {busy === "start" ? "Starting…" : "Start a Claude session"}
+        <label className="sp-provider" htmlFor="sp-start-backend">Provider
+          <select id="sp-start-backend" aria-label="Session provider" value={backendChoice} onChange={(event) => setBackendChoice(event.target.value)} disabled={availableBackends === null || availableBackends.length === 0 || busy !== null}>
+            <option value="">Choose provider</option>
+            {availableBackends?.map((backend) => <option key={backend} value={backend}>{backend}</option>)}
+          </select>
+        </label>
+        <button type="button" onClick={start} disabled={folder === "" || busy !== null || !availableBackends?.includes(backendChoice)} aria-describedby="sp-folder-note">
+          {busy === "start" ? "Starting…" : "Start session"}
         </button>
       </div>
+      {backendError ? <p className="sp-error" role="alert">Could not load providers: {backendError}</p> : null}
       <p id="sp-folder-note" className="sp-note">
-        {folder === "" ? "Open a folder in Files first: a session starts in the folder that is open." : <>Starts in <code>{folder}</code></>}
+        {folder === "" ? "Open a folder in Files first: a session starts in the folder that is open." : <>Starts {backendChoice || "the provider you choose"} in <code>{folder}</code></>}
       </p>
 
       {feedError !== null ? (

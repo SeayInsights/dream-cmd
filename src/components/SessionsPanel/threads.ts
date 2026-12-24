@@ -26,6 +26,8 @@ export interface ThreadDispatch {
 export interface ThreadsClient {
   list(cwd: string): Promise<WorkspaceThread[]>;
   create(cwd: string, title: string): Promise<WorkspaceThread>;
+  /** Removes the conversation row and its membership. Session logs stay. */
+  remove(threadId: string, cwd: string): Promise<void>;
   members(threadId: string, cwd: string, afterSessionId?: string | null): Promise<ThreadMember[]>;
   events(threadId: string, cwd: string, afterId: number, beforeId?: number | null): Promise<ThreadEvent[]>;
   attach(threadId: string, cwd: string, sessionId: string): Promise<number>;
