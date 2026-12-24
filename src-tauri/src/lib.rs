@@ -35,6 +35,7 @@ use commands::sessions::{
 use commands::status::{get_adapters, get_status};
 use commands::timeline::get_timeline;
 use commands::work_orders::get_work_order_graph;
+use commands::board_write::{board_capabilities, board_change, board_pending, board_recover, board_transition};
 use pty::commands::{pty_ack, pty_kill, pty_resize, pty_spawn, pty_write, PtyState};
 use pty::session::PtyManager;
 use tauri::Manager;
@@ -91,6 +92,11 @@ pub fn run() {
             get_projects,
             get_work_orders,
             get_work_order_graph,
+            board_transition,
+            board_change,
+            board_pending,
+            board_recover,
+            board_capabilities,
             get_timeline,
             audit_log_read,
             audit_log_repair,

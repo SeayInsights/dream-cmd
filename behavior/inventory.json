@@ -52,6 +52,16 @@
       "scenario": null
     },
     {
+      "id": "kanban-board-edit",
+      "area": "Board",
+      "covers": ["command:board_capabilities", "command:board_change", "command:board_pending", "command:board_recover", "command:board_transition"],
+      "reached": "Select a work order on the Board, edit order, blockers or dependencies, or move it toward Done and choose review or reasoned force close when the installed Dream Studio supports those actions",
+      "fixture": "dream-studio-database",
+      "evidence": ["text", "a11y", "calls"],
+      "risk": "high",
+      "scenario": null
+    },
+    {
       "id": "timeline-investigation",
       "area": "Timeline",
       "covers": ["command:get_timeline", "component:Timeline"],
