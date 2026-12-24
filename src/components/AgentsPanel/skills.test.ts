@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { instructionBytes, parseAgentImport, parseSkillFile, roleWithSkills, type SkillRecord } from "./skills";
+import { instructionBytes, parseAgentFile, parseAgentImport, parseSkillFile, roleWithSkills, type SkillRecord } from "./skills";
 
 describe("skill and agent import", () => {
   it("reads a markdown skill's name, description and body", () => {
@@ -36,6 +36,24 @@ describe("skill and agent import", () => {
   it("refuses an agent with no provider and a profile this app does not use", () => {
     expect(() => parseAgentImport(JSON.stringify({ name: "Writer" }))).toThrow(/provider/);
     expect(() => parseAgentImport(JSON.stringify({ name: "Writer", backend: "grok", profile: "admin" }))).toThrow(/profile/);
+  });
+
+  it("reads a markdown agent and keeps the provider unset when the file does not name one", () => {
+    const [agent] = parseAgentFile("role-software-engineer.md", "---\nname: role-software-engineer\ndescription: Implements a bounded change.\n---\n# Software Engineer\n\nRead the tests first.\n");
+    expect(agent).toMatchObject({ name: "role-software-engineer", backend: "", model: null, profile: null });
+    expect(agent.role).toBe("Implements a bounded change.\n\n# Software Engineer\n\nRead the tests first.");
+  });
+
+  it("reads a provider from a markdown agent header", () => {
+    const [agent] = parseAgentFile("reviewer.md", "---\nname: Reviewer\nprovider: claude\nmodel: opus\nprofile: reviewer\n---\nName the risk.\n");
+    expect(agent).toMatchObject({ name: "Reviewer", backend: "claude", model: "opus", role: "Name the risk.", profile: "reviewer" });
+  });
+
+  it("uses the file name when a markdown agent has no header", () => {
+    const [agent] = parseAgentFile("notes.md", "Keep the change small.\n");
+    expect(agent.name).toBe("notes");
+    expect(agent.backend).toBe("");
+    expect(agent.role).toBe("Keep the change small.");
   });
 
   it("adds equipped skill text after the saved instructions and counts bytes", () => {

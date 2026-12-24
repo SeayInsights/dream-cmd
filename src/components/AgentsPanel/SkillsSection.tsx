@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import type { Agent } from "./agents";
-import { parseAgentImport, parseSkillFile, type AgentTemplate, type FolderLibrary, type SkillRecord } from "./skills";
+import { parseAgentFile, parseSkillFile, type AgentTemplate, type FolderLibrary, type SkillRecord } from "./skills";
 
 export function SkillsSection({
   folder,
@@ -32,8 +32,8 @@ export function SkillsSection({
     setError(null);
     try {
       if (kind === "agents") {
-        const text = await files[0].text();
-        const templates = parseAgentImport(text);
+        const templates = [];
+        for (const file of files) templates.push(...parseAgentFile(file.name, await file.text()));
         onLibrary({ ...library, templates: [...library.templates, ...templates].slice(0, 40) });
       } else {
         const skills = [];
@@ -78,8 +78,8 @@ export function SkillsSection({
           <button type="button" onClick={() => skillInput.current?.click()} disabled={busy || folder === ""}>Import skills</button>
         </span>
       </div>
-      <p className="ap-note">Agents import from a JSON file with a name and a provider. Skills import from a markdown file or JSON with a name and a body. They show up here. Equipping a skill adds it to that agent the next time its session starts. The instructions you saved stay as you wrote them.</p>
-      <input ref={agentInput} type="file" accept="application/json,.json" hidden aria-label="Agent file" onChange={(event) => { void readFiles(event.target.files, "agents"); event.target.value = ""; }} />
+      <p className="ap-note">Agents import from Markdown or from a JSON file with a name and a provider. A Markdown agent uses its name and its text. When it does not name a provider, choose one with Build from this before adding it. Skills import from a markdown file or JSON with a name and a body. They show up here. Equipping a skill adds it to that agent the next time its session starts. The instructions you saved stay as you wrote them.</p>
+      <input ref={agentInput} type="file" accept=".md,.markdown,.json,text/markdown,application/json" multiple hidden aria-label="Agent file" onChange={(event) => { void readFiles(event.target.files, "agents"); event.target.value = ""; }} />
       <input ref={skillInput} type="file" accept=".md,.markdown,.json,text/markdown,application/json" multiple hidden aria-label="Skill file" onChange={(event) => { void readFiles(event.target.files, "skills"); event.target.value = ""; }} />
       {error ? <p className="ap-error" role="alert">{error}</p> : null}
 
@@ -89,12 +89,12 @@ export function SkillsSection({
             <li key={template.id} className="ap-agent">
               <div className="ap-agent-head">
                 <strong className="ap-name">{template.name}</strong>
-                <span className="ap-provider">{template.backend}{template.model ? ` · ${template.model}` : ""}{template.profile ? ` · ${template.profile}` : ""}</span>
+                <span className="ap-provider">{template.backend === "" ? "No provider yet" : template.backend}{template.model ? ` · ${template.model}` : ""}{template.profile ? ` · ${template.profile}` : ""}</span>
               </div>
               {template.role ? <p className="ap-role">{template.role}</p> : null}
               <span className="ap-actions">
                 <button type="button" onClick={() => onBuild(template)} disabled={busy}>Build from this</button>
-                <button type="button" onClick={() => onAdd(template)} disabled={busy || folder === ""}>Add to this project</button>
+                <button type="button" onClick={() => onAdd(template)} disabled={busy || folder === "" || template.backend === ""}>Add to this project</button>
                 <button type="button" onClick={() => onLibrary({ ...library, templates: library.templates.filter((item) => item.id !== template.id) })} disabled={busy}>Remove import</button>
               </span>
             </li>

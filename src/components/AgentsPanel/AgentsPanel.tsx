@@ -340,7 +340,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     const form = draft;
     const project = folder;
     const fields = { name: form.name.trim(), backend: form.backend, model: form.model.trim() === "" ? null : form.model.trim(), role: form.role, profile: form.profile === "" ? null : form.profile };
-    if (fields.name === "") return;
+    if (fields.name === "" || fields.backend === "") return;
     void run("save", async () => {
       const before = form.id === null ? null : (agents?.find((a) => a.id === form.id) ?? null);
       const saved = form.id === null ? await client.create(project, fields) : await client.update(form.id, fields);
@@ -448,7 +448,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
 
   const others = (draft?.id === null || draft === null ? agents : agents?.filter((a) => a.id !== draft.id)) ?? [];
   // the providers to offer: those the app can start, those it knows of and cannot start yet, and the one this agent already has
-  const offered = backends === null ? (draft === null ? [] : [draft.backend]) : [...new Set([...backends, ...PROVIDERS, ...(draft === null ? [] : [draft.backend])])];
+  const offered = (backends === null ? (draft === null ? [] : [draft.backend]) : [...new Set([...backends, ...PROVIDERS, ...(draft === null ? [] : [draft.backend])])]).filter((name) => name !== "");
   const providerOption = (name: string) => {
     const sign = name === "grok" && grokSignedIn !== null ? (grokSignedIn ? " · signed in" : " · not signed in") : "";
     const missing = backends !== null && !backends.includes(name) ? " (not available yet)" : "";
@@ -554,6 +554,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
               setDraft({ ...draft, backend, profile });
             }}
           >
+            {draft.backend === "" ? <option value="">Choose a provider</option> : null}
             {offered.map((name) => (
               <option key={name} value={name}>
                 {providerOption(name)}
@@ -635,7 +636,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             <button type="button" onClick={() => setDraft(null)} disabled={busy !== null}>
               Cancel
             </button>
-            <button type="submit" disabled={busy !== null || draft.name.trim() === ""}>
+            <button type="submit" disabled={busy !== null || draft.name.trim() === "" || draft.backend === ""}>
               {busy?.kind === "save" ? "Saving…" : draft.id === null ? "Add agent" : "Save"}
             </button>
           </div>
