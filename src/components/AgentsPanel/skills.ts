@@ -52,23 +52,25 @@ function newId(prefix: string, name: string): string {
   return `${slug}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function frontMatter(source: string): { name: string; description: string; body: string } | null {
+function matterFields(source: string): { fields: Record<string, string>; body: string } | null {
   if (!source.startsWith("---")) return null;
   const end = source.indexOf("\n---", 3);
   if (end === -1) return null;
   const header = source.slice(3, end).replace(/^\r?\n/, "");
   const body = source.slice(end + 4).replace(/^\r?\n/, "").trim();
-  let name = "";
-  let description = "";
+  const fields: Record<string, string> = {};
   for (const line of header.split(/\r?\n/)) {
     const match = /^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$/.exec(line);
     if (!match) continue;
-    const key = match[1].toLowerCase();
-    const value = match[2].trim().replace(/^["']|["']$/g, "");
-    if (key === "name") name = value;
-    if (key === "description") description = value;
+    fields[match[1].toLowerCase()] = match[2].trim().replace(/^["']|["']$/g, "");
   }
-  return { name, description, body };
+  return { fields, body };
+}
+
+function frontMatter(source: string): { name: string; description: string; body: string } | null {
+  const matter = matterFields(source);
+  if (!matter) return null;
+  return { name: matter.fields.name ?? "", description: matter.fields.description ?? "", body: matter.body };
 }
 
 export function parseSkillFile(fileName: string, source: string): SkillRecord {
@@ -128,6 +130,39 @@ export function parseAgentImport(source: string): AgentTemplate[] {
   if (rows.length === 0) throw new Error("That file has no agents.");
   if (rows.length > MAX_ITEMS) throw new Error(`Import at most ${MAX_ITEMS} agents at a time.`);
   return rows.map(oneAgent);
+}
+
+function markdownAgent(fileName: string, source: string): AgentTemplate {
+  if (source.length > MAX_IMPORT_CHARS) throw new Error(`${fileName} is too large to import.`);
+  const trimmed = source.trim();
+  if (trimmed === "") throw new Error(`${fileName} is empty.`);
+  const matter = matterFields(trimmed);
+  const body = matter ? matter.body : trimmed;
+  const heading = /^#\s+(.+)$/m.exec(body)?.[1]?.trim() ?? "";
+  const fallback = fileName.replace(/\.(md|markdown|txt)$/i, "").trim();
+  const name = (matter?.fields.name || heading || fallback).slice(0, 80);
+  if (name === "") throw new Error(`${fileName} needs a name.`);
+  const description = matter?.fields.description ?? "";
+  const role = [description, body].filter((part) => part.trim() !== "").join("\n\n").slice(0, MAX_ROLE_BYTES);
+  const backend = (matter?.fields.provider || matter?.fields.backend || "").toLowerCase();
+  const profileText = matter?.fields.profile ?? "";
+  if (profileText !== "" && !PROFILES.has(profileText)) throw new Error(`${name} has a profile this app does not use.`);
+  const modelText = matter?.fields.model ?? "";
+  return {
+    id: newId("agent", name),
+    name,
+    backend: backend.slice(0, 40),
+    model: modelText === "" ? null : modelText.slice(0, 120),
+    role,
+    profile: profileText === "" ? null : profileText
+  };
+}
+
+/** JSON stays a list of agents that each name a provider. Markdown is one agent: the name and the instructions, with the provider optional. */
+export function parseAgentFile(fileName: string, source: string): AgentTemplate[] {
+  const trimmed = source.trim();
+  const json = /\.json$/i.test(fileName) || trimmed.startsWith("{") || trimmed.startsWith("[");
+  return json ? parseAgentImport(source) : [markdownAgent(fileName, source)];
 }
 
 export function normalizeLibrary(value: unknown): FolderLibrary {

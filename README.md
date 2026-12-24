@@ -45,4 +45,4 @@ None of these are required to run Dream Command.
 
 [Dream Studio](https://github.com/SeayInsights/dream-studio) is the system of record for projects and work orders. When it is installed with Dream Command, it reads that record and can ask `ds` to write a change.
 
-Agents and skills are files you import. An agent file is JSON with a name and a provider. A skill file is Markdown or JSON with a name and a body. Import them from the Agents panel. A catalog you keep elsewhere is just the folder those files come from.
+Agents and skills are files you import. An agent file is Markdown with a name and instructions, or JSON with a name and a provider. A Markdown agent that does not name a provider waits until you choose one. A skill file is Markdown or JSON with a name and a body. Import them from the Agents panel. A catalog you keep elsewhere is just the folder those files come from.
