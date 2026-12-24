@@ -8,3 +8,9 @@ coverage/
 vite-dev.*.log
 behavior/run-output
 __pycache__/
+.dream-studio/
+.dream-studio-project
+.planning/
+.ds-review-lanes.yml
+dream-studio-cache/
+Dockerfile.runtime-check
