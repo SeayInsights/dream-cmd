@@ -73,6 +73,7 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
   const [range, setRange] = useState<Range>(30);
   const [revision, setRevision] = useState(0);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [section, setSection] = useState<"usage" | "agents" | "costs" | "runs">("usage");
   const [response, setResponse] = useState<AnalyticsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -98,8 +99,20 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
   const usage = data?.usage;
   const execution = data?.execution;
 
+  const showSection = (next: "usage" | "agents" | "costs" | "runs") => {
+    setSection(next);
+    document.getElementById(`analytics-${next}`)?.scrollIntoView({ block: "start" });
+  };
+
   return (
     <main className="analytics-workspace" aria-label="Analytics workspace">
+      <nav className="analytics-nav" aria-label="Analytics sections">
+        <span>Overview</span>
+        {(["usage", "agents", "costs", "runs"] as const).map((id) => (
+          <button key={id} type="button" aria-current={section === id ? "page" : undefined} onClick={() => showSection(id)}>{id === "usage" ? "Usage" : id === "agents" ? "Agents" : id === "costs" ? "Costs" : "Runs"}</button>
+        ))}
+      </nav>
+      <div className="analytics-main">
       <header className="analytics-heading">
         <div><span className="analytics-eyebrow">Measured operations</span><h2>Analytics</h2><p>Investigate execution and AI usage from recorded sources.</p></div>
         <div className="analytics-controls">
@@ -118,16 +131,16 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
       {!reader ? <div className="analytics-notice" role="status">Measured Analytics is available in the desktop app. This browser source has no Analytics reader.</div> : null}
       {loading ? <p role="status">Reading Analytics records…</p> : null}
       {error ? <div className="analytics-notice" role="alert">Analytics could not be read: {error}</div> : null}
-      <WorkInvestigation reader={reader} projectId={projectId} days={range} revision={revision} active={scope === "project" && !!projectId} />
       {data ? (
         <>
-          <p className="analytics-period">{date(data.scope.from)} – {date(data.scope.to)} · {data.scope.days} days · {data.scope.projectId ? projectName || "Selected project" : "All projects"}</p>
+          <p className="analytics-period" id="analytics-usage">{date(data.scope.from)} – {date(data.scope.to)} · {data.scope.days} days · {data.scope.projectId ? projectName || "Selected project" : "All projects"}</p>
           <div className="analytics-stat-grid">
             <div className="analytics-stat"><span>Execution events</span><strong>{number(execution!.eventCount)}</strong><small>Recorded events</small></div>
             <div className="analytics-stat"><span>Usage records</span><strong>{number(usage!.recordCount)}</strong><small>{number(usage!.tokenRecordCount)} with tokens</small></div>
             <div className="analytics-stat"><span>Cost records</span><strong>{number(usage!.costRecordCount)}</strong><small>By currency and provenance below</small></div>
           </div>
-          <div className="analytics-section-heading"><h3>Execution</h3><span>Source: {execution!.source}</span></div>
+          <div className="analytics-section-heading" id="analytics-agents"><h3>Execution</h3><span>Source: {execution!.source}</span></div>
+          <p className="analytics-card-note">No per-agent hourly series was recorded for this range.</p>
           <div className="analytics-stage">
           <div className="analytics-execution-grid">
             <CountChart title="Events by day" values={execution!.byDay} selected={selectedDay} onSelect={setSelectedDay} />
@@ -140,9 +153,9 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
             <p>An hourly cost line is drawn only when hourly cost was stored. This range has no hourly cost series.</p>
           </aside>
           </div>
-          <div className="analytics-section-heading"><h3>AI usage</h3><span>Source: {usage!.source}</span></div>
+          <div className="analytics-section-heading" id="analytics-costs"><h3>AI usage</h3><span>Source: {usage!.source}</span></div>
           <div className="analytics-data-grid">
-            <section className="analytics-card" aria-label="Recorded runs">
+            <section className="analytics-card" id="analytics-runs" aria-label="Recorded runs">
               <h3>Runs</h3>
               {usage!.tokens.length ? <div className="analytics-table-wrap"><table><thead><tr><th scope="col">Provider / model</th><th scope="col">Tokens</th><th scope="col">Records</th></tr></thead><tbody>
                 {usage!.tokens.map((row) => <tr key={`run-${row.provider}-${row.modelId}-${row.billingMode}`}><th scope="row">{row.provider}<small>{row.modelId}</small></th><td>{number(row.totalTokens)}</td><td>{number(row.recordCount)}</td></tr>)}
@@ -164,6 +177,8 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
           <p className="analytics-coverage">Coverage: {number(usage!.recordCount)} usage records; {number(usage!.tokenRecordCount)} include token measurements; {number(usage!.costRecordCount)} include cost measurements. Missing measurements are not zero usage.</p>
         </>
       ) : null}
+      <WorkInvestigation reader={reader} projectId={projectId} days={range} revision={revision} active={scope === "project" && !!projectId} />
+      </div>
     </main>
   );
 }

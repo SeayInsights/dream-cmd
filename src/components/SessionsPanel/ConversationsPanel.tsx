@@ -308,14 +308,14 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     </header>
     {!folder ? <p role="status">Open a project folder to start a conversation.</p> : null}
     {error ? <p className="wc-error" role="alert">{error}</p> : null}
-    {folder ? <div className={`wc-layout${visibleThreads?.length === 0 ? " is-empty" : ""}`}>
-      {visibleThreads?.length === 0 ? null : <aside className="wc-sidebar" aria-label="Conversation threads">
-        <div className="wc-sidebar-head"><span>Conversations</span>{visibleThreads?.length ? <button type="button" onClick={() => setCreating(true)} aria-label="New conversation" title="New conversation">New</button> : null}</div>
+    {folder ? <div className="wc-layout">
+      <aside className="wc-sidebar" aria-label="Conversation threads">
+        <div className="wc-sidebar-head"><span>Threads</span><button type="button" onClick={() => setCreating(true)} aria-label="New conversation" title="New conversation">+</button></div>
         {visibleThreads === null ? <p role="status">Loading conversations…</p> :
           <ul className="wc-thread-list">{visibleThreads.map((item) => <li key={item.thread_id}>
             <button type="button" aria-current={!creating && item.thread_id === thread?.thread_id ? "page" : undefined} onClick={() => { setSelected(item.thread_id); setCreating(false); }}>{item.title}</button>
           </li>)}</ul>}
-      </aside>}
+      </aside>
       <div className={`wc-main${showStart ? " is-start" : ""}`}>
         {thread && !creating ? <>
           <div className="wc-thread-head"><h3>{thread.title}</h3><span>{members.length} {members.length === 1 ? "session" : "sessions"}</span><button type="button" aria-expanded={inspectorOpen} onClick={() => setInspectorOpen((open) => !open)}>Work & agents</button></div>

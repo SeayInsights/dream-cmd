@@ -686,7 +686,7 @@ small,
 .command-bar {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: auto auto auto minmax(0, 1fr);
+  grid-template-columns: auto auto auto auto minmax(220px, 1fr);
   align-items: center;
   gap: 18px;
   padding: 0 18px;
@@ -1082,7 +1082,7 @@ small,
 /* Zen keeps the same live conversation in a quieter, full-width frame. */
 .app-shell.mode-zen.has-top-bar {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) 58px;
 }
 .mode-zen .left-rail { display: none; }
 .mode-zen .zen-surface { grid-column: 1; grid-row: 2; }
@@ -1134,9 +1134,42 @@ small,
 .app-shell.has-top-bar > .shell-handle-project,
 .app-shell.has-top-bar > .shell-handle-detail { top: 48px; }
 .app-shell.has-top-bar > .shell-handle-project { left: calc(52px + var(--shell-project-width) - 8px); }
+.app-shell.mode-ide.has-top-bar { grid-template-columns: minmax(0, 1fr); }
+.app-shell.mode-ide .left-rail,
+.app-shell.mode-ide .ide-inspector { display: none; }
+.app-shell.mode-ide .panel-slot {
+  display: grid;
+  grid-column: 1;
+  grid-row: 2;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
+}
+.app-shell.mode-ide .workspace-slot { grid-column: 1; min-width: 0; min-height: 0; }
+.app-shell.mode-ide .sessions-slot {
+  grid-column: 2;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border-left: 1px solid var(--ui-border-faint);
+}
 .app-shell.mode-board.has-top-bar,
 .app-shell.mode-analytics.has-top-bar,
-.app-shell.mode-timeline.has-top-bar { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.app-shell.mode-timeline.has-top-bar { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 58px; }
+.app-shell.mode-analytics .command-bar,
+.app-shell.mode-board .command-bar,
+.app-shell.mode-zen .command-bar {
+  position: fixed;
+  z-index: 12;
+  left: 48px;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: auto auto auto auto minmax(220px, 1fr);
+  min-height: 58px;
+  height: auto;
+}
+.app-shell.mode-analytics .analytics-slot,
+.app-shell.mode-board .board-slot,
+.app-shell.mode-zen .panel-slot { padding-bottom: 58px; }
 .app-shell.mode-board .left-rail,
 .app-shell.mode-analytics .left-rail,
 .app-shell.mode-timeline .left-rail { display: none; }

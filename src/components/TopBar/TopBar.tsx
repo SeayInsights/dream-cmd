@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Bot, Cable, Files, ListChecks, MessageSquare, Moon, ScrollText, Sun } from "lucide-react";
 import { WorkspaceModes, type AvailableWorkspaceMode } from "../WorkspaceModes";
 import "./TopBar.css";
@@ -16,6 +17,9 @@ export interface TopBarProps {
   onModeChange?: (mode: AvailableWorkspaceMode) => void;
   onSetDefaultMode?: (mode: AvailableWorkspaceMode) => void;
   defaultSaveError?: string | null;
+  /** Workspaces the owner has opened. Absent keeps the single title, for callers that do not host tabs. */
+  openTabs?: AvailableWorkspaceMode[];
+  onCloseTab?: (mode: AvailableWorkspaceMode) => void;
 }
 
 const modeLabel: Record<AvailableWorkspaceMode, string> = {
@@ -27,11 +31,35 @@ const modeLabel: Record<AvailableWorkspaceMode, string> = {
   board: "Board"
 };
 
+const tabModes: AvailableWorkspaceMode[] = ["command", "ide", "analytics", "zen", "timeline", "board"];
+
 /** Where the owner is. Files, conversations, and work orders are the workspace modes, not a second toolbar. */
-export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError }: TopBarProps) {
+export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, openTabs, onCloseTab }: TopBarProps) {
+  const tabs = openTabs && openTabs.length > 0 ? openTabs : mode ? [mode] : [];
+  const [addOpen, setAddOpen] = useState(false);
   return (
     <header className="top-bar">
-      <p className="tb-title"><span>Dream Command</span>{mode ? <span>{modeLabel[mode]}</span> : null}</p>
+      <p className="tb-title"><span>Dream Command</span>{mode && !openTabs ? <span>{modeLabel[mode]}</span> : null}</p>
+      {openTabs && mode ? (
+        <div className="tb-tabs" role="tablist" aria-label="Open tabs">
+          {tabs.map((id) => (
+            <div className={id === mode ? "tb-tab is-active" : "tb-tab"} key={id}>
+              <button type="button" role="tab" aria-selected={id === mode} onClick={() => onModeChange?.(id)}>{modeLabel[id]}</button>
+              <button type="button" aria-label={`Close ${modeLabel[id]} tab`} disabled={tabs.length < 2} onClick={() => onCloseTab?.(id)}>×</button>
+            </div>
+          ))}
+          <div className="tb-add">
+            <button type="button" aria-label="Add tab" aria-expanded={addOpen} onClick={() => setAddOpen((open) => !open)}>+</button>
+            {addOpen ? (
+              <div role="menu" aria-label="Tabs to open">
+                {tabModes.map((id) => (
+                  <button key={id} type="button" role="menuitem" onClick={() => { setAddOpen(false); onModeChange?.(id); }}>{modeLabel[id]}</button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       {mode && defaultMode && onModeChange && onSetDefaultMode ? (
         <WorkspaceModes mode={mode} defaultMode={defaultMode} saveError={defaultSaveError} onChange={onModeChange} onSetDefault={onSetDefaultMode} />
       ) : null}

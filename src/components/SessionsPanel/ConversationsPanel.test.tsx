@@ -67,7 +67,8 @@ it("starts a workspace conversation from the main canvas and returns there from 
   await settle();
   const main = view.container.querySelector(".wc-main") as HTMLElement;
   expect(within(main).getByRole("heading", { name: "What would you like to work on?" })).toBeTruthy();
-  expect(screen.queryByRole("complementary", { name: "Conversation threads" })).toBeNull();
+  expect(screen.getByRole("complementary", { name: "Conversation threads" })).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "New conversation" }).length).toBeGreaterThan(0);
 
   fireEvent.change(within(main).getByRole("textbox", { name: "New conversation" }), { target: { value: "Build review" } });
   fireEvent.click(within(main).getByRole("button", { name: "Create" }));

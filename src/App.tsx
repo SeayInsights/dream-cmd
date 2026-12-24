@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   Activity,
   Archive,
@@ -379,12 +379,13 @@ function RightRail({ data, selectedProject }: { data: DreamCommandDashboardData;
   );
 }
 
-function CommandBar({ data, draft, onDraftChange, onContinue }: { data: DreamCommandDashboardData; draft?: string; onDraftChange?: (draft: string) => void; onContinue?: () => void }) {
+function CommandBar({ data, draft, onDraftChange, onContinue, onOpenConversation }: { data: DreamCommandDashboardData; draft?: string; onDraftChange?: (draft: string) => void; onContinue?: () => void; onOpenConversation?: () => void }) {
   return (
     <footer className="command-bar">
       <span>{data.status.operator.environmentName}</span>
       <span>mode: {data.status.operator.dataMode}</span>
       <span>generated: {new Date(data.status.generatedAt).toLocaleString()}</span>
+      {onOpenConversation ? <button type="button" onClick={onOpenConversation}>Open agent conversation</button> : null}
       {onDraftChange && onContinue ? <CommandInput draft={draft ?? ""} onDraftChange={onDraftChange} onContinue={onContinue} /> : <button type="button" disabled>
         <TerminalSquare size={16} aria-hidden="true" />
         Command disabled
@@ -524,6 +525,8 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   const [defaultMode, setDefaultMode] = useState(readDefaultMode);
   const [defaultSaveError, setDefaultSaveError] = useState<string | null>(null);
   const [mode, setMode] = useState(defaultMode);
+  const [openTabs, setOpenTabs] = useState<AvailableWorkspaceMode[]>(() => [readDefaultMode()]);
+  const changeModeRef = useRef<(next: AvailableWorkspaceMode) => void>(() => {});
   const [theme, setTheme] = useState(readTheme);
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
   const [selectedId, setSelectedId] = useState("");
@@ -544,7 +547,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   // else the one remembered from the last launch.
   const [root, setRoot] = useState(initialRoot);
   // Built the first time it is opened and kept after, shown or not: the chat, its unsent text and the live feed stay.
-  const [sessionsBuilt, setSessionsBuilt] = useState(defaultMode === "command" || defaultMode === "zen");
+  const [sessionsBuilt, setSessionsBuilt] = useState(defaultMode === "command" || defaultMode === "zen" || defaultMode === "ide");
   // Built the first time it is opened and kept after: a form half filled in is not lost by closing the panel.
   const [agentsBuilt, setAgentsBuilt] = useState(false);
   const [connectionsBuilt, setConnectionsBuilt] = useState(false);
@@ -588,7 +591,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       if (next === "timeline") setTimelineBuilt(true);
       if (next === "analytics") setAnalyticsBuilt(true);
       if (next === "board") setBoardBuilt(true);
-      setMode(next);
+      changeModeRef.current(next);
     };
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
@@ -732,14 +735,29 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     setProjectRequest(null);
   };
   const changeMode = (next: AvailableWorkspaceMode) => {
+    if (next === "command" || next === "zen" || next === "ide") setSessionsBuilt(true);
+    if (next === "ide") setWorkspaceBuilt(true);
+    if (next === "timeline") setTimelineBuilt(true);
+    if (next === "analytics") setAnalyticsBuilt(true);
+    if (next === "board") setBoardBuilt(true);
+    setMode(next);
+    setOpenTabs((tabs) => tabs.includes(next) ? tabs : [...tabs, next]);
+    if (next === "command" || next === "zen") setModePanels((current) => ({ ...current, [next]: "sessions" }));
+    if (next === "ide") setModePanels((current) => ({ ...current, ide: "files" }));
+  };
+  changeModeRef.current = changeMode;
+  const closeTab = (id: AvailableWorkspaceMode) => {
+    if (!openTabs.includes(id) || openTabs.length < 2) return;
+    const remaining = openTabs.filter((tab) => tab !== id);
+    setOpenTabs(remaining);
+    if (id !== mode) return;
+    const next = remaining[Math.max(0, openTabs.indexOf(id) - 1)];
     if (next === "command" || next === "zen") setSessionsBuilt(true);
     if (next === "ide") setWorkspaceBuilt(true);
     if (next === "timeline") setTimelineBuilt(true);
     if (next === "analytics") setAnalyticsBuilt(true);
     if (next === "board") setBoardBuilt(true);
     setMode(next);
-    if (next === "command" || next === "zen") setModePanels((current) => ({ ...current, [next]: "sessions" }));
-    if (next === "ide") setModePanels((current) => ({ ...current, ide: "files" }));
   };
   const setDefaultWorkspace = (next: AvailableWorkspaceMode) => {
     try {
@@ -765,6 +783,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       commandDraft={commandDraft}
       onCommandDraftChange={setCommandDraft}
       onCommandContinue={continueCommand}
+      onOpenConversation={() => openPanel("sessions")}
       mode={mode}
       ideSidecar={mode === "ide" && panel !== null && panel !== "files"}
       conversationActive={mode === "command" && shownProject !== null}
@@ -782,14 +801,14 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       ) : undefined}
       analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} /> : undefined}
       board={boardBuilt ? <BoardWorkspace projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} client={tasks} onOpenChat={() => openPanel("sessions")} /> : undefined}
-      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} />}
+      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} openTabs={openTabs} onCloseTab={closeTab} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "tasks" || panel === "audit" ? (
           <>
             <div className="workspace-slot" hidden={panel !== "files" && mode !== "ide"}>
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} /> : null}
             </div>
-            <div className="sessions-slot" hidden={mode !== "command" && mode !== "zen" && panel !== "sessions"}>
+            <div className="sessions-slot" hidden={mode !== "command" && mode !== "zen" && mode !== "ide" && panel !== "sessions"}>
               {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} /> : null}
             </div>
             {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={data} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
@@ -820,6 +839,7 @@ export function AppView({
   commandDraft = "",
   onCommandDraftChange,
   onCommandContinue,
+  onOpenConversation,
   mode = "command",
   ideSidecar = false,
   conversationActive = false,
@@ -840,6 +860,7 @@ export function AppView({
   commandDraft?: string;
   onCommandDraftChange?: (draft: string) => void;
   onCommandContinue?: () => void;
+  onOpenConversation?: () => void;
   mode?: AvailableWorkspaceMode;
   /** In IDE mode, a secondary panel sits beside the persistent editor. */
   ideSidecar?: boolean;
@@ -944,7 +965,7 @@ export function AppView({
       {slot}
       {panelShown || mode === "timeline" || mode === "analytics" || mode === "board" || mode === "zen" ? null : <RightRail data={data} selectedProject={selectedProject} />}
       {handles}
-      {mode === "zen" || mode === "analytics" || mode === "board" || conversationActive ? null : <CommandBar data={data} draft={commandDraft} onDraftChange={onCommandDraftChange} onContinue={onCommandContinue} />}
+      {conversationActive ? null : <CommandBar data={data} draft={commandDraft} onDraftChange={onCommandDraftChange} onContinue={onCommandContinue} onOpenConversation={onOpenConversation} />}
     </div>
   );
 }

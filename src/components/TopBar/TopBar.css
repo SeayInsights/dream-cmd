@@ -20,9 +20,84 @@
   margin: 0;
 }
 
-.tb-title span:first-child { font-weight: 650; }
+.tb-title span:first-child { font-weight: 650; white-space: nowrap; }
 .tb-title span + span { color: var(--ui-foreground-secondary); }
 .tb-title span + span::before { content: ""; display: inline-block; width: 1px; height: 12px; margin-right: 8px; background: var(--ui-border); vertical-align: -1px; }
+
+.tb-tabs {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  height: 40px;
+}
+
+.tb-tab {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-right: 1px solid var(--ui-border-faint);
+}
+
+.tb-tab button[role="tab"] {
+  height: 40px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-foreground-secondary);
+  cursor: pointer;
+}
+
+.tb-tab.is-active button[role="tab"] {
+  color: var(--ui-foreground);
+  box-shadow: inset 0 -2px var(--ui-accent);
+}
+
+.tb-tab button[aria-label^="Close"] {
+  width: 22px;
+  height: 22px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-foreground-secondary);
+  cursor: pointer;
+}
+
+.tb-tab button[aria-label^="Close"]:disabled { opacity: 0.35; cursor: default; }
+.tb-tab button[aria-label^="Close"]:hover:not(:disabled) { background: var(--ui-hover); color: var(--ui-foreground); }
+
+.tb-add { position: relative; }
+.tb-add > button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 40px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-foreground-secondary);
+  cursor: pointer;
+}
+.tb-add > button:hover { color: var(--ui-foreground); background: var(--ui-hover); }
+.tb-add > div {
+  position: absolute;
+  z-index: 20;
+  top: 100%;
+  left: 0;
+  display: grid;
+  min-width: 180px;
+  padding: 4px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+}
+.tb-add > div button {
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-foreground);
+  text-align: left;
+  cursor: pointer;
+}
+.tb-add > div button:hover { background: var(--ui-hover); }
 
 .tb-buttons {
   position: fixed;

@@ -20,6 +20,18 @@ describe("TopBar", () => {
     expect(onSetDefaultMode).toHaveBeenCalledWith("analytics");
   });
 
+  it("adds and closes workspace tabs", () => {
+    const onModeChange = vi.fn();
+    const onCloseTab = vi.fn();
+    render(<TopBar panel={null} onToggle={() => {}} mode="analytics" defaultMode="command" onModeChange={onModeChange} onSetDefaultMode={() => {}} openTabs={["command", "analytics"]} onCloseTab={onCloseTab} />);
+    expect(screen.getByRole("tab", { name: "Analytics" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Add tab" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Board" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close Analytics tab" }));
+    expect(onModeChange).toHaveBeenCalledWith("board");
+    expect(onCloseTab).toHaveBeenCalledWith("analytics");
+  });
+
   it("keeps primary destinations as labeled, hoverable icon buttons", () => {
     const { rerender } = render(<TopBar panel={null} onToggle={() => {}} />);
     const tools = screen.getByRole("navigation", { name: "Workspace tools" });
