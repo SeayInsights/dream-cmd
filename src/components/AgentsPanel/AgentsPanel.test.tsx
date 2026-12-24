@@ -1083,6 +1083,7 @@ describe("AgentsPanel imported skills", () => {
     const library: FolderLibrary = {
       skills: [{ id: "review", name: "Review", description: "Looks at a diff", body: "Name the risk." }],
       templates: [{ id: "tpl", name: "Reader", backend: "claude", model: null, role: "Reads.", profile: null }],
+      packages: [],
       equipped: {}
     };
     store.library = library;

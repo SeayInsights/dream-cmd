@@ -35,8 +35,8 @@ function equippedOf(links: SkillLink[], skills: SkillRecord[]): Record<string, s
   return equipped;
 }
 
-function rememberTemplates(folder: string, templates: FolderLibrary["templates"]) {
-  localStorage.setItem(PREFIX + folder, JSON.stringify({ skills: [], templates, equipped: {} }));
+function rememberTemplates(folder: string, templates: FolderLibrary["templates"], packages: FolderLibrary["packages"]) {
+  localStorage.setItem(PREFIX + folder, JSON.stringify({ skills: [], templates, packages, equipped: {} }));
 }
 
 const usesDatabase = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -49,8 +49,8 @@ export const browserSkillStore: SkillStore = {
     if (stored.skills.length === 0 && local.skills.length > 0) {
       stored = await tauriSkillsClient.save(folder, local.skills, linksOf(local.equipped));
     }
-    rememberTemplates(folder, local.templates);
-    return { skills: stored.skills, templates: local.templates, equipped: equippedOf(stored.equipped, stored.skills) };
+    rememberTemplates(folder, local.templates, local.packages);
+    return { skills: stored.skills, templates: local.templates, packages: local.packages, equipped: equippedOf(stored.equipped, stored.skills) };
   },
   async write(folder, library) {
     if (!usesDatabase()) {
@@ -59,8 +59,8 @@ export const browserSkillStore: SkillStore = {
     }
     const stored = await tauriSkillsClient.save(folder, library.skills, linksOf(library.equipped));
     const next = { skills: stored.skills, templates: library.templates, equipped: equippedOf(stored.equipped, stored.skills) };
-    rememberTemplates(folder, library.templates);
-    return next;
+    rememberTemplates(folder, library.templates, library.packages);
+    return { ...next, packages: library.packages };
   }
 };
 

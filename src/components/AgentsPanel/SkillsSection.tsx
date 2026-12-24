@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import type { Agent } from "./agents";
-import { parseAgentFile, parseSkillFile, type AgentTemplate, type FolderLibrary, type SkillRecord } from "./skills";
+import { classifyImport, type AgentTemplate, type ClassifiedImport, type FolderLibrary, type ImportKind, type SkillRecord } from "./skills";
 
 export function SkillsSection({
   folder,
@@ -19,30 +19,53 @@ export function SkillsSection({
   onBuild: (template: AgentTemplate) => void;
   onAdd: (template: AgentTemplate) => void;
 }) {
-  const skillInput = useRef<HTMLInputElement>(null);
-  const agentInput = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [kind, setKind] = useState<ImportKind>("folder");
+  const [preview, setPreview] = useState<ClassifiedImport | null>(null);
+  const [chosenPackages, setChosenPackages] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<SkillRecord | null>(null);
   const [agentId, setAgentId] = useState("");
   const selected = agents.some((agent) => agent.id === agentId) ? agentId : (agents[0]?.id ?? "");
   const equipped = new Set(library.equipped[selected] ?? []);
 
-  const readFiles = async (files: FileList | null, kind: "skills" | "agents") => {
+  const readFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setError(null);
+    setPreview(null);
     try {
-      if (kind === "agents") {
-        const templates = [];
-        for (const file of files) templates.push(...parseAgentFile(file.name, await file.text()));
-        onLibrary({ ...library, templates: [...library.templates, ...templates].slice(0, 40) });
-      } else {
-        const skills = [];
-        for (const file of files) skills.push(parseSkillFile(file.name, await file.text()));
-        onLibrary({ ...library, skills: [...library.skills, ...skills].slice(0, 40) });
+      const sources = [];
+      for (const file of files) {
+        const named = file as File & { webkitRelativePath?: string };
+        sources.push({ path: named.webkitRelativePath || file.name, text: await file.text() });
       }
+      const found = classifyImport(kind, sources);
+      if (found.packages.length + found.templates.length + found.skills.length === 0) {
+        setError(found.skipped[0] ?? "Nothing in that choice is an agent or a skill.");
+        return;
+      }
+      setChosenPackages(found.packages.map((item) => item.id));
+      setPreview(found);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
+  };
+
+  const applyPreview = () => {
+    if (!preview) return;
+    const picked = new Set(chosenPackages);
+    const packages = preview.packages.filter((item) => picked.has(item.id));
+    const templateIds = new Set(packages.map((item) => item.templateId).filter((id) => id !== ""));
+    const skillIds = new Set(packages.flatMap((item) => item.skillIds));
+    const looseTemplates = preview.packages.length > 0 ? [] : preview.templates;
+    const looseSkills = preview.packages.length > 0 ? [] : preview.skills;
+    onLibrary({
+      ...library,
+      templates: [...library.templates, ...preview.templates.filter((item) => templateIds.has(item.id)), ...looseTemplates].slice(0, 40),
+      skills: [...library.skills, ...preview.skills.filter((item) => skillIds.has(item.id)), ...looseSkills].slice(0, 40),
+      packages: [...library.packages, ...packages].slice(0, 40)
+    });
+    setPreview(null);
   };
 
   const toggle = (skillId: string) => {
@@ -74,14 +97,52 @@ export function SkillsSection({
       <div className="ap-head">
         <h3>Imported agents and skills</h3>
         <span className="ap-actions">
-          <button type="button" onClick={() => agentInput.current?.click()} disabled={busy || folder === ""}>Import agents</button>
-          <button type="button" onClick={() => skillInput.current?.click()} disabled={busy || folder === ""}>Import skills</button>
+          <button type="button" onClick={() => fileInput.current?.click()} disabled={busy || folder === ""}>Choose {kind === "folder" ? "folder" : "files"}</button>
         </span>
       </div>
-      <p className="ap-note">Agents import from Markdown or from a JSON file with a name and a provider. A Markdown agent uses its name and its text. When it does not name a provider, choose one with Build from this before adding it. Skills import from a markdown file or JSON with a name and a body. They show up here. Equipping a skill adds it to that agent the next time its session starts. The instructions you saved stay as you wrote them.</p>
-      <input ref={agentInput} type="file" accept=".md,.markdown,.json,text/markdown,application/json" multiple hidden aria-label="Agent file" onChange={(event) => { void readFiles(event.target.files, "agents"); event.target.value = ""; }} />
-      <input ref={skillInput} type="file" accept=".md,.markdown,.json,text/markdown,application/json" multiple hidden aria-label="Skill file" onChange={(event) => { void readFiles(event.target.files, "skills"); event.target.value = ""; }} />
+      <label className="ap-equip-agent">
+        What are you bringing in?
+        <select aria-label="What are you bringing in?" value={kind} disabled={busy || folder === ""} onChange={(event) => { setKind(event.target.value as ImportKind); setPreview(null); setError(null); }}>
+          <option value="folder">A folder</option>
+          <option value="json">JSON</option>
+          <option value="markdown">Markdown</option>
+          <option value="other">Other files</option>
+        </select>
+      </label>
+      <p className="ap-note">Choose a folder, JSON, Markdown, or other files. A catalog folder becomes packages you can pick when you create an agent, and each package brings the skills named with it. A Markdown agent with no provider waits until you choose one. Equipping a skill adds it the next time that agent's session starts.</p>
+      <input
+        ref={fileInput}
+        type="file"
+        hidden
+        aria-label="Import source"
+        multiple={kind !== "folder"}
+        accept={kind === "json" ? ".json,application/json" : kind === "markdown" ? ".md,.markdown,text/markdown" : undefined}
+        {...(kind === "folder" ? { webkitdirectory: "", directory: "" } as Record<string, string> : {})}
+        onChange={(event) => { void readFiles(event.target.files); event.target.value = ""; }}
+      />
       {error ? <p className="ap-error" role="alert">{error}</p> : null}
+      {preview ? (
+        <div className="ap-library" role="region" aria-label="Import preview">
+          {preview.packages.length > 0 ? (
+            <ul className="ap-list" aria-label="Packages in this folder">
+              {preview.packages.map((item) => (
+                <li key={item.id} className="ap-agent">
+                  <label className="ap-equip">
+                    <input type="checkbox" checked={chosenPackages.includes(item.id)} onChange={() => setChosenPackages((ids) => ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id])} />
+                    {item.id}
+                  </label>
+                  {item.description ? <p className="ap-role">{item.description}</p> : null}
+                </li>
+              ))}
+            </ul>
+          ) : <p className="ap-note">{preview.templates.length} agents and {preview.skills.length} skills.</p>}
+          {preview.skipped.length > 0 ? <p className="ap-note">{preview.skipped.slice(0, 4).join(" ")}</p> : null}
+          <span className="ap-actions">
+            <button type="button" onClick={applyPreview} disabled={busy || (preview.packages.length > 0 && chosenPackages.length === 0)}>Bring these in</button>
+            <button type="button" onClick={() => setPreview(null)} disabled={busy}>Cancel import</button>
+          </span>
+        </div>
+      ) : null}
 
       {library.templates.length === 0 ? <p className="ap-note">No imported agents yet.</p> : (
         <ul className="ap-list" aria-label="Imported agents">
