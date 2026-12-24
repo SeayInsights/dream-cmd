@@ -78,7 +78,7 @@ describe("App load wiring", () => {
     const before = Number(separator.getAttribute("aria-valuenow"));
     fireEvent.keyDown(separator, { key: "ArrowRight" });
     expect(Number(separator.getAttribute("aria-valuenow"))).toBeLessThan(before);
-    fireEvent.click(screen.getByRole("button", { name: "Sessions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Command Center workspace" }));
     expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
     expect(shell.classList.contains("has-conversation")).toBe(true);
   });

@@ -31,6 +31,12 @@
   color: var(--ui-foreground-secondary);
 }
 
+.timeline-fact-lanes { display: flex; flex-direction: column; border-top: 1px solid var(--ui-border-faint); border-bottom: 1px solid var(--ui-border-faint); }
+.timeline-fact-lanes div { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; min-width: 0; padding: 6px 10px; border: 0; border-bottom: 1px solid var(--ui-border-faint); border-radius: 0; background: transparent; }
+.timeline-fact-lanes h3 { margin: 0 0 var(--ui-space-1); font-size: var(--ui-type-small); }
+.timeline-fact-lanes p, .timeline-fact-lanes li { margin: 0; color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
+.timeline-fact-lanes ul { margin: 0; padding-left: 1.1em; }
+
 .timeline-eyebrow {
   color: var(--ui-accent);
   font-size: var(--ui-type-small);

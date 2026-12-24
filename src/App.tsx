@@ -738,6 +738,8 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     if (next === "analytics") setAnalyticsBuilt(true);
     if (next === "board") setBoardBuilt(true);
     setMode(next);
+    if (next === "command" || next === "zen") setModePanels((current) => ({ ...current, [next]: "sessions" }));
+    if (next === "ide") setModePanels((current) => ({ ...current, ide: "files" }));
   };
   const setDefaultWorkspace = (next: AvailableWorkspaceMode) => {
     try {

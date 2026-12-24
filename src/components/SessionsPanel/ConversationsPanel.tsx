@@ -46,7 +46,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const [hasOlder, setHasOlder] = useState(false);
   const [historical, setHistorical] = useState(false);
   const [newerAvailable, setNewerAvailable] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
   const lastId = useRef(0);
   const historicalRef = useRef(false);
   historicalRef.current = historical;
@@ -304,7 +304,6 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
 
   return <section className="wc-panel" aria-label="Workspace conversations">
     <header className="wc-head">
-      <div><h2>Workspace conversations</h2><p>Talk with different agents in one thread for this folder.</p></div>
       <span className="wc-folder" title={folder}>{folder || "No folder open"}</span>
     </header>
     {!folder ? <p role="status">Open a project folder to start a conversation.</p> : null}
@@ -368,9 +367,8 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
           </div> : null}
           </div>{inspectorOpen ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={agents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /> : null}</div>
         </> : showStart ? <div className="wc-start">
-          <span className="wc-start-eyebrow">Your workspace</span>
-          <h3>What would you like to work on?</h3>
-          <p>Start a shared conversation, then choose an agent to work with. You can bring other agents into the same thread as you go.</p>
+          <p className="wc-empty">No messages in this folder yet.</p>
+          <h3 className="sr-only">What would you like to work on?</h3>
           <form onSubmit={create} className="wc-create">
             <label htmlFor="wc-title">New conversation</label>
             <div className="wc-create-row"><input id="wc-title" value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} placeholder="Give this work a name" autoFocus={creating} />

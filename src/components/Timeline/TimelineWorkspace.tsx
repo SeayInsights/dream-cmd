@@ -94,6 +94,8 @@ export function TimelineWorkspace({
   const { records, sources, nextCursor, loading, loadingMore, error, loadMore } = useTimelineRecords(client, query);
   const connected = sources.filter((source) => source.status === "available").length;
   const selected = records.find((record) => timelineRecordKey(record) === selectedKey) ?? null;
+  const deployments = records.filter((record) => /deploy/i.test(record.recordType));
+  const decisions = records.filter((record) => /decision|approval/i.test(record.recordType));
 
   return (
     <main className="timeline-workspace" aria-label="Timeline workspace">
@@ -136,6 +138,17 @@ export function TimelineWorkspace({
         {window.from && window.to ? (
           <span className="timeline-window-label">{formatInstant(window.from)} – {formatInstant(window.to)}</span>
         ) : null}
+      </section>
+
+      <section className="timeline-fact-lanes" aria-label="Recorded marks">
+        <div>
+          <h3>Deployments</h3>
+          {deployments.length ? <ul>{deployments.map((record) => <li key={timelineRecordKey(record)}>{record.subjectTitle || record.recordType}</li>)}</ul> : <p>No deployments recorded.</p>}
+        </div>
+        <div>
+          <h3>Decisions</h3>
+          {decisions.length ? <ul>{decisions.map((record) => <li key={timelineRecordKey(record)}>{record.subjectTitle || record.recordType}</li>)}</ul> : <p>No decisions recorded.</p>}
+        </div>
       </section>
 
       {window.error ? <p className="timeline-error" role="alert">{window.error}</p> : null}

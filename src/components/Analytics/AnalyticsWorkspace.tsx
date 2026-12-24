@@ -15,23 +15,42 @@ function date(value: string): string {
   return Number.isNaN(parsed.getTime()) ? value : new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(parsed);
 }
 
-function CountChart({ title, values }: { title: string; values: { label: string; count: number }[] }) {
+function CountChart({ title, values, selected, onSelect }: {
+  title: string;
+  values: { label: string; count: number }[];
+  selected: string | null;
+  onSelect: (label: string) => void;
+}) {
+  const width = 640;
+  const height = 220;
+  const pad = 28;
   const maximum = Math.max(1, ...values.map((value) => value.count));
+  const points = values.map((value, index) => {
+    const x = values.length === 1 ? width / 2 : pad + (index / (values.length - 1)) * (width - pad * 2);
+    const y = height - pad - (value.count / maximum) * (height - pad * 2);
+    return { ...value, x, y };
+  });
+  const line = points.map((point) => `${point.x},${point.y}`).join(" ");
+  const area = points.length ? `M ${points[0].x} ${height - pad} L ${points.map((point) => `${point.x} ${point.y}`).join(" L ")} L ${points[points.length - 1].x} ${height - pad} Z` : "";
   return (
-    <section className="analytics-card" aria-label={title}>
+    <section className="analytics-card analytics-chart" aria-label={title}>
       <h3>{title}</h3>
       {values.length ? (
-        <div className="analytics-bars" role="img" aria-label={values.map((value) => `${value.label}: ${number(value.count)}`).join("; ")}>
-          {values.map((value) => (
-            <div className="analytics-bar-column" key={value.label} title={`${value.label}: ${number(value.count)}`}>
-              <span className="analytics-bar" style={{ height: `${Math.max(3, value.count / maximum * 100)}%` }} />
-            </div>
+        <svg className="analytics-area" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={values.map((value) => `${value.label}: ${number(value.count)}`).join("; ")}>
+          {[0, 0.5, 1].map((step) => {
+            const y = pad + (1 - step) * (height - pad * 2);
+            return <line key={step} x1={pad} x2={width - pad} y1={y} y2={y} className="analytics-grid-line" />;
+          })}
+          <path d={area} className="analytics-area-fill" />
+          <polyline points={line} className="analytics-area-line" />
+          {points.map((point) => (
+            <circle key={point.label} cx={point.x} cy={point.y} r={point.label === selected ? 5 : 3} className={point.label === selected ? "is-selected" : undefined} onClick={() => onSelect(point.label)}>
+              <title>{`${point.label}: ${number(point.count)}`}</title>
+            </circle>
           ))}
-        </div>
-      ) : null}
-      {values.length ? (
-        <div className="analytics-chart-range"><span>{values[0].label}</span><span>{values[values.length - 1].label}</span></div>
+        </svg>
       ) : <p className="analytics-empty">No recorded events in this range.</p>}
+      {values.length ? <div className="analytics-chart-range"><span>{values[0].label}</span><span>Recorded events</span><span>{values[values.length - 1].label}</span></div> : null}
     </section>
   );
 }
@@ -53,6 +72,7 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
   const [scope, setScope] = useState<"project" | "all">("project");
   const [range, setRange] = useState<Range>(30);
   const [revision, setRevision] = useState(0);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [response, setResponse] = useState<AnalyticsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -108,12 +128,27 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
             <div className="analytics-stat"><span>Cost records</span><strong>{number(usage!.costRecordCount)}</strong><small>By currency and provenance below</small></div>
           </div>
           <div className="analytics-section-heading"><h3>Execution</h3><span>Source: {execution!.source}</span></div>
+          <div className="analytics-stage">
           <div className="analytics-execution-grid">
-            <CountChart title="Events by day" values={execution!.byDay} />
+            <CountChart title="Events by day" values={execution!.byDay} selected={selectedDay} onSelect={setSelectedDay} />
             <Breakdown title="Event type" values={execution!.byType} />
             <Breakdown title="Outcome" values={execution!.byOutcome} />
           </div>
+          <aside className="analytics-drill" aria-label="Drilldown">
+            <h3>Drilldown</h3>
+            {selectedDay ? <p>{selectedDay}<br />{number(execution!.byDay.find((day) => day.label === selectedDay)?.count ?? 0)} recorded events</p> : <p>Select a day on the chart.</p>}
+            <p>An hourly cost line is drawn only when hourly cost was stored. This range has no hourly cost series.</p>
+          </aside>
+          </div>
           <div className="analytics-section-heading"><h3>AI usage</h3><span>Source: {usage!.source}</span></div>
+          <div className="analytics-data-grid">
+            <section className="analytics-card" aria-label="Recorded runs">
+              <h3>Runs</h3>
+              {usage!.tokens.length ? <div className="analytics-table-wrap"><table><thead><tr><th scope="col">Provider / model</th><th scope="col">Tokens</th><th scope="col">Records</th></tr></thead><tbody>
+                {usage!.tokens.map((row) => <tr key={`run-${row.provider}-${row.modelId}-${row.billingMode}`}><th scope="row">{row.provider}<small>{row.modelId}</small></th><td>{number(row.totalTokens)}</td><td>{number(row.recordCount)}</td></tr>)}
+              </tbody></table></div> : <p className="analytics-empty">No recorded session runs in this range.</p>}
+            </section>
+          </div>
           <div className="analytics-data-grid">
             <section className="analytics-card"><h3>Tokens by provider and model</h3>
               {usage!.tokens.length ? <div className="analytics-table-wrap"><table><thead><tr><th scope="col">Provider / model</th><th scope="col">Tokens</th><th scope="col">Billing</th><th scope="col">Visibility</th><th scope="col">Records</th></tr></thead><tbody>
