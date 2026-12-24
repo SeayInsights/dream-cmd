@@ -577,6 +577,21 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             <option value="custom">Custom</option>
           </select>
           {draft.backend === "grok" ? <p className="ap-note">A running session keeps the flags it started with. A profile change applies the next time that session starts.</p> : null}
+          {draft.id === null && library.packages.length > 0 ? (
+            <>
+              <label htmlFor="ap-package">Package</label>
+              <select id="ap-package" value="" onChange={(event) => {
+                const pack = library.packages.find((item) => item.id === event.target.value);
+                const template = library.templates.find((item) => item.id === pack?.templateId);
+                if (!pack || !template) return;
+                buildFrom(template);
+                setPendingSkills(pack.skillIds.filter((id) => library.skills.some((skill) => skill.id === id)));
+              }}>
+                <option value="">Choose a package</option>
+                {library.packages.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+              </select>
+            </>
+          ) : null}
           {draft.id === null && library.templates.length > 0 ? (
             <>
               <label htmlFor="ap-template">Start from</label>

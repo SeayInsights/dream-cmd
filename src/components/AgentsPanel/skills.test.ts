@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { instructionBytes, parseAgentFile, parseAgentImport, parseSkillFile, roleWithSkills, type SkillRecord } from "./skills";
+import { classifyImport, instructionBytes, parseAgentFile, parseAgentImport, parsePackIndex, parseSkillFile, roleWithSkills, type SkillRecord } from "./skills";
 
 describe("skill and agent import", () => {
   it("reads a markdown skill's name, description and body", () => {
@@ -47,6 +47,34 @@ describe("skill and agent import", () => {
   it("reads a provider from a markdown agent header", () => {
     const [agent] = parseAgentFile("reviewer.md", "---\nname: Reviewer\nprovider: claude\nmodel: opus\nprofile: reviewer\n---\nName the risk.\n");
     expect(agent).toMatchObject({ name: "Reviewer", backend: "claude", model: "opus", role: "Name the risk.", profile: "reviewer" });
+  });
+
+  it("reads a catalog folder as packages and leaves the rest of the folder alone", () => {
+    const index = "packs:\n  software/engineer:\n    description: Code quality and\n      review\n    skills:\n    - ds-quality\n    agents:\n    - role-software-engineer\n";
+    expect(parsePackIndex(index)[0]).toMatchObject({ id: "software/engineer", description: "Code quality and review", skills: ["ds-quality"], agents: ["role-software-engineer"] });
+    const found = classifyImport("folder", [
+      { path: "dream-agent-skills/distribution-packs.yaml", text: index },
+      { path: "dream-agent-skills/canonical/agents/role-software-engineer.md", text: "---\nname: role-software-engineer\ndescription: Implements a change.\n---\nRead the tests.\n" },
+      { path: "dream-agent-skills/dist/plugin/skills/ds-quality/SKILL.md", text: "---\nname: quality\n---\nName the file and line.\n" },
+      { path: "dream-agent-skills/dist/plugin/skills/ds-quality/modes/harden/SKILL.md", text: "Do not import this mode as its own skill.\n" }
+    ]);
+    expect(found.packages).toMatchObject([{ id: "software/engineer", skillIds: ["ds-quality"] }]);
+    expect(found.templates.map((item) => item.name)).toEqual(["role-software-engineer"]);
+    expect(found.skills.map((item) => item.id)).toEqual(["ds-quality"]);
+    expect(found.skipped).toEqual([]);
+  });
+
+  it("classifies JSON, Markdown, and other files by the choice the user made", () => {
+    const agent = classifyImport("json", [{ path: "agents.json", text: JSON.stringify({ name: "Reader", provider: "claude" }) }]);
+    expect(agent.templates[0]).toMatchObject({ name: "Reader", backend: "claude" });
+    const skill = classifyImport("markdown", [{ path: "notes.md", text: "Keep the change small.\n" }]);
+    expect(skill.skills[0]).toMatchObject({ name: "notes" });
+    const other = classifyImport("other", [{ path: "brief.txt", text: "Say what changed.\n" }]);
+    expect(other.skills[0].body).toBe("Say what changed.");
+    const refused = classifyImport("json", [{ path: "notes.md", text: "Keep the change small.\n" }]);
+    expect(refused.templates).toEqual([]);
+    expect(refused.skills).toEqual([]);
+    expect(refused.skipped[0]).toMatch(/not JSON/);
   });
 
   it("uses the file name when a markdown agent has no header", () => {
