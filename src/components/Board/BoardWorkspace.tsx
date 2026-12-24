@@ -44,12 +44,14 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
   const [reading, setReading] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [milestoneId, setMilestoneId] = useState("");
+  const [workType, setWorkType] = useState("");
   const [query, setQuery] = useState("");
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
   useEffect(() => {
     setMilestoneId("");
+    setWorkType("");
     setSelectedWorkId(null);
     setSelectedTaskId(null);
   }, [projectId]);
@@ -87,6 +89,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
     const needle = query.trim().toLocaleLowerCase();
     const matching = all.filter((work) => {
       if (milestoneId && work.milestoneId !== milestoneId) return false;
+      if (workType && work.workOrderType !== workType) return false;
       if (!needle) return true;
       return `${work.id} ${work.title}`.toLocaleLowerCase().includes(needle) ||
         (tasksByWork.get(work.id) ?? []).some((task) => `${task.id} ${task.title}`.toLocaleLowerCase().includes(needle));
@@ -101,12 +104,21 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
     const cancelledWithoutMilestone = cancelled.filter((work) => !known.has(work.milestoneId));
     if (!milestoneId && (withoutMilestone.length > 0 || cancelledWithoutMilestone.length > 0)) lanes.push({ id: "", title: "No milestone", status: "", work: withoutMilestone, cancelled: cancelledWithoutMilestone });
     return { all, tasksByWork, ready, lanes, cancelled, visibleCount: active.length };
-  }, [boardReady, graph, milestoneId, query]);
+  }, [boardReady, graph, milestoneId, query, workType]);
 
   const selectedWork = model?.all.find((work) => work.id === selectedWorkId) ?? null;
   const selectedTasks = selectedWork ? model?.tasksByWork.get(selectedWork.id) ?? [] : [];
   const selectedTask = selectedTasks.find((task) => task.id === selectedTaskId) ?? null;
   const selectedMilestone = graph?.milestones.find((item) => item.id === selectedWork?.milestoneId);
+  const workTypes = useMemo(() => {
+    if (!graph) return [];
+    const values = new Set<string>();
+    for (const work of [...graph.workOrders, ...(graph.closedWorkOrders ?? []), ...(graph.cancelledWorkOrders ?? [])]) {
+      if (work.workOrderType) values.add(work.workOrderType);
+    }
+    return [...values].sort();
+  }, [graph]);
+  const columnCount = (id: Column) => model?.lanes.reduce((sum, lane) => sum + lane.work.filter((work) => columnFor(work, model.ready) === id).length, 0) ?? 0;
 
   return <section className="board-workspace" aria-label="Kanban board">
     <header className="board-header">
@@ -121,17 +133,21 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
     {error ? <p className="board-message board-error" role="alert">{graph ? `Could not refresh: ${error}. Showing the last read.` : `Could not read the board: ${error}`}</p> : null}
     {graph && !boardReady ? <p className="board-message" role="status">This Dream Command runtime does not provide complete board data yet.</p> : null}
     {model && graph ? <>
-      <div className="board-controls">
-        <label>Milestone <select value={milestoneId} onChange={(event) => setMilestoneId(event.target.value)}>
-          <option value="">All milestones</option>
-          {graph.milestones.map((milestone) => <option key={milestone.id} value={milestone.id}>{milestone.title}</option>)}
-        </select></label>
-        <label>Find work <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Work order or task" /></label>
-        <span className="board-count">{model.visibleCount} work orders · {model.cancelled.length} cancelled</span>
-      </div>
       <div className="board-body">
+        <aside className="board-filters" aria-label="Board filters">
+          <label>Milestone <select value={milestoneId} onChange={(event) => setMilestoneId(event.target.value)}>
+            <option value="">All milestones</option>
+            {graph.milestones.map((milestone) => <option key={milestone.id} value={milestone.id}>{milestone.title}</option>)}
+          </select></label>
+          <label>Type <select aria-label="Type" value={workType} onChange={(event) => setWorkType(event.target.value)}>
+            <option value="">All types</option>
+            {workTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+          </select></label>
+          <label>Find work <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Work order or task" /></label>
+          <span className="board-count">{model.visibleCount} work orders · {model.cancelled.length} cancelled</span>
+        </aside>
         <div className="board-scroller" tabIndex={0} aria-label="Milestone status board">
-          <div className="board-column-heads" aria-hidden="true">{columns.map((column) => <span key={column.id}>{column.title}</span>)}</div>
+          <div className="board-column-heads" aria-hidden="true">{columns.map((column) => <span key={column.id}>{column.title}<em>{columnCount(column.id)}</em></span>)}</div>
           {model.lanes.map((lane) => <section className="board-lane" key={lane.id || "unassigned"} aria-label={`Milestone ${lane.title}`}>
             <h3>{lane.title}<small>{lane.work.filter((work) => work.status === "closed").length}/{lane.work.length} closed{lane.status ? ` · ${lane.status}` : ""}</small></h3>
             <div className="board-lane-columns">

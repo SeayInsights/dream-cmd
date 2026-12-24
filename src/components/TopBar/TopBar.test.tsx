@@ -13,7 +13,7 @@ describe("TopBar", () => {
     const header = document.querySelector(".top-bar") as HTMLElement;
     expect(within(header).getByRole("heading", { level: 1, name: "Analytics" })).toBeTruthy();
     expect(within(header).getByRole("group", { name: "Workspace modes" }).querySelectorAll("button")).toHaveLength(6);
-    expect(within(header).queryByText("Dream Command")).toBeNull();
+    expect(header.querySelector(".tb-title")?.textContent).toBe("Dream CommandAnalytics");
     fireEvent.click(within(header).getByRole("button", { name: "Open Timeline workspace" }));
     fireEvent.click(within(header).getByRole("button", { name: "Make Analytics the default workspace" }));
     expect(onModeChange).toHaveBeenCalledWith("timeline");
@@ -23,7 +23,7 @@ describe("TopBar", () => {
   it("keeps primary destinations as labeled, hoverable icon buttons", () => {
     const { rerender } = render(<TopBar panel={null} onToggle={() => {}} />);
     const tools = screen.getByRole("navigation", { name: "Workspace tools" });
-    const names = ["Files", "Sessions", "Agents", "Connections", "Tasks", "Audit log"];
+    const names = ["Agents", "Connections", "Audit log", "Files", "Sessions", "Tasks"];
     for (const name of names) {
       const button = within(tools).getByRole("button", { name });
       expect(button.textContent).toBe("");
@@ -34,12 +34,12 @@ describe("TopBar", () => {
     expect(within(tools).getByRole("button", { name: "Agents" }).getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("reports Sessions selected only when its panel is active", () => {
-    const { rerender } = render(<TopBar panel="sessions" onToggle={() => {}} mode="command" />);
-    const sessions = screen.getByRole("button", { name: "Sessions" });
-    expect(sessions.getAttribute("aria-pressed")).toBe("true");
+  it("reports Connections selected only when its panel is active", () => {
+    const { rerender } = render(<TopBar panel="connections" onToggle={() => {}} mode="command" />);
+    const connections = screen.getByRole("button", { name: "Connections" });
+    expect(connections.getAttribute("aria-pressed")).toBe("true");
     rerender(<TopBar panel="agents" onToggle={() => {}} mode="command" />);
-    expect(sessions.getAttribute("aria-pressed")).toBe("false");
+    expect(connections.getAttribute("aria-pressed")).toBe("false");
     expect(screen.getByRole("button", { name: "Agents" }).getAttribute("aria-pressed")).toBe("true");
   });
 
@@ -58,10 +58,10 @@ describe("TopBar", () => {
     const onToggle = vi.fn();
     const onThemeChange = vi.fn();
     render(<TopBar panel="files" onToggle={onToggle} theme="dark" onThemeChange={onThemeChange} />);
-    fireEvent.click(screen.getByRole("button", { name: "Files" }));
-    fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Agents" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connections" }));
     fireEvent.click(screen.getByRole("button", { name: "Use light theme" }));
-    expect(onToggle.mock.calls).toEqual([["files"], ["tasks"]]);
+    expect(onToggle.mock.calls).toEqual([["agents"], ["connections"]]);
     expect(onThemeChange).toHaveBeenCalledOnce();
   });
 });

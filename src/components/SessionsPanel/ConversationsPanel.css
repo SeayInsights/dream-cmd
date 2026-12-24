@@ -34,7 +34,8 @@
 .wc-sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); font-weight: 700; }
 .wc-panel .wc-sidebar-head button { border: 0; background: transparent; color: var(--ui-accent-strong); font-size: var(--ui-type-small); }
 .wc-panel .wc-sidebar-head button:hover { background: var(--ui-hover); }
-.wc-start { display: grid; gap: var(--ui-space-3); width: min(100%, 560px); margin: auto; padding: var(--ui-space-5) 0; }
+.wc-start { display: flex; flex: 1; flex-direction: column; justify-content: flex-end; gap: var(--ui-space-3); width: min(100%, 760px); min-height: 0; margin: 0 auto; padding: 0 0 var(--ui-space-4); }
+.wc-start .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .wc-start-eyebrow { color: var(--ui-accent-strong); font-size: var(--ui-type-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .wc-start h3 { margin: 0; font-size: var(--ui-type-display-small); line-height: 1.15; }
 .wc-start > p { max-width: 46ch; color: var(--ui-foreground-secondary); line-height: 1.55; }
@@ -94,7 +95,6 @@
   .wc-head { align-items: flex-start; }
   .wc-folder { max-width: 45%; }
   .wc-message { max-width: 100%; }
-  .wc-start { margin-block: var(--ui-space-5); padding-block: var(--ui-space-3); }
 }
 @media (max-width: 480px) {
   .wc-create-row { flex-direction: column; }

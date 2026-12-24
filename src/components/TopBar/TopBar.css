@@ -3,28 +3,57 @@
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--ui-space-3);
-  min-height: 48px;
-  padding: 4px 14px;
-  background: var(--ui-sidebar);
-  border-bottom: 1px solid var(--ui-raised);
+  min-height: 40px;
+  padding: 0 16px 0 64px;
+  background: var(--ui-canvas);
+  border-bottom: 1px solid var(--ui-border-faint);
   color: var(--ui-foreground);
   font-family: var(--ui-font);
-  font-size: var(--ui-type-body);
+  font-size: var(--ui-type-small);
 }
 
-.tb-buttons {
+.tb-title {
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-width: 0;
-  margin-left: auto;
-  padding-left: var(--ui-space-2);
-  border-left: 1px solid var(--ui-border-faint);
+  gap: 8px;
+  margin: 0;
 }
 
-.tb-buttons > button {
+.tb-title span:first-child { font-weight: 650; }
+.tb-title span + span { color: var(--ui-foreground-secondary); }
+.tb-title span + span::before { content: ""; display: inline-block; width: 1px; height: 12px; margin-right: 8px; background: var(--ui-border); vertical-align: -1px; }
+
+.tb-buttons {
+  position: fixed;
+  z-index: 11;
+  left: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 48px;
+  margin: 0;
+  padding: 6px 5px 8px;
+  border-right: 1px solid var(--ui-border-faint);
+  background: var(--ui-sidebar);
+}
+
+.tb-mode-owned {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.tb-buttons > button,
+.tb-mode-owned > button {
   display: grid;
   place-items: center;
   flex: none;
@@ -59,8 +88,6 @@
   .top-bar {
     padding-block: var(--ui-space-2);
   }
-
-  .tb-buttons { justify-content: flex-end; margin-left: 0; padding-left: 0; border-left: 0; overflow-x: auto; }
 }
 
 @media (max-width: 520px) {
