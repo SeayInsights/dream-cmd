@@ -237,7 +237,29 @@
 .board-workspace input:focus-visible,
 .board-workspace select:focus-visible,
 .board-workspace summary:focus-visible,
+.board-workspace textarea:focus-visible,
 .board-scroller:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+.board-decision-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: var(--ui-space-4); background: var(--ui-shadow); }
+.board-decision { box-sizing: border-box; width: min(100%, 480px); max-height: 100%; overflow-y: auto; padding: var(--ui-space-5); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); box-shadow: 0 18px 40px var(--ui-shadow); }
+.board-decision:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+.board-decision h3 { margin: 0 0 var(--ui-space-3); font-size: var(--ui-type-title); }
+.board-decision p { margin: 0 0 var(--ui-space-4); }
+.board-decision label { display: grid; gap: var(--ui-space-2); margin: var(--ui-space-4) 0; font-size: var(--ui-type-small); }
+.board-decision textarea { min-height: 96px; padding: var(--ui-space-2); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-canvas); color: var(--ui-foreground); font: inherit; resize: vertical; }
+.board-decision-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ui-space-2); }
+.board-decision-actions button, .board-inspector > button { padding: var(--ui-space-2) var(--ui-space-3); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-surface); color: var(--ui-foreground); cursor: pointer; }
+.board-decision-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.board-pending { margin: var(--ui-space-3) 0; padding-left: var(--ui-space-3); border-left: 2px solid var(--ui-accent); font-size: var(--ui-type-small); }
+.board-pending p { margin: 0 0 var(--ui-space-2); }
+.board-pending button { padding: var(--ui-space-1) var(--ui-space-2); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-sm); background: transparent; color: var(--ui-foreground); cursor: pointer; }
+.board-edit { margin-top: var(--ui-space-4); border-top: 1px solid var(--ui-border-faint); }
+.board-edit h4 { margin: var(--ui-space-3) 0; }
+.board-edit form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ui-space-2); align-items: end; margin: var(--ui-space-3) 0; }
+.board-edit label { display: grid; gap: var(--ui-space-1); color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
+.board-edit input, .board-edit select { width: 100%; min-width: 0; padding: var(--ui-space-2); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-sm); background: var(--ui-surface); color: var(--ui-foreground); }
+.board-edit button, .board-dependency button { padding: var(--ui-space-2); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-sm); background: transparent; color: var(--ui-foreground); cursor: pointer; }
+.board-edit button:disabled { opacity: .5; cursor: not-allowed; }
+.board-dependency { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); padding: var(--ui-space-1) 0; font-size: var(--ui-type-small); }
 
 @media (max-width: 1100px) {
   .board-body { grid-template-columns: minmax(0, 160px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }

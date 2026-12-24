@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GraphWorkOrder, WorkOrderGraph } from "../TasksPanel/workOrderGraph";
 import { BoardWorkspace } from "./BoardWorkspace";
@@ -52,5 +52,191 @@ describe("BoardWorkspace", () => {
     render(<BoardWorkspace projectId="p1" client={{ graph: async () => ({ ...graph, closedWorkOrders: undefined, tasks: undefined }) }} />);
     expect(await screen.findByText(/does not provide complete board data yet/i)).toBeTruthy();
     expect(screen.queryByText(/4 work orders/)).toBeNull();
+  });
+
+  it("asks before moving to Done and sends an in-progress order to Dream Studio review", async () => {
+    const writer = { transition: vi.fn(async () => ({ status: "in_review" })), change: vi.fn() };
+    const client = { graph: vi.fn(async () => graph) };
+    render(<BoardWorkspace projectId="p1" client={client} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
+    const dialog = screen.getByRole("dialog", { name: /Move Work active toward Done/ });
+    expect(within(dialog).getByText(/closing now leaves unfinished tasks unfinished/i)).toBeTruthy();
+    expect(writer.transition).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Ready for review" }));
+    expect(writer.transition).toHaveBeenCalledWith({ projectId: "p1", workOrderId: "active",
+      expectedStatus: "in_progress", expectedUpdatedAt: "2026-10-02", action: "readyForReview" });
+  });
+
+  it("requires the user's written reason before closing now and keeps Dream Studio errors visible", async () => {
+    const writer = { transition: vi.fn(async () => { throw new Error("Dream Studio blocked the close"); }) };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work ready/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
+    const dialog = screen.getByRole("dialog", { name: /Move Work ready toward Done/ });
+    const submit = within(dialog).getByRole("button", { name: "Close now with reason" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Why close now?" }), { target: { value: "  Scope replaced by newer work  " } });
+    fireEvent.click(submit);
+    expect(writer.transition).toHaveBeenCalledWith({ projectId: "p1", workOrderId: "ready",
+      expectedStatus: "created", expectedUpdatedAt: "2026-10-02", action: "closeWithReason", reason: "Scope replaced by newer work" });
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("Dream Studio blocked the close");
+  });
+
+  it("keeps reasoned close disabled when the installed Dream Studio lacks it", async () => {
+    const writer = { capabilities: vi.fn(async () => ({ reasonedClose: false })), transition: vi.fn(async () => ({ status: "closed" })) };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByText(/does not yet support closing with a written reason/)).toBeTruthy();
+    expect((within(dialog).getByRole("button", { name: "Close now with reason" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(writer.transition).not.toHaveBeenCalled();
+  });
+
+  it("keeps keyboard focus in the decision when only Cancel is enabled", async () => {
+    const writer = { capabilities: vi.fn(async () => ({ reasonedClose: false, governedBoardChanges: false })), transition: vi.fn() };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
+    const dialog = screen.getByRole("dialog");
+    await within(dialog).findByText(/does not yet support closing with a written reason/);
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+    cancel.focus();
+    fireEvent.keyDown(cancel, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(cancel);
+  });
+
+  it("keeps keyboard focus on the decision while its write disables every control", async () => {
+    let finish!: (value: { status: string }) => void;
+    const writer = { capabilities: vi.fn(async () => ({ reasonedClose: false, governedBoardChanges: true })),
+      transition: vi.fn(() => new Promise<{ status: string }>((resolve) => { finish = resolve; })) };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
+    const dialog = screen.getByRole("dialog");
+    const review = within(dialog).getByRole("button", { name: "Ready for review" }) as HTMLButtonElement;
+    await waitFor(() => expect(review.disabled).toBe(false));
+    fireEvent.click(review);
+    await waitFor(() => expect(review.disabled).toBe(true));
+    fireEvent.keyDown(dialog, { key: "Tab" });
+    expect(document.activeElement).toBe(dialog);
+    finish({ status: "in_review" });
+  });
+
+  it("keeps review disabled when the installed Dream Studio lacks governed Board edits", async () => {
+    const writer = { capabilities: vi.fn(async () => ({ reasonedClose: false, governedBoardChanges: false })),
+      transition: vi.fn(async () => ({ status: "in_review" })) };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByText(/governed Board edits to send this work to review/)).toBeTruthy();
+    expect((within(dialog).getByRole("button", { name: "Ready for review" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(writer.transition).not.toHaveBeenCalled();
+  });
+
+  it("opens the same decision when a work order is dragged into Done", async () => {
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} />);
+    const card = await screen.findByRole("button", { name: /Work active/ });
+    const done = document.querySelector('[aria-label="Foundation: Done"]') as HTMLElement;
+    let id = "";
+    const dataTransfer = { setData: (_type: string, value: string) => { id = value; }, getData: () => id };
+    fireEvent.dragStart(card, { dataTransfer });
+    fireEvent.drop(done, { dataTransfer });
+    expect(screen.getByRole("dialog", { name: /Move Work active toward Done/ })).toBeTruthy();
+  });
+
+  it("sends order, blocker and dependency edits through the governed write contract", async () => {
+    const writer = { transition: vi.fn(), change: vi.fn(async () => ({ status: "in_progress", updatedAt: "new" })) };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    const editor = screen.getByRole("region", { name: "Edit work order" });
+    fireEvent.change(within(editor).getByRole("spinbutton", { name: "Board order" }), { target: { value: "20" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Save order" }));
+    await waitFor(() => expect(writer.change).toHaveBeenCalledWith({ projectId: "p1", workOrderId: "active",
+      expectedStatus: "in_progress", expectedUpdatedAt: "2026-10-02", action: "setOrder", value: "20" }));
+    fireEvent.change(within(editor).getByRole("textbox", { name: "Block reason" }), { target: { value: "Awaiting review" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Block" }));
+    await waitFor(() => expect(writer.change).toHaveBeenCalledWith(expect.objectContaining({ action: "block", value: "Awaiting review" })));
+    fireEvent.change(within(editor).getByRole("combobox", { name: "Depends on" }), { target: { value: "ready" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Add dependency" }));
+    await waitFor(() => expect(writer.change).toHaveBeenCalledWith(expect.objectContaining({ action: "addDep", value: "ready" })));
+  });
+
+  it("recovers a pending authority event before permitting another Board edit", async () => {
+    let publicationPending = true;
+    const writer = {
+      transition: vi.fn(),
+      change: vi.fn(async () => ({ status: "in_progress", updatedAt: "next" })),
+      pending: vi.fn(async () => publicationPending ? { action: "block" } : null),
+      recover: vi.fn(async () => { publicationPending = false; return { status: "in_progress", updatedAt: "next" }; })
+    };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    const retry = await screen.findByRole("button", { name: "Retry event publication" });
+    const editor = screen.getByRole("region", { name: "Edit work order" });
+    expect((within(editor).getByRole("button", { name: "Save order" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(retry);
+    await waitFor(() => expect(writer.recover).toHaveBeenCalledWith("p1", "active"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry event publication" })).toBeNull());
+    expect(writer.change).not.toHaveBeenCalled();
+  });
+
+  it("offers recovery when a failed write left an event pending in Dream Studio", async () => {
+    let publicationPending = false;
+    const writer = {
+      transition: vi.fn(),
+      change: vi.fn(async () => { publicationPending = true; throw new Error("Board event publication is pending"); }),
+      pending: vi.fn(async () => publicationPending ? { action: "set_order" } : null),
+      recover: vi.fn(async () => { publicationPending = false; return { status: "in_progress", updatedAt: "next" }; })
+    };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    const editor = screen.getByRole("region", { name: "Edit work order" });
+    fireEvent.change(within(editor).getByRole("spinbutton", { name: "Board order" }), { target: { value: "4" } });
+    const save = within(editor).getByRole("button", { name: "Save order" }) as HTMLButtonElement;
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    expect((await screen.findByRole("alert")).textContent).toContain("publication is pending");
+    expect(await screen.findByRole("button", { name: "Retry event publication" })).toBeTruthy();
+    expect((within(editor).getByRole("button", { name: "Save order" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("blocks edits when pending-event state cannot be read until Refresh succeeds", async () => {
+    let unavailable = true;
+    const writer = {
+      transition: vi.fn(), change: vi.fn(),
+      pending: vi.fn(async () => { if (unavailable) throw new Error("authority unavailable"); return null; })
+    };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => ({ ...graph, workOrders: graph.workOrders.map((item) => item.id === "active" ? { ...item, status: "blocked" } : item) }) }} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    expect((await screen.findByRole("alert")).textContent).toContain("authority unavailable");
+    const editor = screen.getByRole("region", { name: "Edit work order" });
+    expect((within(editor).getByRole("button", { name: "Unblock" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("alert").textContent).toContain("Refresh the Board before editing");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Why close now?" }), { target: { value: "Superseded" } });
+    expect((within(dialog).getByRole("button", { name: "Close now with reason" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("alert").textContent).toContain("Refresh the Board before editing");
+    unavailable = false;
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect((within(editor).getByRole("button", { name: "Unblock" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(writer.change).not.toHaveBeenCalled();
+    expect(writer.transition).not.toHaveBeenCalled();
+  });
+
+  it("keeps Board edits unavailable until the installed Dream Studio advertises them", async () => {
+    const writer = { capabilities: vi.fn(async () => ({ reasonedClose: false, governedBoardChanges: false })),
+      transition: vi.fn(), change: vi.fn() };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    const editor = screen.getByRole("region", { name: "Edit work order" });
+    expect(await within(editor).findByText(/Install a Dream Studio version with governed Board edits/)).toBeTruthy();
+    expect((within(editor).getByRole("button", { name: "Save order" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(writer.change).not.toHaveBeenCalled();
   });
 });
