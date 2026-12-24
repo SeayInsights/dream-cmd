@@ -1,46 +1,48 @@
 # Dream Command
 
-Dream Command is a lightweight desktop workspace for running AI-assisted work against Dream Studio.
-It is a Tauri 2 app: a Rust core with a React/Vite/TypeScript UI.
+Dream Command is a desktop application for running coding agents against a project on your own computer. The window and the work stay on that machine. It is a Tauri 2 program: a Rust core and a React interface. You install it, open it, and choose one project. It does not host the agents, and it does not upload the project.
 
-Dream Studio's SQLite database (`~/.dream-studio/state/studio.db`) is the canonical authority.
-Dream Command reads it through the Rust core and **only ever opens it read-only**; a write through the
-bridge fails at the SQLite layer. Changes to Dream Studio go through the `ds` CLI, never through this app's
-database connection. The Rust core has one path for such a change (`src-tauri/src/commands/ds_write.rs`): it runs a
-`ds` command and counts the write as done only when a read-only read of the database shows it, and any other outcome is
-reported as a failure. Nothing in the interface can start it yet.
+## How it works
 
-## Data modes
+The same window has six layouts: Command, IDE, Analytics, Zen, Timeline, and Board. The project selector at the top is the only one. Command keeps a conversation and the work beside it. IDE is files, a terminal, and the editor. Analytics shows counts that were actually recorded. Zen is a quiet conversation. Timeline and Board show work orders when Dream Studio has them.
 
-The UI talks to a `DreamCommandClient`. Which implementation it uses:
+An agent is a record you create. It names a provider, a model, instructions, and a gate profile. The providers are Claude, Codex, Grok, and Antigravity. Starting an agent runs that provider's command-line program on this computer. When the agent is allowed to edit, the session uses a worktree for that conversation. An agent can hand a task to another agent that is already registered in the same project. It cannot register a new agent by itself.
 
-- **Tauri** (default inside the desktop app): calls the Rust commands and reads live Dream Studio data.
-- **Fixture** (default in a plain browser): representative sample payloads, no database.
-- **API**: an HTTP facade, for a future remote setup. Set `VITE_DREAM_COMMAND_DATA_MODE=api`.
+The person icon is an account profile for this computer. Each profile has its own sign-in directory for the command-line tools and its own keychain scope, so a work login and a personal login stay apart. Connections name the tools an agent may call. A connection secret can come from the keychain, an environment variable, Bitwarden, or 1Password. The value stays in the keychain. Skills you import are stored in the local agent database and can be equipped on an agent. The equipped text is added when that agent's session starts. The instructions you saved stay as you wrote them.
 
-Override with `VITE_DREAM_COMMAND_DATA_MODE=tauri|fixture|api`.
+Dream Studio's database, when it is installed on this computer, is opened read-only. A change to Dream Studio is attempted only by running the `ds` command, and it counts only when a later read shows the change. The Audit view shows Dream Command's own log.
 
-## Develop
+## Install
+
+The current Windows build is 64-bit and expects the WebView2 runtime, which current Windows 11 already has.
+
+Download `Dream.Command_0.1.0_x64-setup.exe` from this repository's Releases page and run it. `Dream.Command_0.1.0_x64_en-US.msi` is the same build. The installed program contains the interface. It does not need a development server.
+
+## Build
+
+Install Node.js, a stable Rust toolchain, and the Microsoft C++ build tools. From a checkout of this repository:
 
 ```
 npm install
-npm run tauri:dev    # desktop app
-npm run dev          # browser UI on fixtures
-npm test             # UI tests
-cargo test --manifest-path src-tauri/Cargo.toml   # Rust tests
+npm test
+npm run tauri:dev
+npm run tauri:build
 ```
 
-## Scope today
+`npm run tauri:dev` starts a development server and a debug program that loads the interface from that server. `npm run tauri:build` produces the installer under `src-tauri/target/release/bundle/`. Rust tests:
 
-An operator dashboard over Dream Studio (read-only), with a workspace beside it: the Files button opens a folder's
-file tree and editor, its changed files with their diffs, a Review tab that shows what each worktree's branch committed that a base lacks, file by file (read-only, and not a merge), and a terminal; the Tasks button lists the selected project's open work orders in dependency order, as Dream Studio stores them; the Audit button shows Dream Command's own hash-chained audit log and says whether its chain holds (nothing writes to it yet, so it is empty); Agents handles provider setup and Connections handles tool access. The sidebar's threads and members are empty until the conversation store and the session supervisor
-exist. Not yet built: agent sessions, threads, approvals, credential handling. They are planned in the ADRs and the
-milestone "Workspace Core".
+```
+cargo test --manifest-path src-tauri/Cargo.toml
+```
 
-## Memory
+## License
 
-The budget (ADR 0002: under about 600 MB across all processes with a project open) was measured on 2026-10-30; the result and what it does not cover are in [ADR 0002](docs/adr/0002-tauri-rust-shell.md). To measure again on Windows: `npx tauri build --no-bundle`, then `node scripts/measure-workspace-memory.mjs --project <folder> --out <directory>`. `node scripts/measure-memory.mjs --pid <pid>` measures any running process tree on its own.
+Dream Command is licensed under the Apache License, Version 2.0. The terms are in the LICENSE file.
 
-## Decisions
+## Other repositories you can bring in
 
-Architecture decisions and the reasons for them are in [docs/adr](docs/adr/README.md).
+None of these are required to run Dream Command.
+
+[Dream Studio](https://github.com/SeayInsights/dream-studio) is the system of record for projects and work orders. When it is installed on this computer, Dream Command reads that record and can ask `ds` to write a change.
+
+Agents and skills are files you import. An agent file is JSON with a name and a provider. A skill file is Markdown or JSON with a name and a body. Import them from the Agents panel. A catalog you keep elsewhere is just the folder those files come from.
