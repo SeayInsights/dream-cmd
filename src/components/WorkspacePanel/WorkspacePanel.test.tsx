@@ -91,7 +91,7 @@ describe("WorkspacePanel", () => {
     const c = clients();
     render(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} />);
     await settle();
-    expect(screen.getAllByRole("tab").map((el) => el.textContent)).toEqual(["Files", "Changes", "Review", "Terminal"]);
+    expect(screen.getAllByRole("tab").map((el) => el.getAttribute("aria-label"))).toEqual(["Files", "Changes", "Review", "Terminal"]);
     expect(tab(/^files$/i).getAttribute("aria-selected")).toBe("true");
     expect(tab(/^changes$/i).getAttribute("aria-selected")).toBe("false");
     // a terminal is a process: none starts until the owner asks for one

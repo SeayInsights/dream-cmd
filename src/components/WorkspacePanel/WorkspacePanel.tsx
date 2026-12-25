@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { Files, GitCompare, ScanSearch, Terminal as TerminalIcon, type LucideIcon } from "lucide-react";
 import "./WorkspacePanel.css";
 import { FilesPanel } from "../FilesPanel";
 import { GitPanel } from "../GitPanel";
@@ -15,11 +16,11 @@ import { tauriPtyClient } from "../Terminal/tauriPty";
 
 type TabId = "files" | "changes" | "review" | "terminal";
 
-const TABS: Array<{ id: TabId; label: string }> = [
-  { id: "files", label: "Files" },
-  { id: "changes", label: "Changes" },
-  { id: "review", label: "Review" },
-  { id: "terminal", label: "Terminal" }
+const TABS: Array<{ id: TabId; label: string; icon: LucideIcon }> = [
+  { id: "files", label: "Files", icon: Files },
+  { id: "changes", label: "Changes", icon: GitCompare },
+  { id: "review", label: "Review", icon: ScanSearch },
+  { id: "terminal", label: "Terminal", icon: TerminalIcon }
 ];
 
 export interface WorkspacePanelProps {
@@ -38,6 +39,8 @@ export interface WorkspacePanelProps {
   onRootRequestResult?: (sequence: number, accepted: boolean, reason?: string) => void;
   /** Told whenever any open editor tab has unsaved changes. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** A file to show in the editor. The Files tab opens it. */
+  requestedFile?: { path: string; nonce: number } | null;
 }
 
 /**
@@ -53,7 +56,7 @@ export interface WorkspacePanelProps {
  *   the folder that is open at that moment and does not follow a later change: a changed folder would end the
  *   session, which is the shell's to keep, not this panel's to throw away.
  */
-export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, review = tauriReviewClient, pty = tauriPtyClient, initialRoot = "", shown = true, onRootChange, requestedRoot = null, onRootRequestResult, onDirtyChange }: WorkspacePanelProps) {
+export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, review = tauriReviewClient, pty = tauriPtyClient, initialRoot = "", shown = true, onRootChange, requestedRoot = null, onRootRequestResult, onDirtyChange, requestedFile = null }: WorkspacePanelProps) {
   const [active, setActive] = useState<TabId>("files");
   const [root, setRoot] = useState(initialRoot.trim());
   // set the first time the Terminal tab is shown: the folder it starts in, or none for the shell's default
@@ -68,6 +71,10 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
   useEffect(() => {
     if (requestedRoot) setActive("files");
   }, [requestedRoot?.sequence]);
+
+  useEffect(() => {
+    if (requestedFile) setActive("files");
+  }, [requestedFile?.nonce]);
 
   const show = (id: TabId) => {
     setActive(id);
@@ -126,11 +133,13 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
             aria-selected={active === tab.id}
             aria-controls={panelId(tab.id)}
             tabIndex={active === tab.id ? 0 : -1}
-            className={active === tab.id ? "wp-tab wp-active" : "wp-tab"}
+            className={active === tab.id ? "wp-tab wp-active icon-button" : "wp-tab icon-button"}
+            title={tab.label}
+            aria-label={tab.label}
             onClick={() => show(tab.id)}
             onKeyDown={(event) => onKeyDown(event, index)}
           >
-            {tab.label}
+            <tab.icon size={15} aria-hidden="true" />
           </button>
         ))}
       </div>
@@ -140,6 +149,7 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
             client={fs}
             initialRoot={initialRoot}
             requestedRoot={requestedRoot}
+            requestedFile={requestedFile}
             onRootRequestResult={onRootRequestResult}
             onDirtyChange={onDirtyChange}
             onRootChange={(next) => {

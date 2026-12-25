@@ -166,10 +166,47 @@
 
 .ap-agent-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--ui-space-3);
 }
+
+.ap-face {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+  color: var(--ui-foreground);
+  font-size: 11px;
+  font-weight: 700;
+  object-fit: cover;
+}
+
+.ap-portrait {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ap-portrait img,
+.ap-portrait > span {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+  color: var(--ui-foreground);
+  font-size: 12px;
+  font-weight: 700;
+  object-fit: cover;
+}
+
+.ap-portrait .ap-note { flex-basis: 100%; }
 
 .ap-name {
   font-weight: 600;

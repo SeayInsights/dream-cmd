@@ -321,7 +321,7 @@ describe("Editor", () => {
     const release = client.hold("write:a.txt");
     pressSave();
     await settle();
-    expect(saveButton().textContent).toMatch(/saving/i);
+    expect(saveButton().getAttribute("aria-label")).toMatch(/saving/i);
     type("2");
     release();
     await settle();

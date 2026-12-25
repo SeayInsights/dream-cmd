@@ -43,7 +43,7 @@ button:not(:disabled):active { animation: ui-pulse 400ms ease-out; }
 .analytics-project select,
 .analytics-controls select,
 .timeline-controls select,
-.timeline-scope-control select,
+.timeline-field select,
 .wc-project select,
 .sp-provider select {
   box-sizing: border-box;

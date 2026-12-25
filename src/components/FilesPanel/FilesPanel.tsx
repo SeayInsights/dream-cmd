@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { FolderInput, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import "./FilesPanel.css";
 import { Editor } from "../Editor";
 import { FileTree } from "../FileTree";
@@ -18,6 +19,8 @@ export interface FilesPanelProps {
   onRootRequestResult?: (sequence: number, accepted: boolean, reason?: string) => void;
   /** Told whenever any open tab has unsaved changes. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** A file to open in the editor. The same path can be asked for again. */
+  requestedFile?: { path: string; nonce: number } | null;
 }
 
 const FILE_NAVIGATION_KEY = "dream-command.ide.file-navigation";
@@ -38,7 +41,7 @@ function savedNavigation(): FileNavigationLayout {
  * A folder's files: the tree on the left, the open files in tabs on the right. The folder is named by a path
  * typed in, which is all the app has until it has a window to choose one from.
  */
-export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootChange, requestedRoot = null, onRootRequestResult, onDirtyChange }: FilesPanelProps) {
+export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootChange, requestedRoot = null, onRootRequestResult, onDirtyChange, requestedFile = null }: FilesPanelProps) {
   const [navigation, setNavigation] = useState(savedNavigation);
   const [layoutSaveError, setLayoutSaveError] = useState(false);
   const changeNavigation = (next: FileNavigationLayout) => {
@@ -109,6 +112,12 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
     return () => { active = false; };
   }, [client, requestedRoot?.path, requestedRoot?.sequence]);
 
+  useEffect(() => {
+    if (!requestedFile) return;
+    setOpenRequest({ path: requestedFile.path, nonce: requestedFile.nonce });
+    setNavigation((current) => current.collapsed ? { ...current, collapsed: false } : current);
+  }, [requestedFile?.path, requestedFile?.nonce]);
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const next = typed.trim();
@@ -120,7 +129,7 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
   return (
     <div className="files-panel">
       <form className="fp-folder" onSubmit={submit}>
-        {root ? <button type="button" aria-controls="file-navigation" aria-expanded={!navigation.collapsed} onClick={() => changeNavigation({ ...navigation, collapsed: !navigation.collapsed })}>{navigation.collapsed ? "Show files" : "Hide files"}</button> : null}
+        {root ? <button type="button" className="icon-button" aria-label={navigation.collapsed ? "Show files" : "Hide files"} title={navigation.collapsed ? "Show files" : "Hide files"} aria-controls="file-navigation" aria-expanded={!navigation.collapsed} onClick={() => changeNavigation({ ...navigation, collapsed: !navigation.collapsed })}>{navigation.collapsed ? <PanelLeftOpen size={15} aria-hidden="true" /> : <PanelLeftClose size={15} aria-hidden="true" />}</button> : null}
         <input
           type="text"
           aria-label="Folder"
@@ -129,7 +138,7 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
         />
-        <button type="submit">Open</button>
+        <button type="submit" className="icon-button" aria-label="Open" title="Open this folder"><FolderInput size={15} aria-hidden="true" /></button>
       </form>
 
       {layoutSaveError ? <p className="fp-layout-error" role="alert">This file layout could not be saved for next time.</p> : null}

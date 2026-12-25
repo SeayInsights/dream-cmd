@@ -2,6 +2,7 @@ pub mod audit_log;
 pub mod db;
 pub mod status;
 pub mod projects;
+pub mod project_write;
 pub mod intelligence;
 pub mod ds_write;
 pub mod board_write;

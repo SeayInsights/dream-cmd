@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { CalendarClock, ChartGantt, ChevronLeft, ChevronRight, ScrollText, Workflow } from "lucide-react";
 import type { TimelineQuery } from "../../api/types";
 import { EventFlow } from "./EventFlow";
 import { EventLog } from "./EventLog";
@@ -41,7 +42,7 @@ function windowFor(range: Range, anchor: number, customFrom: string, customTo: s
     const from = new Date(customFrom).getTime();
     const to = new Date(customTo).getTime();
     if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) {
-      return { from: undefined, to: undefined, error: "Choose a valid start before the end." };
+      return { from: undefined, to: undefined, error: "Set From to a time before To. Both fields need a date and a time." };
     }
     return { from: new Date(from).toISOString(), to: new Date(to).toISOString(), error: null };
   }
@@ -105,9 +106,9 @@ export function TimelineWorkspace({
           <h2>Filters</h2>
           <p>{projectName ?? "Recorded project"} · {records.length} source record{records.length === 1 ? "" : "s"}</p>
         </div>
-        <div className="timeline-scope-control">
+        <div className="timeline-field">
           <label htmlFor="timeline-scope">Scope</label>
-          <select id="timeline-scope" aria-label="Scope" value={projectId ? scope : "all"} onChange={(event) => setScope(event.target.value as "project" | "all")}>
+          <select id="timeline-scope" value={projectId ? scope : "all"} onChange={(event) => setScope(event.target.value as "project" | "all")}>
             <option value="project" disabled={!projectId}>{projectName ? `This project: ${projectName}` : "This project"}</option>
             <option value="all">All projects</option>
           </select>
@@ -125,24 +126,30 @@ export function TimelineWorkspace({
       </aside>
       <div className="timeline-stage">
       <section className="timeline-controls" aria-label="Timeline range">
-        <label htmlFor="timeline-range">Time range</label>
-        <select id="timeline-range" aria-label="Range" value={range} onChange={(event) => setRange(event.target.value as Range)}>
-          <option value="hour">Hour</option>
-          <option value="day">Day</option>
-          <option value="week">Week</option>
-          <option value="month">Month</option>
-          <option value="all">All time</option>
-          <option value="custom">Custom</option>
-        </select>
-        <button type="button" onClick={() => setAnchor((time) => shift(time, range, -1))} disabled={range === "all" || range === "custom"} aria-label="Previous time window">Previous</button>
-        <button type="button" onClick={() => setAnchor((time) => shift(time, range, 1))} disabled={range === "all" || range === "custom"} aria-label="Next time window">Next</button>
-        <button type="button" onClick={() => setAnchor(Date.now())} disabled={range === "all" || range === "custom"}>Today</button>
+        <div className="timeline-field">
+          <label htmlFor="timeline-range">Range</label>
+          <select id="timeline-range" value={range} onChange={(event) => setRange(event.target.value as Range)}>
+            <option value="hour">Hour</option>
+            <option value="day">Day</option>
+            <option value="week">Week</option>
+            <option value="month">Month</option>
+            <option value="all">All time</option>
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+        <button type="button" className="icon-button" onClick={() => setAnchor((time) => shift(time, range, -1))} disabled={range === "all" || range === "custom"} aria-label="Previous time window" title={range === "all" ? "All time has no earlier window. Choose Hour, Day, Week, or Month to move." : range === "custom" ? "Custom uses From and To. Choose Hour, Day, Week, or Month to move by a window." : "Show the previous window"}><ChevronLeft size={15} aria-hidden="true" /></button>
+        <button type="button" className="icon-button" onClick={() => setAnchor((time) => shift(time, range, 1))} disabled={range === "all" || range === "custom"} aria-label="Next time window" title={range === "all" ? "All time has no later window. Choose Hour, Day, Week, or Month to move." : range === "custom" ? "Custom uses From and To. Choose Hour, Day, Week, or Month to move by a window." : "Show the next window"}><ChevronRight size={15} aria-hidden="true" /></button>
+        <button type="button" className="icon-button" onClick={() => setAnchor(Date.now())} disabled={range === "all" || range === "custom"} aria-label="Today" title={range === "all" || range === "custom" ? "Today recenters an hour, day, week, or month. Choose one of those ranges first." : "Center the window on now"}><CalendarClock size={15} aria-hidden="true" /></button>
         {range === "custom" ? (
           <div className="timeline-custom-range">
-            <label htmlFor="timeline-from">From</label>
-            <input id="timeline-from" type="datetime-local" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} />
-            <label htmlFor="timeline-to">To</label>
-            <input id="timeline-to" type="datetime-local" value={customTo} onChange={(event) => setCustomTo(event.target.value)} />
+            <div className="timeline-field">
+              <label htmlFor="timeline-from">From</label>
+              <input id="timeline-from" type="datetime-local" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} />
+            </div>
+            <div className="timeline-field">
+              <label htmlFor="timeline-to">To</label>
+              <input id="timeline-to" type="datetime-local" value={customTo} onChange={(event) => setCustomTo(event.target.value)} />
+            </div>
           </div>
         ) : null}
         {window.from && window.to ? (
@@ -153,16 +160,16 @@ export function TimelineWorkspace({
       <section className="timeline-fact-lanes" aria-label="Recorded marks">
         <div>
           <h3>Deployments</h3>
-          {deployments.length ? <ul>{deployments.map((record) => <li key={timelineRecordKey(record)}>{record.subjectTitle || record.recordType}</li>)}</ul> : <p>No deployments recorded.</p>}
+          {deployments.length ? <ul>{deployments.map((record) => <li key={timelineRecordKey(record)}>{record.subjectTitle || record.recordType}</li>)}</ul> : <p>No deployments recorded in this window. A deployment appears when a record type includes “deploy”.</p>}
         </div>
         <div>
           <h3>Decisions</h3>
-          {decisions.length ? <ul>{decisions.map((record) => <li key={timelineRecordKey(record)}>{record.subjectTitle || record.recordType}</li>)}</ul> : <p>No decisions recorded.</p>}
+          {decisions.length ? <ul>{decisions.map((record) => <li key={timelineRecordKey(record)}>{record.subjectTitle || record.recordType}</li>)}</ul> : <p>No decisions recorded in this window. A decision appears when a record type includes “decision” or “approval”.</p>}
         </div>
       </section>
 
       {window.error ? <p className="timeline-error" role="alert">{window.error}</p> : null}
-      {error ? <p className="timeline-error" role="alert">Timeline could not be read: {error}</p> : null}
+      {error ? <p className="timeline-error" role="alert">Timeline could not be read: {error}. Narrow the time range, then open the view again once Dream Studio is reachable.</p> : null}
       <div className="timeline-read-status" aria-live="polite">
         {loading ? "Loading source records…" : `${records.length} source record${records.length === 1 ? "" : "s"} in view`}
       </div>
@@ -170,9 +177,9 @@ export function TimelineWorkspace({
       {records.length > 0 ? (
         <>
           <div className="timeline-view-tabs" role="group" aria-label="Timeline view">
-            <button type="button" aria-pressed={view === "flow"} onClick={() => setView("flow")}>Event Flow</button>
-            <button type="button" aria-pressed={view === "log"} onClick={() => setView("log")}>Event Log</button>
-            <button type="button" aria-pressed={view === "gantt"} onClick={() => setView("gantt")}>Gantt</button>
+            <button type="button" className="icon-button" aria-label="Event Flow" title="Event Flow" aria-pressed={view === "flow"} onClick={() => setView("flow")}><Workflow size={15} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Event Log" title="Event Log" aria-pressed={view === "log"} onClick={() => setView("log")}><ScrollText size={15} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Gantt" title="Gantt" aria-pressed={view === "gantt"} onClick={() => setView("gantt")}><ChartGantt size={15} aria-hidden="true" /></button>
           </div>
           <div className="timeline-investigation">
             {view === "flow" ? (
@@ -189,10 +196,10 @@ export function TimelineWorkspace({
               onOpenTasks={onOpenTasks ? (id) => { setScope("project"); onOpenTasks(id); } : undefined}
             />
           </div>
-          {view !== "log" && nextCursor ? <button className="timeline-more" type="button" onClick={loadMore} disabled={loadingMore}>{loadingMore ? "Loading older records…" : "Load older records"}</button> : null}
+          {view !== "log" && nextCursor ? <button className="timeline-more" type="button" onClick={loadMore} disabled={loadingMore} title={loadingMore ? "Older records are still loading." : "Load the next page of older records"}>{loadingMore ? "Loading older records…" : "Load older records"}</button> : null}
         </>
       ) : !loading && !window.error && !error ? (
-        <p className="timeline-empty">{connected === 0 ? "No live Timeline source is connected in this mode." : "No source records match this scope and time range."}</p>
+        <p className="timeline-empty">{connected === 0 ? "No live Timeline source is connected in this mode. Open the desktop app while Dream Studio is available." : "No source records match this scope and time range. Choose a wider range, or set Scope to All projects."}</p>
       ) : null}
       </div>
     </main>

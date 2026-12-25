@@ -48,6 +48,24 @@
   cursor: pointer;
 }
 .tb-project:hover { background-color: var(--ui-sidebar); }
+.tb-projects { position: relative; display: flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; }
+.tb-projects > button { display: grid; place-items: center; box-sizing: border-box; width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; line-height: 0; border: 1px solid transparent; border-radius: var(--ui-radius-md); background: transparent; color: var(--ui-foreground-secondary); cursor: pointer; }
+.tb-projects > button svg { display: block; }
+.tb-projects > button:hover:not(:disabled) { color: var(--ui-foreground); background: var(--ui-hover); }
+.tb-projects > button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
+.tb-projects > button:disabled { color: var(--ui-foreground-muted); cursor: default; }
+.tb-project-form { position: absolute; top: calc(100% + 6px); left: 0; z-index: 6; width: min(320px, 70vw); padding: 12px; border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); background: var(--ui-surface); }
+.tb-project-form label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; color: var(--ui-foreground-secondary); font-size: 12px; font-weight: 600; }
+.tb-project-form input { height: 32px; padding: 0 8px; border: 1px solid var(--ui-border-subtle); border-radius: 6px; background: var(--ui-canvas); color: var(--ui-foreground); font: inherit; }
+.tb-project-form p { max-width: 65ch; margin: 0 0 8px; color: var(--ui-foreground-secondary); font-size: 12px; font-weight: 400; line-height: 1.6; }
+.tb-project-actions { display: flex; gap: 6px; }
+.tb-project-actions button { height: 28px; min-height: 28px; padding: 0 8px; border: 1px solid var(--ui-border-subtle); border-radius: 6px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: 12px; cursor: pointer; }
+.tb-project-actions button:disabled { color: var(--ui-foreground-muted); cursor: default; }
+.tb-project-hidden { position: absolute; top: calc(100% + 6px); left: 148px; z-index: 5; width: min(280px, 60vw); padding: 8px; border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); background: var(--ui-surface); }
+.tb-project-hidden summary { cursor: pointer; font-size: 12px; }
+.tb-project-hidden ul { margin: 8px 0 0; padding: 0; list-style: none; }
+.tb-project-hidden li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.tb-project-hidden button { height: 28px; padding: 0 8px; border: 1px solid var(--ui-border-subtle); border-radius: 6px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: 12px; cursor: pointer; }
 
 .tb-tabs {
   scrollbar-color: var(--ui-border) transparent;
@@ -85,21 +103,20 @@
 }
 
 .tb-tab button[role="tab"] {
-  display: flex;
-  align-items: center;
-  max-width: 148px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  max-width: 32px;
   height: 100%;
-  padding: 0 8px;
+  padding: 0;
   overflow: hidden;
   border: 0;
   background: transparent;
   color: var(--ui-foreground-secondary);
-  font-size: 12px;
-  line-height: 1;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 0;
   cursor: pointer;
 }
+.tb-tab button[role="tab"] svg { display: block; }
 
 .tb-tab.is-active button[role="tab"] {
   color: var(--ui-foreground);
@@ -187,17 +204,41 @@
   border: 0;
 }
 
+.tb-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.tb-group + .tb-group {
+  margin-left: 4px;
+  padding-left: 6px;
+  border-left: 1px solid var(--ui-border-subtle);
+}
+.tb-group-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .tb-buttons > button,
+.tb-group > button,
 .tb-mode-owned > button {
   display: grid;
   place-items: center;
   line-height: 0;
 }
 .tb-buttons > button svg,
+.tb-group > button svg,
 .tb-theme svg {
   display: block;
 }
 .tb-buttons > button,
+.tb-group > button,
 .tb-mode-owned > button {
   flex: none;
   width: 28px;
@@ -271,3 +312,54 @@
 @media (max-width: 520px) {
   .top-bar { padding-inline: var(--ui-space-2); }
 }
+
+.tb-search { position: relative; flex: 1 1 160px; min-width: 120px; max-width: 280px; }
+.tb-search input {
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+  color: var(--ui-foreground);
+  font: inherit;
+  font-size: 12px;
+}
+.tb-search-results {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 280px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow);
+  scrollbar-color: var(--ui-border) transparent;
+  scrollbar-width: thin;
+}
+.tb-search-results p { margin: 0; padding: 6px 8px; color: var(--ui-foreground-secondary); font-size: 12px; }
+.tb-search-results button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-height: 28px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tb-search-results button span { color: var(--ui-foreground-muted); font-size: 10px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
+.tb-search-results button strong { font-weight: 550; overflow-wrap: anywhere; }
+.tb-search-results button:hover { background: var(--ui-hover); }

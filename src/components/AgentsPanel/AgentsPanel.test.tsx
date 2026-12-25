@@ -89,8 +89,8 @@ describe("AgentsPanel list", () => {
       c.seed({ name: "elsewhere" }, "C:\\other");
     });
     expect(rows().map((row) => row.textContent)).toEqual([
-      "leadclaude · claude-opus-5-5plans the workChatEditRemove",
-      "builderclaude · default modelAnswers to leadChatEditRemove"
+      "Lleadclaude · claude-opus-5-5plans the workChatEditRemove",
+      "Bbuilderclaude · default modelAnswers to leadChatEditRemove"
     ]);
   });
 

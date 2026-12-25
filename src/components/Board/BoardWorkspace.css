@@ -97,21 +97,26 @@
   border-bottom: 1px solid var(--ui-border-subtle);
 }
 .board-levels,
-.board-layout { display: flex; align-items: center; height: 22px; padding: 1px; border: 1px solid var(--ui-border-subtle); border-radius: 6px; background: var(--ui-rail); }
+.board-layout { display: flex; align-items: center; height: auto; min-height: 32px; padding: 1px; border: 1px solid var(--ui-border-subtle); border-radius: 6px; background: var(--ui-rail); }
 .board-levels button,
 .board-layout button,
-.board-toolbar > button {
-  height: 20px;
-  width: auto;
-  padding: 0 7px;
+.board-toolbar > button.icon-button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  line-height: 0;
   border: 0;
   border-radius: 5px;
   background: transparent;
   color: var(--ui-foreground-secondary);
-  font-size: 11px;
-  font-weight: 500;
   cursor: pointer;
 }
+.board-levels button svg,
+.board-layout button svg,
+.board-toolbar > button.icon-button svg { display: block; }
 .board-levels button[aria-pressed="true"],
 .board-layout button[aria-pressed="true"] { background: var(--ui-accent-surface); color: var(--ui-accent-strong); }
 .board-toolbar > button { color: var(--ui-foreground-secondary); }
@@ -316,6 +321,7 @@
 .board-inspector {
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-lg);
-  background: var(--ui-canvas);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow);
 }
 .board-stage { overflow: hidden; }

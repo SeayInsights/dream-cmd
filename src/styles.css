@@ -1334,7 +1334,7 @@ small,
 .mode-command .overview-slot .panel { padding: var(--ui-space-3) 0; }
 .mode-command .overview-slot .hero-strip { display: block; padding-block: var(--ui-space-3); }
 .mode-command .overview-slot .hero-strip h2 { font-size: var(--ui-type-title); }
-.mode-command .overview-slot .command-action-list { grid-template-columns: minmax(0, 1fr); }
+.mode-command .overview-slot .command-action-list { grid-template-columns: repeat(5, 28px); }
 
 @media (max-width: 820px) {
   .app-shell.project-rail-compact .left-rail { padding: var(--ui-space-3); }
@@ -1765,7 +1765,8 @@ html, body, #root {
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-lg);
   overflow: hidden;
-  background: var(--ui-canvas);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow);
 }
 .app-shell.mode-board.has-panel .panel-slot,
 .app-shell.mode-analytics.has-panel .panel-slot,
@@ -1775,12 +1776,15 @@ html, body, #root {
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-lg);
   overflow: hidden;
-  background: var(--ui-canvas);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow);
 }
 .app-shell.mode-zen .zen-surface {
   margin: 8px 8px 0;
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow);
 }
 
 .app-shell.mode-zen .command-bar { display: none; }

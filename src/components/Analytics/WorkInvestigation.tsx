@@ -71,7 +71,7 @@ export function WorkInvestigation({ reader, projectId, days, revision, active }:
       {!projectId ? <p className="analytics-empty">Choose a project to inspect its work hierarchy.</p> : null}
       {active && projectId && !reader?.readWork ? <p className="analytics-empty">This source has no Dream Studio work reader.</p> : null}
       {loading ? <p role="status" className="analytics-work-status">Reading project work…</p> : null}
-      {error ? <div role="alert" className="analytics-notice">Project work could not be read: {error}
+      {error ? <div role="alert" className="analytics-notice">Project work could not be read: {error}. Choose Show milestones, or pick the milestone again once the project is reachable.
         {projectId && current?.milestoneId ? <button type="button" onClick={() => setSelection({ projectId, days, milestoneId: null, workOrderId: null, taskId: null })}>Show milestones</button> : null}
       </div> : null}
       {active && projectId && reader?.readWork ? (

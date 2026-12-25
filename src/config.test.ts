@@ -37,6 +37,8 @@ import workOrdersRaw from "../src-tauri/src/commands/work_orders.rs?raw";
 import tauriWorkOrdersRaw from "./components/TasksPanel/tauriWorkOrders.ts?raw";
 import boardWriteRaw from "../src-tauri/src/commands/board_write.rs?raw";
 import boardClientRaw from "./components/Board/boardWrites.ts?raw";
+import projectWriteRaw from "../src-tauri/src/commands/project_write.rs?raw";
+import projectClientRaw from "./api/projectWrite.ts?raw";
 import tauriConfRaw from "../src-tauri/tauri.conf.json?raw";
 import viteConfigRaw from "../vite.config.ts?raw";
 
@@ -68,7 +70,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|git(_watch)?|fs|work_orders|board_write|ds_write|audit_log|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|git(_watch)?|fs|work_orders|board_write|project_write|ds_write|audit_log|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -203,6 +205,7 @@ describe("Tauri hardening", () => {
     const files = names(fsRaw);
     const workOrders = names(workOrdersRaw);
     const board = names(boardWriteRaw);
+    const projectWrites = names(projectWriteRaw);
     const audit = names(auditLogRaw);
     const sessions = names(sessionsRaw);
     const agents = names(agentsRaw);
@@ -221,6 +224,7 @@ describe("Tauri hardening", () => {
     const calledFiles = [...tauriFsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledWorkOrders = [...tauriWorkOrdersRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledBoard = [...boardClientRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]).sort();
+    const calledProjectWrites = [...projectClientRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]).sort();
     const calledAudit = [...tauriAuditLogRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect(dashboard.length).toBe(10);
     expect(analytics).toEqual(["get_analytics", "get_analytics_work"]);
@@ -229,6 +233,7 @@ describe("Tauri hardening", () => {
     expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);
     expect(workOrders).toEqual(["get_work_order_graph"]);
     expect(board).toEqual(["board_capabilities", "board_change", "board_pending", "board_recover", "board_transition"]);
+    expect(projectWrites).toEqual(["project_add"]);
     expect(audit).toEqual(["audit_log_read", "audit_log_repair"]);
     // the agent sessions (work order 2e5a9944): the Sessions panel (work orders d6ab2673 and 8aeb4465) calls every one of them
     const threadCommands = ["thread_attach", "thread_create", "thread_delete", "thread_events", "thread_list", "thread_members", "thread_send"];
@@ -243,7 +248,7 @@ describe("Tauri hardening", () => {
     expect(accountProfiles).toEqual(["profile_create", "profile_github_status", "profile_list", "profile_select", "profile_sign_in"]);
     expect(skills).toEqual(["skill_list", "skill_save"]);
     expect(pullRequests).toEqual(["repo_pull_request", "repo_pull_requests"]);
-    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...workOrders, ...board, ...audit, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests].sort());
+    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...workOrders, ...board, ...projectWrites, ...audit, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect(calledAnalytics).toEqual(analytics);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
@@ -251,6 +256,7 @@ describe("Tauri hardening", () => {
     expect([...new Set(calledFiles)].sort()).toEqual(files);
     expect([...new Set(calledWorkOrders)].sort()).toEqual(workOrders);
     expect([...new Set(calledBoard)].sort()).toEqual(board);
+    expect([...new Set(calledProjectWrites)].sort()).toEqual(projectWrites);
     expect([...new Set(calledAudit)].sort()).toEqual(audit);
     // the window has no permission to listen to a Tauri event, so no page may: the feed is a channel (a listen is refused in the real app, as a review found)
     expect(tauriSessionsRaw).not.toMatch(/api\/event/);
