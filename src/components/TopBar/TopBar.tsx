@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Bot, Cable, CircleUser, Files, ListChecks, MessageSquare, Moon, ScrollText, Sun } from "lucide-react";
+import { Bot, Cable, CircleUser, Files, Library, ListChecks, MessageSquare, Moon, ScrollText, Sun } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import { WorkspaceModes, type AvailableWorkspaceMode } from "../WorkspaceModes";
 import "./TopBar.css";
 
-export type PanelId = "overview" | "files" | "sessions" | "agents" | "connections" | "tasks" | "audit";
+export type PanelId = "overview" | "files" | "sessions" | "agents" | "templates" | "connections" | "tasks" | "audit";
 
 export interface TopBarProps {
   /** The panel that is open on the right, if any. */
@@ -92,6 +92,9 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
         <button type="button" aria-label="Agents" aria-pressed={panel === "agents"} title="Agents, provider setup, and sign-in" onClick={() => onToggle("agents")}>
           <Bot size={17} aria-hidden="true" />
         </button>
+        <button type="button" aria-label="Templates" aria-pressed={panel === "templates"} title="Agent templates, skill templates, and bringing files in" onClick={() => onToggle("templates")}>
+          <Library size={17} aria-hidden="true" />
+        </button>
         <button type="button" aria-label="Connections" aria-pressed={panel === "connections"} title="Tool connections and agent access" onClick={() => onToggle("connections")}>
           <Cable size={17} aria-hidden="true" />
         </button>
@@ -105,7 +108,10 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
       {accountOpen ? <AccountDialog profiles={profiles} onClose={() => setAccountOpen(false)} /> : null}
       {onThemeChange ? (
         <button type="button" className="tb-theme" onClick={onThemeChange} aria-label={`Use ${theme === "light" ? "dark" : "light"} theme`} title={`Use ${theme === "light" ? "dark" : "light"} theme`}>
-          {theme === "light" ? <Moon size={17} aria-hidden="true" /> : <Sun size={17} aria-hidden="true" />}
+          <span className={theme === "light" ? "tb-icon-swap is-moon" : "tb-icon-swap is-sun"}>
+            <Sun size={17} aria-hidden="true" />
+            <Moon size={17} aria-hidden="true" />
+          </span>
         </button>
       ) : null}
     </header>

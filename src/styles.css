@@ -1164,10 +1164,10 @@ small,
 }
 
 /* Modes occupy a persistent, narrow icon rail beside every workspace. */
-.app-shell.has-top-bar { padding-left: 48px; }
+.app-shell.has-top-bar { padding: 8px 8px 8px 64px; }
 .app-shell.has-top-bar > .shell-handle-project,
 .app-shell.has-top-bar > .shell-handle-detail { top: 48px; }
-.app-shell.has-top-bar > .shell-handle-project { left: calc(52px + var(--shell-project-width) - 8px); }
+.app-shell.has-top-bar > .shell-handle-project { left: calc(64px + var(--shell-project-width) - 8px); }
 .app-shell.mode-ide.has-top-bar { grid-template-columns: minmax(0, 1fr); }
 .app-shell.mode-ide .left-rail,
 .app-shell.mode-ide .ide-inspector { display: none; }
@@ -1194,7 +1194,7 @@ small,
 .app-shell.mode-zen .command-bar {
   position: fixed;
   z-index: 12;
-  left: 48px;
+  left: 64px;
   right: 0;
   bottom: 0;
   display: grid;
@@ -1707,5 +1707,80 @@ html, body, #root {
   max-height: none;
 }
 .app-shell.mode-ide .workspace-slot { background: var(--ui-canvas); }
+
+/* A tall or narrow window still applied the detail column after the stack rule, so the open tool sat under the file tree and the editor column was empty. Files and the open tool each take the full width. */
+@media (max-width: 1100px), (max-height: 760px) {
+  .app-shell.mode-ide.has-sidecar .panel-slot {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(240px, 1fr);
+    height: 100%;
+    max-height: 100%;
+    overflow: hidden;
+  }
+  .app-shell.mode-ide.has-sidecar .workspace-slot {
+    grid-column: 1;
+    grid-row: 1;
+    min-height: 0;
+  }
+  .app-shell.mode-ide.has-sidecar .panel-slot > :not(.workspace-slot):not(.sessions-slot):not([hidden]) {
+    grid-column: 1;
+    grid-row: 2;
+    width: 100%;
+    height: 100%;
+    border-left: 0;
+    border-top: 1px solid var(--ui-border-faint);
+  }
+}
+
+.app-shell.has-top-bar .panel-slot,
+.app-shell.has-top-bar .timeline-slot,
+.app-shell.has-top-bar .analytics-slot,
+.app-shell.has-top-bar .board-slot {
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+}
+.app-shell.mode-command.has-conversation .panel-slot {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* The other workspaces use the same canvas as Command Center: the page border comes off, and each region is its own card. */
+.app-shell.mode-ide .panel-slot,
+.app-shell.mode-board .board-slot,
+.app-shell.mode-analytics .analytics-slot,
+.app-shell.mode-timeline .timeline-slot,
+.app-shell.mode-zen .panel-slot {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.app-shell.mode-ide .panel-slot {
+  gap: 8px;
+  padding: 8px;
+}
+.app-shell.mode-ide .workspace-slot,
+.app-shell.mode-ide .sessions-slot,
+.app-shell.mode-ide.has-sidecar .panel-slot > :not(.workspace-slot):not(.sessions-slot):not([hidden]) {
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+  overflow: hidden;
+  background: var(--ui-canvas);
+}
+.app-shell.mode-board.has-panel .panel-slot,
+.app-shell.mode-analytics.has-panel .panel-slot,
+.app-shell.mode-timeline.has-panel .panel-slot,
+.app-shell.mode-zen.has-zen-context .panel-slot > :not(.sessions-slot) {
+  margin: 8px 8px 8px 0;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+  overflow: hidden;
+  background: var(--ui-canvas);
+}
+.app-shell.mode-zen .zen-surface {
+  margin: 8px 8px 0;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+}
 
 .app-shell.mode-zen .command-bar { display: none; }

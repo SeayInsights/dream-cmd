@@ -31,6 +31,8 @@ import gitWatchRaw from "../src-tauri/src/commands/git_watch.rs?raw";
 import reviewRaw from "../src-tauri/src/commands/git/review.rs?raw";
 import tauriGitRaw from "./components/GitPanel/tauriGit.ts?raw";
 import tauriReviewRaw from "./components/ReviewPanel/tauriReview.ts?raw";
+import pullRequestsRaw from "../src-tauri/src/commands/pull_requests.rs?raw";
+import tauriPullRequestsRaw from "./components/SessionsPanel/tauriPullRequests.ts?raw";
 import workOrdersRaw from "../src-tauri/src/commands/work_orders.rs?raw";
 import tauriWorkOrdersRaw from "./components/TasksPanel/tauriWorkOrders.ts?raw";
 import boardWriteRaw from "../src-tauri/src/commands/board_write.rs?raw";
@@ -66,7 +68,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|git(_watch)?|fs|work_orders|board_write|ds_write|audit_log|sessions|agents|skills|handoffs|connections|profiles)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|git(_watch)?|fs|work_orders|board_write|ds_write|audit_log|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -208,6 +210,7 @@ describe("Tauri hardening", () => {
     const connections = names(connectionsCommandsRaw);
     const accountProfiles = names(profilesCommandsRaw);
     const skills = names(skillsCommandsRaw);
+    const pullRequests = names(pullRequestsRaw);
     const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
       .map((m) => m[1].split("::").pop() as string)
       .sort();
@@ -239,7 +242,8 @@ describe("Tauri hardening", () => {
     expect(connections).toEqual(["connection_add", "connection_allow", "connection_disallow", "connection_list", "connection_refresh", "connection_remove", "connection_secret_exists", "connection_secret_remove", "connection_secret_set", "connection_set_strict", "connection_strict", "connection_tools"]);
     expect(accountProfiles).toEqual(["profile_create", "profile_github_status", "profile_list", "profile_select", "profile_sign_in"]);
     expect(skills).toEqual(["skill_list", "skill_save"]);
-    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...workOrders, ...board, ...audit, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles].sort());
+    expect(pullRequests).toEqual(["repo_pull_request", "repo_pull_requests"]);
+    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...workOrders, ...board, ...audit, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect(calledAnalytics).toEqual(analytics);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
@@ -268,6 +272,8 @@ describe("Tauri hardening", () => {
     expect([...new Set(calledSkills)].sort()).toEqual(skills);
     const calledProfiles = [...tauriProfilesRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect([...new Set(calledProfiles)].sort()).toEqual([...accountProfiles, "connection_secret_set"].sort());
+    const calledPullRequests = [...tauriPullRequestsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect([...new Set(calledPullRequests)].sort()).toEqual(pullRequests);
     expect(tauriConnectionsRaw).not.toMatch(/api\/event/);
     // the parameter of the feed command: a rename on one side (Rust `on_event`, the page's `onEvent`) leaves the feed with no channel
     expect(sessionsRaw).toMatch(/pub async fn session_watch\(state: State<'_, SessionsState>, on_event: Channel<Event>\)[^{]*\{\s*watch_into\(&state, on_event\)\s*\}/);

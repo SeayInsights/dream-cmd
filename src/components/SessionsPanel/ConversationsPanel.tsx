@@ -8,7 +8,22 @@ import { tauriSessionsClient } from "./tauriSessions";
 import { tauriThreadsClient } from "./tauriThreads";
 import type { ThreadEvent, ThreadMember, ThreadsClient, WorkspaceThread } from "./threads";
 import { ThreadWorkInspector } from "./ThreadWorkInspector";
+import type { PullRequestClient, PullRequestDetail } from "./pullRequests";
+import { tauriPullRequestClient } from "./tauriPullRequests";
+import { tauriWorkOrderGraphClient } from "../TasksPanel/tauriWorkOrders";
+import { agentLine, agentsOnFolder, workIsComplete } from "../TasksPanel/workProgress";
+import type { GraphWorkOrder, WorkOrderGraph, WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
 import "./ConversationsPanel.css";
+
+const IMAGE_KEY = "dream-command.agent-image.v1:";
+const imageOf = (id: string) => {
+  try { return localStorage.getItem(IMAGE_KEY + id); } catch { return null; }
+};
+const sameFolder = (cwd: string, folder: string) => {
+  const left = cwd.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const right = folder.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return right !== "" && (left === right || left.startsWith(`${right}/`));
+};
 
 const errorWords = (error: unknown) => error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error);
 const draftKey = (folder: string, threadId: string) => `${folder}\u0000${threadId}`;
@@ -40,36 +55,227 @@ export interface ConversationsPanelProps {
   onSelectProject?: (id: string) => void;
   layout?: "command" | "zen" | "workspace";
   prompt?: string;
+  /** Open pull requests for this folder. Tests pass a stand-in. */
+  pullRequests?: PullRequestClient;
+  /** Open work orders for the selected project. Tests pass a stand-in. */
+  workOrders?: WorkOrderGraphClient;
+  /** Opens the template library. Empty agent and message states use it as the next action. */
+  onBringIn?: () => void;
+}
+
+/** Open GitHub pull requests for the folder that is open, and the one the operator chooses to read. */
+function PullRequests({ folder, client }: { folder: string; client?: PullRequestClient }) {
+  const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const reader = client ?? (desktop ? tauriPullRequestClient : null);
+  const [loaded, setLoaded] = useState<{ folder: string; rows: Awaited<ReturnType<PullRequestClient["list"]>>; error: string | null } | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [detail, setDetail] = useState<{ folder: string; number: number; item: PullRequestDetail | null; error: string | null } | null>(null);
+  useEffect(() => {
+    if (!reader) return;
+    let active = true;
+    setLoaded(null);
+    setSelected(null);
+    setDetail(null);
+    reader.list(folder).then(
+      (rows) => { if (active) setLoaded({ folder, rows, error: null }); },
+      (error) => { if (active) setLoaded({ folder, rows: [], error: error instanceof Error ? error.message : String(error) }); }
+    );
+    return () => { active = false; };
+  }, [reader, folder]);
+  useEffect(() => {
+    if (!reader || selected === null) return;
+    let active = true;
+    const number = selected;
+    setDetail(null);
+    reader.read(folder, number).then(
+      (item) => { if (active) setDetail({ folder, number, item, error: null }); },
+      (error) => { if (active) setDetail({ folder, number, item: null, error: error instanceof Error ? error.message : String(error) }); }
+    );
+    return () => { active = false; };
+  }, [reader, folder, selected]);
+  const current = loaded?.folder === folder ? loaded : null;
+  const shown = detail?.folder === folder && detail.number === selected ? detail : null;
+  return <section className="wc-pr-pane" aria-label="Pull requests">
+    <div className="wc-sidebar-head"><span>Pull requests</span></div>
+    {!reader ? <p className="wc-empty">Pull requests are read from the folder in the desktop app.</p>
+      : current === null ? <p role="status">Loading pull requests…</p>
+        : current.error ? <p className="wc-error" role="alert">{current.error}</p>
+          : current.rows.length === 0 ? <p className="wc-empty">No open pull requests for this folder.</p>
+            : <ul className="wc-pr-list">{current.rows.map((row) => <li key={row.number}>
+              <button type="button" aria-pressed={selected === row.number} aria-label={`View pull request ${row.number}: ${row.title}`} onClick={() => setSelected((current) => current === row.number ? null : row.number)}>
+                <strong>#{row.number} {row.title}</strong>
+                <span>{row.head} → {row.base}</span>
+              </button>
+            </li>)}</ul>}
+    {selected !== null ? <article className="wc-pr-detail" aria-label={`Pull request ${selected}`}>
+      {shown === null ? <p role="status">Loading pull request…</p>
+        : shown.error ? <p className="wc-error" role="alert">{shown.error}</p>
+          : shown.item ? <>
+            <h3>#{shown.item.number} {shown.item.title}</h3>
+            <p>{shown.item.head} → {shown.item.base} · +{shown.item.additions} −{shown.item.deletions}</p>
+            {shown.item.body ? <p className="wc-pr-body">{shown.item.body}</p> : null}
+            {shown.item.files.length ? <ul>{shown.item.files.map((file) => <li key={file.path}>{file.path} <span>+{file.additions} −{file.deletions}</span></li>)}</ul> : <p className="wc-empty">No files listed.</p>}
+            {shown.item.url ? <p className="wc-pr-url">{shown.item.url}</p> : null}
+          </> : null}
+    </article> : null}
+  </section>;
+}
+
+function AgentFace({ agent }: { agent: Agent }) {
+  const [image, setImage] = useState<string | null>(() => imageOf(agent.id));
+  const [note, setNote] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const initials = agent.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("") || agent.name.slice(0, 2).toUpperCase();
+  const choose = (file: File | null) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/") || file.size > 80_000) {
+      setNote("Use an image under 80 KB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const value = typeof reader.result === "string" ? reader.result : "";
+      if (!value.startsWith("data:image/") || value.length > 120_000) { setNote("Use an image under 80 KB."); return; }
+      try { localStorage.setItem(IMAGE_KEY + agent.id, value); } catch { setNote("This image could not be saved on this computer."); return; }
+      setImage(value);
+      setNote(null);
+    };
+    reader.readAsDataURL(file);
+  };
+  return <div className="wc-agent-card">
+    {image ? <img src={image} alt="" /> : <span className="wc-agent-initials" aria-hidden="true">{initials}</span>}
+    <span className="wc-agent-copy"><strong>{agent.name}</strong><span>{agent.backend}{agent.model ? ` · ${agent.model}` : ""}</span></span>
+    <span className="wc-agent-actions">
+      <button type="button" onClick={() => input.current?.click()}>{image ? "Change image" : "Add image"}</button>
+      {image ? <button type="button" onClick={() => { localStorage.removeItem(IMAGE_KEY + agent.id); setImage(null); }}>Remove image</button> : null}
+    </span>
+    {note ? <p className="wc-empty">{note}</p> : null}
+    <input ref={input} type="file" hidden accept="image/*" aria-label={`Image for ${agent.name}`} onChange={(event) => { choose(event.target.files?.[0] ?? null); event.target.value = ""; }} />
+  </div>;
+}
+
+/** Open work orders for the selected project, and the sessions editing this folder. A session is not stored on a work order. */
+function OpenWork({ folder, projectId, agents, sessions, client }: { folder: string; projectId?: string; agents: Agent[]; sessions: SessionSummary[]; client?: WorkOrderGraphClient }) {
+  const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const reader = client ?? (desktop ? tauriWorkOrderGraphClient : null);
+  const [loaded, setLoaded] = useState<{ projectId: string; graph: WorkOrderGraph | null; error: string | null } | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [pulsed, setPulsed] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => {
+    if (!reader || !projectId) return;
+    let active = true;
+    setLoaded(null);
+    setSelected(null);
+    reader.graph(projectId).then(
+      (graph) => {
+        if (!active) return;
+        setLoaded({ projectId, graph, error: null });
+        let saved: string | null = null;
+        try { saved = window.localStorage.getItem(`dream-command.open-work:${projectId}`); } catch { saved = null; }
+        if (saved && graph.workOrders.some((item) => item.id === saved)) setSelected(saved);
+      },
+      (error) => { if (active) setLoaded({ projectId, graph: null, error: error instanceof Error ? error.message : String(error) }); }
+    );
+    return () => { active = false; };
+  }, [reader, projectId]);
+  const live = sessions.filter((session) => session.state !== "ended" && sameFolder(session.cwd, folder));
+  const orders = loaded?.projectId === projectId ? loaded : null;
+  const graph = orders?.graph ?? null;
+  const order = graph?.workOrders.find((item) => item.id === selected) ?? null;
+  const session = live.find((item) => item.session_id === sessionId) ?? null;
+  const titleOf = (id: string) => graph?.workOrders.find((item) => item.id === id)?.title
+    ?? graph?.closedWorkOrders?.find((item) => item.id === id)?.title
+    ?? graph?.referenced.find((item) => item.id === id)?.title
+    ?? id;
+  const listed = graph?.workOrders.slice(0, 40) ?? [];
+  const shownOrders = showAll || listed.length <= 6 ? listed : listed.slice(0, 6).concat(listed.slice(6).filter((item) => item.id === selected));
+  const working = agentsOnFolder(live, agents, folder);
+  const progressCount = listed.filter((item) => item.status === "in_progress").length;
+  return <section className="wc-pr-pane" aria-label="Open work">
+    <div className="wc-sidebar-head"><span>Open work</span></div>
+    {!projectId ? <p className="wc-empty">Choose a Dream Studio project to see its open work orders.</p>
+      : !reader ? <p className="wc-empty">Work orders are read in the desktop app.</p>
+        : orders === null ? <p role="status">Loading work orders…</p>
+          : orders.error ? <p className="wc-error" role="alert">{orders.error}</p>
+            : !graph || listed.length === 0 ? <p className="wc-empty">No open work orders for this project.</p>
+              : <ul className="wc-pr-list">{shownOrders.map((item) => <li key={item.id}>
+                <button type="button" className={pulsed === item.id ? "is-pulse" : undefined} aria-pressed={selected === item.id} aria-label={`View work order ${item.title}`} onAnimationEnd={() => setPulsed((current) => current === item.id ? null : current)} onClick={() => {
+                  setSessionId(null);
+                  setPulsed(item.id);
+                  setSelected((current) => {
+                    const next = current === item.id ? null : item.id;
+                    try {
+                      if (projectId) {
+                        if (next) window.localStorage.setItem(`dream-command.open-work:${projectId}`, next);
+                        else window.localStorage.removeItem(`dream-command.open-work:${projectId}`);
+                      }
+                    } catch { /* the choice lasts for this window */ }
+                    return next;
+                  });
+                }}>
+                  <strong>{item.title}</strong>
+                  <span>{item.status}{item.status === "in_progress" ? ` · ${agentLine(working, progressCount === 1) ?? "No agent is editing this folder"}` : ""}{item.status === "in_progress" && !workIsComplete((graph?.tasks ?? []).filter((task) => task.workOrderId === item.id)) ? " · Held" : ""}</span>
+                </button>
+                {order && graph && selected === item.id ? <WorkOrderDetail order={order} graph={graph} titleOf={titleOf} working={item.status === "in_progress" ? agentLine(working, progressCount === 1) : null} /> : null}
+              </li>)}
+              {listed.length > 6 && !showAll ? <li><button type="button" onClick={() => setShowAll(true)}>Show the rest</button></li> : null}
+              </ul>}
+    <div className="wc-sidebar-head"><span>Working now</span></div>
+    {live.length === 0 ? <p className="wc-empty">No live session is editing this folder.</p> : <ul className="wc-pr-list">{live.map((item) => {
+      const agent = agents.find((known) => known.id === item.agent_id);
+      const directory = item.cwd.replace(/\\/g, "/");
+      const root = folder.replace(/\\/g, "/").replace(/\/+$/, "");
+      const where = directory.toLowerCase() === root.toLowerCase() ? "Project folder" : directory.slice(root.length).replace(/^\//, "");
+      const name = agent?.name ?? item.backend;
+      return <li key={item.session_id}>
+        <button type="button" className={pulsed === item.session_id ? "is-pulse" : undefined} aria-pressed={sessionId === item.session_id} aria-label={`View session ${name}`} onAnimationEnd={() => setPulsed((current) => current === item.session_id ? null : current)} onClick={() => { setSessionId((current) => current === item.session_id ? null : item.session_id); setSelected(null); setPulsed(item.session_id); try { if (projectId) window.localStorage.removeItem(`dream-command.open-work:${projectId}`); } catch { /* the choice lasts for this window */ } }}>
+          <strong>{name}</strong>
+          <span>{item.state} · {where}</span>
+        </button>
+        {session && sessionId === item.session_id ? <article className="wc-pr-detail" aria-label={`Session ${name}`}>
+          <h3>{name}</h3>
+          <p>{item.state} · {item.backend}</p>
+          <p>{item.cwd}</p>
+        </article> : null}
+      </li>;
+    })}</ul>}
+    <p className="wc-empty">A session's directory is where it is editing. The app does not store which work order that session was started for.</p>
+  </section>;
+}
+
+function WorkOrderDetail({ order, graph, titleOf, working }: { order: GraphWorkOrder; graph: WorkOrderGraph; titleOf: (id: string) => string; working: string | null }) {
+  const milestone = graph.milestones.find((item) => item.id === order.milestoneId);
+  const tasks = (graph.tasks ?? []).filter((item) => item.workOrderId === order.id);
+  const held = order.status === "in_progress" && !workIsComplete(tasks);
+  return <article className="wc-pr-detail" aria-label={`Work order ${order.title}`}>
+    <h3>{order.title}</h3>
+    <p>{order.status}{order.workOrderType ? ` · ${order.workOrderType}` : ""}</p>
+    {order.status === "in_progress" ? <p>{working ?? "No agent is editing this folder."}</p> : null}
+    {held ? <p>Held until every task is finished. It cannot move to review.</p> : null}
+    <p>{milestone ? milestone.title : "No milestone is stored for this work order."}</p>
+    {order.blockReason ? <p>{order.blockReason}</p> : null}
+    {order.dependsOn.length ? <ul>{order.dependsOn.map((id) => <li key={id}>{titleOf(id)}</li>)}</ul> : <p>No dependencies are stored.</p>}
+    {tasks.length ? <ul>{tasks.map((task) => <li key={task.id}>{task.title} · {task.status}</li>)}</ul> : <p>No tasks are stored on this work order.</p>}
+    {order.updatedAt ? <p>Updated {order.updatedAt}</p> : null}
+  </article>;
 }
 
 /** Real agents and sessions for this folder. Empty sections stay empty; nothing here is a sample. */
-function CommandContext({ agents, sessions, folder }: { agents: Agent[]; sessions: SessionSummary[]; folder: string }) {
-  const live = sessions.filter((session) => session.cwd === folder && session.state !== "ended");
+function CommandContext({ agents, onBringIn }: { agents: Agent[]; onBringIn?: () => void }) {
   return <aside className="tw-inspector wc-command-context" aria-label="Command context">
     <div className="tw-section">
       <h4>Registered agents</h4>
-      {agents.length === 0 ? <p className="tw-muted">No agents are registered in this folder.</p> : <ul className="tw-participants">
-        {agents.map((agent) => <li key={agent.id}><strong>{agent.name}</strong><span>{agent.backend}{agent.model ? ` · ${agent.model}` : ""}</span></li>)}
+      {agents.length === 0 ? <p className="tw-muted">No agents are registered in this folder. {onBringIn ? <button type="button" className="wc-next" onClick={onBringIn}>Bring in a folder</button> : null}</p> : <ul className="wc-agent-cards">
+        {agents.map((agent) => <li key={agent.id}><AgentFace agent={agent} /></li>)}
       </ul>}
-    </div>
-    <div className="tw-section">
-      <h4>Sessions in this folder</h4>
-      {live.length === 0 ? <p className="tw-muted">No live sessions in this folder.</p> : <ul className="tw-participants">
-        {live.map((session) => {
-          const agent = agents.find((item) => item.id === session.agent_id);
-          return <li key={session.session_id}><strong>{agent?.name ?? session.backend}</strong><span>{session.state}</span></li>;
-        })}
-      </ul>}
-    </div>
-    <div className="tw-section">
-      <h4>Linked work</h4>
-      <p className="tw-muted">Not recorded until a conversation is open.</p>
     </div>
   </aside>;
 }
 
 /** A workspace thread is one view over several existing supervisor sessions. */
-export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient, handoffsClient, layout = "workspace", prompt = "Message Dream Command..." }: ConversationsPanelProps) {
+export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient, handoffsClient, selectedProjectId, layout = "workspace", prompt = "Message Dream Command...", pullRequests, workOrders, onBringIn }: ConversationsPanelProps) {
   const [threads, setThreads] = useState<WorkspaceThread[] | null>(null);
   const [loadedFolder, setLoadedFolder] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -368,7 +574,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     finally { if (scopeRef.current === scope) setBusy(null); }
   };
 
-  const attachable = sessions.filter((session) => session.cwd === folder && session.state !== "ended" && !memberIds.has(session.session_id));
+  const attachable = sessions.filter((session) => sameFolder(session.cwd, folder) && session.state !== "ended" && !memberIds.has(session.session_id));
   const showStart = visibleThreads !== null && (creating || !thread);
 
   return <section className={`wc-panel${layout === "zen" ? " wc-layout-zen" : ""}${layout === "command" ? " wc-layout-command" : ""}`} aria-label="Workspace conversations">
@@ -387,6 +593,8 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
             <button type="button" className="wc-thread-menu" aria-label={`Actions for ${item.title}`} aria-expanded={menuThread === item.thread_id} onClick={() => setMenuThread((current) => current === item.thread_id ? null : item.thread_id)}>…</button>
             <button type="button" className="wc-thread-delete" aria-label={`Delete ${item.title}`} disabled={busy !== null} onClick={() => removeThread(item)}>{busy === "delete" ? "Deleting…" : "Delete"}</button>
           </li>)}</ul>}
+        {layout === "command" ? <OpenWork folder={folder} projectId={selectedProjectId} agents={agents} sessions={sessions} client={workOrders} /> : null}
+        {layout === "command" ? <PullRequests folder={folder} client={pullRequests} /> : null}
       </aside>
       <div className={`wc-main${showStart ? " is-start" : ""}`}>
         {thread && !creating ? <>
@@ -402,8 +610,9 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
               const kind = row.event.kind;
               const agent = agentOfSession(row.event.session_id);
               const replyAgent = kind.type === "agent_text" ? agentForSession(row.event.session_id) : null;
+              const answered = kind.type === "approval_requested" && rows.some((other) => (other.event.kind.type === "approval_answered" || other.event.kind.type === "approval_decided") && other.event.kind.request_id === kind.request_id);
               const text = kind.type === "message_sent" ? kind.text : kind.type === "agent_text" ? kind.text
-                : kind.type === "approval_requested" ? `${agent} needs approval for ${kind.tool}. Open Individual sessions to respond.`
+                : kind.type === "approval_requested" ? `${agent} asks to use ${kind.tool}.${kind.detail ? ` ${kind.detail}` : ""}`
                   : kind.type === "backend_failed" ? `${agent} stopped: ${kind.reason}` : null;
               if (text === null) return null;
               const who = kind.type === "message_sent" ? (kind.from === "owner" ? `You → ${agent}` : `${kind.from} → ${agent}`) : agent;
@@ -411,6 +620,10 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
               return <article key={row.id} className={`wc-message ${kind.type === "message_sent" && kind.from === "owner" ? "wc-message-owner" : ""}`}>
                 <div className="wc-message-meta"><strong>{who}</strong><span className="wc-message-actions">{time ? <time dateTime={time.toISOString()}>{time.toLocaleTimeString()}</time> : null}{replyAgent && backends.includes(replyAgent.backend) ? <button type="button" disabled={busy !== null} onClick={() => chooseAgent(replyAgent.id)}>Reply to {replyAgent.name}</button> : null}</span></div>
                 <p>{text}</p>
+                {kind.type === "approval_requested" && !answered ? <span className="wc-approval">
+                  <button type="button" disabled={busy !== null} onClick={() => { void sessionsClient.answer(row.event.session_id, kind.request_id, true).catch((reason) => setError(errorWords(reason))); }}>Allow</button>
+                  <button type="button" disabled={busy !== null} onClick={() => { void sessionsClient.answer(row.event.session_id, kind.request_id, false).catch((reason) => setError(errorWords(reason))); }}>Deny</button>
+                </span> : null}
               </article>;
             })}
           </div>
@@ -420,9 +633,23 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
               <option value="">{agents.length === 0 ? "No agents registered" : "Agents"}</option>
               {agents.map((agent) => <option key={agent.id} value={agent.id} disabled={!backends.includes(agent.backend)}>{agent.name} · {agent.backend}{agent.model ? ` / ${agent.model}` : ""}</option>)}
             </select>
-            {agents.length === 0 ? <p>No agents are registered in this folder. Create one in Agents first.</p> : null}
+            {agents.length === 0 ? <p>No agents are registered in this folder. {onBringIn ? <button type="button" className="wc-next" onClick={onBringIn}>Bring in a template</button> : "Bring in a template first."}</p> : null}
             <label htmlFor="wc-message">Message</label>
             <textarea id="wc-message" ref={composerRef} value={draft} rows={2} placeholder={prompt} onChange={(event) => setDrafts((held) => ({ ...held, [key]: event.target.value }))} />
+            <label className="wc-attach-file">Attach a file
+              <input type="file" aria-label="Attach a file to the message" onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (!file) return;
+                if (file.size > 100_000) { setError("That file is too large to attach to the message."); return; }
+                void file.text().then((body) => {
+                  if (body.includes("\u0000")) { setError("That file is not text."); return; }
+                  const block = `\n\n[file: ${file.name}]\n${body.slice(0, 2_000)}`;
+                  setDrafts((held) => ({ ...held, [key]: `${held[key] ?? ""}${block}` }));
+                  setError(null);
+                });
+              }} />
+            </label>
             <div className="wc-compose-foot"><span>{recipientSession?.state === "running" && interruptRequestedId === recipientSession.session_id
               ? "Interrupt requested. Your reply is still a draft; send it when this turn ends."
               : sendBlock ?? (recipientSession?.state === "suspended" ? "This agent's session will resume when you send." : recipient ? "The agent's session will be opened here when needed." : "Choose who should receive this message.")}</span>
@@ -440,6 +667,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
           </div>{layout !== "command" && inspectorOpen ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={agents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /> : null}</div>
         </> : showStart ? <div className="wc-start">
           <p className="wc-empty">No messages in this folder yet.</p>
+          {onBringIn ? <button type="button" className="wc-next" onClick={onBringIn}>Bring in a template</button> : null}
           <h3 className="sr-only">What would you like to work on?</h3>
           <form onSubmit={create} className="wc-create">
             <label htmlFor="wc-title">New conversation</label>
@@ -449,7 +677,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
           {creating && thread ? <button className="wc-start-cancel" type="button" onClick={() => setCreating(false)}>Back to conversation</button> : null}
         </div> : <p className="wc-empty" role="status">Opening conversations…</p>}
       </div>
-      {layout === "command" ? (thread && !creating ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={agents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /> : <CommandContext agents={agents} sessions={sessions} folder={folder} />) : null}
+      {layout === "command" ? (thread && !creating ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={agents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /> : <CommandContext agents={agents} onBringIn={onBringIn} />) : null}
     </div> : null}
   </section>;
 }

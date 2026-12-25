@@ -1,0 +1,88 @@
+/* Shared interaction layer. Scrollbar color inherits, except the editor tab strip, which stays quiet until hover. */
+html {
+  scrollbar-color: var(--ui-border) transparent;
+  scrollbar-width: thin;
+}
+
+@keyframes ui-pulse {
+  from { box-shadow: 0 0 0 0 var(--ui-accent-border); }
+  to { box-shadow: 0 0 0 8px transparent; }
+}
+
+@keyframes ui-reveal {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+.is-pulse { animation: ui-pulse 400ms ease-out; }
+
+.ap-form,
+.board-inspector dl,
+.tp-row,
+.analytics-card {
+  animation: ui-reveal 220ms ease;
+}
+
+.board-cell:has([aria-pressed="true"]) .board-work-row:not([aria-pressed="true"]),
+.board-outline:has([aria-pressed="true"]) button:not([aria-pressed="true"]),
+.ap-list:has([aria-pressed="true"]) > li:not(:has([aria-pressed="true"])),
+.analytics-work-column:has([aria-pressed="true"]) button:not([aria-pressed="true"]),
+.timeline-view-tabs:has([aria-pressed="true"]) button:not([aria-pressed="true"]) {
+  opacity: 0.55;
+}
+
+button:not(:disabled):active { animation: ui-pulse 400ms ease-out; }
+
+.ap-form-foot button[type="submit"],
+.board-decision-actions button[type="button"]:first-child {
+  flex: 1 1 auto;
+}
+
+.board-toolbar select,
+.board-context select,
+.analytics-project select,
+.analytics-controls select,
+.timeline-controls select,
+.timeline-scope-control select,
+.wc-project select,
+.sp-provider select {
+  box-sizing: border-box;
+  height: 32px;
+  min-height: 32px;
+  appearance: none;
+  padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ui-foreground-muted) 50%), linear-gradient(135deg, var(--ui-foreground-muted) 50%, transparent 50%);
+  background-position: right 12px center, right 7px center;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.board-levels,
+.board-layout { height: auto; min-height: 28px; }
+
+.board-levels button,
+.board-layout button,
+.board-toolbar > button,
+.analytics-nav button,
+.analytics-legend button,
+.analytics-controls button,
+.timeline-controls button,
+.timeline-more,
+.timeline-view-tabs button,
+.zen-project-picker > button,
+.command-action-list button,
+.fp-folder button,
+.fp-confirm button {
+  box-sizing: border-box;
+  height: 28px;
+  min-height: 28px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-pulse,
+  .ap-form,
+  .board-inspector dl,
+  .tp-row,
+  .analytics-card,
+  button:not(:disabled):active { animation: none; }
+}

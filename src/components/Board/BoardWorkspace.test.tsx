@@ -54,16 +54,31 @@ describe("BoardWorkspace", () => {
     expect(screen.queryByText(/4 work orders/)).toBeNull();
   });
 
-  it("asks before moving to Done and sends an in-progress order to Dream Studio review", async () => {
+  it("holds an in-progress card out of review until every task is finished", async () => {
     const writer = { transition: vi.fn(async () => ({ status: "in_review" })), change: vi.fn() };
     const client = { graph: vi.fn(async () => graph) };
     render(<BoardWorkspace projectId="p1" client={client} writer={writer} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    const card = await screen.findByRole("button", { name: /Work active/ });
+    expect(card.textContent).toContain("Held until every task is finished");
+    expect(card.getAttribute("draggable")).toBe("false");
+    fireEvent.click(card);
     fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
     const dialog = screen.getByRole("dialog", { name: /Move Work active toward Done/ });
-    expect(within(dialog).getByText(/closing now leaves unfinished tasks unfinished/i)).toBeTruthy();
+    expect(within(dialog).getByText(/stays in progress until every task/i)).toBeTruthy();
+    const review = within(dialog).getByRole("button", { name: "Ready for review" }) as HTMLButtonElement;
+    expect(review.disabled).toBe(true);
+    fireEvent.click(review);
     expect(writer.transition).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Ready for review" }));
+  });
+
+  it("sends an in-progress order to review once every task is finished", async () => {
+    const writer = { transition: vi.fn(async () => ({ status: "in_review" })), change: vi.fn() };
+    const finished = { ...graph, tasks: [...graph.tasks, { id: "t-active", workOrderId: "active", title: "Finish the work", status: "complete" }] };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => finished }} writer={writer} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
+    expect(screen.getByRole("button", { name: /Work active/ }).textContent).not.toContain("Held until every task is finished");
+    fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Ready for review" }));
     expect(writer.transition).toHaveBeenCalledWith({ projectId: "p1", workOrderId: "active",
       expectedStatus: "in_progress", expectedUpdatedAt: "2026-10-02", action: "readyForReview" });
   });
@@ -111,7 +126,8 @@ describe("BoardWorkspace", () => {
     let finish!: (value: { status: string }) => void;
     const writer = { capabilities: vi.fn(async () => ({ reasonedClose: false, governedBoardChanges: true })),
       transition: vi.fn(() => new Promise<{ status: string }>((resolve) => { finish = resolve; })) };
-    render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} writer={writer} />);
+    const finished = { ...graph, tasks: [...graph.tasks, { id: "t-active", workOrderId: "active", title: "Finish the work", status: "complete" }] };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => finished }} writer={writer} />);
     fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
     fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
     const dialog = screen.getByRole("dialog");
@@ -138,13 +154,13 @@ describe("BoardWorkspace", () => {
 
   it("opens the same decision when a work order is dragged into Done", async () => {
     render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} />);
-    const card = await screen.findByRole("button", { name: /Work active/ });
+    const card = await screen.findByRole("button", { name: /Work ready/ });
     const done = document.querySelector('[aria-label="Foundation: Done"]') as HTMLElement;
     let id = "";
     const dataTransfer = { setData: (_type: string, value: string) => { id = value; }, getData: () => id };
     fireEvent.dragStart(card, { dataTransfer });
     fireEvent.drop(done, { dataTransfer });
-    expect(screen.getByRole("dialog", { name: /Move Work active toward Done/ })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: /Move Work ready toward Done/ })).toBeTruthy();
   });
 
   it("sends order, blocker and dependency edits through the governed write contract", async () => {

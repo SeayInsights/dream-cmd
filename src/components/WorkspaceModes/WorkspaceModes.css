@@ -1,16 +1,17 @@
 .workspace-modes {
   position: fixed;
   z-index: 10;
-  top: 0;
-  bottom: 0;
-  left: 0;
+  top: 8px;
+  bottom: 8px;
+  left: 8px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 48px;
-  padding: 44px 4px 48px;
+  width: 44px;
+  padding: 8px 4px 44px;
   overflow: hidden;
-  border-right: 1px solid var(--ui-border-faint);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
 }
@@ -24,15 +25,27 @@
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
 }
-.workspace-mode-buttons { display: flex; flex: 1 1 auto; flex-direction: column; width: 100%; min-height: 0; gap: 4px; overflow-x: hidden; overflow-y: auto; }
+.workspace-mode-buttons { display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; width: 100%; min-height: 0; gap: 4px; overflow-x: hidden; overflow-y: auto; }
 .workspace-mode-buttons button {
   display: grid;
   place-items: center;
+  line-height: 0;
+}
+.workspace-mode-buttons button svg { display: block; }
+@keyframes ui-icon-in {
+  from { opacity: 0.35; filter: blur(3px); }
+  to { opacity: 1; filter: blur(0); }
+}
+.workspace-mode-buttons button[aria-pressed="true"] svg { animation: ui-icon-in 180ms ease; }
+@media (prefers-reduced-motion: reduce) {
+  .workspace-mode-buttons button[aria-pressed="true"] svg { animation: none; }
+}
+.workspace-mode-buttons button {
   width: 32px;
   height: 32px;
   padding: 0;
-  border: 0;
-  border-radius: var(--ui-radius-sm);
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-md);
   background: transparent;
   color: var(--ui-foreground-secondary);
   font: inherit;

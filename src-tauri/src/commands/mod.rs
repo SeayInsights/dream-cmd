@@ -15,5 +15,6 @@ pub mod skills;
 pub mod handoffs;
 pub mod connections;
 pub mod profiles;
+pub mod pull_requests;
 pub mod timeline;
 pub mod analytics;

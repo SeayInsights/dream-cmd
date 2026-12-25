@@ -26,6 +26,8 @@ export interface SessionsPanelProps {
   agentsClient?: AgentsClient;
   handoffsClient?: HandoffsClient;
   onOverview?: () => void;
+  /** Opens Templates so an empty folder can bring in agents without a separate setup step. */
+  onBringIn?: () => void;
   projects?: { id: string; name: string }[];
   selectedProjectId?: string;
   onSelectProject?: (id: string) => void;
@@ -34,7 +36,7 @@ export interface SessionsPanelProps {
   prompt?: string;
 }
 
-export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, onOverview, projects, selectedProjectId, onSelectProject, layout = "workspace", prompt = "Message Dream Command...", ...props }: SessionsPanelProps) {
+export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, onOverview, onBringIn, projects, selectedProjectId, onSelectProject, layout = "workspace", prompt = "Message Dream Command...", ...props }: SessionsPanelProps) {
   const [view, setView] = useState<"conversation" | "individual">(props.show || props.prefill ? "individual" : "conversation");
   useEffect(() => { if (props.show || props.prefill) setView("individual"); }, [props.show, props.prefill]);
   return <div className="sp-workspace">
@@ -43,7 +45,7 @@ export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, onO
       <button type="button" aria-pressed={view === "individual"} onClick={() => setView("individual")}>Individual sessions</button>
       {onOverview ? <button type="button" className="sp-overview" onClick={onOverview}>Overview</button> : null}
     </nav>
-    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} layout={layout} prompt={prompt} /> : <IndividualSessionsPanel {...props} />}
+    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} layout={layout} prompt={prompt} onBringIn={onBringIn} /> : <IndividualSessionsPanel {...props} />}
   </div>;
 }
 

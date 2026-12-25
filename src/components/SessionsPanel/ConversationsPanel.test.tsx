@@ -306,3 +306,60 @@ it("keeps the draft and reports a refused interrupt", async () => {
   expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("Do not lose this");
   expect(threads.calls).toEqual([]);
 });
+
+it("lists only the open pull requests for the open folder and opens the one that is chosen", async () => {
+  const { agents, sessions, threads, handoffs } = fixture();
+  const reads: number[] = [];
+  const listed: string[] = [];
+  const pullRequests = {
+    async list(repo: string) {
+      listed.push(repo);
+      return [
+        { number: 4, title: "Import chooser", url: "https://github.com/SeayInsights/dream-cmd/pull/4", head: "feat/import", base: "main" },
+        { number: 12, title: "Other repo", url: "", head: "feat/other", base: "main" }
+      ];
+    },
+    async read(repo: string, number: number) {
+      expect(repo).toBe(listed[0]);
+      reads.push(number);
+      return { number, title: "Import chooser", url: "https://github.com/SeayInsights/dream-cmd/pull/4", head: "feat/import", base: "main", body: "Bring a folder in.", additions: 3, deletions: 1, files: [{ path: "src/a.ts", additions: 3, deletions: 1 }] };
+    }
+  };
+  render(<ConversationsPanel folder="C:/work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} layout="command" pullRequests={pullRequests} />);
+  await settle();
+  const prs = within(screen.getByRole("complementary", { name: "Conversation threads" })).getByRole("region", { name: "Pull requests" });
+  fireEvent.click(within(prs).getByRole("button", { name: "View pull request 4: Import chooser" }));
+  await settle();
+  const detail = within(prs).getByRole("article", { name: "Pull request 4" });
+  expect(detail.textContent).toContain("Bring a folder in.");
+  expect(detail.textContent).toContain("src/a.ts");
+  expect(reads).toEqual([4]);
+  expect(listed).toEqual(["C:/work"]);
+});
+
+it("opens the work order that is chosen", async () => {
+  const { agents, sessions, threads, handoffs } = fixture();
+  render(<ConversationsPanel folder="C:/work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} layout="command" selectedProjectId="project-1" workOrders={{
+    async graph() {
+      return {
+        route: "graph",
+        projectId: "project-1",
+        milestones: [{ id: "mile", title: "Launch", status: "active", orderIndex: 1 }],
+        workOrders: [{ id: "wo", title: "Import folder", status: "in_progress", workOrderType: "ui_page", milestoneId: "mile", sequenceOrder: 1, blockReason: null, createdAt: "2026-12-24", updatedAt: "2026-12-24", dependsOn: [] }],
+        tasks: [{ id: "task", workOrderId: "wo", title: "Read the folder", status: "ready" }],
+        referenced: [],
+        countsByStatus: []
+      };
+    }
+  }} />);
+  await settle();
+  const work = within(screen.getByRole("complementary", { name: "Conversation threads" })).getByRole("region", { name: "Open work" });
+  fireEvent.click(within(work).getByRole("button", { name: "View work order Import folder" }));
+  const detail = within(work).getByRole("article", { name: "Work order Import folder" });
+  expect(detail.textContent).toContain("Launch");
+  expect(detail.textContent).toContain("Read the folder");
+  expect(detail.textContent).toContain("in_progress");
+  fireEvent.click(within(work).getByRole("button", { name: "View work order Import folder" }));
+  expect(within(work).queryByRole("article", { name: "Work order Import folder" })).toBeNull();
+  expect(within(work).getByRole("button", { name: "View work order Import folder" }).getAttribute("aria-pressed")).toBe("false");
+});

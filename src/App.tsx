@@ -37,6 +37,7 @@ import { roomQueue } from "./api/roomQueue";
 import { AuditLogPanel } from "./components/AuditLogPanel";
 import type { AuditLogClient } from "./components/AuditLogPanel/auditLog";
 import { AgentsPanel } from "./components/AgentsPanel";
+import { TemplatesPanel } from "./components/TemplatesPanel/TemplatesPanel";
 import type { AgentsClient } from "./components/AgentsPanel/agents";
 import { ConnectionsPanel, type AgentToolTarget } from "./components/ConnectionsPanel";
 import { CommandCenterOverview } from "./components/CommandCenterOverview/CommandCenterOverview";
@@ -468,6 +469,22 @@ function IdeInspector({ data, selectedProject }: { data: DreamCommandDashboardDa
 const ROOT_KEY = "dream-command.workspace-root";
 const THEME_KEY = "dream-command.theme";
 const DEFAULT_MODE_KEY = "dream-command.default-workspace-mode";
+const PLACE_KEY = "dream-command.place";
+const PLACE_MODES = ["command", "ide", "analytics", "zen", "timeline", "board"] as const;
+const PLACE_PANELS = ["overview", "files", "sessions", "agents", "templates", "connections", "tasks", "audit"] as const;
+
+function readPlace(): { mode: AvailableWorkspaceMode; tabs: AvailableWorkspaceMode[]; panel: PanelId | null } | null {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(PLACE_KEY) ?? "null") as { mode?: unknown; tabs?: unknown; panel?: unknown } | null;
+    if (!raw || typeof raw.mode !== "string" || !PLACE_MODES.includes(raw.mode as AvailableWorkspaceMode)) return null;
+    const mode = raw.mode as AvailableWorkspaceMode;
+    const tabs = Array.isArray(raw.tabs) ? raw.tabs.filter((item): item is AvailableWorkspaceMode => typeof item === "string" && PLACE_MODES.includes(item as AvailableWorkspaceMode)) : [];
+    const panel = raw.panel === null || raw.panel === undefined ? null : typeof raw.panel === "string" && PLACE_PANELS.includes(raw.panel as PanelId) ? raw.panel as PanelId : null;
+    return { mode, tabs: tabs.includes(mode) ? tabs : [mode, ...tabs], panel };
+  } catch {
+    return null;
+  }
+}
 
 function readDefaultMode(): AvailableWorkspaceMode {
   try {
@@ -522,10 +539,12 @@ export interface AppProps {
 }
 
 export function App({ workspace, tasks, audit, sessions, agents, connections, timeline, analytics }: AppProps = {}) {
+  const [restored] = useState(readPlace);
+  const startingMode = restored?.mode ?? readDefaultMode();
   const [defaultMode, setDefaultMode] = useState(readDefaultMode);
   const [defaultSaveError, setDefaultSaveError] = useState<string | null>(null);
-  const [mode, setMode] = useState(defaultMode);
-  const [openTabs, setOpenTabs] = useState<AvailableWorkspaceMode[]>(() => [readDefaultMode()]);
+  const [mode, setMode] = useState(startingMode);
+  const [openTabs, setOpenTabs] = useState<AvailableWorkspaceMode[]>(() => restored && restored.tabs.length > 0 ? restored.tabs : [startingMode]);
   const changeModeRef = useRef<(next: AvailableWorkspaceMode) => void>(() => {});
   const [theme, setTheme] = useState(readTheme);
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
@@ -533,24 +552,29 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   const [projectRequest, setProjectRequest] = useState<{ projectId: string; path: string; sequence: number; mode: AvailableWorkspaceMode; returnPanel: PanelId | null; afterPanel?: PanelId } | null>(null);
   const [projectSwitchError, setProjectSwitchError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [modePanels, setModePanels] = useState<Record<AvailableWorkspaceMode, PanelId | null>>({ command: "sessions", ide: "files", analytics: null, zen: "sessions", timeline: null, board: null });
+  const [modePanels, setModePanels] = useState<Record<AvailableWorkspaceMode, PanelId | null>>(() => {
+    const panels: Record<AvailableWorkspaceMode, PanelId | null> = { command: "sessions", ide: "files", analytics: null, zen: "sessions", timeline: null, board: null };
+    if (restored) panels[restored.mode] = restored.panel;
+    return panels;
+  });
   const panel = modePanels[mode];
   // The workspace is built the first time it is opened and kept after, shown or not: closing the panel must not end
   // the shell session or drop a file's unsaved text. Until then it costs nothing: no folder is read, nothing runs.
-  const [workspaceBuilt, setWorkspaceBuilt] = useState(defaultMode === "ide");
+  const [workspaceBuilt, setWorkspaceBuilt] = useState(startingMode === "ide");
   // Build on first use, then keep Timeline's scope and range while another mode is open.
-  const [timelineBuilt, setTimelineBuilt] = useState(defaultMode === "timeline");
-  const [analyticsBuilt, setAnalyticsBuilt] = useState(defaultMode === "analytics");
-  const [boardBuilt, setBoardBuilt] = useState(defaultMode === "board");
+  const [timelineBuilt, setTimelineBuilt] = useState(startingMode === "timeline");
+  const [analyticsBuilt, setAnalyticsBuilt] = useState(startingMode === "analytics");
+  const [boardBuilt, setBoardBuilt] = useState(startingMode === "board");
   const [initialRoot, setInitialRoot] = useState(readRoot);
   // The folder the workspace has open, for the sessions panel to start a session in. It is what the workspace last reported,
   // else the one remembered from the last launch.
   const [root, setRoot] = useState(initialRoot);
   // Built the first time it is opened and kept after, shown or not: the chat, its unsent text and the live feed stay.
-  const [sessionsBuilt, setSessionsBuilt] = useState(defaultMode === "command" || defaultMode === "zen" || defaultMode === "ide");
+  const [sessionsBuilt, setSessionsBuilt] = useState(startingMode === "command" || startingMode === "zen" || startingMode === "ide");
   // Built the first time it is opened and kept after: a form half filled in is not lost by closing the panel.
-  const [agentsBuilt, setAgentsBuilt] = useState(false);
-  const [connectionsBuilt, setConnectionsBuilt] = useState(false);
+  const [agentsBuilt, setAgentsBuilt] = useState(restored?.panel === "agents");
+  const [templatesBuilt, setTemplatesBuilt] = useState(restored?.panel === "templates");
+  const [connectionsBuilt, setConnectionsBuilt] = useState(restored?.panel === "connections");
   const [agentsVersion, setAgentsVersion] = useState(0);
   const [workspaceDirty, setWorkspaceDirty] = useState(false);
   const [toolTarget, setToolTarget] = useState<AgentToolTarget | null>(null);
@@ -568,6 +592,14 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [workspaceDirty]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PLACE_KEY, JSON.stringify({ mode, tabs: openTabs, panel: modePanels[mode] }));
+    } catch {
+      // the open screen lasts for this window when storage is unavailable
+    }
+  }, [mode, openTabs, modePanels]);
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -654,6 +686,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     if (next === "files") setWorkspaceBuilt(true);
     if (next === "sessions") setSessionsBuilt(true);
     if (next === "agents") setAgentsBuilt(true);
+    if (next === "templates") setTemplatesBuilt(true);
     if (next === "connections") setConnectionsBuilt(true);
   };
   const toggle = (next: PanelId) => {
@@ -800,20 +833,23 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
         />
       ) : undefined}
       analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={data.projects.projects} onSelectProject={requestProject} /> : undefined}
-      board={boardBuilt ? <BoardWorkspace projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={data.projects.projects} onSelectProject={requestProject} client={tasks} onOpenChat={() => openPanel("sessions")} /> : undefined}
+      board={boardBuilt ? <BoardWorkspace projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={data.projects.projects} onSelectProject={requestProject} client={tasks} folder={root} sessionsClient={sessions} agentsClient={agents} onOpenChat={() => openPanel("sessions")} /> : undefined}
       topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} openTabs={openTabs} onCloseTab={closeTab} projects={data.projects.projects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} />}
       panel={
-        workspaceBuilt || sessionsBuilt || agentsBuilt || connectionsBuilt || panel === "tasks" || panel === "audit" ? (
+        workspaceBuilt || sessionsBuilt || agentsBuilt || templatesBuilt || connectionsBuilt || panel === "tasks" || panel === "audit" ? (
           <>
             <div className="workspace-slot" hidden={panel !== "files" && mode !== "ide"}>
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} /> : null}
             </div>
             <div className="sessions-slot" hidden={mode !== "command" && mode !== "zen" && mode !== "ide" && panel !== "sessions"}>
-              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} projects={data.projects.projects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "zen" ? "zen" : mode === "command" ? "command" : "workspace"} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} /> : null}
+              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} projects={data.projects.projects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "zen" ? "zen" : mode === "command" ? "command" : "workspace"} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} onBringIn={() => openPanel("templates")} /> : null}
             </div>
             {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={data} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>
               {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} shown={panel === "agents"} onAgentsChange={() => setAgentsVersion((v) => v + 1)} /> : null}
+            </div>
+            <div className="templates-slot" hidden={panel !== "templates"}>
+              {templatesBuilt ? <TemplatesPanel folder={root} shown={panel === "templates"} /> : null}
             </div>
             <div className="connections-slot" hidden={panel !== "connections"}>
               {connectionsBuilt ? <ConnectionsPanel client={connections} agents={agents} folder={root} requestedAgent={toolTarget} onOpenAgents={() => openPanel("agents")} agentsVersion={agentsVersion} /> : null}

@@ -35,7 +35,7 @@ describe("TopBar", () => {
   it("keeps primary destinations as labeled, hoverable icon buttons", () => {
     const { rerender } = render(<TopBar panel={null} onToggle={() => {}} />);
     const tools = screen.getByRole("navigation", { name: "Workspace tools" });
-    const names = ["Agents", "Connections", "Audit log", "Files", "Sessions", "Tasks"];
+    const names = ["Agents", "Templates", "Connections", "Audit log", "Files", "Sessions", "Tasks"];
     for (const name of names) {
       const button = within(tools).getByRole("button", { name });
       expect(button.textContent).toBe("");

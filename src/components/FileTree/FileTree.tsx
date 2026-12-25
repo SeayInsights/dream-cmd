@@ -270,6 +270,26 @@ export function FileTree({ root, client, onOpen, selectedPath = null, viewportHe
           <RefreshCw size={13} aria-hidden="true" />
         </button>
       </div>
+      <div className="ft-footer">
+        <label className="ft-toggle">
+          <input
+            type="checkbox"
+            checked={showAll}
+            onChange={(event) => {
+              const next = event.target.checked;
+              showAllRef.current = next;
+              setShowAll(next);
+              refresh(next);
+            }}
+          />
+          Show skipped folders
+        </label>
+        {notices.map((text) => (
+          <div key={text} className="ft-notice">
+            {text}
+          </div>
+        ))}
+      </div>
       <div
         className="ft-scroller"
         data-testid="file-tree-scroller"
@@ -343,26 +363,6 @@ export function FileTree({ root, client, onOpen, selectedPath = null, viewportHe
             );
           })}
         </div>
-      </div>
-      <div className="ft-footer">
-        <label className="ft-toggle">
-          <input
-            type="checkbox"
-            checked={showAll}
-            onChange={(event) => {
-              const next = event.target.checked;
-              showAllRef.current = next;
-              setShowAll(next);
-              refresh(next);
-            }}
-          />
-          Show skipped folders
-        </label>
-        {notices.map((text) => (
-          <div key={text} className="ft-notice">
-            {text}
-          </div>
-        ))}
       </div>
     </div>
   );

@@ -37,7 +37,7 @@
   max-height: 28px;
   overflow: hidden;
   background: var(--ui-canvas);
-  border-top: 1px solid var(--ui-border-subtle);
+  border-bottom: 1px solid var(--ui-border-subtle);
 }
 
 .wp-tab {

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import "./TasksPanel.css";
 import { planWorkOrders, type PlannedRow, type Wait } from "./plan";
 import { tauriWorkOrderGraphClient } from "./tauriWorkOrders";
-import type { WorkOrderGraph, WorkOrderGraphClient } from "./workOrderGraph";
+import { workIsComplete } from "./workProgress";
+import type { GraphTask, WorkOrderGraph, WorkOrderGraphClient } from "./workOrderGraph";
 
 export interface TasksPanelProps {
   /** The project whose work orders to list, or null when there is none. */
@@ -39,7 +40,7 @@ function byStatus(counts: Record<string, number>): string {
     .join(", ");
 }
 
-function Row({ row }: { row: PlannedRow }) {
+function Row({ row, tasks }: { row: PlannedRow; tasks: GraphTask[] }) {
   const unmet = row.waitingOn.filter((w) => !w.satisfied);
   const met = row.waitingOn.length - unmet.length;
   return (
@@ -64,6 +65,7 @@ function Row({ row }: { row: PlannedRow }) {
         </div>
       ) : null}
       {row.blockReason ? <div className="tp-reason">Blocked: {row.blockReason}</div> : null}
+      {row.status === "in_progress" && !workIsComplete(tasks) ? <div className="tp-held">Held until every task is finished</div> : null}
     </li>
   );
 }
@@ -151,7 +153,7 @@ export function TasksPanel({ projectId, projectName, client = tauriWorkOrderGrap
           ) : (
             <ol className="tp-list" aria-label="Open work orders">
               {plan.rows.map((row) => (
-                <Row key={row.id} row={row} />
+                <Row key={row.id} row={row} tasks={(graph?.tasks ?? []).filter((task) => task.workOrderId === row.id)} />
               ))}
             </ol>
           )}

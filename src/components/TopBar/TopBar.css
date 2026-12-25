@@ -4,13 +4,13 @@
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
-  gap: var(--ui-space-3);
+  gap: 8px;
   min-width: 0;
-  min-height: 36px;
-  padding: 0 12px 0 12px;
+  min-height: 40px;
+  padding: 0 8px 0 12px;
   overflow: hidden;
   background: var(--ui-canvas);
-  border-bottom: 1px solid var(--ui-border-faint);
+  border-bottom: 1px solid var(--ui-border-subtle);
   color: var(--ui-foreground);
   font-family: var(--ui-font);
   font-size: var(--ui-type-small);
@@ -20,6 +20,7 @@
   display: flex;
   flex: 0 1 auto;
   align-items: center;
+  align-self: center;
   min-width: 0;
   margin: 0;
 }
@@ -28,6 +29,7 @@
 
 .tb-project {
   flex: 0 1 168px;
+  align-self: center;
   min-width: 72px;
   height: 22px;
   max-width: 168px;
@@ -48,32 +50,52 @@
 .tb-project:hover { background-color: var(--ui-sidebar); }
 
 .tb-tabs {
+  scrollbar-color: var(--ui-border) transparent;
+  scrollbar-width: thin;
   display: flex;
   flex: 1 1 auto;
-  align-items: stretch;
+  align-self: flex-end;
+  align-items: flex-end;
   min-width: 0;
-  height: 32px;
+  height: 34px;
+  gap: 2px;
   overflow-x: auto;
   overflow-y: hidden;
 }
 
+.tb-tabs::-webkit-scrollbar { height: 6px; }
+.tb-tabs::-webkit-scrollbar-thumb { background: var(--ui-border); border-radius: var(--ui-radius-lg); }
+.tb-tabs::-webkit-scrollbar-track { background: transparent; }
 .tb-tab {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
   min-width: 0;
-  border-right: 1px solid var(--ui-border-faint);
+  height: 28px;
+  border: 1px solid var(--ui-border-subtle);
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+}
+
+.tb-tab.is-active {
+  height: 31px;
+  margin-bottom: -1px;
+  border-top: 2px solid var(--ui-accent);
 }
 
 .tb-tab button[role="tab"] {
+  display: flex;
+  align-items: center;
   max-width: 148px;
-  height: 28px;
+  height: 100%;
   padding: 0 8px;
   overflow: hidden;
   border: 0;
   background: transparent;
   color: var(--ui-foreground-secondary);
   font-size: 12px;
+  line-height: 1;
   white-space: nowrap;
   text-overflow: ellipsis;
   cursor: pointer;
@@ -81,32 +103,39 @@
 
 .tb-tab.is-active button[role="tab"] {
   color: var(--ui-foreground);
-  box-shadow: inset 0 -2px var(--ui-accent);
 }
 
 .tb-tab button[aria-label^="Close"] {
+  display: grid;
+  place-items: center;
   width: 22px;
   height: 22px;
   margin-right: 4px;
+  padding: 0;
   border: 0;
   border-radius: var(--ui-radius-sm);
   background: transparent;
   color: var(--ui-foreground-secondary);
+  font-size: 14px;
+  line-height: 1;
   cursor: pointer;
 }
 
 .tb-tab button[aria-label^="Close"]:disabled { opacity: 0.35; cursor: default; }
 .tb-tab button[aria-label^="Close"]:hover:not(:disabled) { background: var(--ui-hover); color: var(--ui-foreground); }
 
-.tb-add { position: relative; }
+.tb-add { position: relative; display: flex; align-items: center; align-self: center; height: 34px; }
 .tb-add > button {
   display: grid;
   place-items: center;
   width: 28px;
   height: 28px;
-  border: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-md);
   background: transparent;
   color: var(--ui-foreground-secondary);
+  line-height: 1;
   cursor: pointer;
 }
 .tb-add > button:hover { color: var(--ui-foreground); background: var(--ui-hover); }
@@ -138,8 +167,11 @@
   align-items: center;
   gap: 2px;
   width: auto;
+  align-self: center;
   margin: 0 0 0 auto;
-  padding: 0;
+  padding: 3px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
   background: transparent;
 }
 
@@ -159,6 +191,14 @@
 .tb-mode-owned > button {
   display: grid;
   place-items: center;
+  line-height: 0;
+}
+.tb-buttons > button svg,
+.tb-theme svg {
+  display: block;
+}
+.tb-buttons > button,
+.tb-mode-owned > button {
   flex: none;
   width: 28px;
   min-width: 28px;
@@ -192,12 +232,13 @@
 .tb-theme {
   position: fixed;
   z-index: 12;
-  bottom: 8px;
-  left: 8px;
+  bottom: 16px;
+  left: 14px;
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
+  line-height: 0;
   padding: 0;
   border: 0;
   border-radius: var(--ui-radius-sm);
@@ -206,7 +247,14 @@
   cursor: pointer;
 }
 
+.tb-icon-swap { display: grid; place-items: center; }
+.tb-icon-swap svg { grid-area: 1 / 1; transition: opacity 180ms ease, filter 180ms ease; }
+.tb-icon-swap.is-sun svg:last-child,
+.tb-icon-swap.is-moon svg:first-child { opacity: 0; filter: blur(3px); }
 .tb-theme:hover { background: var(--ui-hover); color: var(--ui-foreground); }
+@media (prefers-reduced-motion: reduce) {
+  .tb-icon-swap svg { transition: none; }
+}
 .tb-theme:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 
 @media (max-width: 700px) {
