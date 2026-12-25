@@ -73,7 +73,7 @@ describe("BoardWorkspace", () => {
 
   it("sends an in-progress order to review once every task is finished", async () => {
     const writer = { transition: vi.fn(async () => ({ status: "in_review" })), change: vi.fn() };
-    const finished = { ...graph, tasks: [...graph.tasks, { id: "t-active", workOrderId: "active", title: "Finish the work", status: "complete" }] };
+    const finished = { ...graph, tasks: [...(graph.tasks ?? []), { id: "t-active", workOrderId: "active", title: "Finish the work", status: "complete" }] };
     render(<BoardWorkspace projectId="p1" client={{ graph: async () => finished }} writer={writer} />);
     fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
     expect(screen.getByRole("button", { name: /Work active/ }).textContent).not.toContain("Held until every task is finished");
@@ -126,7 +126,7 @@ describe("BoardWorkspace", () => {
     let finish!: (value: { status: string }) => void;
     const writer = { capabilities: vi.fn(async () => ({ reasonedClose: false, governedBoardChanges: true })),
       transition: vi.fn(() => new Promise<{ status: string }>((resolve) => { finish = resolve; })) };
-    const finished = { ...graph, tasks: [...graph.tasks, { id: "t-active", workOrderId: "active", title: "Finish the work", status: "complete" }] };
+    const finished = { ...graph, tasks: [...(graph.tasks ?? []), { id: "t-active", workOrderId: "active", title: "Finish the work", status: "complete" }] };
     render(<BoardWorkspace projectId="p1" client={{ graph: async () => finished }} writer={writer} />);
     fireEvent.click(await screen.findByRole("button", { name: /Work active/ }));
     fireEvent.click(screen.getByRole("button", { name: "Move toward Done…" }));
