@@ -162,6 +162,50 @@ fn a_value_does_not_show_itself_when_printed() {
     assert!(!printed.contains("very-secret-token"), "{printed}");
 }
 
+#[test]
+fn the_store_stays_closed_until_this_process_unlocks_it() {
+    let provider = KeychainProvider::in_store(mock_store());
+    provider.store("notion", "tok-locked").unwrap();
+    provider.lock();
+    assert!(!provider.is_unlocked());
+    assert_eq!(provider.resolve("keychain:notion").unwrap_err(), unavailable("keychain:notion", Reason::Locked));
+    assert_eq!(provider.exists("keychain:notion"), Err(unavailable("keychain:notion", Reason::Locked)));
+    // Putting a secret in does not open the store. The owner is present for that write.
+    provider.store("other", "also").unwrap();
+    assert_eq!(provider.resolve("keychain:other").unwrap_err(), unavailable("keychain:other", Reason::Locked));
+    provider.unlock();
+    assert_eq!(provider.resolve("keychain:notion").unwrap().expose(), "tok-locked");
+    assert_eq!(provider.resolve("keychain:other").unwrap().expose(), "also");
+}
+
+#[test]
+fn a_vault_token_is_held_for_this_process_and_taken_out_of_the_store() {
+    let store = mock_store();
+    let provider = KeychainProvider::in_store(store.clone());
+    provider.store("bws-access-token", "machine-token").unwrap();
+    let durable = Entry::new_in_store(&store, KEYCHAIN_SERVICE, "bws-access-token").unwrap();
+    assert!(matches!(durable.get_password(), Err(KeyError::NoEntry)));
+    assert_eq!(provider.resolve("keychain:bws-access-token").unwrap().expose(), "machine-token");
+    assert_eq!(provider.exists("keychain:bws-access-token"), Ok(true));
+
+    // A token left in the store by an older version is moved into this process on the first read.
+    let leftover = Entry::new_in_store(&store, KEYCHAIN_SERVICE, "op-service-account-token").unwrap();
+    leftover.set_password("ops_token").unwrap();
+    assert_eq!(provider.resolve("keychain:op-service-account-token").unwrap().expose(), "ops_token");
+    assert!(matches!(leftover.get_password(), Err(KeyError::NoEntry)));
+    provider.lock();
+    provider.unlock();
+    assert_eq!(provider.resolve("keychain:op-service-account-token").unwrap_err(), unavailable("keychain:op-service-account-token", Reason::NotThere));
+
+    provider.set_scope("pabc");
+    provider.store("op-service-account-token", "work-token").unwrap();
+    let scoped = Entry::new_in_store(&store, KEYCHAIN_SERVICE, "pabc.op-service-account-token").unwrap();
+    assert!(matches!(scoped.get_password(), Err(KeyError::NoEntry)));
+    assert_eq!(provider.resolve("keychain:op-service-account-token").unwrap().expose(), "work-token");
+    provider.remove("op-service-account-token").unwrap();
+    assert_eq!(provider.exists("keychain:op-service-account-token"), Ok(false));
+}
+
 // The real store of this machine (Windows Credential Manager, the macOS Keychain or the Secret Service), the one thing
 // the in-memory store cannot show. It writes and then deletes one entry of its own, so it is ignored by default:
 //   cargo test --test connections_secrets -- --ignored
@@ -173,6 +217,7 @@ fn the_operating_systems_store_round_trips_a_secret() {
     let secret = "s3cret-\u{e9}\u{4e16}\u{754c}-".to_string() + &"x".repeat(900);
 
     provider.store(&name, &secret).unwrap();
+    provider.unlock();
     let reference = format!("keychain:{name}");
     let read = provider.resolve(&reference);
     let exists = provider.exists(&reference);

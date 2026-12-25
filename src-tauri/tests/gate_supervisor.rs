@@ -276,7 +276,7 @@ fn an_allow_always_for_a_project_or_the_user_is_not_made_against_a_rules_file_th
     let world = World::new(None);
     std::fs::create_dir_all(world.rules_file().parent().unwrap()).unwrap();
     std::fs::write(world.rules_file(), "{ not json").unwrap();
-    let request = ApprovalRequest { session_id: "s1".into(), cwd: "C:/work/app".into(), request_id: "r1".into(), tool: "Bash".into() };
+    let request = ApprovalRequest::named("s1", "C:/work/app", "r1", "Bash");
     for scope in [AlwaysScope::Project, AlwaysScope::User] {
         let error = world.gate.allow_always(&request, scope).unwrap_err();
         assert!(error.contains("rules file is unusable") && error.contains("nothing was kept"), "{error}");
@@ -300,7 +300,7 @@ fn an_allow_always_adds_its_one_rule_and_changes_nothing_else_in_the_file() {
     ];
     let before = Rules { profile: ProfileName::Custom, custom: custom.clone(), rules: existing.clone(), ..Rules::default() };
     save(&world.rules_file(), &before).unwrap();
-    let request = ApprovalRequest { session_id: "s1".into(), cwd: "C:/work/app".into(), request_id: "r1".into(), tool: "Bash".into() };
+    let request = ApprovalRequest::named("s1", "C:/work/app", "r1", "Bash");
     world.gate.allow_always(&request, AlwaysScope::Project).unwrap();
     let Loaded::Ok(after) = load(&world.rules_file()) else { panic!("the file is not usable") };
     assert_eq!(after.profile, ProfileName::Custom, "the profile in use is not changed");
@@ -314,7 +314,7 @@ fn an_allow_always_adds_its_one_rule_and_changes_nothing_else_in_the_file() {
 fn an_allow_always_with_no_rules_file_yet_makes_the_file_with_the_reviewer_and_its_one_rule() {
     let world = World::new(None);
     assert!(!world.rules_file().exists());
-    let request = ApprovalRequest { session_id: "s1".into(), cwd: "C:/work/app".into(), request_id: "r1".into(), tool: "Bash".into() };
+    let request = ApprovalRequest::named("s1", "C:/work/app", "r1", "Bash");
     world.gate.allow_always(&request, AlwaysScope::User).unwrap();
     let Loaded::Ok(after) = load(&world.rules_file()) else { panic!("the file is not usable") };
     assert_eq!(after.profile, ProfileName::Reviewer);
@@ -326,7 +326,7 @@ fn an_allow_always_with_no_rules_file_yet_makes_the_file_with_the_reviewer_and_i
 #[test]
 fn a_session_s_allow_always_that_cannot_be_recorded_is_not_kept_even_after_the_log_is_repaired() {
     let world = World::new(Some(ProfileName::Builder));
-    let request = ApprovalRequest { session_id: "s1".into(), cwd: "C:/work/app".into(), request_id: "r1".into(), tool: "Bash".into() };
+    let request = ApprovalRequest::named("s1", "C:/work/app", "r1", "Bash");
     break_the_audit_log(&world);
     let error = world.gate.allow_always(&request, AlwaysScope::Session).unwrap_err();
     assert!(error.contains("nothing was kept"), "{error}");
@@ -389,7 +389,7 @@ fn an_allow_always_that_cannot_be_saved_says_so_and_leaves_a_record_that_it_was_
     // a folder stands where the new file of the rules would be written, so the write fails
     std::fs::create_dir_all(world.rules_file().with_file_name("rules.json.saving")).unwrap();
     let before = std::fs::read(world.rules_file()).unwrap();
-    let request = ApprovalRequest { session_id: "s1".into(), cwd: "C:/work/app".into(), request_id: "r1".into(), tool: "Bash".into() };
+    let request = ApprovalRequest::named("s1", "C:/work/app", "r1", "Bash");
     let error = world.gate.allow_always(&request, AlwaysScope::Project).unwrap_err();
     assert!(error.contains("not saved"), "{error}");
     assert_eq!(std::fs::read(world.rules_file()).unwrap(), before, "the file is as it was");
@@ -588,7 +588,9 @@ fn nothing_is_answered_while_the_gate_has_not_decided_and_the_gate_is_told_the_s
     rig.start("s1");
     rig.ok(json!({"type": "send_message", "session_id": "s1", "from": "owner", "text": "ask Bash"}));
     let request = asked.recv_timeout(WAIT).expect("the gate was asked");
-    assert_eq!(request, ApprovalRequest { session_id: "s1".into(), cwd: rig.work_text(), request_id: "fake-req-1".into(), tool: "Bash".into() });
+    let mut expected = ApprovalRequest::named("s1", rig.work_text(), "fake-req-1", "Bash");
+    expected.argument = Some("echo hi".into());
+    assert_eq!(request, expected);
     std::thread::sleep(std::time::Duration::from_millis(300));
     let log = rig.log("s1");
     assert_eq!((count(&log, "approval_requested"), count(&log, "approval_decided")), (1, 0));

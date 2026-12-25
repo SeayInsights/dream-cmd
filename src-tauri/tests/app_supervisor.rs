@@ -898,7 +898,7 @@ fn resume_keeps_or_refuses_when_agent_profile_cannot_be_read() {
     let project = work.to_string_lossy().to_string();
     let agent = app.create_agent_with_profile(&project, "builder", "claude", None, "builds", Some("builder")).unwrap();
     let session = app.start_agent(&agent.id).unwrap().session_id;
-    let request = ApprovalRequest { session_id: session.clone(), cwd: project, request_id: "profile-check".into(), tool: "Edit".into() };
+    let request = ApprovalRequest::named(session.clone(), project, "profile-check", "Edit");
     assert_eq!(gate.verdict(&request).decision, Decision::Allow, "the agent's Builder profile is bound at start");
 
     app.send(&session, "exit-clean").unwrap();

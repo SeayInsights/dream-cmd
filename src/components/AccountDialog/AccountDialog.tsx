@@ -97,7 +97,7 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
       if (value === "") throw new Error("The token was empty.");
       await api.saveToken("bws-access-token", value);
       setBwsToken("");
-      setVaultNote("Bitwarden token saved for this profile. In Connections, choose Bitwarden and give the secret id.");
+      setVaultNote("Bitwarden token is held for this session only. It is not written to the keychain. Unlock secrets in Connections, then choose Bitwarden and give the secret id.");
     });
   };
 
@@ -108,7 +108,7 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
       if (value === "") throw new Error("The token was empty.");
       await api.saveToken("op-service-account-token", value);
       setOpToken("");
-      setVaultNote("1Password service-account token saved for this profile. In Connections, choose 1Password and name the vault, item, and field.");
+      setVaultNote("1Password service-account token is held for this session only. It is not written to the keychain. Unlock secrets in Connections, then choose 1Password and name the vault, item, and field.");
     });
   };
 
@@ -188,7 +188,7 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
 
         {page === "vaults" ? (
           <section className="account-page" aria-label="Vault setup">
-            <p className="account-note">The Bitwarden token is the Secrets Manager machine-account access token. The 1Password token is the service-account token (it starts with ops_). Neither is shown again. Connections then point at bitwarden:SECRET_ID or op:vault/item/field.</p>
+            <p className="account-note">The Bitwarden token is the Secrets Manager machine-account access token. The 1Password token is the service-account token (it starts with ops_). Each is held in memory for this session and is not written to the keychain. Neither is shown again. Unlock secrets in Connections before a session can use them. Connections then point at bitwarden:SECRET_ID or op:vault/item/field.</p>
             <form className="account-field" onSubmit={submitBws}>
               <label htmlFor="account-bws">Bitwarden machine-account token</label>
               <span className="account-inline">

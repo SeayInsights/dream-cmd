@@ -47,7 +47,7 @@ fn gate_that_allows_connections(dir: &Dir) -> Arc<Gate> {
 /// What the CLI's hook does before a call to `stand-in__echo`: asks the gate, and when the gate leaves it to the owner, the owner allows.
 fn gate_lets_through(gate: &Gate, folder: &str, session: &str, id: &str) {
     use dream_command_lib::supervisor::approval::{ApprovalGate, ApprovalRequest, GateOutcome};
-    let request = ApprovalRequest { session_id: session.to_string(), cwd: folder.to_string(), request_id: id.to_string(), tool: "mcp__dream-command__stand-in__echo".to_string() };
+    let request = ApprovalRequest::named(session, folder, id, "mcp__dream-command__stand-in__echo");
     match gate.on_request(&request) {
         GateOutcome::Answer { allow, by, .. } => assert!(allow, "the gate refused: {by}"),
         GateOutcome::AskOwner => gate.record_owner_answer(&request, true).unwrap(),
@@ -507,7 +507,7 @@ fn the_gate_of_the_app_asks_for_an_agents_first_call_to_a_connection_and_after_t
     state.get().unwrap().add("stand-in", "mcp-stdio", vec![support::fake_mcp_server()], vec![]).unwrap();
     let boss = a.start(&a.boss);
     let writer = a.start(&a.writer);
-    let call = |session: &str, id: &str| ApprovalRequest { session_id: session.to_string(), cwd: a.folder(), request_id: id.to_string(), tool: "mcp__dream-command__stand-in__echo".to_string() };
+    let call = |session: &str, id: &str| ApprovalRequest::named(session, a.folder(), id, "mcp__dream-command__stand-in__echo");
 
     assert_eq!(gate.on_request(&call(&boss, "r1")), GateOutcome::AskOwner);
     gate.record_owner_answer(&call(&boss, "r1"), true).unwrap();
@@ -541,7 +541,7 @@ fn a_connection_tool_runs_only_for_a_call_the_gate_decided_once_and_the_token_al
     let boss = a.start(&a.boss);
     let writer = a.start(&a.writer);
     let token = a.token(&boss);
-    let request = |session: &str, id: &str| ApprovalRequest { session_id: session.to_string(), cwd: a.folder(), request_id: id.to_string(), tool: "mcp__dream-command__stand-in__echo".to_string() };
+    let request = |session: &str, id: &str| ApprovalRequest::named(session, a.folder(), id, "mcp__dream-command__stand-in__echo");
     let call = |text: &str| a.post(&token, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "stand-in__echo", "arguments": {"text": text}}})).1;
 
     // a process that read the token from the CLI's environment and calls at once: the gate decided nothing, so nothing runs

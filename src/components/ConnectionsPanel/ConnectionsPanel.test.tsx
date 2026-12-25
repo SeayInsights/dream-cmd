@@ -97,10 +97,11 @@ describe("ConnectionsPanel", () => {
     await settle();
     expect(screen.getByRole("alert").textContent).toContain("already a connection named");
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("notion");
+    expect((screen.getByLabelText(/^Secret value/) as HTMLInputElement).value).toBe("");
     expect(client.connections).toHaveLength(0);
     press("Save");
     await settle();
-    expect(client.calls.filter((c) => c.startsWith("secretSet") || c.startsWith("add"))).toEqual(["secretSet notion", "add notion mcp-stdio", "secretSet notion", "add notion mcp-stdio"]);
+    expect(client.calls.filter((c) => c.startsWith("secretSet") || c.startsWith("add"))).toEqual(["secretSet notion", "add notion mcp-stdio", "add notion mcp-stdio"]);
     expect(client.connections[0]).toMatchObject({ name: "notion", kind: "McpStdio", address: ["npx", "-y", "notion-server"], secrets: [{ name: "NOTION_TOKEN", reference: "keychain:notion" }] });
     expect(client.secrets.get("notion")).toBe("typed-secret-value");
     expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();

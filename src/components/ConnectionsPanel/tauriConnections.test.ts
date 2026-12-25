@@ -22,7 +22,7 @@ function rustArguments(): Record<string, string[]> {
 describe("tauriConnectionsClient", () => {
   beforeEach(() => invoke.mockReset());
 
-  it("calls each of the twelve commands with the arguments Rust takes and nothing else, and passes the answer on unchanged", async () => {
+  it("calls each of the connection commands with the arguments Rust takes and nothing else, and passes the answer on unchanged", async () => {
     const answer = [{ id: "c1" }];
     invoke.mockResolvedValue(answer);
     await expect(tauriConnectionsClient.list()).resolves.toBe(answer);
@@ -37,8 +37,9 @@ describe("tauriConnectionsClient", () => {
     await tauriConnectionsClient.secretSet("notion", "the-value");
     await tauriConnectionsClient.secretRemove("notion");
     await tauriConnectionsClient.secretExists("keychain:notion");
+    await tauriConnectionsClient.secretUnlock();
     const rust = rustArguments();
-    expect(Object.keys(rust)).toHaveLength(12);
+    expect(Object.keys(rust).length).toBeGreaterThanOrEqual(13);
     const called = invoke.mock.calls.map(([command, args]) => [command, Object.keys((args ?? {}) as object).sort()]);
     expect(called.map(([c]) => c).sort()).toEqual(Object.keys(rust).sort());
     for (const [command, keys] of called) expect(keys, String(command)).toEqual([...rust[command as string]].sort());

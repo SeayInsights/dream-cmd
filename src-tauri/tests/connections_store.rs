@@ -24,7 +24,7 @@ fn stdio(name: &str) -> NewConnection {
 }
 
 fn http(name: &str) -> NewConnection {
-    NewConnection { name: name.to_string(), kind: ConnectionKind::McpHttp, address: vec!["https://example.test/mcp".to_string()], secrets: vec![place("Authorization", "env:EXAMPLE_TOKEN")] }
+    NewConnection { name: name.to_string(), kind: ConnectionKind::McpHttp, address: vec!["https://example.test/mcp".to_string()], secrets: vec![place("Authorization", "keychain:example")] }
 }
 
 fn tool(name: &str, description: &str, schema: serde_json::Value) -> Tool {
@@ -117,7 +117,8 @@ fn a_name_an_address_a_secret_place_or_a_tool_that_is_not_allowed_is_refused_and
     push(&|c| c.secrets = vec![place("TOKEN", "keychain:")]);
     push(&|c| c.secrets = vec![place("TOKEN", "keychain:a\nb")]);
     push(&|c| c.secrets = vec![place("TOKEN", &format!("keychain:{}", "x".repeat(600)))]);
-    push(&|c| c.secrets = vec![place("TOKEN", "env:A"), place("TOKEN", "env:B")]);
+    push(&|c| c.secrets = vec![place("TOKEN", "keychain:a"), place("TOKEN", "keychain:b")]);
+    push(&|c| c.secrets = vec![place("TOKEN", "env:EXAMPLE_TOKEN")]);
     for c in &wrong {
         assert!(invalid(store.create(c)), "{c:?}");
     }

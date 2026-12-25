@@ -130,7 +130,8 @@ impl ConnectionsApi {
         Ok(())
     }
 
-    /// Puts a secret into the operating system's store under `entry`, replacing what was there. The value goes nowhere else.
+    /// Puts a secret under `entry`. A connection secret goes to the operating system's store. A Bitwarden or 1Password
+    /// token is held for this process and removed from that store. The value is not returned.
     pub fn secret_set(&self, entry: &str, value: &str) -> Result<(), CommandError> {
         self.keychain.store(entry, value).map_err(from_secret)
     }
@@ -139,10 +140,16 @@ impl ConnectionsApi {
         self.keychain.remove(entry).map_err(from_secret)
     }
 
-    /// Whether the reference (`keychain:notion`, `env:NOTION_TOKEN`) names something that is there, without handing it on.
+    /// Whether the reference (`keychain:notion`, `bitwarden:SECRET_ID`) names something that is there, without handing it on.
     pub fn secret_exists(&self, reference: &str) -> Result<bool, CommandError> {
         use crate::connections::SecretProvider;
         self.secrets.exists(reference).map_err(from_secret)
+    }
+
+    /// Opens keychain reads for this process. The operating system does not ask again on each read.
+    pub fn secret_unlock(&self) -> Result<(), CommandError> {
+        self.keychain.unlock();
+        Ok(())
     }
 
     /// The agents as they are now, when `agent` is one of them.
@@ -288,4 +295,9 @@ pub async fn connection_secret_remove(state: State<'_, ConnectionsState>, entry:
 #[tauri::command]
 pub async fn connection_secret_exists(state: State<'_, ConnectionsState>, reference: String) -> Result<bool, CommandError> {
     run(&state, move |api| api.secret_exists(&reference)).await
+}
+
+#[tauri::command]
+pub async fn connection_secret_unlock(state: State<'_, ConnectionsState>) -> Result<(), CommandError> {
+    run(&state, |api| api.secret_unlock()).await
 }

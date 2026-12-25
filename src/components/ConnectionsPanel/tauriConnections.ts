@@ -29,7 +29,8 @@ export function createTauriConnectionsClient(): ConnectionsClient {
     setStrict: (agent, on) => rethrow(invoke("connection_set_strict", { agent, on })),
     secretSet: (entry, value) => rethrow(invoke("connection_secret_set", { entry, value })),
     secretRemove: (entry) => rethrow(invoke("connection_secret_remove", { entry })),
-    secretExists: (reference) => rethrow(invoke("connection_secret_exists", { reference }))
+    secretExists: (reference) => rethrow(invoke("connection_secret_exists", { reference })),
+    secretUnlock: () => rethrow(invoke("connection_secret_unlock"))
   };
 }
 

@@ -1,17 +1,21 @@
 //! The secret lookup of ADR 0023 (decisions 7, 8 and 9).
 //!
-//! A connection holds a reference to a secret (`keychain:notion`, `env:NOTION_TOKEN`), never the secret. A [`SecretProvider`]
-//! turns a reference into the value for one call. Two providers are here, chosen by the scheme of the reference: the
-//! operating system's credential store (Windows Credential Manager, the macOS Keychain, the Linux Secret Service, through
-//! keyring-core and one store crate per system) and the environment.
+//! A connection holds a reference to a secret (`keychain:notion`, `bitwarden:SECRET_ID`), never the secret. A [`SecretProvider`]
+//! turns a reference into the value for one call. The providers here are the operating system's credential store (Windows
+//! Credential Manager, the macOS Keychain, the Linux Secret Service, through keyring-core and one store crate per system)
+//! and, for a reference already stored as `env:NAME`, the environment. A new connection is not given an `env:` reference:
+//! that variable is visible to every program running as the same user.
 //!
 //! A lookup that fails fails the call: there is no default, no older value and no empty string to fall back on. An error
 //! says which reference and why in this module's words; what the store itself said is never passed on, because a store's
-//! error can hold the bytes it could not read. A value does not print itself and is wiped when it is dropped. It is not
-//! cached: the caller asks again for the next call.
+//! error can hold the bytes it could not read. A value does not print itself and is wiped when it is dropped. A connection
+//! secret is not cached. The Bitwarden and 1Password unlock tokens are the exception: they are held in this process until
+//! it exits, and they are removed from the operating system's store so a later read of that store does not find them.
+//! Reads of the store stay closed until [`KeychainProvider::unlock`] for this process.
 
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use keyring_core::{CredentialStore, Entry, Error as KeyError};
@@ -165,12 +169,24 @@ impl SecretProvider for EnvProvider {
 
 // ---- the operating system's store ----
 
+/// Vault unlock tokens. They authorize every secret in that vault, so they are not left in the operating system's store.
+const SESSION_TOKEN_NAMES: &[&str] = &["bws-access-token", "op-service-account-token"];
+
+fn is_session_token(name: &str) -> bool {
+    SESSION_TOKEN_NAMES.contains(&name)
+}
+
 /// `keychain:ENTRY`: an entry of the operating system's credential store, under the service [`KEYCHAIN_SERVICE`]. The owner
 /// puts a secret there through [`KeychainProvider::store`] once and the panel asks [`SecretProvider::exists`] after that.
+/// The store of this machine starts locked: [`KeychainProvider::unlock`] opens reads for this process. Putting a secret in
+/// and taking one out do not wait for that, because the owner is the one doing it.
 pub struct KeychainProvider {
     store: Option<Arc<CredentialStore>>,
     /// Empty uses the entry name as written. Any other scope prefixes it, so two account profiles do not share a secret.
     scope: Mutex<String>,
+    unlocked: AtomicBool,
+    /// Bitwarden and 1Password tokens, keyed by the scoped entry name. Dropping the map wipes them.
+    session: Mutex<HashMap<String, Zeroizing<String>>>,
 }
 
 const ENTRY_RULE: &str = "an entry's name is letters, digits, `.`, `_` and `-`, at most 128";
@@ -215,22 +231,44 @@ fn native_store() -> keyring_core::Result<Arc<CredentialStore>> {
 }
 
 impl KeychainProvider {
-    /// The store of this operating system. An error when it cannot be opened (no Secret Service running, say).
+    fn with_store(store: Option<Arc<CredentialStore>>, unlocked: bool) -> Self {
+        Self { store, scope: Mutex::new(String::new()), unlocked: AtomicBool::new(unlocked), session: Mutex::new(HashMap::new()) }
+    }
+
+    /// The store of this operating system, locked until [`Self::unlock`]. An error when it cannot be opened (no Secret
+    /// Service running, say).
     pub fn native() -> Result<Self, SecretError> {
         match native_store() {
-            Ok(store) => Ok(Self::in_store(store)),
+            Ok(store) => Ok(Self::with_store(Some(store), false)),
             Err(e) => Err(SecretError::Unavailable { reference: "keychain".to_string(), reason: reason_of(&e) }),
         }
     }
 
-    /// A given store: the in-memory one in tests.
+    /// A given store: the in-memory one in tests. It starts unlocked, so a test that does not care about the session lock
+    /// still reads what it stored.
     pub fn in_store(store: Arc<CredentialStore>) -> Self {
-        Self { store: Some(store), scope: Mutex::new(String::new()) }
+        Self::with_store(Some(store), true)
     }
 
     /// A provider whose every lookup says there is no store, so a `keychain:` reference fails the call and is not skipped.
     pub fn without_store() -> Self {
-        Self { store: None, scope: Mutex::new(String::new()) }
+        Self::with_store(None, true)
+    }
+
+    /// Opens reads of the store for this process. It does not prompt the operating system: Credential Manager on Windows
+    /// does not ask. Closing the app drops the permission and the vault tokens.
+    pub fn unlock(&self) {
+        self.unlocked.store(true, Ordering::Release);
+    }
+
+    /// Closes reads and wipes the vault tokens held for this process.
+    pub fn lock(&self) {
+        self.unlocked.store(false, Ordering::Release);
+        self.session.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+    }
+
+    pub fn is_unlocked(&self) -> bool {
+        self.unlocked.load(Ordering::Acquire)
     }
 
     /// The account profile whose entries this provider reads and writes. Empty is the original unprefixed store.
@@ -247,27 +285,52 @@ impl KeychainProvider {
         Ok(full)
     }
 
-    fn entry(&self, name: &str) -> Result<Entry, SecretError> {
-        let stored = self.scoped_name(name)?;
+    fn entry_of(&self, stored: &str, name: &str) -> Result<Entry, SecretError> {
         let store = self.store.as_ref().ok_or_else(|| unavailable("keychain", name, Reason::NoStore))?;
-        Entry::new_in_store(store, KEYCHAIN_SERVICE, &stored).map_err(|e| unavailable("keychain", name, reason_of(&e)))
+        Entry::new_in_store(store, KEYCHAIN_SERVICE, stored).map_err(|e| unavailable("keychain", name, reason_of(&e)))
     }
 
-    /// Put a secret into the store, replacing what was there. The owner types it once, in the panel; it goes nowhere else.
+    /// Remove a durable copy. A missing entry is already gone. A vault token with no store has nothing durable to remove.
+    fn forget_durable(&self, stored: &str, name: &str) -> Result<(), SecretError> {
+        if self.store.is_none() {
+            return if is_session_token(name) { Ok(()) } else { Err(unavailable("keychain", name, Reason::NoStore)) };
+        }
+        match self.entry_of(stored, name)?.delete_credential() {
+            Ok(()) | Err(KeyError::NoEntry) => Ok(()),
+            Err(e) => Err(unavailable("keychain", name, reason_of(&e))),
+        }
+    }
+
+    fn remember_session(&self, stored: String, secret: &str) {
+        self.session.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(stored, Zeroizing::new(secret.to_string()));
+    }
+
+    /// Put a secret into the store, replacing what was there. A connection secret goes to the operating system's store.
+    /// A Bitwarden or 1Password token is held in this process and the durable copy is deleted.
     pub fn store(&self, name: &str, secret: &str) -> Result<(), SecretError> {
-        let entry = self.entry(name)?;
         if secret.is_empty() {
             return Err(unavailable("keychain", name, Reason::Empty));
         }
         if secret.len() > MAX_SECRET_BYTES {
             return Err(unavailable("keychain", name, Reason::TooLong));
         }
-        entry.set_password(secret).map_err(|e| unavailable("keychain", name, reason_of(&e)))
+        let stored = self.scoped_name(name)?;
+        if is_session_token(name) {
+            self.forget_durable(&stored, name)?;
+            self.remember_session(stored, secret);
+            return Ok(());
+        }
+        self.entry_of(&stored, name)?.set_password(secret).map_err(|e| unavailable("keychain", name, reason_of(&e)))
     }
 
     /// Remove an entry. An entry that is not there is already removed.
     pub fn remove(&self, name: &str) -> Result<(), SecretError> {
-        match self.entry(name)?.delete_credential() {
+        let stored = self.scoped_name(name)?;
+        if is_session_token(name) {
+            self.session.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&stored);
+            return self.forget_durable(&stored, name);
+        }
+        match self.entry_of(&stored, name)?.delete_credential() {
             Ok(()) | Err(KeyError::NoEntry) => Ok(()),
             Err(e) => Err(unavailable("keychain", name, reason_of(&e))),
         }
@@ -275,8 +338,33 @@ impl KeychainProvider {
 
     /// The text of an entry, wiped on drop; `None` when there is no entry. It is read as a password and not as raw bytes
     /// because each store decides how text is kept (Windows keeps it as UTF-16), and only the store can read it back.
+    /// A vault token found in the store is moved into this process and deleted there, so the next read does not find it.
     fn password(&self, name: &str) -> Result<Option<Zeroizing<String>>, SecretError> {
-        match self.entry(name)?.get_password() {
+        let stored = self.scoped_name(name)?;
+        if !self.is_unlocked() {
+            return Err(unavailable("keychain", name, Reason::Locked));
+        }
+        if is_session_token(name) {
+            let held = self.session.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(value) = held.get(&stored) {
+                return Ok(Some(Zeroizing::new(value.to_string())));
+            }
+        }
+        let from_store = self.password_from_store(name, &stored)?;
+        if is_session_token(name) {
+            if let Some(value) = &from_store {
+                self.remember_session(stored.clone(), value);
+                if let Err(error) = self.forget_durable(&stored, name) {
+                    self.session.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&stored);
+                    return Err(error);
+                }
+            }
+        }
+        Ok(from_store)
+    }
+
+    fn password_from_store(&self, name: &str, stored: &str) -> Result<Option<Zeroizing<String>>, SecretError> {
+        match self.entry_of(stored, name)?.get_password() {
             Ok(text) => Ok(Some(Zeroizing::new(text))),
             Err(KeyError::NoEntry) => Ok(None),
             Err(KeyError::BadEncoding(mut bytes)) => {
