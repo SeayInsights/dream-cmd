@@ -1,9 +1,10 @@
 //! Secret references that are resolved by another program at the moment a connection needs them.
 //!
-//! `bitwarden:SECRET_ID` asks the Bitwarden Secrets Manager CLI (`bws`) using the access token stored
-//! for this account profile under the keychain entry `bws-access-token`.
-//! `op:vault/item/field` asks the 1Password CLI (`op read`) using the service-account token stored
-//! under `op-service-account-token`. The token is given to that one child process and is not returned.
+//! `bitwarden:SECRET_ID` asks the Bitwarden Secrets Manager CLI (`bws`) using the access token held
+//! for this account profile for this process (`bws-access-token`).
+//! `op:vault/item/field` asks the 1Password CLI (`op read`) using the service-account token held
+//! for this process (`op-service-account-token`). The token is given to that one child process and is not returned.
+//! Neither token is left in the operating system's credential store.
 
 use std::process::{Command, Stdio};
 use std::sync::Arc;

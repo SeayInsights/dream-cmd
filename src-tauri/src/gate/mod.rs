@@ -10,14 +10,16 @@
 //! not its record could be written, and says that it could not be. `status` says whether the last write worked, and the
 //! owner's repair (`audit_log::repair`) is the way out of a log that no longer verifies.
 //!
-//! What the audit record holds: the tool's name, the request's id, who decided and why. Never the tool's input: v1 does not
-//! receive it (the backend's request carries only the tool's name), so there is nothing to redact, and matching on a path or a
-//! command line is not done.
+//! What the audit record holds: the tool's name, the request's id, who decided and why, and, when the backend showed an
+//! argument, the sha-256 of that argument. The argument text is not written. The profile still matches the tool's name.
+//! `inspect` then denies a short list of command shapes and asks when a path leaves the session folder or a network call
+//! names a host that is not a package registry or the git host. That check cannot turn a deny into an allow.
 
+pub mod inspect;
 pub mod policy;
 pub mod store;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -47,6 +49,8 @@ pub struct Gate {
     grants: Arc<CallGrants>,
     /// A profile bound to one session, in place of the profile in the rules file. Empty: every session uses the file.
     session_profiles: Mutex<HashMap<String, ProfileName>>,
+    /// An ask the owner already answered for this process: outside the session folder, or one new network host.
+    remembered: Mutex<HashSet<String>>,
 }
 
 impl Gate {
@@ -66,6 +70,7 @@ impl Gate {
             connection_use: RwLock::new(None),
             grants: Arc::new(CallGrants::new()),
             session_profiles: Mutex::new(HashMap::new()),
+            remembered: Mutex::new(HashSet::new()),
         }
     }
 
@@ -117,8 +122,43 @@ impl Gate {
                 let bound = self.session_profiles.lock().unwrap_or_else(|e| e.into_inner()).get(request.session_id.as_str()).copied();
                 let name = bound.unwrap_or(rules.profile);
                 let spec = named_spec(name, &rules.custom);
-                decide(name, &spec, &all, &as_request)
+                let mut verdict = decide(name, &spec, &all, &as_request);
+                self.tighten(&mut verdict, request);
+                verdict
             }
+        }
+    }
+
+    /// The short denylist and the folder and host checks. A deny replaces the profile. An ask replaces only an allow,
+    /// and only until the owner has allowed that same kind of ask in this session.
+    fn tighten(&self, verdict: &mut Verdict, request: &ApprovalRequest) {
+        let Some(argument) = request.argument.as_deref() else { return };
+        match inspect::hold(&request.tool, &request.cwd, argument) {
+            inspect::Hold::Deny { why } => {
+                *verdict = Verdict { decision: Decision::Deny, why: Why::Shape(why.to_string()) };
+            }
+            inspect::Hold::Ask { key, why } if verdict.decision == Decision::Allow && !self.remembers(&request.session_id, &key) => {
+                *verdict = Verdict { decision: Decision::Ask, why: Why::Shape(why.to_string()) };
+            }
+            _ => {}
+        }
+    }
+
+    fn remembers(&self, session_id: &str, key: &str) -> bool {
+        self.remembered.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).contains(&format!("{session_id}\u{1}{key}"))
+    }
+
+    fn remember(&self, request: &ApprovalRequest) {
+        let Some(argument) = request.argument.as_deref() else { return };
+        if let inspect::Hold::Ask { key, .. } = inspect::hold(&request.tool, &request.cwd, argument) {
+            self.remembered.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(format!("{}\u{1}{key}", request.session_id));
+        }
+    }
+
+    fn with_hash(&self, request: &ApprovalRequest, detail: String) -> String {
+        match request.argument.as_deref() {
+            Some(argument) => format!("{detail}; argument sha256 {}", inspect::argument_sha256(argument)),
+            None => detail,
         }
     }
 
@@ -179,7 +219,7 @@ impl ApprovalGate for Gate {
             "approval.request",
             format!("session:{}", request.session_id),
             Some(verdict.decision),
-            format!("tool {}; request {}; decided by {by}", request.tool, request.request_id),
+            self.with_hash(request, format!("tool {}; request {}; decided by {by}", request.tool, request.request_id)),
         );
         let written = self.write(entry);
         match (verdict.decision, written) {
@@ -202,9 +242,10 @@ impl ApprovalGate for Gate {
             "approval.answer",
             format!("session:{}", request.session_id),
             Some(decision),
-            format!("tool {}; request {}", request.tool, request.request_id),
+            self.with_hash(request, format!("tool {}; request {}", request.tool, request.request_id)),
         ))?;
         if allow {
+            self.remember(request);
             if let Some(connection) = connection_of(&request.tool) {
                 self.keep_connection_use(request, connection);
             }
@@ -225,7 +266,7 @@ impl ApprovalGate for Gate {
             "approval.answer.refused",
             format!("session:{}", request.session_id),
             Some(Decision::Deny),
-            format!("the owner's allow for tool {}; request {}; was refused because the gate now denies it: {why}", request.tool, request.request_id),
+            self.with_hash(request, format!("the owner's allow for tool {}; request {}; was refused because the gate now denies it: {why}", request.tool, request.request_id)),
         ));
         Recheck::Denied { why }
     }
@@ -310,5 +351,70 @@ impl ApprovalGate for Gate {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod shape_tests {
+    use super::*;
+    use crate::commands::audit_log::read_log;
+    use policy::ProfileName;
+
+    fn opened(profile: ProfileName) -> Gate {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("dream-cmd-gate-{nanos}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rules_path = dir.join("rules.json");
+        let mut rules = store::Rules::default();
+        rules.profile = profile;
+        store::save(&rules_path, &rules).unwrap();
+        Gate::with_files(rules_path, dir.join("audit.jsonl"), Arc::new(|| "2026-12-25T00:00:00Z".into()))
+    }
+
+    fn request(tool: &str, argument: &str) -> ApprovalRequest {
+        ApprovalRequest { session_id: "s1".into(), cwd: "C:/work/app".into(), request_id: "r1".into(), tool: tool.into(), argument: Some(argument.into()) }
+    }
+
+    #[test]
+    fn a_command_inside_the_folder_stays_an_ask_and_a_force_push_is_denied() {
+        let gate = opened(ProfileName::Builder);
+        assert_eq!(gate.verdict(&request("Bash", "git status")).decision, Decision::Ask);
+        assert_eq!(gate.verdict(&request("Edit", "C:/work/app/src/main.rs")).decision, Decision::Allow);
+        let pushed = request("Bash", "git push --force origin feature");
+        assert_eq!(gate.verdict(&pushed).decision, Decision::Deny);
+        gate.allow_always(&ApprovalRequest::named("s1", "C:/work/app", "r1", "Bash"), AlwaysScope::Session).unwrap();
+        assert_eq!(gate.verdict(&pushed).decision, Decision::Deny, "an allow of Bash does not open a force push");
+    }
+
+    #[test]
+    fn a_path_outside_the_folder_is_asked_once_for_the_session() {
+        let gate = opened(ProfileName::Builder);
+        let outside = request("Edit", "C:/other/secret.txt");
+        assert_eq!(gate.verdict(&outside).decision, Decision::Ask);
+        gate.record_owner_answer(&outside, true).unwrap();
+        assert_eq!(gate.verdict(&outside).decision, Decision::Allow);
+        assert_eq!(gate.verdict(&request("Bash", "git push origin main")).decision, Decision::Deny);
+    }
+
+    #[test]
+    fn an_unknown_host_is_asked_once_and_a_registry_is_left_to_the_profile() {
+        let gate = opened(ProfileName::Research);
+        assert_eq!(gate.verdict(&request("WebFetch", "https://github.com/SeayInsights/dream-cmd")).decision, Decision::Allow);
+        let other = request("WebFetch", "https://example.test/hook");
+        assert_eq!(gate.verdict(&other).decision, Decision::Ask);
+        gate.record_owner_answer(&other, true).unwrap();
+        assert_eq!(gate.verdict(&other).decision, Decision::Allow);
+    }
+
+    #[test]
+    fn the_audit_record_stores_the_hash_and_not_the_argument() {
+        let gate = opened(ProfileName::Builder);
+        let command = "git push --force origin feature";
+        let outcome = gate.on_request(&request("Bash", command));
+        assert!(matches!(outcome, GateOutcome::Answer { allow: false, .. }));
+        let detail = read_log(&gate.audit_file, None).unwrap().records[0].record.detail.clone().unwrap();
+        assert!(detail.contains("argument sha256 "));
+        assert!(!detail.contains(command));
+        assert!(!detail.contains("feature"));
     }
 }

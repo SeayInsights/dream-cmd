@@ -29,11 +29,10 @@ const words = (error: unknown) => (error instanceof SessionCallError ? `${error.
 
 const KEYCHAIN = "keychain:";
 
-type SecretSource = "keychain" | "env" | "bitwarden" | "op";
+type SecretSource = "keychain" | "bitwarden" | "op";
 
 const sourceOf = (reference: string): SecretSource => {
   const trimmed = reference.trim().toLowerCase();
-  if (trimmed.startsWith("env:")) return "env";
   if (trimmed.startsWith("bitwarden:")) return "bitwarden";
   if (trimmed.startsWith("op:")) return "op";
   return "keychain";
@@ -83,6 +82,7 @@ const addressOf = (c: Connection) => c.address.join(" ");
 export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agentsClient = tauriAgentsClient, folder, requestedAgent = null, onOpenAgents, agentsVersion = 0, profiles }: ConnectionsPanelProps) {
   const [connections, setConnections] = useState<Connection[] | null>(null);
   const [found, setFound] = useState<Record<string, boolean | null>>({});
+  const [secretsUnlocked, setSecretsUnlocked] = useState(false);
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [agentId, setAgentId] = useState("");
   const [targetMissing, setTargetMissing] = useState(false);
@@ -225,6 +225,10 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
       setActionError(`A value can be kept only under a ${KEYCHAIN} reference: the other places are read from where they already are.`);
       return;
     }
+    if (places.some((p) => p.reference.trim().toLowerCase().startsWith("env:"))) {
+      setActionError("An environment variable is visible to other programs running as you. Use the keychain, Bitwarden, or 1Password.");
+      return;
+    }
     // The names and references already in use are known only from a read of the connections: without one nothing is written.
     if (connections === null) {
       setActionError("The connections have not been read yet, so nothing was written: wait for the list, or press Add a custom server again once it is there.");
@@ -248,7 +252,12 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
     void run("save", async () => {
       // the value goes to the keychain first, and the connection is made only if it got there
       for (const place of places) {
-        if (place.value !== "") await client.secretSet(place.reference.trim().slice(KEYCHAIN.length), place.value);
+        if (place.value !== "") {
+          const reference = place.reference.trim();
+          await client.secretSet(reference.slice(KEYCHAIN.length), place.value);
+          // The store accepted it. The typed value does not stay in the form, including when the connection itself is refused.
+          if (alive.current) setDraft((current) => (current === null ? current : { ...current, places: current.places.map((held) => (held.reference.trim() === reference ? { ...held, value: "" } : held)) }));
+        }
       }
       await client.add(name, form.kind, address, places.map((p) => ({ name: p.name.trim(), reference: p.reference.trim() })));
       if (alive.current) setDraft(null);
@@ -299,8 +308,20 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
         <button type="button" onClick={() => setDraft(blank())} disabled={busy !== null || draft !== null}>
           Add a custom server
         </button>
+        <button
+          type="button"
+          aria-label="Unlock secrets for this session"
+          title="Unlock secrets for this session"
+          disabled={busy !== null || secretsUnlocked}
+          onClick={() => void run("unlock", async () => {
+            await client.secretUnlock();
+            if (alive.current) setSecretsUnlocked(true);
+          })}
+        >
+          {secretsUnlocked ? "Secrets unlocked" : "Unlock secrets"}
+        </button>
       </div>
-      <p className="cp-note">Sign in to the apps you already use. A custom server is only for a tool that is not in that list. Credentials stay in the source you choose.</p>
+      <p className="cp-note">Sign in to the apps you already use. A custom server is only for a tool that is not in that list. Keychain reads stay closed until you unlock them for this session. Another program running as you can still read Windows Credential Manager after that. Bitwarden and 1Password tokens are held in memory for this session and are not written to the keychain.</p>
       <section className="cp-apps" aria-label="Sign in to an app">
         <span className="cp-step">Sign in</span>
         <p className="cp-note">Each button opens a console titled Dream Command sign-in. Finish there. The login stays with this account profile. Dream Command does not keep the token.</p>
@@ -408,7 +429,6 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
                     }}
                   >
                     <option value="keychain">Keychain on this profile</option>
-                    <option value="env">Environment variable</option>
                     <option value="bitwarden">Bitwarden secret</option>
                     <option value="op">1Password field</option>
                   </select>
@@ -439,13 +459,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
                   </label>
                 </div>
               ) : null}
-              {source === "env" ? (
-                <label>
-                  Environment variable name
-                  <input aria-label="Environment variable name" value={place.reference.trim().replace(/^env:/i, "")} onChange={(e) => setPlace(index, { reference: `env:${e.target.value}` })} autoComplete="off" />
-                </label>
-              ) : null}
-              <input aria-label="Secret reference" placeholder="keychain:notion, env:NOTION_TOKEN, bitwarden:SECRET_ID, or op:vault/item/field" value={place.reference} onChange={(e) => setPlace(index, { reference: e.target.value, value: sourceOf(e.target.value) === "keychain" ? place.value : "" })} autoComplete="off" />
+              <input aria-label="Secret reference" placeholder="keychain:notion, bitwarden:SECRET_ID, or op:vault/item/field" value={place.reference} onChange={(e) => setPlace(index, { reference: e.target.value, value: sourceOf(e.target.value) === "keychain" ? place.value : "" })} autoComplete="off" />
               {source === "keychain" ? (
                 <input aria-label="Secret value (kept in the keychain)" type="password" placeholder="Value to keep in the keychain (optional)" value={place.value} onChange={(e) => setPlace(index, { value: e.target.value })} autoComplete="new-password" />
               ) : null}

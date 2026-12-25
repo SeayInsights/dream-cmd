@@ -12,12 +12,12 @@
 //! A decision word that is not allow, ask or deny is a Deny (ADR 0007: an unknown decision is denied); that is the
 //! deserializer's rule, so that a file with a typo in it cannot allow anything.
 //!
-//! What v1 knows about a request is the tool's **name** (the backend's request carries nothing else), so a tool is placed in a
-//! capability by its name, and git commit and git push, which are commands, cannot be told from other commands: a command
+//! What the profile knows about a request is the tool's **name**, so a tool is placed in a capability by its name. A command
 //! (`Bash`) is decided by the profile's "run commands" policy and then **held to Ask** unless both git capabilities are Allow,
 //! so that a profile that restricts git is never silently bypassed by a command. A tool of one of the owner's connections is held
 //! the same way on an agent's **first use** of that connection (`Request::first_use`, ADR 0023 decision 11): an Allow becomes an Ask
-//! until the owner has let that agent use that connection. Matching on a tool's input (a path, a command line) is not done in v1.
+//! until the owner has let that agent use that connection. A separate check after this function denies a short list of command
+//! shapes and asks when a path leaves the session folder. That check is not part of the profile table.
 
 use std::collections::BTreeMap;
 
@@ -306,6 +306,8 @@ pub enum Why {
     FirstUse,
     /// The rules file could not be read or understood, so everything is denied.
     RulesUnreadable(String),
+    /// The argument check denied or asked. The words are this crate's, not the argument.
+    Shape(String),
 }
 
 impl Why {
@@ -317,6 +319,7 @@ impl Why {
             Why::GitHeld => "a command may be a git commit or push, and the profile does not allow both".to_string(),
             Why::FirstUse => "this agent has not yet been allowed to use this connection, and the first use is always asked".to_string(),
             Why::RulesUnreadable(reason) => format!("the rules file is unusable, so everything is denied: {reason}"),
+            Why::Shape(reason) => reason.clone(),
         }
     }
 }

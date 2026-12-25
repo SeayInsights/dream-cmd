@@ -1,7 +1,7 @@
 import { SessionCallError } from "../SessionsPanel/sessions";
 import type { AddKind, Connection, ConnectionsClient, SecretPlace, StoredTool, Tool, ToolState } from "./connections";
 
-type Call = "list" | "add" | "remove" | "refresh" | "tools" | "allow" | "disallow" | "strict" | "setStrict" | "secretSet" | "secretRemove" | "secretExists";
+type Call = "list" | "add" | "remove" | "refresh" | "tools" | "allow" | "disallow" | "strict" | "setStrict" | "secretSet" | "secretRemove" | "secretExists" | "secretUnlock";
 
 const hashOf = (tool: Tool) => `${tool.description}|${JSON.stringify(tool.input_schema)}`;
 
@@ -140,5 +140,12 @@ export class FakeConnectionsClient implements ConnectionsClient {
     await this.enter("secretExists", reference);
     const [scheme, locator] = reference.split(/:(.*)/s);
     return scheme === "keychain" ? this.secrets.has(locator) : false;
+  }
+
+  unlocked = false;
+
+  async secretUnlock() {
+    await this.enter("secretUnlock");
+    this.unlocked = true;
   }
 }

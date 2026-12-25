@@ -59,7 +59,7 @@ impl World {
     }
 
     fn request(session: &str, tool: &str, id: &str) -> ApprovalRequest {
-        ApprovalRequest { session_id: session.to_string(), cwd: "C:/work".to_string(), request_id: id.to_string(), tool: tool.to_string() }
+        ApprovalRequest::named(session, "C:/work", id, tool)
     }
 
     fn asked(&self, session: &str, tool: &str) -> GateOutcome {

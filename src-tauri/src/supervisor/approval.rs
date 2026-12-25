@@ -24,6 +24,14 @@ pub struct ApprovalRequest {
     pub cwd: String,
     pub request_id: String,
     pub tool: String,
+    /// The command, path, or address the backend showed. It is not written to the audit log. None when there was nothing to show.
+    pub argument: Option<String>,
+}
+
+impl ApprovalRequest {
+    pub fn named(session_id: impl Into<String>, cwd: impl Into<String>, request_id: impl Into<String>, tool: impl Into<String>) -> Self {
+        Self { session_id: session_id.into(), cwd: cwd.into(), request_id: request_id.into(), tool: tool.into(), argument: None }
+    }
 }
 
 /// A decision looked up without writing an audit record. A gate that does not preview says Ask.

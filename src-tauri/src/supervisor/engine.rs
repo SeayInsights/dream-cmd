@@ -74,6 +74,8 @@ struct Live {
     pending_request: Option<String>,
     /// The tool the pending request is for.
     pending_tool: Option<String>,
+    /// The argument shown with the pending tool. It is not written to the session log.
+    pending_argument: Option<String>,
     /// The request an owner's answer is being recorded for: one answer at a time, so that two answers to one request are not both
     /// recorded (the second is refused until the first has failed or been delivered).
     claimed: Option<String>,
@@ -240,9 +242,10 @@ impl Inner {
         live.state = after;
         live.last_seq = event.seq;
         match &kind {
-            EventKind::ApprovalRequested { request_id, tool, .. } => {
+            EventKind::ApprovalRequested { request_id, tool, detail } => {
                 live.pending_request = Some(request_id.clone());
                 live.pending_tool = Some(tool.clone());
+                live.pending_argument = detail.clone();
                 live.claimed = None;
             }
             EventKind::MessageSent { .. } => {
@@ -264,6 +267,7 @@ impl Inner {
         if after != SessionState::WaitingApproval {
             live.pending_request = None;
             live.pending_tool = None;
+            live.pending_argument = None;
             live.claimed = None;
         }
         self.publish(&event);
@@ -286,7 +290,7 @@ impl Inner {
         };
         self.live.insert(
             session.to_string(),
-            Live { backend_name: backend.to_string(), cwd: cwd.to_string(), agent_id, model, state, last_seq: event.seq, generation: 0, backend: None, pending_request: None, pending_tool: None, claimed: None, messages: 0, gate_notes: Vec::new() },
+            Live { backend_name: backend.to_string(), cwd: cwd.to_string(), agent_id, model, state, last_seq: event.seq, generation: 0, backend: None, pending_request: None, pending_tool: None, pending_argument: None, claimed: None, messages: 0, gate_notes: Vec::new() },
         );
         self.order.push(session.to_string());
         self.publish(&event);
@@ -399,7 +403,29 @@ impl Supervisor {
                     };
                     inner.live.insert(
                         session.clone(),
-                        Live { backend_name, cwd, agent_id, model, state, last_seq: events.len() as u64, generation: 0, backend: None, pending_request: None, pending_tool: None, claimed: None, messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64, gate_notes: Vec::new() },
+                        Live {
+                            backend_name,
+                            cwd,
+                            agent_id,
+                            model,
+                            state,
+                            last_seq: events.len() as u64,
+                            generation: 0,
+                            backend: None,
+                            pending_request: None,
+                            pending_tool: None,
+                            pending_argument: if matches!(state, SessionState::WaitingApproval) {
+                                events.iter().rev().find_map(|event| match &event.kind {
+                                    EventKind::ApprovalRequested { detail, .. } => detail.clone(),
+                                    _ => None,
+                                })
+                            } else {
+                                None
+                            },
+                            claimed: None,
+                            messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64,
+                            gate_notes: Vec::new(),
+                        },
                     );
                     inner.order.push(session);
                 }
@@ -713,7 +739,7 @@ impl Supervisor {
             return Err(rej(RejectCode::WrongState, format!("an answer to the approval {request_id} is already being recorded, so this one was not taken")));
         }
         live.claimed = Some(request_id.to_string());
-        Ok(ApprovalRequest { session_id: session.to_string(), cwd: live.cwd.clone(), request_id: request_id.to_string(), tool: waiting })
+        Ok(ApprovalRequest { session_id: session.to_string(), cwd: live.cwd.clone(), request_id: request_id.to_string(), tool: waiting, argument: live.pending_argument.clone() })
     }
 
     /// Gives the claim back: the answer was refused or failed, and the approval is waiting for another.
@@ -909,6 +935,10 @@ impl Supervisor {
                     return;
                 }
             }
+            let full_argument = match &event {
+                BackendEvent::ApprovalRequested { detail, .. } => detail.clone(),
+                _ => None,
+            };
             let (kind, ends_backend) = match event {
                 BackendEvent::Text(text) => (EventKind::AgentText { text }, false),
                 BackendEvent::TurnEnded { ok, reason } => (EventKind::TurnEnded { ok, reason: reason.map(clip) }, false),
@@ -942,7 +972,10 @@ impl Supervisor {
                 }
             }
             if let (Ok(_), EventKind::ApprovalRequested { request_id, tool, .. }, Some(gate)) = (&recorded, &kind, self.shared.gate.clone()) {
-                let request = ApprovalRequest { session_id: session.to_string(), cwd: inner.live[session].cwd.clone(), request_id: request_id.clone(), tool: tool.clone() };
+                if let Some(live) = inner.live.get_mut(session) {
+                    live.pending_argument = full_argument.clone();
+                }
+                let request = ApprovalRequest { session_id: session.to_string(), cwd: inner.live[session].cwd.clone(), request_id: request_id.clone(), tool: tool.clone(), argument: full_argument };
                 consult = Some((gate, request, generation));
             }
             match recorded {

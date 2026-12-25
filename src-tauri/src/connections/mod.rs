@@ -2,7 +2,7 @@
 //! `connections.db`, a SQLite file of Dream Command's own, with the last tool list of each connection and what each agent was
 //! allowed to use.
 //!
-//! A secret is never stored here, only a reference to where it is (`keychain:notion`, `env:TOKEN`): the store keeps the text
+//! A secret is never stored here, only a reference to where it is (`keychain:notion`, `bitwarden:SECRET_ID`): the store keeps the text
 //! it was given and no more. The file is marked and numbered like `agents.db` (ADR 0021): a newer layout is not ours to write
 //! to and a file made by something else, the agents file and the session log included, is left as it was.
 //!
@@ -266,7 +266,10 @@ fn check_connection(new: &NewConnection) -> Result<(), ConnectionError> {
             return invalid(format!("{:?} is not a name for a secret's place: an environment variable for mcp-stdio, an HTTP header for mcp-http", place.name));
         }
         if !reference_ok(&place.reference) {
-            return invalid(format!("a secret is given as a reference, `scheme:place` (keychain:notion, env:TOKEN), of at most {MAX_REFERENCE} bytes; {:?} is not one", place.name));
+            return invalid(format!("a secret is given as a reference, `scheme:place` (keychain:notion, bitwarden:SECRET_ID, op:vault/item/field), of at most {MAX_REFERENCE} bytes; {:?} is not one", place.name));
+        }
+        if place.reference.split_once(':').is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("env")) {
+            return invalid(format!("{:?} names an environment variable. That variable is visible to other programs running as you. Use the keychain, Bitwarden, or 1Password.", place.name));
         }
         if !seen.insert(place.name.to_ascii_lowercase()) {
             return invalid(format!("{:?} is named twice", place.name));

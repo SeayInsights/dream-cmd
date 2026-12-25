@@ -1,7 +1,7 @@
 // What the connections panel needs from the owner's connections (ADR 0023), in plain types. The Rust commands (`connection_*`, through
 // Tauri) implement it for the app; tests implement it with a stand-in. The components never see Tauri. The shapes are the ones Rust
 // writes: src-tauri/src/connections/mod.rs. A secret is never in any of them: a connection holds where a secret is (a reference such as
-// `keychain:notion` or `env:NOTION_TOKEN`), and the value goes to `secretSet` once and nowhere else.
+// `keychain:notion`, `bitwarden:SECRET_ID`, or `op:vault/item/field`), and the value goes to `secretSet` once and nowhere else.
 
 /** How Rust writes the kind of a connection back. `add` takes the other spelling (`AddKind`). */
 export type ConnectionKind = "McpStdio" | "McpHttp";
@@ -58,9 +58,11 @@ export interface ConnectionsClient {
   /** Whether the agent is started with the gateway as the only MCP server it sees. */
   strict(agent: string): Promise<boolean>;
   setStrict(agent: string, on: boolean): Promise<void>;
-  /** Puts a secret into the operating system's store under `entry`. The value goes nowhere else. */
+  /** Puts a secret under `entry`. A connection secret goes to the operating system's store. A vault token stays in this process. The value goes nowhere else. */
   secretSet(entry: string, value: string): Promise<void>;
   secretRemove(entry: string): Promise<void>;
   /** Whether the reference names something that is there. The value is never handed back. */
   secretExists(reference: string): Promise<boolean>;
+  /** Opens keychain reads for this process. The value of a secret is not involved. */
+  secretUnlock(): Promise<void>;
 }

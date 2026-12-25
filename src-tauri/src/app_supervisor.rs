@@ -330,12 +330,7 @@ impl AppSupervisor {
             grok.state_dir = Some(app_data_dir.join("sessions").join("grok"));
             grok.check_sign_in = true;
             grok.holds = Some(Arc::new(move |spec: &StartSpec| {
-                grok::launch::hold_arguments(|tool| match gate_for_holds.preview(&ApprovalRequest {
-                    session_id: spec.session_id.clone(),
-                    cwd: spec.cwd.clone(),
-                    request_id: "preview".to_string(),
-                    tool: tool.to_string(),
-                }) {
+                grok::launch::hold_arguments(|tool| match gate_for_holds.preview(&ApprovalRequest::named(spec.session_id.clone(), spec.cwd.clone(), "preview", tool)) {
                     Preview::Allow => Decision::Allow,
                     Preview::Ask => Decision::Ask,
                     Preview::Deny => Decision::Deny,
