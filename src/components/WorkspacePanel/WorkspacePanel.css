@@ -41,18 +41,21 @@
 }
 
 .wp-tab {
-  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
   height: 28px;
-  padding: 0 10px;
+  padding: 0;
   background: transparent;
   color: var(--ui-foreground-secondary);
   border: 0;
   border-bottom: 1px solid transparent;
   font: inherit;
-  font-size: 11px;
+  line-height: 0;
   cursor: pointer;
-  white-space: nowrap;
 }
+.wp-tab svg { display: block; }
 
 .wp-tab:hover {
   color: var(--ui-foreground);

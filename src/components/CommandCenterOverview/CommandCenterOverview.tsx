@@ -83,7 +83,7 @@ export function CommandCenterOverview({ data, selectedProjectId, onSelectProject
 
         <section className="command-overview-block command-overview-actions" aria-labelledby="command-actions-title">
           <div className="command-overview-block-heading"><h3 id="command-actions-title">Open workspace tools</h3><span>View and manage</span></div>
-          <div className="command-action-list">{actions.map(({ label, panel, icon: Icon }) => <button key={panel} type="button" onClick={() => onOpenPanel?.(panel)} disabled={!onOpenPanel}><Icon size={16} aria-hidden="true" />{label}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div>
+          <div className="command-action-list">{actions.map(({ label, panel, icon: Icon }) => <button key={panel} type="button" className="icon-button" aria-label={label} title={label} onClick={() => onOpenPanel?.(panel)} disabled={!onOpenPanel}><Icon size={16} aria-hidden="true" /></button>)}</div>
           <p className="command-overview-readonly">Global commands are unavailable while the Dream Studio projection is read only.</p>
         </section>
       </div>

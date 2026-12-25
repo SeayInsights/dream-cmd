@@ -34,7 +34,7 @@
   padding-bottom: 10px;
   border-bottom: 1px solid var(--ui-border-subtle);
 }
-.timeline-scope-control { flex-direction: column; align-items: stretch; gap: 4px; }
+.timeline-field { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
 .timeline-filters select { width: 100%; max-width: 100%; }
 .timeline-controls { flex-direction: row; flex-wrap: wrap; align-items: center; }
 .timeline-controls button { flex: 0 0 auto; width: auto; }
@@ -48,7 +48,13 @@
 
 .timeline-heading p,
 .timeline-log-heading p,
-.timeline-window-label {
+.timeline-window-label,
+.timeline-empty,
+.timeline-error,
+.timeline-flow-note,
+.timeline-fact-lanes p {
+  max-width: 65ch;
+  line-height: 1.6;
   color: var(--ui-foreground-secondary);
 }
 
@@ -66,14 +72,13 @@
   text-transform: uppercase;
 }
 
-.timeline-scope-control,
 .timeline-custom-range {
   display: flex;
-  align-items: center;
+  align-items: end;
   gap: var(--ui-space-2);
 }
 
-.timeline-scope-control label,
+.timeline-field label,
 .timeline-controls label {
   color: var(--ui-foreground-secondary);
   font-size: var(--ui-type-small);
@@ -83,12 +88,12 @@
 .timeline-controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: end;
   gap: var(--ui-space-2);
 }
 
 .timeline-controls select,
-.timeline-scope-control select,
+.timeline-field select,
 .timeline-controls input,
 .timeline-controls button,
 .timeline-more,
@@ -121,7 +126,7 @@
 }
 
 .timeline-controls :is(button, select, input):focus-visible,
-.timeline-scope-control select:focus-visible,
+.timeline-field select:focus-visible,
 .timeline-more:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
@@ -201,6 +206,19 @@
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
+.timeline-controls button.icon-button,
+.timeline-view-tabs button.icon-button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  line-height: 0;
+}
+.timeline-controls button.icon-button svg,
+.timeline-view-tabs button.icon-button svg { display: block; }
 
 .timeline-investigation {
   display: grid;
@@ -245,8 +263,9 @@
 
 .timeline-flow-zoom {
   display: flex;
-  align-items: center;
-  gap: var(--ui-space-2);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
   color: var(--ui-foreground-secondary);
   font-size: var(--ui-type-small);
 }
@@ -902,5 +921,6 @@
 .timeline-stage {
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-lg);
-  background: var(--ui-canvas);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow);
 }

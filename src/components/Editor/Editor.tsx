@@ -309,12 +309,13 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
           </div>
           <button
             type="button"
-            className="ed-save"
+            className="ed-save icon-button"
+            aria-label={active?.saving ? "Saving…" : "Save"}
+            title={active?.saving ? "Saving…" : "Save"}
             disabled={!active || !ready || !active.dirty || active.saving || active.readOnlyReason !== null}
             onClick={() => void save(false)}
           >
-            <Save size={13} aria-hidden="true" />
-            {active?.saving ? "Saving…" : "Save"}
+            <Save size={15} aria-hidden="true" />
           </button>
         </div>
       ) : null}

@@ -7,10 +7,10 @@ export type AvailableWorkspaceMode = WorkspaceMode;
 const modes: { id: WorkspaceMode; label: string; icon: LucideIcon }[] = [
   { id: "command", label: "Command Center", icon: MessageSquare },
   { id: "ide", label: "Modern IDE", icon: Code2 },
-  { id: "analytics", label: "Analytics", icon: ChartNoAxesCombined },
   { id: "zen", label: "Minimalist Zen", icon: Scan },
   { id: "timeline", label: "Timeline", icon: Clock3 },
-  { id: "board", label: "Board", icon: Columns3 }
+  { id: "board", label: "Board", icon: Columns3 },
+  { id: "analytics", label: "Analytics", icon: ChartNoAxesCombined }
 ];
 
 export function WorkspaceModes({
@@ -46,7 +46,7 @@ export function WorkspaceModes({
       </div>
       {saveError ? <span className="workspace-modes-error" role="alert">{saveError}</span> : null}
       <span id="workspace-mode-help" className="sr-only">
-        Control Alt 1 opens Command Center. Control Alt 2 opens Modern IDE. Control Alt 3 opens Analytics. Control Alt 4 opens Minimalist Zen. Control Alt 5 opens Timeline. Control Alt 6 opens Board.
+        Control Alt 1 opens Command Center. Control Alt 2 opens Modern IDE. Control Alt 3 opens Minimalist Zen. Control Alt 4 opens Timeline. Control Alt 5 opens Board. Control Alt 6 opens Analytics.
       </span>
     </div>
   );

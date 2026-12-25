@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Activity, Bot, CalendarDays, Clock, Coins, Play, RefreshCw } from "lucide-react";
 import type { AnalyticsReader, AnalyticsResponse } from "../../api/analytics";
 import { WorkInvestigation } from "./WorkInvestigation";
 import "./AnalyticsWorkspace.css";
@@ -30,14 +31,18 @@ function CountChart({ title, values, selected, onSelect }: {
   const maximum = Math.max(1, ...values.map((value) => value.count));
   const innerWidth = width - padLeft - padRight;
   const innerHeight = height - padTop - padBottom;
-  const slot = values.length ? innerWidth / values.length : innerWidth;
-  const barWidth = Math.max(3, Math.min(22, slot * 0.72));
   const ticks = values.length ? [0, Math.floor(values.length / 2), values.length - 1].filter((index, position, all) => all.indexOf(index) === position) : [];
+  const points = values.map((value, index) => {
+    const x = padLeft + (values.length === 1 ? innerWidth / 2 : (index / (values.length - 1)) * innerWidth);
+    const y = padTop + innerHeight - (value.count / maximum) * innerHeight;
+    return { ...value, x, y };
+  });
+  const line = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(" ");
   return (
     <section className="analytics-card analytics-chart" aria-label={title}>
       <h3>{title}</h3>
       {values.length ? (
-        <svg className="analytics-bars-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={values.map((value) => `${value.label}: ${number(value.count)}`).join("; ")}>
+        <svg className="analytics-line-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={values.map((value) => `${value.label}: ${number(value.count)}`).join("; ")}>
           <rect className="analytics-plot" x={padLeft} y={padTop} width={innerWidth} height={innerHeight} />
           {[0, 0.25, 0.5, 0.75, 1].map((step) => {
             const y = padTop + (1 - step) * innerHeight;
@@ -48,28 +53,21 @@ function CountChart({ title, values, selected, onSelect }: {
               </g>
             );
           })}
-          {values.map((value, index) => {
-            const barHeight = (value.count / maximum) * innerHeight;
-            const drawn = Math.max(barHeight, value.count > 0 ? 2 : 0);
-            const x = padLeft + index * slot + (slot - barWidth) / 2;
-            const y = padTop + innerHeight - drawn;
-            return (
-              <rect
-                key={value.label}
-                className={value.label === selected ? "analytics-bar-rect is-selected" : "analytics-bar-rect"}
-                x={x}
-                y={y}
-                width={barWidth}
-                height={drawn}
-                rx={2}
-                onClick={() => onSelect(value.label)}
-              >
-                <title>{`${value.label}: ${number(value.count)}`}</title>
-              </rect>
-            );
-          })}
+          <path className="analytics-line" d={line} />
+          {points.map((point) => (
+            <circle
+              key={point.label}
+              className={point.label === selected ? "analytics-line-point is-selected" : "analytics-line-point"}
+              cx={point.x}
+              cy={point.y}
+              r={6}
+              onClick={() => onSelect(point.label)}
+            >
+              <title>{`${point.label}: ${number(point.count)}. Select this day.`}</title>
+            </circle>
+          ))}
           {ticks.map((index) => (
-            <text className="analytics-axis" key={values[index].label} x={padLeft + index * slot + slot / 2} y={height - 8} textAnchor="middle">{values[index].label.slice(5)}</text>
+            <text className="analytics-axis" key={values[index].label} x={points[index].x} y={height - 8} textAnchor="middle">{values[index].label.slice(5)}</text>
           ))}
         </svg>
       ) : <p className="analytics-empty">No recorded events in this range.</p>}
@@ -123,38 +121,54 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
   const usage = data?.usage;
   const execution = data?.execution;
 
+  const [openFolds, setOpenFolds] = useState({ agents: false, records: false, investigation: false });
+  const toggleFold = (key: "agents" | "records" | "investigation", event: { currentTarget: EventTarget | null }) => {
+    const open = event.currentTarget instanceof HTMLDetailsElement ? event.currentTarget.open : false;
+    setOpenFolds((current) => current[key] === open ? current : { ...current, [key]: open });
+  };
   const showSection = (next: "usage" | "agents" | "costs" | "runs") => {
     setSection(next);
-    document.getElementById(`analytics-${next}`)?.scrollIntoView({ block: "start" });
+    setOpenFolds((current) => ({
+      ...current,
+      agents: next === "agents" ? true : current.agents,
+      records: next === "costs" || next === "runs" ? true : current.records
+    }));
+    window.requestAnimationFrame(() => document.getElementById(`analytics-${next}`)?.scrollIntoView({ block: "start" }));
   };
 
   return (
     <main className="analytics-workspace" aria-label="Analytics workspace">
       <nav className="analytics-nav" aria-label="Analytics sections">
         <span>Overview</span>
-        {(["usage", "agents", "costs", "runs"] as const).map((id) => (
-          <button key={id} type="button" aria-current={section === id ? "page" : undefined} onClick={() => showSection(id)}>{id === "usage" ? "Usage" : id === "agents" ? "Agents" : id === "costs" ? "Costs" : "Runs"}</button>
-        ))}
+        {(["usage", "agents", "costs", "runs"] as const).map((id) => {
+          const label = id === "usage" ? "Usage" : id === "agents" ? "Agents" : id === "costs" ? "Costs" : "Runs";
+          const Icon = id === "usage" ? Activity : id === "agents" ? Bot : id === "costs" ? Coins : Play;
+          return <button key={id} type="button" className="icon-button" aria-label={label} title={label} aria-current={section === id ? "page" : undefined} onClick={() => showSection(id)}><Icon size={15} aria-hidden="true" /></button>;
+        })}
       </nav>
       <div className="analytics-main">
       <header className="analytics-heading">
         <div><h2>Cost & agent activity</h2><p>Recorded execution and AI usage. Empty series stay empty.</p></div>
         <div className="analytics-controls">
-          <label htmlFor="analytics-scope">Scope</label>
-          <select id="analytics-scope" value={projectId ? scope : "all"} onChange={(event) => setScope(event.target.value as "project" | "all")}>
-            <option value="project" disabled={!projectId}>{projectName ? `This project: ${projectName}` : "This project"}</option>
-            <option value="all">All projects</option>
-          </select>
-          <label htmlFor="analytics-range">Range</label>
-          <select id="analytics-range" value={range} onChange={(event) => setRange(Number(event.target.value) as Range)}>
-            {ranges.map((days) => <option key={days} value={days}>Last {days} days</option>)}
-          </select>
-          <button type="button" onClick={() => setRevision((current) => current + 1)} disabled={!reader || loading}>Refresh</button>
+          <div className="analytics-field">
+            <label htmlFor="analytics-scope">Scope</label>
+            <select id="analytics-scope" value={projectId ? scope : "all"} onChange={(event) => setScope(event.target.value as "project" | "all")}>
+              <option value="project" disabled={!projectId}>{projectName ? `This project: ${projectName}` : "This project"}</option>
+              <option value="all">All projects</option>
+            </select>
+          </div>
+          <div className="analytics-field">
+            <label htmlFor="analytics-range">Range</label>
+            <select id="analytics-range" value={range} onChange={(event) => setRange(Number(event.target.value) as Range)}>
+              {ranges.map((days) => <option key={days} value={days}>Last {days} days</option>)}
+            </select>
+          </div>
+          <button type="button" className="icon-button" aria-label="Refresh" onClick={() => setRevision((current) => current + 1)} disabled={!reader || loading} title={!reader ? "Measured Analytics is available in the desktop app." : loading ? "Reading Analytics records. Refresh when that finishes." : "Read the records again"}><RefreshCw size={15} aria-hidden="true" /></button>
         </div>
       </header>
       {!reader ? <div className="analytics-notice" role="status">Measured Analytics is available in the desktop app. This browser source has no Analytics reader.</div> : null}
       {loading ? <p role="status">Reading Analytics records…</p> : null}
-      {error ? <div className="analytics-notice" role="alert">Analytics could not be read: {error}</div> : null}
+      {error ? <div className="analytics-notice" role="alert">Analytics could not be read: {error}. Refresh once Dream Studio is reachable, or choose a shorter range.</div> : null}
       {data ? (
         <>
           <p className="analytics-period" id="analytics-usage">{date(data.scope.from)} – {date(data.scope.to)} · {data.scope.days} days · {data.scope.projectId ? projectName || "Selected project" : "All projects"}</p>
@@ -165,12 +179,15 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
           </div>
           <div className="analytics-section-heading" id="analytics-agents"><h3>Execution</h3><span>Source: {execution!.source}</span></div>
           <div className="analytics-legend" role="group" aria-label="Group by">
-            {(["hour", "day", "agent"] as const).map((id) => <button key={id} type="button" aria-pressed={groupBy === id} onClick={() => setGroupBy(id)}>{id === "hour" ? "Hour" : id === "day" ? "Day" : "Agent"}</button>)}
+            {(["hour", "day", "agent"] as const).map((id) => {
+              const label = id === "hour" ? "Hour" : id === "day" ? "Day" : "Agent";
+              const Icon = id === "hour" ? Clock : id === "day" ? CalendarDays : Bot;
+              return <button key={id} type="button" className="icon-button" aria-label={label} title={`Group by ${label.toLowerCase()}`} aria-pressed={groupBy === id} onClick={() => setGroupBy(id)}><Icon size={15} aria-hidden="true" /></button>;
+            })}
           </div>
-          <p className="analytics-card-note">No per-agent hourly series was recorded for this range.</p>
           <div className="analytics-stage">
           <div className="analytics-execution-grid">
-            {groupBy === "day" ? <CountChart title="Events by day" values={execution!.byDay} selected={selectedDay} onSelect={setSelectedDay} /> : <section className="analytics-card analytics-chart" aria-label="Events by day"><h3>Events by day</h3><p className="analytics-empty">This range has no {groupBy} series. The recorded series is by day.</p></section>}
+            {groupBy === "day" ? <CountChart title="Events by day" values={execution!.byDay} selected={selectedDay} onSelect={setSelectedDay} /> : <section className="analytics-card analytics-chart" aria-label="Events by day"><h3>Events by day</h3><p className="analytics-empty">This range has no {groupBy} series. Choose Day to see the recorded series.</p></section>}
             <Breakdown title="Event type" values={execution!.byType} />
             <Breakdown title="Outcome" values={execution!.byOutcome} />
           </div>
@@ -186,35 +203,43 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
             </dl>
           </aside>
           </div>
-          <section className="analytics-card" aria-label="Agent utilization">
-            <h3>Agent utilization</h3>
-            <p className="analytics-empty">No per-agent hourly series was recorded for this range.</p>
-          </section>
-          <div className="analytics-section-heading" id="analytics-costs"><h3>AI usage</h3><span>Source: {usage!.source}</span></div>
-          <div className="analytics-data-grid">
-            <section className="analytics-card" id="analytics-runs" aria-label="Recorded runs">
-              <h3>Runs</h3>
-              {usage!.tokens.length ? <div className="analytics-table-wrap"><table><thead><tr><th scope="col">Provider / model</th><th scope="col">Tokens</th><th scope="col">Records</th></tr></thead><tbody>
-                {usage!.tokens.map((row) => <tr key={`run-${row.provider}-${row.modelId}-${row.billingMode}`}><th scope="row">{row.provider}<small>{row.modelId}</small></th><td>{number(row.totalTokens)}</td><td>{number(row.recordCount)}</td></tr>)}
-              </tbody></table></div> : <p className="analytics-empty">No recorded session runs in this range.</p>}
+          <details className="analytics-fold" open={openFolds.agents} onToggle={(event) => toggleFold("agents", event)}>
+            <summary>Agent utilization</summary>
+            <section className="analytics-card" aria-label="Agent utilization">
+              <p className="analytics-empty">No per-agent hourly series was recorded for this range.</p>
             </section>
-          </div>
-          <div className="analytics-data-grid">
-            <section className="analytics-card"><h3>Tokens by provider and model</h3>
-              {usage!.tokens.length ? <div className="analytics-table-wrap"><table><thead><tr><th scope="col">Provider / model</th><th scope="col">Tokens</th><th scope="col">Billing</th><th scope="col">Visibility</th><th scope="col">Records</th></tr></thead><tbody>
-                {usage!.tokens.map((row) => <tr key={[row.provider, row.modelId, row.billingMode, row.visibility].join("|")}><th scope="row">{row.provider}<small>{row.modelId}</small></th><td>{number(row.totalTokens)}</td><td>{row.billingMode}</td><td>{row.visibility}</td><td>{number(row.recordCount)}</td></tr>)}
-              </tbody></table></div> : <p className="analytics-empty">No token measurements in this range.</p>}
-            </section>
-            <section className="analytics-card"><h3>Cost records</h3><p className="analytics-card-note">Amounts remain separate by currency, billing mode, visibility, and source. These are operational records, not a billed total.</p>
-              {usage!.costs.length ? <div className="analytics-table-wrap"><table><thead><tr><th scope="col">Amount</th><th scope="col">Billing</th><th scope="col">Visibility</th><th scope="col">Source</th><th scope="col">Records</th></tr></thead><tbody>
-                {usage!.costs.map((row) => <tr key={[row.currency, row.billingMode, row.visibility, row.source].join("|")}><th scope="row">{row.amount} {row.currency}</th><td>{row.billingMode}</td><td>{row.visibility}</td><td>{row.source}</td><td>{number(row.recordCount)}</td></tr>)}
-              </tbody></table></div> : <p className="analytics-empty">No cost measurements in this range.</p>}
-            </section>
-          </div>
-          <p className="analytics-coverage">Coverage: {number(usage!.recordCount)} usage records; {number(usage!.tokenRecordCount)} include token measurements; {number(usage!.costRecordCount)} include cost measurements. Missing measurements are not zero usage.</p>
+          </details>
+          <details className="analytics-fold" id="analytics-costs" open={openFolds.records} onToggle={(event) => toggleFold("records", event)}>
+            <summary>Runs, tokens, and costs</summary>
+            <div className="analytics-section-heading"><h3>AI usage</h3><span>Source: {usage!.source}</span></div>
+            <div className="analytics-data-grid">
+              <section className="analytics-card" id="analytics-runs" aria-label="Recorded runs">
+                <h3>Runs</h3>
+                {usage!.tokens.length ? <div className="analytics-table-wrap"><table><thead><tr><th scope="col">Provider / model</th><th scope="col">Tokens</th><th scope="col">Records</th></tr></thead><tbody>
+                  {usage!.tokens.map((row) => <tr key={`run-${row.provider}-${row.modelId}-${row.billingMode}`}><th scope="row">{row.provider}<small>{row.modelId}</small></th><td>{number(row.totalTokens)}</td><td>{number(row.recordCount)}</td></tr>)}
+                </tbody></table></div> : <p className="analytics-empty">No recorded session runs in this range.</p>}
+              </section>
+            </div>
+            <div className="analytics-data-grid">
+              <section className="analytics-card"><h3>Tokens by provider and model</h3>
+                {usage!.tokens.length ? <div className="analytics-table-wrap"><table><thead><tr><th scope="col">Provider / model</th><th scope="col">Tokens</th><th scope="col">Billing</th><th scope="col">Visibility</th><th scope="col">Records</th></tr></thead><tbody>
+                  {usage!.tokens.map((row) => <tr key={[row.provider, row.modelId, row.billingMode, row.visibility].join("|")}><th scope="row">{row.provider}<small>{row.modelId}</small></th><td>{number(row.totalTokens)}</td><td>{row.billingMode}</td><td>{row.visibility}</td><td>{number(row.recordCount)}</td></tr>)}
+                </tbody></table></div> : <p className="analytics-empty">No token measurements in this range.</p>}
+              </section>
+              <section className="analytics-card"><h3>Cost records</h3><p className="analytics-card-note">Amounts remain separate by currency, billing mode, visibility, and source. These are operational records, not a billed total.</p>
+                {usage!.costs.length ? <div className="analytics-table-wrap"><table><thead><tr><th scope="col">Amount</th><th scope="col">Billing</th><th scope="col">Visibility</th><th scope="col">Source</th><th scope="col">Records</th></tr></thead><tbody>
+                  {usage!.costs.map((row) => <tr key={[row.currency, row.billingMode, row.visibility, row.source].join("|")}><th scope="row">{row.amount} {row.currency}</th><td>{row.billingMode}</td><td>{row.visibility}</td><td>{row.source}</td><td>{number(row.recordCount)}</td></tr>)}
+                </tbody></table></div> : <p className="analytics-empty">No cost measurements in this range.</p>}
+              </section>
+            </div>
+            <p className="analytics-coverage">Coverage: {number(usage!.recordCount)} usage records; {number(usage!.tokenRecordCount)} include token measurements; {number(usage!.costRecordCount)} include cost measurements. Missing measurements are not zero usage.</p>
+          </details>
         </>
       ) : null}
-      <WorkInvestigation reader={reader} projectId={projectId} days={range} revision={revision} active={scope === "project" && !!projectId} />
+      <details className="analytics-fold" open={openFolds.investigation} onToggle={(event) => toggleFold("investigation", event)}>
+        <summary>Investigate work</summary>
+        <WorkInvestigation reader={reader} projectId={projectId} days={range} revision={revision} active={scope === "project" && !!projectId} />
+      </details>
       </div>
     </main>
   );

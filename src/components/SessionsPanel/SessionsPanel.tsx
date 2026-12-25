@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { LayoutDashboard, MessagesSquare, Users } from "lucide-react";
 import "./SessionsPanel.css";
 import { Markdown } from "./Markdown";
 import { SessionCallError, type SessionEvent, type SessionsClient, type SessionSummary } from "./sessions";
@@ -34,18 +35,21 @@ export interface SessionsPanelProps {
   /** Command and Zen share the conversation, with different chrome. */
   layout?: "command" | "zen" | "workspace";
   prompt?: string;
+  /** A conversation the owner picked from search. */
+  requestedThread?: { id: string; nonce: number } | null;
 }
 
-export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, onOverview, onBringIn, projects, selectedProjectId, onSelectProject, layout = "workspace", prompt = "Message Dream Command...", ...props }: SessionsPanelProps) {
+export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, onOverview, onBringIn, projects, selectedProjectId, onSelectProject, layout = "workspace", prompt = "Message Dream Command...", requestedThread = null, ...props }: SessionsPanelProps) {
   const [view, setView] = useState<"conversation" | "individual">(props.show || props.prefill ? "individual" : "conversation");
   useEffect(() => { if (props.show || props.prefill) setView("individual"); }, [props.show, props.prefill]);
+  useEffect(() => { if (requestedThread) setView("conversation"); }, [requestedThread?.nonce]);
   return <div className="sp-workspace">
     <nav className="sp-view-tabs" aria-label="Session views">
-      <button type="button" aria-pressed={view === "conversation"} onClick={() => setView("conversation")}>Workspace conversations</button>
-      <button type="button" aria-pressed={view === "individual"} onClick={() => setView("individual")}>Individual sessions</button>
-      {onOverview ? <button type="button" className="sp-overview" onClick={onOverview}>Overview</button> : null}
+      <button type="button" className="icon-button" aria-label="Workspace conversations" title="Workspace conversations" aria-pressed={view === "conversation"} onClick={() => setView("conversation")}><MessagesSquare size={15} aria-hidden="true" /></button>
+      <button type="button" className="icon-button" aria-label="Individual sessions" title="Individual sessions" aria-pressed={view === "individual"} onClick={() => setView("individual")}><Users size={15} aria-hidden="true" /></button>
+      {onOverview ? <button type="button" className="sp-overview icon-button" aria-label="Overview" title="Overview" onClick={onOverview}><LayoutDashboard size={15} aria-hidden="true" /></button> : null}
     </nav>
-    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} layout={layout} prompt={prompt} onBringIn={onBringIn} /> : <IndividualSessionsPanel {...props} />}
+    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} layout={layout} prompt={prompt} onBringIn={onBringIn} requestedThread={requestedThread} /> : <IndividualSessionsPanel {...props} />}
   </div>;
 }
 

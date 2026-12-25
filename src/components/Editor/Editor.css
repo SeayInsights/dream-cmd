@@ -98,17 +98,20 @@
 }
 
 .ed-save {
-  display: inline-flex;
-  align-items: center;
+  display: grid;
+  place-items: center;
   align-self: center;
-  gap: 6px;
-  height: 26px;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
   margin: 0 var(--ui-space-2);
-  padding: 0 10px;
+  padding: 0;
+  line-height: 0;
   background: var(--ui-sidebar);
   border: 1px solid var(--ui-border);
   color: var(--ui-foreground);
 }
+.ed-save svg { display: block; }
 
 .ed-save:disabled {
   color: var(--ui-foreground-quiet);

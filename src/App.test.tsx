@@ -291,7 +291,7 @@ describe("App shell", () => {
     expect(await screen.findByRole("region", { name: "Kanban board" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Build the board/ })).toBeTruthy();
     switchWorkspace("command");
-    fireEvent.keyDown(window, { key: "6", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "5", ctrlKey: true, altKey: true });
     expect(document.querySelector(".app-shell.mode-board")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Build the board/ })).toBeTruthy();
   });
@@ -580,7 +580,7 @@ describe("App shell", () => {
     expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
     fireEvent.keyDown(window, { key: "1", ctrlKey: true, altKey: true });
     expect(document.querySelector(".app-shell")?.classList.contains("mode-command")).toBe(true);
-    fireEvent.keyDown(window, { key: "5", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "4", ctrlKey: true, altKey: true });
     expect(document.querySelector(".app-shell")?.classList.contains("mode-timeline")).toBe(true);
     expect(screen.getByRole("main", { name: "Timeline workspace" })).toBeTruthy();
   });
@@ -608,7 +608,7 @@ describe("App shell", () => {
     const reader = { read: vi.fn(async () => result) };
     const view = render(<App analytics={reader} />);
     await showOverview(view.container);
-    fireEvent.keyDown(window, { key: "3", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "6", ctrlKey: true, altKey: true });
     await screen.findByRole("main", { name: "Analytics workspace" });
     expect(view.container.querySelector(".app-shell")?.classList.contains("mode-analytics")).toBe(true);
     const range = screen.getByRole("combobox", { name: "Range" }) as HTMLSelectElement;
@@ -743,7 +743,7 @@ describe("App shell", () => {
 
   it("keeps the Zen conversation visible beside a tool and persists Zen as the default", async () => {
     const { container, unmount } = await loaded();
-    fireEvent.keyDown(window, { key: "4", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "3", ctrlKey: true, altKey: true });
     expect(container.querySelector(".app-shell")?.classList.contains("mode-zen")).toBe(true);
     const conversation = container.querySelector(".sessions-slot") as HTMLElement;
     expect(conversation.hidden).toBe(false);

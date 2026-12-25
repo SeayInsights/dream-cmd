@@ -1,8 +1,11 @@
 import { useState } from "react";
-import { Bot, Cable, CircleUser, Files, Library, ListChecks, MessageSquare, Moon, ScrollText, Sun } from "lucide-react";
+import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Files, Library, ListChecks, MessageSquare, Moon, Scan, ScrollText, Sun, type LucideIcon } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import { WorkspaceModes, type AvailableWorkspaceMode } from "../WorkspaceModes";
+import { FolderSearch, type SearchHit } from "./FolderSearch";
+import type { HiddenProject } from "./hiddenProjects";
+import { ProjectMenu } from "./ProjectMenu";
 import "./TopBar.css";
 
 export type PanelId = "overview" | "files" | "sessions" | "agents" | "templates" | "connections" | "tasks" | "audit";
@@ -26,8 +29,18 @@ export interface TopBarProps {
   projects?: { id: string; name: string }[];
   selectedProjectId?: string;
   onSelectProject?: (id: string) => void;
+  /** Create a project folder and register it. Absent disables Add. */
+  onAddProject?: (name: string, parent: string) => Promise<void>;
+  /** Take a project off this menu. The folder stays. Absent disables Remove. */
+  onRemoveProject?: (id: string) => void;
+  hiddenProjects?: HiddenProject[];
+  onRestoreProject?: (id: string) => void;
   /** Account profiles. Tests pass a stand-in. The desktop app is used when this is omitted. */
   profiles?: ProfilesClient;
+  /** The open folder. With onOpenSearch, the bar can find files, work orders, and threads in it. */
+  folder?: string;
+  projectId?: string | null;
+  onOpenSearch?: (hit: SearchHit) => void;
 }
 
 const modeLabel: Record<AvailableWorkspaceMode, string> = {
@@ -39,29 +52,38 @@ const modeLabel: Record<AvailableWorkspaceMode, string> = {
   board: "Board"
 };
 
-const tabModes: AvailableWorkspaceMode[] = ["command", "ide", "analytics", "zen", "timeline", "board"];
+const tabModes: AvailableWorkspaceMode[] = ["command", "ide", "zen", "timeline", "board", "analytics"];
+const tabIcon: Record<AvailableWorkspaceMode, LucideIcon> = {
+  command: MessageSquare,
+  ide: Code2,
+  zen: Scan,
+  timeline: Clock3,
+  board: Columns3,
+  analytics: ChartNoAxesCombined
+};
 
 /** Where the owner is. Files, conversations, and work orders are the workspace modes, not a second toolbar. */
-export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, openTabs, onCloseTab, projects, selectedProjectId, onSelectProject, profiles }: TopBarProps) {
-  const tabs = openTabs && openTabs.length > 0 ? openTabs : mode ? [mode] : [];
+export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, openTabs, onCloseTab, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch }: TopBarProps) {
+  const tabs = (openTabs && openTabs.length > 0 ? openTabs : mode ? [mode] : []).slice().sort((a, b) => tabModes.indexOf(a) - tabModes.indexOf(b));
   const [addOpen, setAddOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   return (
     <header className="top-bar">
       {mode && !openTabs ? <p className="tb-title"><span>{modeLabel[mode]}</span></p> : null}
       {projects && projects.length > 0 && onSelectProject ? (
-        <select className="tb-project" aria-label="Project" value={selectedProjectId ?? ""} onChange={(event) => onSelectProject(event.target.value)}>
-          {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-        </select>
+        <ProjectMenu projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} folder={folder} onAddProject={onAddProject} onRemoveProject={onRemoveProject} hiddenProjects={hiddenProjects} onRestoreProject={onRestoreProject} />
       ) : null}
       {openTabs && mode ? (
         <div className="tb-tabs" role="tablist" aria-label="Open tabs">
-          {tabs.map((id) => (
+          {tabs.map((id) => {
+            const Icon = tabIcon[id];
+            return (
             <div className={id === mode ? "tb-tab is-active" : "tb-tab"} key={id}>
-              <button type="button" role="tab" aria-selected={id === mode} onClick={() => onModeChange?.(id)}>{modeLabel[id]}</button>
+              <button type="button" className="icon-button" role="tab" aria-label={modeLabel[id]} title={modeLabel[id]} aria-selected={id === mode} onClick={() => onModeChange?.(id)}><Icon size={15} aria-hidden="true" /></button>
               <button type="button" aria-label={`Close ${modeLabel[id]} tab`} disabled={tabs.length < 2} onClick={() => onCloseTab?.(id)}>×</button>
             </div>
-          ))}
+            );
+          })}
           <div className="tb-add">
             <button type="button" aria-label="Add tab" aria-expanded={addOpen} onClick={() => setAddOpen((open) => !open)}>+</button>
             {addOpen ? (
@@ -77,6 +99,7 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
       {mode && defaultMode && onModeChange && onSetDefaultMode ? (
         <WorkspaceModes mode={mode} defaultMode={defaultMode} saveError={defaultSaveError} onChange={onModeChange} onSetDefault={onSetDefaultMode} />
       ) : null}
+      {folder && onOpenSearch ? <FolderSearch folder={folder} projectId={projectId} onOpen={onOpenSearch} /> : null}
       <nav className="tb-buttons" aria-label="Workspace tools">
         <div className="tb-mode-owned">
           <button type="button" aria-label="Files" aria-pressed={panel === "files"} title="Files, editor, changes and terminal" onClick={() => onToggle("files")}>
@@ -89,21 +112,30 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
             <ListChecks size={17} aria-hidden="true" />
           </button>
         </div>
-        <button type="button" aria-label="Agents" aria-pressed={panel === "agents"} title="Agents, provider setup, and sign-in" onClick={() => onToggle("agents")}>
-          <Bot size={17} aria-hidden="true" />
-        </button>
-        <button type="button" aria-label="Templates" aria-pressed={panel === "templates"} title="Agent templates, skill templates, and bringing files in" onClick={() => onToggle("templates")}>
-          <Library size={17} aria-hidden="true" />
-        </button>
-        <button type="button" aria-label="Connections" aria-pressed={panel === "connections"} title="Tool connections and agent access" onClick={() => onToggle("connections")}>
-          <Cable size={17} aria-hidden="true" />
-        </button>
-        <button type="button" aria-label="Audit log" aria-pressed={panel === "audit"} title="Audit log" onClick={() => onToggle("audit")}>
-          <ScrollText size={17} aria-hidden="true" />
-        </button>
-        <button type="button" aria-label="Account" aria-pressed={accountOpen} title="Account profile, sign-in, and vaults" onClick={() => setAccountOpen((open) => !open)}>
-          <CircleUser size={17} aria-hidden="true" />
-        </button>
+        <div className="tb-group" role="group" aria-label="Library">
+          <span className="tb-group-label">Library</span>
+          <button type="button" aria-label="Agents" aria-pressed={panel === "agents"} title="Agents, provider setup, and sign-in" onClick={() => onToggle("agents")}>
+            <Bot size={17} aria-hidden="true" />
+          </button>
+          <button type="button" aria-label="Templates" aria-pressed={panel === "templates"} title="Agent templates, skill templates, and bringing files in" onClick={() => onToggle("templates")}>
+            <Library size={17} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="tb-group" role="group" aria-label="Tools">
+          <span className="tb-group-label">Tools</span>
+          <button type="button" aria-label="Connections" aria-pressed={panel === "connections"} title="Tool connections and agent access" onClick={() => onToggle("connections")}>
+            <Cable size={17} aria-hidden="true" />
+          </button>
+          <button type="button" aria-label="Audit log" aria-pressed={panel === "audit"} title="Audit log" onClick={() => onToggle("audit")}>
+            <ScrollText size={17} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="tb-group" role="group" aria-label="Account">
+          <span className="tb-group-label">Account</span>
+          <button type="button" aria-label="Account" aria-pressed={accountOpen} title="Account profile, sign-in, and vaults" onClick={() => setAccountOpen((open) => !open)}>
+            <CircleUser size={17} aria-hidden="true" />
+          </button>
+        </div>
       </nav>
       {accountOpen ? <AccountDialog profiles={profiles} onClose={() => setAccountOpen(false)} /> : null}
       {onThemeChange ? (

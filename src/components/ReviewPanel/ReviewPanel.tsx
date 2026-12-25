@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { RefreshCw } from "lucide-react";
 import "../GitPanel/GitPanel.css";
 import "./ReviewPanel.css";
 import { Diff } from "../GitPanel";
@@ -144,8 +145,8 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
             ))}
           </select>
         </label>
-        <button type="button" className="rv-refresh" disabled={reading} onClick={() => setNonce((n) => n + 1)}>
-          Refresh
+        <button type="button" className="rv-refresh icon-button" aria-label="Refresh" title="Read the worktrees again" disabled={reading} onClick={() => setNonce((n) => n + 1)}>
+          <RefreshCw size={15} aria-hidden="true" />
         </button>
       </div>
 

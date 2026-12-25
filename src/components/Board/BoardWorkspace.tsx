@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ClipboardList, Columns3, Flag, LayoutList, ListChecks, MessageSquare, RefreshCw } from "lucide-react";
 import type { AgentsClient } from "../AgentsPanel/agents";
 import { tauriAgentsClient } from "../AgentsPanel/tauriAgents";
 import type { SessionsClient } from "../SessionsPanel/sessions";
@@ -40,6 +41,8 @@ export interface BoardWorkspaceProps {
   folder?: string | null;
   sessionsClient?: SessionsClient;
   agentsClient?: AgentsClient;
+  /** A work order the owner picked from search. The same id can be asked for again. */
+  focusWork?: { id: string; nonce: number } | null;
 }
 
 function columnFor(work: GraphWorkOrder, ready: Set<string>): Column {
@@ -60,7 +63,7 @@ function completedTasks(tasks: GraphTask[]): number {
   return tasks.filter((task) => task.status === "complete" || task.status === "done").length;
 }
 
-export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrderGraphClient, writer = tauriBoardWriteClient, onOpenChat, folder = null, sessionsClient, agentsClient }: BoardWorkspaceProps) {
+export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrderGraphClient, writer = tauriBoardWriteClient, onOpenChat, folder = null, sessionsClient, agentsClient, focusWork = null }: BoardWorkspaceProps) {
   const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const sessionsReader = sessionsClient ?? (desktop ? tauriSessionsClient : null);
   const agentsReader = agentsClient ?? (desktop ? tauriAgentsClient : null);
@@ -103,6 +106,16 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
     setPendingEvent(null);
     setPendingReadError(null);
   }, [projectId]);
+
+  useEffect(() => {
+    if (!focusWork) return;
+    setSelectedWorkId(focusWork.id);
+    setLevel("orders");
+    setQuery("");
+    setStatusFilter("");
+    setMilestoneId("");
+    setWorkType("");
+  }, [focusWork?.id, focusWork?.nonce]);
 
   useEffect(() => {
     if (!pendingDoneId) return;
@@ -305,7 +318,11 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
       <div className="board-stage">
         <div className="board-toolbar">
           <div className="board-levels" role="group" aria-label="Level">
-            {(["milestones", "orders", "tasks"] as const).map((id) => <button type="button" key={id} aria-pressed={level === id} onClick={() => setLevel(id)}>{id === "orders" ? "Work orders" : id === "tasks" ? "Tasks" : "Milestones"}</button>)}
+            {(["milestones", "orders", "tasks"] as const).map((id) => {
+              const label = id === "orders" ? "Work orders" : id === "tasks" ? "Tasks" : "Milestones";
+              const Icon = id === "orders" ? ClipboardList : id === "tasks" ? ListChecks : Flag;
+              return <button type="button" className="icon-button" key={id} aria-label={label} title={label} aria-pressed={level === id} onClick={() => setLevel(id)}><Icon size={15} aria-hidden="true" /></button>;
+            })}
           </div>
           <label className="board-search">Find work
             <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search work orders, tasks, or ID..." />
@@ -319,11 +336,11 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
             {workTypes.map((type) => <option key={type} value={type}>{type}</option>)}
           </select></label>
           <div className="board-layout" role="group" aria-label="Board layout">
-            <button type="button" aria-pressed={layout === "board"} onClick={() => setLayout("board")}>Board</button>
-            <button type="button" aria-pressed={layout === "list"} onClick={() => setLayout("list")}>List</button>
+            <button type="button" className="icon-button" aria-label="Board" title="Board" aria-pressed={layout === "board"} onClick={() => setLayout("board")}><Columns3 size={15} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="List" title="List" aria-pressed={layout === "list"} onClick={() => setLayout("list")}><LayoutList size={15} aria-hidden="true" /></button>
           </div>
-          <button type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={projectId === null || reading}>Refresh</button>
-          {onOpenChat ? <button type="button" onClick={onOpenChat}>Open conversation</button> : null}
+          <button type="button" className="icon-button" aria-label="Refresh" title={reading ? "The board is still loading." : "Read the board again"} onClick={() => setRefreshKey((value) => value + 1)} disabled={projectId === null || reading}><RefreshCw size={15} aria-hidden="true" /></button>
+          {onOpenChat ? <button type="button" className="icon-button" aria-label="Open conversation" title="Open conversation" onClick={onOpenChat}><MessageSquare size={15} aria-hidden="true" /></button> : null}
         </div>
         <div className="board-scroller" tabIndex={0} aria-label="Milestone status board">
           <div className="board-column-heads" aria-hidden="true">{columns.map((column) => <span key={column.id}>{column.title} ({columnCount(column.id)})</span>)}</div>

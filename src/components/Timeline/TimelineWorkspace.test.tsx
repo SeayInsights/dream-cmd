@@ -64,7 +64,7 @@ describe("TimelineWorkspace", () => {
     fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-12-22T12:00" } });
     const callsBeforeInvalidWindow = getTimeline.mock.calls.length;
     fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-12-21T12:00" } });
-    expect(screen.getByRole("alert").textContent).toMatch(/valid start before the end/i);
+    expect(screen.getByRole("alert").textContent).toMatch(/Set From to a time before To/i);
     expect(getTimeline).toHaveBeenCalledTimes(callsBeforeInvalidWindow);
   });
 

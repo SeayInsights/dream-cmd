@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import "./AgentsPanel.css";
+import { AGENT_IMAGE_EVENT, agentImageOf, agentInitials, readAgentImageFile, saveAgentImage } from "./agentImage";
 import { SessionCallError } from "../SessionsPanel/sessions";
 import type { Agent, AgentsClient } from "./agents";
 import { tauriAgentsClient } from "./tauriAgents";
@@ -85,6 +86,16 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const [startedPackage, setStartedPackage] = useState("");
   const [showAllSkills, setShowAllSkills] = useState(false);
   const [profileVersion, setProfileVersion] = useState(0);
+  const [portrait, setPortrait] = useState<string | null>(null);
+  const [portraitNote, setPortraitNote] = useState<string | null>(null);
+  const [imageTick, setImageTick] = useState(0);
+  const portraitDirty = useRef(false);
+  const portraitInput = useRef<HTMLInputElement>(null);
+  const clearPortrait = () => {
+    setPortrait(null);
+    setPortraitNote(null);
+    portraitDirty.current = false;
+  };
 
   const alive = useRef(true);
   const round = useRef(0);
@@ -201,6 +212,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     setDraft(null);
     setStartedFrom("");
     setStartedPackage("");
+    clearPortrait();
     setShowAllSkills(false);
     setConfirming(null);
     setActionError(null);
@@ -212,6 +224,12 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     void refresh();
     void refreshHandoffs();
   }, [refresh, refreshHandoffs, folder]);
+
+  useEffect(() => {
+    const sync = () => setImageTick((tick) => tick + 1);
+    window.addEventListener(AGENT_IMAGE_EVENT, sync);
+    return () => window.removeEventListener(AGENT_IMAGE_EVENT, sync);
+  }, []);
 
   useEffect(() => {
     if (shown && !wasShown.current && folder !== "") {
@@ -333,6 +351,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     setStartedFrom("");
     setStartedPackage("");
     setPendingSkills([]);
+    clearPortrait();
     setDraft(blank(backends?.[0] ?? "claude"));
   };
 
@@ -342,6 +361,9 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     setNewAgent(null);
     setStartedFrom("");
     setStartedPackage("");
+    setPortrait(agentImageOf(agent.id));
+    setPortraitNote(null);
+    portraitDirty.current = false;
     setDraft({ id: agent.id, name: agent.name, backend: agent.backend, model: agent.model ?? "", role: agent.role, orchestrator: agent.orchestrator_id ?? "", profile: agent.profile ?? "" });
   };
 
@@ -350,11 +372,20 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     if (draft === null || folder === "") return;
     const form = draft;
     const project = folder;
+    const image = portrait;
+    const imageDirty = portraitDirty.current;
     const fields = { name: form.name.trim(), backend: form.backend, model: form.model.trim() === "" ? null : form.model.trim(), role: form.role, profile: form.profile === "" ? null : form.profile };
     if (fields.name === "" || fields.backend === "") return;
     void run("save", async () => {
       const before = form.id === null ? null : (agents?.find((a) => a.id === form.id) ?? null);
       const saved = form.id === null ? await client.create(project, fields) : await client.update(form.id, fields);
+      if (imageDirty) {
+        try {
+          saveAgentImage(saved.id, image);
+        } catch {
+          if (alive.current) setActionError("The agent was saved, but its image could not be stored on this computer.");
+        }
+      }
       const wanted = form.orchestrator === "" ? null : form.orchestrator;
       if (wanted !== (before?.orchestrator_id ?? null)) {
         try {
@@ -391,6 +422,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
         setDraft(null);
         setStartedFrom("");
         setStartedPackage("");
+        clearPortrait();
         if (form.id === null) setNewAgent({ id: saved.id, name: saved.name });
       }
       onAgentsChange?.();
@@ -448,6 +480,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     setStartedFrom(template.id);
     setStartedPackage(packageId);
     setPendingSkills(skillIds.filter((id) => library.skills.some((skill) => skill.id === id)));
+    clearPortrait();
     setDraft({ id: null, name: template.name, backend: template.backend || (backends?.[0] ?? ""), model: template.model ?? "", role: template.role, orchestrator: "", profile: template.profile ?? "" });
   };
 
@@ -502,6 +535,11 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
           {agents.map((agent) => (
             <li key={agent.id} className="ap-agent">
               <div className="ap-agent-head">
+                {(() => {
+                  void imageTick;
+                  const picture = agentImageOf(agent.id);
+                  return picture ? <img className="ap-face" src={picture} alt="" /> : <span className="ap-face" aria-hidden="true">{agentInitials(agent.name)}</span>;
+                })()}
                 <strong className="ap-name">{agent.name}</strong>
                 <span className="ap-provider">
                   {agent.backend} · <span className="ap-model">{agent.model ?? "default model"}</span>
@@ -543,6 +581,22 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
 
       {draft !== null ? (
         <form ref={formRef} className="ap-form" onSubmit={save} aria-label={draft.id === null ? "New agent" : "Edit agent"}>
+          <div className="ap-portrait">
+            {portrait ? <img src={portrait} alt="" /> : <span aria-hidden="true">{draft.name.trim() ? agentInitials(draft.name) : ""}</span>}
+            <button type="button" onClick={() => portraitInput.current?.click()}>{portrait ? "Change image" : "Add image"}</button>
+            {portrait ? <button type="button" onClick={() => { setPortrait(null); portraitDirty.current = true; setPortraitNote(null); }}>Remove image</button> : null}
+            <input ref={portraitInput} type="file" hidden accept="image/*" aria-label={draft.id === null ? "Image for the new agent" : `Image for ${draft.name || "this agent"}`} onChange={(event) => {
+              const file = event.target.files?.[0] ?? null;
+              event.target.value = "";
+              if (!file) return;
+              void readAgentImageFile(file).then((value) => {
+                setPortrait(value);
+                portraitDirty.current = true;
+                setPortraitNote(null);
+              }).catch((error) => setPortraitNote(error instanceof Error ? error.message : "Use an image under 80 KB."));
+            }} />
+            {portraitNote ? <p className="ap-note">{portraitNote}</p> : null}
+          </div>
           <label htmlFor="ap-name">Name</label>
           <input id="ap-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoFocus />
           <label htmlFor="ap-backend">Provider</label>
@@ -602,6 +656,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
                   setStartedFrom("");
                   setStartedPackage("");
                   setPendingSkills([]);
+                  clearPortrait();
                   setDraft(blank(backends?.[0] ?? "claude"));
                   return;
                 }
@@ -662,7 +717,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             ))}
           </select>
           <div className="ap-form-foot">
-            <button type="button" onClick={() => { setDraft(null); setStartedFrom(""); setStartedPackage(""); }} disabled={busy !== null}>
+            <button type="button" onClick={() => { setDraft(null); setStartedFrom(""); setStartedPackage(""); clearPortrait(); }} disabled={busy !== null}>
               Cancel
             </button>
             <button type="submit" disabled={busy !== null || draft.name.trim() === "" || draft.backend === ""}>

@@ -42,6 +42,8 @@
   color: var(--ui-warning);
 }
 
+.git-refresh.icon-button { display: grid; place-items: center; width: 28px; min-width: 28px; height: 28px; padding: 0; line-height: 0; }
+.git-refresh.icon-button svg { display: block; }
 .git-refresh,
 .git-panel button:not(.git-file) {
   background: var(--ui-sidebar);

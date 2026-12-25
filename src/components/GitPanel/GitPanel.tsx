@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import "./GitPanel.css";
 import { Diff } from "./Diff";
 import type { DiffArea, GitClient, GitDiff, GitFile, GitStatus } from "./gitClient";
@@ -243,8 +244,8 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
             )}
           </div>
         )}
-        <button type="button" className="git-refresh" onClick={() => refresh.current()}>
-          Refresh
+        <button type="button" className="git-refresh icon-button" aria-label="Refresh" title="Read this repository again" onClick={() => refresh.current()}>
+          <RefreshCw size={15} aria-hidden="true" />
         </button>
       </header>
 

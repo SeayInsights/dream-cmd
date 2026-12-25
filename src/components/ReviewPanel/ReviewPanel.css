@@ -41,6 +41,8 @@
   font-size: var(--ui-type-body);
 }
 
+.rv-refresh.icon-button { display: grid; place-items: center; width: 28px; min-width: 28px; height: 28px; padding: 0; line-height: 0; }
+.rv-refresh.icon-button svg { display: block; }
 .rv-refresh,
 .rv-toolbar button {
   background: var(--ui-sidebar);

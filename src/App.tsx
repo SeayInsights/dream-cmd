@@ -31,6 +31,8 @@ import type {
   FreshnessState
 } from "./api/types";
 import { bootstrap } from "./api/bootstrap";
+import { projectAdd } from "./api/projectWrite";
+import { readHiddenProjects, writeHiddenProjects, type HiddenProject } from "./components/TopBar/hiddenProjects";
 import { projectForFolder } from "./api/defaultProject";
 import { latestOpenWork } from "./api/nextAction";
 import { roomQueue } from "./api/roomQueue";
@@ -50,6 +52,7 @@ import type { SessionsClient } from "./components/SessionsPanel/sessions";
 import { TasksPanel } from "./components/TasksPanel";
 import type { WorkOrderGraphClient } from "./components/TasksPanel/workOrderGraph";
 import { TopBar, type PanelId } from "./components/TopBar";
+import type { SearchHit } from "./components/TopBar/FolderSearch";
 import { WorkspacePanel, type WorkspacePanelProps } from "./components/WorkspacePanel";
 import { ResizeHandle } from "./components/ResizeHandle/ResizeHandle";
 import type { AvailableWorkspaceMode } from "./components/WorkspaceModes";
@@ -569,6 +572,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   // The folder the workspace has open, for the sessions panel to start a session in. It is what the workspace last reported,
   // else the one remembered from the last launch.
   const [root, setRoot] = useState(initialRoot);
+  const [hiddenProjects, setHiddenProjects] = useState<HiddenProject[]>(readHiddenProjects);
   // Built the first time it is opened and kept after, shown or not: the chat, its unsent text and the live feed stay.
   const [sessionsBuilt, setSessionsBuilt] = useState(startingMode === "command" || startingMode === "zen" || startingMode === "ide");
   // Built the first time it is opened and kept after: a form half filled in is not lost by closing the panel.
@@ -582,6 +586,10 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   const [showSession, setShowSession] = useState<{ sessionId: string; ask: number } | null>(null);
   const [commandDraft, setCommandDraft] = useState("");
   const [sessionPrefill, setSessionPrefill] = useState<{ text: string; ask: number } | null>(null);
+  const [fileFocus, setFileFocus] = useState<{ path: string; nonce: number } | null>(null);
+  const [threadFocus, setThreadFocus] = useState<{ id: string; nonce: number } | null>(null);
+  const [workFocus, setWorkFocus] = useState<{ id: string; nonce: number } | null>(null);
+  const focusNonce = useRef(0);
 
   useEffect(() => {
     if (!workspaceDirty) return;
@@ -615,7 +623,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       if (!event.ctrlKey || !event.altKey || event.shiftKey || event.repeat || event.defaultPrevented) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']"))) return;
-      const next = event.key === "1" ? "command" : event.key === "2" ? "ide" : event.key === "3" ? "analytics" : event.key === "4" ? "zen" : event.key === "5" ? "timeline" : event.key === "6" ? "board" : null;
+      const next = event.key === "1" ? "command" : event.key === "2" ? "ide" : event.key === "3" ? "zen" : event.key === "4" ? "timeline" : event.key === "5" ? "board" : event.key === "6" ? "analytics" : null;
       if (!next) return;
       event.preventDefault();
       if (next === "ide") setWorkspaceBuilt(true);
@@ -723,14 +731,24 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     setToolTarget(null);
     const registered = projectForFolder(data.projects.projects, next);
     if (registered) {
+      setHiddenProjects((current) => {
+        const nextHidden = current.filter((item) => item.id !== registered.id);
+        if (nextHidden.length !== current.length) {
+          try { writeHiddenProjects(nextHidden); } catch { /* the menu lasts for this window */ }
+        }
+        return nextHidden;
+      });
       setSelectedId(registered.id);
       setProjectSwitchError(null);
     } else if (next.trim()) {
       setProjectSwitchError(`This folder is not registered to a Dream Studio project. Files and conversations use ${next}; project views still show the last selected project.`);
     }
   };
+  const hiddenIds = new Set(hiddenProjects.map((item) => item.id));
+  const visibleProjects = data.projects.projects.filter((project) => !hiddenIds.has(project.id));
+  const viewData = { ...data, projects: { ...data.projects, projects: visibleProjects } };
   // the project the screen is showing, as AppView picks it: the selected one, else the first
-  const shownProject = data.projects.projects.find((project) => project.id === selectedId) ?? data.projects.projects[0] ?? null;
+  const shownProject = visibleProjects.find((project) => project.id === selectedId) ?? visibleProjects[0] ?? null;
   const customFolder = getConfiguredDataMode() === "tauri" && root.trim() && !projectForFolder(data.projects.projects, root) ? root.trim() : null;
   // An unregistered folder has a conversation but no Dream Studio project scope.
   const scopedProject = customFolder ? null : shownProject;
@@ -766,6 +784,39 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       setProjectSwitchError(null);
     } else if (reason) setProjectSwitchError(reason);
     setProjectRequest(null);
+  };
+  const rememberHidden = (next: HiddenProject[]) => {
+    setHiddenProjects(next);
+    try { writeHiddenProjects(next); } catch { /* the menu lasts for this window */ }
+  };
+  const removeProject = (id: string) => {
+    const project = data.projects.projects.find((item) => item.id === id);
+    if (!project || visibleProjects.length < 2) return;
+    rememberHidden(hiddenProjects.some((item) => item.id === id) ? hiddenProjects : [...hiddenProjects, { id: project.id, name: project.name }]);
+    if (selectedId === id) {
+      const next = visibleProjects.find((item) => item.id !== id);
+      if (next) requestProject(next.id);
+    }
+  };
+  const restoreProject = (id: string) => {
+    rememberHidden(hiddenProjects.filter((item) => item.id !== id));
+    requestProject(id);
+  };
+  const addProject = async (name: string, parent: string) => {
+    const added = await projectAdd(name, parent);
+    const result = await bootstrap(client);
+    if ("error" in result) throw new Error(`${result.error} The folder is at ${added.path}. Open the project menu again once Dream Studio can be read.`);
+    if (!result.data.projects.projects.some((project) => project.id === added.id)) {
+      throw new Error(`The folder was created at ${added.path}, but the project list does not include it yet. Choose that folder from the menu once the list refreshes.`);
+    }
+    setData(result.data);
+    rememberHidden(hiddenProjects.filter((item) => item.id !== added.id));
+    setSelectedId(added.id);
+    writeRoot(added.path);
+    setRoot(added.path);
+    setToolTarget(null);
+    setProjectSwitchError(null);
+    setWorkspaceBuilt(true);
   };
   const changeMode = (next: AvailableWorkspaceMode) => {
     if (next === "command" || next === "zen" || next === "ide") setSessionsBuilt(true);
@@ -804,11 +855,24 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   const openTimelineTasks = (projectId: string) => {
     requestProject(projectId, "tasks");
   };
+  const openSearchHit = (hit: SearchHit) => {
+    const nonce = ++focusNonce.current;
+    if (hit.kind === "file") {
+      changeMode("ide");
+      setFileFocus({ path: hit.path, nonce });
+    } else if (hit.kind === "thread") {
+      changeMode("command");
+      setThreadFocus({ id: hit.id, nonce });
+    } else {
+      changeMode("board");
+      setWorkFocus({ id: hit.id, nonce });
+    }
+  };
 
   return (
     <>
     <AppView
-      data={data}
+      data={viewData}
       selectedId={selectedId}
       customFolder={customFolder}
       onSelect={requestProject}
@@ -827,24 +891,24 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
           client={timeline ?? client}
           projectId={scopedProject?.id ?? null}
           projectName={scopedProject?.name}
-          projects={data.projects.projects}
+          projects={visibleProjects}
           onOpenProject={requestProject}
           onOpenTasks={openTimelineTasks}
         />
       ) : undefined}
-      analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={data.projects.projects} onSelectProject={requestProject} /> : undefined}
-      board={boardBuilt ? <BoardWorkspace projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={data.projects.projects} onSelectProject={requestProject} client={tasks} folder={root} sessionsClient={sessions} agentsClient={agents} onOpenChat={() => openPanel("sessions")} /> : undefined}
-      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} openTabs={openTabs} onCloseTab={closeTab} projects={data.projects.projects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} />}
+      analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} /> : undefined}
+      board={boardBuilt ? <BoardWorkspace projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} client={tasks} folder={root} sessionsClient={sessions} agentsClient={agents} onOpenChat={() => openPanel("sessions")} focusWork={workFocus} /> : undefined}
+      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} openTabs={openTabs} onCloseTab={closeTab} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} onAddProject={getConfiguredDataMode() === "tauri" ? addProject : undefined} onRemoveProject={removeProject} hiddenProjects={hiddenProjects} onRestoreProject={restoreProject} folder={root} projectId={scopedProject?.id ?? null} onOpenSearch={root ? openSearchHit : undefined} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || templatesBuilt || connectionsBuilt || panel === "tasks" || panel === "audit" ? (
           <>
             <div className="workspace-slot" hidden={panel !== "files" && mode !== "ide"}>
-              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} /> : null}
+              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} requestedFile={fileFocus} /> : null}
             </div>
             <div className="sessions-slot" hidden={mode !== "command" && mode !== "zen" && mode !== "ide" && panel !== "sessions"}>
-              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} projects={data.projects.projects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "zen" ? "zen" : mode === "command" ? "command" : "workspace"} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} onBringIn={() => openPanel("templates")} /> : null}
+              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "zen" ? "zen" : mode === "command" ? "command" : "workspace"} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} onBringIn={() => openPanel("templates")} requestedThread={threadFocus} /> : null}
             </div>
-            {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={data} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
+            {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={viewData} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>
               {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} shown={panel === "agents"} onAgentsChange={() => setAgentsVersion((v) => v + 1)} /> : null}
             </div>

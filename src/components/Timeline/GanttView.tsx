@@ -55,7 +55,7 @@ export function GanttView({ records, from, to, selectedKey, onSelect }: {
   }, []);
   const chart = useMemo(() => {
     const plotted = records.slice(0, MAX_RECORDS).filter((record) => Number.isFinite(timelineRecordTime(record)));
-    const lanes = LANE_ORDER.map((id) => ({ key: id, label: LANE_LABEL[id], count: plotted.filter((record) => laneId(record) === id).length }));
+    const lanes = LANE_ORDER.map((id) => ({ key: id, label: LANE_LABEL[id], count: plotted.filter((record) => laneId(record) === id).length })).filter((lane) => lane.count > 0);
     const laneIndex = new Map(lanes.map((lane, index) => [lane.key, index]));
     const times = plotted.map(timelineRecordTime);
     const earliest = times.length ? Math.min(...times) : Date.now();
@@ -74,14 +74,14 @@ export function GanttView({ records, from, to, selectedKey, onSelect }: {
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const measure = () => {
-      const next = Math.max(32, Math.floor((el.clientHeight - AXIS_HEIGHT) / LANE_ORDER.length));
+      const next = Math.max(32, Math.floor((el.clientHeight - AXIS_HEIGHT) / Math.max(1, chart.lanes.length)));
       setRowHeight((current) => (current === next ? current : next));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [chart.plotted.length]);
+  }, [chart.plotted.length, chart.lanes.length]);
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || !chart.plotted.length) return;
@@ -92,10 +92,11 @@ export function GanttView({ records, from, to, selectedKey, onSelect }: {
   return (
     <section className="timeline-gantt" aria-label="Gantt view">
       <div className="timeline-flow-heading">
-        <div><h3>Recorded execution</h3><p>{chart.spans.length} verified span{chart.spans.length === 1 ? "" : "s"} · {chart.plotted.length} source markers</p></div>
+        <div><h3>Recorded execution</h3><p>{chart.spans.length} verified span{chart.spans.length === 1 ? "" : "s"} · {chart.plotted.length} source markers{chart.lanes.length ? ` · ${chart.lanes.map((lane) => `${lane.label} ${lane.count}`).join(", ")}` : ""}</p></div>
         <div className="timeline-flow-zoom"><label htmlFor="timeline-gantt-zoom">Zoom</label><input id="timeline-gantt-zoom" type="range" min="1" max="16" step="1" value={zoom} onChange={(event) => setZoom(Number(event.target.value))} /><output htmlFor="timeline-gantt-zoom">{zoom}×</output></div>
       </div>
-      <p className="timeline-flow-note">Bars connect a loaded task.started record to its next task.completed record for the same task. They show elapsed execution, not planned duration. Markers show other recorded events and date-only due markers.</p>
+      <p className="timeline-flow-note">Bars connect a loaded task.started record to its next task.completed record for the same task. They show elapsed execution, not planned duration. Markers show other recorded events and date-only due markers. Click a bar or marker to read that record.</p>
+      {chart.plotted.length && chart.lanes.length < LANE_ORDER.length ? <p className="timeline-flow-note">Lanes with no records in this window stay off the chart: {LANE_ORDER.filter((id) => !chart.lanes.some((lane) => lane.key === id)).map((id) => LANE_LABEL[id]).join(", ")}.</p> : null}
       {omitted > 0 ? <p className="timeline-flow-note">{omitted} loaded record{omitted === 1 ? " is" : "s are"} outside this bounded plot or lack a usable time. Use Event Log to inspect them.</p> : null}
       {chart.plotted.length ? (
         <div className="timeline-flow-scroll" role="region" aria-label="Gantt chart; scroll horizontally and vertically" tabIndex={0} ref={scrollRef}>
@@ -116,7 +117,7 @@ export function GanttView({ records, from, to, selectedKey, onSelect }: {
             {chart.plotted.map((record) => <button key={timelineRecordKey(record)} type="button" className={`timeline-gantt-marker timeline-gantt-marker-${record.temporalKind}`} style={{ left: LABEL_WIDTH + chart.x(timelineRecordTime(record)), top: AXIS_HEIGHT + (chart.laneIndex.get(laneId(record)) ?? 0) * rowHeight + rowHeight / 2 }} onClick={() => onSelect(record)} aria-label={`Inspect ${record.recordType} at ${formatRecordTime(record)}${record.subjectTitle ? `: ${record.subjectTitle}` : ""}`} aria-pressed={selectedKey === timelineRecordKey(record)} aria-controls="timeline-record-details" title={`${record.recordType} · ${record.sourceId}`} />)}
           </div>
         </div>
-      ) : <p className="timeline-empty">No source records have plot-ready times. Use Event Log for the full loaded set.</p>}
+      ) : <p className="timeline-empty">No source records have plot-ready times. Widen the time range, or open Event Log for the full loaded set.</p>}
     </section>
   );
 }
