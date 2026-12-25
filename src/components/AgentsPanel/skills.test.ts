@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { classifyImport, instructionBytes, parseAgentFile, parseAgentImport, parsePackIndex, parseSkillFile, roleWithSkills, type SkillRecord } from "./skills";
+import { classifyImport, filesFromDirectory, instructionBytes, parseAgentFile, parseAgentImport, parsePackIndex, parseSkillFile, roleWithSkills, type ImportDirectory, type ImportNode, type SkillRecord } from "./skills";
+
+type FakeTree = { [name: string]: string | FakeTree };
+
+function fakeDir(children: FakeTree): ImportDirectory {
+  const entries = async function* (node: FakeTree): AsyncGenerator<[string, ImportNode]> {
+    for (const [name, child] of Object.entries(node)) {
+      if (typeof child === "string") {
+        const text = child;
+        yield [name, { kind: "file", getFile: async () => ({ size: text.length, text: async () => text }) }];
+      } else {
+        const nested = child;
+        yield [name, { kind: "directory", entries: () => entries(nested) }];
+      }
+    }
+  };
+  return { entries: () => entries(children) };
+}
 
 describe("skill and agent import", () => {
   it("reads a markdown skill's name, description and body", () => {
@@ -62,6 +79,111 @@ describe("skill and agent import", () => {
     expect(found.templates.map((item) => item.name)).toEqual(["role-software-engineer"]);
     expect(found.skills.map((item) => item.id)).toEqual(["ds-quality"]);
     expect(found.skipped).toEqual([]);
+  });
+
+  it("brings in every agent markdown and keeps one skill folder as one skill", () => {
+    const found = classifyImport("folder", [
+      { path: "agents/role-one.md", text: "---\nname: role-one\n---\nFirst.\n" },
+      { path: "agents/role-two.md", text: "---\nname: role-two\n---\nSecond.\n" },
+      { path: "skills/review/SKILL.md", text: "---\nname: Review\n---\nRead the diff.\n" },
+      { path: "skills/review/config.yml", text: "mode: review\n" },
+      { path: "skills/review/modes/deep/SKILL.md", text: "Go deeper.\n" }
+    ]);
+    expect(found.templates.map((item) => item.name).sort()).toEqual(["role-one", "role-two"]);
+    expect(found.skills).toHaveLength(1);
+    expect(found.skills[0].name).toBe("Review");
+    expect(found.skills[0].body).toContain("Read the diff.");
+    expect(found.skills[0].body).toContain("mode: review");
+    expect(found.skills[0].body).toContain("Go deeper.");
+  });
+
+  it("keeps a skill folder that was selected on its own, including the text beside SKILL.md", () => {
+    const found = classifyImport("folder", [
+      { path: "SKILL.md", text: "---\nname: Review\n---\nRead the diff.\n" },
+      { path: "config.yml", text: "mode: review\n" },
+      { path: "modes/deep/SKILL.md", text: "Go deeper.\n" }
+    ]);
+    expect(found.skills).toHaveLength(1);
+    expect(found.skills[0].name).toBe("Review");
+    expect(found.skills[0].body).toContain("Read the diff.");
+    expect(found.skills[0].body).toContain("mode: review");
+    expect(found.skills[0].body).toContain("Go deeper.");
+    expect(found.templates).toEqual([]);
+  });
+
+  it("keeps every agent markdown when the agents folder itself is selected", () => {
+    const found = classifyImport("folder", [
+      { path: "role-one.md", text: "---\nname: role-one\n---\nOne.\n" },
+      { path: "role-two.md", text: "---\nname: role-two\n---\nTwo.\n" },
+      { path: "coverage.yml", text: "covered: true\n" }
+    ]);
+    expect(found.templates.map((item) => item.name).sort()).toEqual(["role-one", "role-two"]);
+    expect(found.skills).toEqual([]);
+  });
+
+  it("keeps every agent a package names", () => {
+    const found = classifyImport("folder", [
+      { path: "distribution-packs.yaml", text: "packs:\n  team:\n    description: Two\n    skills: []\n    agents:\n    - role-one\n    - role-two\n" },
+      { path: "canonical/agents/role-one.md", text: "---\nname: role-one\n---\nOne.\n" },
+      { path: "canonical/agents/role-two.md", text: "---\nname: role-two\n---\nTwo.\n" }
+    ]);
+    expect(found.templates.map((item) => item.name).sort()).toEqual(["role-one", "role-two"]);
+    expect(found.packages[0].templateIds).toHaveLength(2);
+  });
+
+  it("reads the rest of an agents folder after the first file is opened", async () => {
+    const dir = (children: FakeTree): ImportDirectory => {
+      let listing = true;
+      const entries = async function* (): AsyncGenerator<[string, ImportNode]> {
+        for (const [name, child] of Object.entries(children)) {
+          if (!listing) return;
+          if (typeof child === "string") {
+            const text = child;
+            yield [name, { kind: "file", getFile: async () => { listing = false; return { size: text.length, text: async () => text }; } }];
+          } else {
+            const nested = child;
+            yield [name, { kind: "directory", entries: () => dir(nested).entries() }];
+          }
+        }
+      };
+      return { entries };
+    };
+    const files = await filesFromDirectory(dir({
+      "coverage.yml": "covered: true\n",
+      "role-one.md": "---\nname: role-one\n---\nOne.\n",
+      "role-two.md": "---\nname: role-two\n---\nTwo.\n"
+    }));
+    expect(files.map((file) => file.path).sort()).toEqual(["coverage.yml", "role-one.md", "role-two.md"]);
+    expect(classifyImport("folder", files).templates.map((item) => item.name).sort()).toEqual(["role-one", "role-two"]);
+  });
+
+  it("reads every file in an agents folder and every skill directory under skills", async () => {
+    const agents = await filesFromDirectory(fakeDir({
+      "coverage.yml": "covered: true\n",
+      "README.md": "Notes.\n",
+      "role-one.md": "---\nname: role-one\n---\nOne.\n",
+      "role-two.md": "---\nname: role-two\n---\nTwo.\n"
+    }));
+    const foundAgents = classifyImport("folder", agents);
+    expect(foundAgents.templates.map((item) => item.name).sort()).toEqual(["role-one", "role-two"]);
+    expect(foundAgents.skills).toEqual([]);
+    const skills = await filesFromDirectory(fakeDir({
+      review: { "SKILL.md": "---\nname: Review\n---\nRead the diff.\n", "config.yml": "mode: review\n" },
+      plan: { "SKILL.md": "---\nname: Plan\n---\nList the steps.\n", modes: { deep: { "SKILL.md": "Go deeper.\n" } } }
+    }));
+    const foundSkills = classifyImport("folder", skills);
+    expect(foundSkills.skills.map((item) => item.name).sort()).toEqual(["Plan", "Review"]);
+    expect(foundSkills.skills.find((item) => item.name === "Review")?.body).toContain("mode: review");
+    expect(foundSkills.skills.find((item) => item.name === "Plan")?.body).toContain("Go deeper.");
+  });
+
+  it("still reads a folder of plain markdown notes when there is no skill directory", () => {
+    const found = classifyImport("folder", [
+      { path: "notes.md", text: "Keep the change small.\n" },
+      { path: "other.md", text: "Say what changed.\n" }
+    ]);
+    expect(found.skills.map((item) => item.name).sort()).toEqual(["notes", "other"]);
+    expect(found.templates).toEqual([]);
   });
 
   it("classifies JSON, Markdown, and other files by the choice the user made", () => {

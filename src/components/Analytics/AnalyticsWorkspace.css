@@ -6,7 +6,10 @@
 .analytics-project select{height:22px;padding:0 6px;border:1px solid var(--ui-border-subtle);border-radius:6px;background:var(--ui-sidebar);color:var(--ui-foreground);font:inherit;font-size:11px}
 .analytics-nav button[aria-current="page"]{background:var(--ui-accent-surface);color:var(--ui-accent-strong)}
 .analytics-nav button:hover{background:var(--ui-hover);color:var(--ui-foreground)}
-.analytics-main{min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:var(--ui-space-4);padding:16px 20px 16px}
+.analytics-main{min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:var(--ui-space-4);padding:16px 20px 16px;scrollbar-color:var(--ui-border) transparent;scrollbar-width:thin}
+.analytics-main::-webkit-scrollbar,.analytics-table-wrap::-webkit-scrollbar,.analytics-work-column::-webkit-scrollbar{width:8px;height:8px}
+.analytics-main::-webkit-scrollbar-thumb,.analytics-table-wrap::-webkit-scrollbar-thumb,.analytics-work-column::-webkit-scrollbar-thumb{background:var(--ui-border);border-radius:var(--ui-radius-lg)}
+.analytics-main::-webkit-scrollbar-track,.analytics-table-wrap::-webkit-scrollbar-track,.analytics-work-column::-webkit-scrollbar-track,.analytics-main::-webkit-scrollbar-corner,.analytics-table-wrap::-webkit-scrollbar-corner,.analytics-work-column::-webkit-scrollbar-corner{background:transparent}
 .analytics-heading{display:flex;justify-content:space-between;align-items:end;flex-wrap:wrap;gap:var(--ui-space-4);padding-bottom:var(--ui-space-4);border-bottom:1px solid var(--ui-border-subtle)}
 .analytics-heading h2{margin:0;font-size:18px;font-weight:650}
 .analytics-legend{display:flex;gap:4px}
@@ -51,7 +54,7 @@
 .analytics-data-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .analytics-empty{color:var(--ui-foreground-muted)}
 .analytics-card-note{margin-bottom:var(--ui-space-3);font-size:var(--ui-type-small)}
-.analytics-table-wrap{max-height:320px;overflow:auto}
+.analytics-table-wrap{max-height:320px;overflow:auto;scrollbar-color:var(--ui-border) transparent;scrollbar-width:thin}
 .analytics-card table{border-collapse:collapse;width:100%;font-size:var(--ui-type-small)}
 .analytics-card :is(th,td){padding:var(--ui-space-2);border-bottom:1px solid var(--ui-border-faint);text-align:left;vertical-align:top}
 .analytics-card thead th{color:var(--ui-foreground-muted);font-weight:600;position:sticky;top:0;background:var(--ui-surface)}
@@ -66,7 +69,7 @@
 .analytics-work-status{margin:0;color:var(--ui-foreground-secondary);font-size:var(--ui-type-small)}
 .analytics-work-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--ui-space-3)}
 .analytics-work-column,.analytics-work-detail{min-width:0;padding:var(--ui-space-3);border:1px solid var(--ui-border-subtle);border-radius:var(--ui-radius-lg);background:var(--ui-surface)}
-.analytics-work-column{max-height:290px;overflow:auto;display:flex;flex-direction:column;gap:var(--ui-space-2)}
+.analytics-work-column{max-height:290px;overflow:auto;display:flex;flex-direction:column;gap:var(--ui-space-2);scrollbar-color:var(--ui-border) transparent;scrollbar-width:thin}
 .analytics-work-column h4,.analytics-work-detail h4{position:sticky;top:0;z-index:1;margin:0;padding-bottom:var(--ui-space-2);background:var(--ui-surface);font-size:var(--ui-type-title-small)}
 .analytics-work-column p,.analytics-work-detail p{margin:0;color:var(--ui-foreground-secondary);font-size:var(--ui-type-small)}
 .analytics-work-column button{display:flex;flex-direction:column;gap:2px;width:100%;padding:var(--ui-space-2);border:1px solid var(--ui-border-subtle);border-radius:var(--ui-radius-md);background:var(--ui-canvas);color:var(--ui-foreground);font:inherit;text-align:left;cursor:pointer}

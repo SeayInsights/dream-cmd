@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { AgentsClient } from "../AgentsPanel/agents";
+import { tauriAgentsClient } from "../AgentsPanel/tauriAgents";
+import type { SessionsClient } from "../SessionsPanel/sessions";
+import { tauriSessionsClient } from "../SessionsPanel/tauriSessions";
 import { planWorkOrders } from "../TasksPanel/plan";
 import { tauriWorkOrderGraphClient } from "../TasksPanel/tauriWorkOrders";
+import { agentLine, agentsOnFolder, workIsComplete, type WorkingAgent } from "../TasksPanel/workProgress";
 import type { GraphTask, GraphWorkOrder, WorkOrderGraph, WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
 import { tauriBoardWriteClient, type BoardChangeAction, type BoardTransitionAction, type BoardWriteClient } from "./boardWrites";
 import "./BoardWorkspace.css";
@@ -31,6 +36,10 @@ export interface BoardWorkspaceProps {
   client?: WorkOrderGraphClient;
   writer?: BoardWriteClient;
   onOpenChat?: () => void;
+  /** The open folder. Live sessions in it are the only agent link the app can draw. */
+  folder?: string | null;
+  sessionsClient?: SessionsClient;
+  agentsClient?: AgentsClient;
 }
 
 function columnFor(work: GraphWorkOrder, ready: Set<string>): Column {
@@ -51,7 +60,10 @@ function completedTasks(tasks: GraphTask[]): number {
   return tasks.filter((task) => task.status === "complete" || task.status === "done").length;
 }
 
-export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrderGraphClient, writer = tauriBoardWriteClient, onOpenChat }: BoardWorkspaceProps) {
+export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrderGraphClient, writer = tauriBoardWriteClient, onOpenChat, folder = null, sessionsClient, agentsClient }: BoardWorkspaceProps) {
+  const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const sessionsReader = sessionsClient ?? (desktop ? tauriSessionsClient : null);
+  const agentsReader = agentsClient ?? (desktop ? tauriAgentsClient : null);
   const [result, setResult] = useState<{ projectId: string; graph: WorkOrderGraph } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
@@ -60,6 +72,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
   const [workType, setWorkType] = useState("");
   const [query, setQuery] = useState("");
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
+  const [pulsed, setPulsed] = useState<string | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [level, setLevel] = useState<"milestones" | "orders" | "tasks">("orders");
   const [layout, setLayout] = useState<"board" | "list">("board");
@@ -73,6 +86,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
   const [pendingReadError, setPendingReadError] = useState<string | null>(null);
   const [reasonedCloseSupported, setReasonedCloseSupported] = useState<boolean | null>(writer.capabilities ? null : true);
   const [governedSupported, setGovernedSupported] = useState<boolean | null>(writer.capabilities ? null : Boolean(writer.change));
+  const [activity, setActivity] = useState<{ folder: string; agents: WorkingAgent[] } | null>(null);
   const [orderDraft, setOrderDraft] = useState("");
   const [blockDraft, setBlockDraft] = useState("");
   const [dependencyDraft, setDependencyDraft] = useState("");
@@ -123,6 +137,15 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
     });
     return () => { active = false; };
   }, [client, projectId, refreshKey]);
+
+  useEffect(() => {
+    if (!folder || !sessionsReader || !agentsReader) { setActivity(null); return; }
+    let active = true;
+    Promise.all([sessionsReader.list(), agentsReader.list(folder)]).then(([sessions, agents]) => {
+      if (active) setActivity({ folder, agents: agentsOnFolder(sessions, agents, folder) });
+    }, () => { if (active) setActivity({ folder, agents: [] }); });
+    return () => { active = false; };
+  }, [folder, sessionsReader, agentsReader, refreshKey]);
 
   const graph = result?.projectId === projectId ? result.graph : null;
   const boardReady = graph !== null && graph.closedWorkOrders !== undefined && graph.cancelledWorkOrders !== undefined && graph.tasks !== undefined;
@@ -191,6 +214,9 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
     return [...values].sort();
   }, [graph]);
   const columnCount = (id: Column) => model?.lanes.reduce((sum, lane) => sum + lane.work.filter((work) => columnFor(work, model.ready) === id).length, 0) ?? 0;
+  const inProgressCount = model?.all.filter((work) => work.status === "in_progress").length ?? 0;
+  const heldWork = (work: GraphWorkOrder) => work.status === "in_progress" && !workIsComplete(model?.tasksByWork.get(work.id) ?? []);
+  const workingLine = activity && activity.folder === folder ? agentLine(activity.agents, inProgressCount === 1) : null;
 
   const selectWork = (id: string) => { setSelectedWorkId(id); setSelectedTaskId(null); };
   const shownInColumn = (work: GraphWorkOrder, column: Column) => columnFor(work, model?.ready ?? new Set()) === column && (statusFilter === "" || statusFilter === column);
@@ -198,6 +224,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
 
   const requestTransition = async (work: GraphWorkOrder, action: BoardTransitionAction) => {
     if (projectId === null || boardWriteBlocked) return;
+    if (action === "readyForReview" && heldWork(work)) return;
     setWriting(true);
     setWriteError(null);
     try {
@@ -311,17 +338,21 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
                   onDrop={column.id === "done" ? (event) => {
                     event.preventDefault();
                     const work = model.all.find((item) => item.id === event.dataTransfer.getData("text/plain"));
-                    if (work) openDoneDecision(work);
+                    if (work && !heldWork(work)) openDoneDecision(work);
                   } : undefined}>
                   {level !== "milestones" ? lane.work.filter((work) => shownInColumn(work, column.id)).map((work) => {
                     const workTasks = model.tasksByWork.get(work.id) ?? [];
                     const taskLine = workTasks.length ? `${completedTasks(workTasks)}/${workTasks.length}` : "0/0";
-                    return <button type="button" className="board-work-row" key={work.id} aria-pressed={work.id === selectedWorkId}
-                      draggable={work.status !== "closed"} onDragStart={(event) => event.dataTransfer.setData("text/plain", work.id)}
-                      onClick={() => selectWork(work.id)}>
+                    const held = heldWork(work);
+                    return <button type="button" className={["board-work-row", held ? "is-held" : "", pulsed === work.id ? "is-pulse" : ""].filter(Boolean).join(" ")} key={work.id} aria-pressed={work.id === selectedWorkId}
+                      draggable={work.status !== "closed" && work.status !== "cancelled" && !held} onDragStart={(event) => { if (!held) event.dataTransfer.setData("text/plain", work.id); }}
+                      onAnimationEnd={() => setPulsed((current) => current === work.id ? null : current)}
+                      onClick={() => { selectWork(work.id); setPulsed(work.id); }}>
                       <span className="board-work-id">{work.id.slice(0, 8)}</span>
                       <strong>{work.title}</strong>
                       <span className="board-work-meta">{work.status} · {taskLine}{level === "tasks" && workTasks.length ? ` · ${workTasks.map((task) => task.title).join(", ")}` : ""}</span>
+                      {work.status === "in_progress" ? <span className="board-agent">{workingLine ?? (activity ? "No agent is editing this folder." : "Agent is not recorded on a work order.")}</span> : null}
+                      {held ? <span className="board-held">Held until every task is finished</span> : null}
                     </button>;
                   }) : null}
                 </div>)}
@@ -344,7 +375,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
           </div>
           <dl>
             <div><dt>Project</dt><dd>{projectName ?? "Selected project"}</dd></div>
-            <div><dt>Owner / Agent</dt><dd>Not recorded</dd></div>
+            <div><dt>Owner / Agent</dt><dd>{selectedWork.status === "in_progress" ? (workingLine ?? (activity ? "No agent is editing this folder." : "Not recorded on a work order.")) : "Not recorded"}</dd></div>
             <div><dt>Priority</dt><dd>Not recorded</dd></div>
             <div><dt>Due</dt><dd>Not recorded</dd></div>
             <div><dt>Updated</dt><dd>{selectedWork.updatedAt || "Not recorded"}</dd></div>
@@ -403,8 +434,8 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
       {writeError ? <p role="alert" className="board-error">{writeError}</p> : null}
       {pendingEvent ? <div role="status" className="board-pending"><p>A saved {pendingActionLabel(pendingEvent.action)} change still needs its event published before another decision.</p><button type="button" disabled={writing || !writer.recover} onClick={() => void retryPendingEvent()}>Retry event publication</button></div> : null}
       <div className="board-decision-actions">
-        <button type="button" disabled={boardWriteBlocked || governedSupported !== true || pendingDone.status !== "in_progress"} onClick={() => void requestTransition(pendingDone, "readyForReview")}>Ready for review</button>
-        {pendingDone.status !== "in_progress" ? <span className="board-muted">Start this work order before sending it to review.</span> : null}
+        <button type="button" disabled={boardWriteBlocked || governedSupported !== true || pendingDone.status !== "in_progress" || heldWork(pendingDone)} onClick={() => void requestTransition(pendingDone, "readyForReview")}>Ready for review</button>
+        {pendingDone.status !== "in_progress" ? <span className="board-muted">Start this work order before sending it to review.</span> : heldWork(pendingDone) ? <span className="board-muted">This stays in progress until every task on it is finished.</span> : null}
         {governedSupported === false ? <span className="board-muted">Install a Dream Studio version with governed Board edits to send this work to review here.</span> : null}
       </div>
       {reasonedCloseSupported === false ? <p role="status">The installed Dream Studio does not yet support closing with a written reason. Update Dream Studio to enable this action.</p> : null}

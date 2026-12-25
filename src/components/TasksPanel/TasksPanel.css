@@ -13,6 +13,11 @@
   scrollbar-color: var(--ui-border) transparent;
   scrollbar-width: thin;
 }
+.tasks-panel::-webkit-scrollbar { width: 8px; height: 8px; }
+.tasks-panel::-webkit-scrollbar-thumb { background: var(--ui-border); border-radius: var(--ui-radius-lg); }
+.tasks-panel::-webkit-scrollbar-track,
+.tasks-panel::-webkit-scrollbar-corner { background: transparent; }
+.tp-held { margin-top: var(--ui-space-1); color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
 
 .tp-head {
   display: flex;

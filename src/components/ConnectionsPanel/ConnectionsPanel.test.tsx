@@ -84,7 +84,7 @@ describe("ConnectionsPanel", () => {
 
   it("adds a connection: a value for the keychain is stored first and then forgotten, the connection holds only the reference, and a refusal keeps the form as it was typed", async () => {
     const { client } = await open();
-    press("New connection");
+    press("Add a custom server");
     field("Name", "notion");
     field("Command", "npx");
     field("Arguments (one per line)", "-y\nnotion-server");
@@ -114,7 +114,7 @@ describe("ConnectionsPanel", () => {
       c.secrets.set("notion", "the-working-token");
     });
     const fill = (name: string, reference: string) => {
-      press("New connection");
+      press("Add a custom server");
       field("Name", name);
       field("Command", "npx");
       press("Add a secret place");
@@ -141,7 +141,7 @@ describe("ConnectionsPanel", () => {
 
   it("does not add the connection when its secret could not be stored, and says why without the value", async () => {
     const { client } = await open();
-    press("New connection");
+    press("Add a custom server");
     field("Name", "mail");
     field("Command", "mail-server");
     press("Add a secret place");
@@ -263,7 +263,7 @@ describe("ConnectionsPanel", () => {
 
   it("does not save a keychain reference with no entry name", async () => {
     const { client } = await open();
-    press("New connection");
+    press("Add a custom server");
     field("Name", "mail");
     field("Command", "mail-server");
     press("Add a secret place");
@@ -299,7 +299,7 @@ describe("ConnectionsPanel", () => {
     await settle();
     expect(screen.getByRole("button", { name: "Delete keychain:notion" })).toBeTruthy();
     // a new connection takes the entry over (no value: it uses what is there), while the offer is still on screen
-    press("New connection");
+    press("Add a custom server");
     field("Name", "second");
     field("Command", "npx");
     press("Add a secret place");
@@ -323,7 +323,7 @@ describe("ConnectionsPanel", () => {
     client.failNext("list", "connections_unavailable", "the connections file could not be reached");
     render(<ConnectionsPanel client={client} agents={agents} folder="C:\\work" />);
     await settle();
-    press("New connection");
+    press("Add a custom server");
     field("Name", "other");
     field("Command", "npx");
     press("Add a secret place");
@@ -339,7 +339,7 @@ describe("ConnectionsPanel", () => {
 
   it("points a secret place at a Bitwarden id or a 1Password field without storing a value", async () => {
     const { client } = await open();
-    press("New connection");
+    press("Add a custom server");
     field("Name", "db");
     field("Command", "db-server");
     press("Add a secret place");
@@ -353,7 +353,7 @@ describe("ConnectionsPanel", () => {
     expect(client.connections[0].secrets).toEqual([{ name: "PASSWORD", reference: "bitwarden:fc3a93f4-2a16-445b-b0c4-aeaf0102f0ff" }]);
     expect(client.calls.some((call) => call.startsWith("secretSet"))).toBe(false);
 
-    press("New connection");
+    press("Add a custom server");
     field("Name", "mail");
     field("Command", "mail-server");
     press("Add a secret place");

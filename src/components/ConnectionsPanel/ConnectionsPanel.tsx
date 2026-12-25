@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import "./ConnectionsPanel.css";
 import type { Agent, AgentsClient } from "../AgentsPanel/agents";
 import { tauriAgentsClient } from "../AgentsPanel/tauriAgents";
+import { defaultProfilesClient, type ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import { SessionCallError } from "../SessionsPanel/sessions";
 import type { AddKind, Connection, ConnectionsClient, ToolState } from "./connections";
 import { tauriConnectionsClient } from "./tauriConnections";
@@ -20,6 +21,8 @@ export interface ConnectionsPanelProps {
   onOpenAgents?: () => void;
   /** Incremented when agents change so the dropdown stays current while mounted. */
   agentsVersion?: number;
+  /** Account sign-in. Tests pass a stand-in. The desktop app is used when this is omitted. */
+  profiles?: ProfilesClient;
 }
 
 const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
@@ -60,6 +63,14 @@ interface Draft {
 
 const blank = (): Draft => ({ name: "", kind: "mcp-stdio", command: "", args: "", url: "", places: [] });
 
+const SIGN_IN_APPS = [
+  { id: "grok", label: "Grok" },
+  { id: "codex", label: "Codex" },
+  { id: "claude", label: "Claude" },
+  { id: "github", label: "GitHub" },
+  { id: "1password", label: "1Password" }
+] as const;
+
 const addressOf = (c: Connection) => c.address.join(" ");
 
 /**
@@ -69,7 +80,7 @@ const addressOf = (c: Connection) => c.address.join(" ");
  * on, that agent sees no MCP server but the gateway. Everything on screen is what the store holds, read back after each change, and a
  * refusal is shown in the store's own words.
  */
-export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agentsClient = tauriAgentsClient, folder, requestedAgent = null, onOpenAgents, agentsVersion = 0 }: ConnectionsPanelProps) {
+export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agentsClient = tauriAgentsClient, folder, requestedAgent = null, onOpenAgents, agentsVersion = 0, profiles }: ConnectionsPanelProps) {
   const [connections, setConnections] = useState<Connection[] | null>(null);
   const [found, setFound] = useState<Record<string, boolean | null>>({});
   const [agents, setAgents] = useState<Agent[] | null>(null);
@@ -86,6 +97,10 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState<{ kind: string; id?: string } | null>(null);
+  const [signInNote, setSignInNote] = useState<string | null>(null);
+  const profilesRef = useRef<ProfilesClient | null>(profiles ?? null);
+  if (profiles) profilesRef.current = profiles;
+  else profilesRef.current ??= defaultProfilesClient();
 
   const alive = useRef(true);
   const readRound = useRef(0);
@@ -212,7 +227,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
     }
     // The names and references already in use are known only from a read of the connections: without one nothing is written.
     if (connections === null) {
-      setActionError("The connections have not been read yet, so nothing was written: wait for the list, or press New connection again once it is there.");
+      setActionError("The connections have not been read yet, so nothing was written: wait for the list, or press Add a custom server again once it is there.");
       return;
     }
     // Nothing is written to the keychain until the connection can be made: a name that is taken, or a place a connection already uses,
@@ -282,11 +297,26 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
       <div className="cp-head">
         <h2>Connections</h2>
         <button type="button" onClick={() => setDraft(blank())} disabled={busy !== null || draft !== null}>
-          New connection
+          Add a custom server
         </button>
       </div>
-      <p className="cp-note">Connections are shared; tool access is set per agent. Credentials stay in the source you choose.</p>
-      <p className="cp-note">Secrets saved here belong to the account profile chosen from the account icon. A new profile does not see them. Choose Bitwarden or 1Password to point a place at a secret those tools already hold.</p>
+      <p className="cp-note">Sign in to the apps you already use. A custom server is only for a tool that is not in that list. Credentials stay in the source you choose.</p>
+      <section className="cp-apps" aria-label="Sign in to an app">
+        <span className="cp-step">Sign in</span>
+        <p className="cp-note">Each button opens a console titled Dream Command sign-in. Finish there. The login stays with this account profile. Dream Command does not keep the token.</p>
+        <ul className="cp-app-list">
+          {SIGN_IN_APPS.map((app) => (
+            <li key={app.id} className="cp-app">
+              <strong>{app.label}</strong>
+              <button type="button" disabled={busy !== null} onClick={() => void run("signin", async () => {
+                await profilesRef.current?.signIn(app.id);
+                if (alive.current) setSignInNote(`A console opened for ${app.label}. Finish sign-in there.`);
+              })}>Sign in to {app.label}</button>
+            </li>
+          ))}
+        </ul>
+        {signInNote !== null ? <p className="cp-note" role="status">{signInNote}</p> : null}
+      </section>
 
       <div className="cp-setup" role="group" aria-label="Agent tool setup">
         <div>
@@ -331,6 +361,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
 
       {draft !== null ? (
         <form className="cp-form" onSubmit={save} aria-label="New connection">
+          <p className="cp-note">Use this when the tool is a program on this computer or a web address, rather than one of the apps above.</p>
           <label>
             Name
             <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={32} autoComplete="off" />
@@ -338,8 +369,8 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
           <label>
             Kind
             <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as AddKind })}>
-              <option value="mcp-stdio">A server this app starts (a command)</option>
-              <option value="mcp-http">A server at a web address</option>
+              <option value="mcp-stdio">A program on this computer</option>
+              <option value="mcp-http">A web address</option>
             </select>
           </label>
           {draft.kind === "mcp-stdio" ? (

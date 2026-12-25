@@ -21,7 +21,7 @@ use crate::supervisor::engine::valid_field;
 /// The layout of the file, kept in SQLite's `user_version`. Layout 2 adds `profile`. Layout 3 adds `skills` and
 /// `skill_equipment`. A file at an older layout with this application's mark is altered in place. A newer layout is refused.
 const LAYOUT_VERSION: i64 = 3;
-const MAX_SKILLS: usize = 40;
+const MAX_SKILLS: usize = 80;
 const MAX_SKILL_NAME: usize = 80;
 const MAX_SKILL_DESCRIPTION: usize = 400;
 const MAX_SKILL_BODY: usize = 6_000;

@@ -163,7 +163,7 @@
   gap: var(--ui-space-2);
   margin: var(--ui-space-3) 0 0;
   padding-left: var(--ui-space-4);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .timeline-view-tabs {
@@ -173,14 +173,19 @@
 }
 
 .timeline-view-tabs button {
+  flex: none;
+  height: 28px;
+  min-height: 28px;
   margin-bottom: -1px;
-  padding: var(--ui-space-2) var(--ui-space-3);
+  padding: 0 10px;
   border: 1px solid transparent;
   border-bottom: 2px solid transparent;
   border-radius: var(--ui-radius-md) var(--ui-radius-md) 0 0;
   background: transparent;
   color: var(--ui-foreground-secondary);
   font: inherit;
+  font-size: var(--ui-type-small);
+  line-height: 26px;
   cursor: pointer;
 }
 
@@ -301,7 +306,12 @@
   max-height: min(62vh, 700px);
   overflow: auto;
   scrollbar-color: var(--ui-border) transparent;
+  scrollbar-width: thin;
 }
+.timeline-flow-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.timeline-flow-scroll::-webkit-scrollbar-thumb { background: var(--ui-border); border-radius: var(--ui-radius-lg); }
+.timeline-flow-scroll::-webkit-scrollbar-track,
+.timeline-flow-scroll::-webkit-scrollbar-corner { background: transparent; }
 
 .timeline-flow-scroll:focus-visible {
   outline: 2px solid var(--ui-focus);
@@ -773,15 +783,52 @@
   margin-top: var(--ui-space-4);
 }
 
-.timeline-inspector-actions button {
-  padding: var(--ui-space-2) var(--ui-space-3);
-  border: 1px solid var(--ui-accent);
+.timeline-filters select,
+.timeline-controls select {
+  appearance: none;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 28px 0 10px;
+  border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-md);
-  background: var(--ui-accent-surface);
-  color: var(--ui-accent-strong);
+  background-color: var(--ui-canvas);
+  background-image: linear-gradient(45deg, transparent 50%, var(--ui-foreground-muted) 50%), linear-gradient(135deg, var(--ui-foreground-muted) 50%, transparent 50%);
+  background-position: right 12px center, right 7px center;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--ui-foreground);
   font: inherit;
-  text-align: left;
+  font-size: var(--ui-type-small);
   cursor: pointer;
+}
+
+.timeline-inspector-actions button,
+.timeline-controls button,
+.timeline-more {
+  flex: none;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: transparent;
+  color: var(--ui-foreground-secondary);
+  font: inherit;
+  font-size: var(--ui-type-small);
+  line-height: 26px;
+  cursor: pointer;
+}
+
+.timeline-inspector-actions button {
+  width: 100%;
+  text-align: left;
+}
+
+.timeline-inspector-actions button:hover,
+.timeline-controls button:hover:not(:disabled),
+.timeline-more:hover:not(:disabled) {
+  background: var(--ui-hover);
+  color: var(--ui-foreground);
 }
 
 .app-shell.has-panel .timeline-investigation {

@@ -1092,18 +1092,39 @@ describe("AgentsPanel imported skills", () => {
     const onOpenChat = vi.fn();
     render(<AgentsPanel client={client} handoffs={none} folder={writer.project} onOpenChat={onOpenChat} skills={store} />);
     expect(await screen.findByRole("button", { name: "Chat with writer" })).toBeTruthy();
-    expect(await screen.findByRole("list", { name: "Imported agents" })).toBeTruthy();
-    expect(screen.getByRole("list", { name: "Imported agents" }).textContent).toContain("Reader");
-    expect((await screen.findByRole("list", { name: "Imported skills" })).textContent).toContain("Name the risk.");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Equip Review" }));
+    expect(screen.queryByRole("region", { name: "Agent templates" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Bring in" })).toBeNull();
+    press("Edit writer");
+    const review = screen.getByRole("checkbox", { name: "Attach Review" });
+    expect(review.closest("label")?.querySelector("strong")?.textContent).toBe("Review");
+    expect(review.closest("label")?.querySelector("small")?.textContent).toBe("Looks at a diff");
+    fireEvent.click(review);
     expect(store.library.equipped[writer.id]).toEqual(["review"]);
-    press("Build from this");
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Reader");
     press("Chat with writer");
     await settle();
     expect(onOpenChat).toHaveBeenCalledWith(`session-of-${writer.id}`);
     expect(client.agents[0].role).toBe("Drafts.");
     expect(client.calls.filter((call) => call.startsWith("update"))).toHaveLength(2);
+  });
+
+  it("keeps the template chosen in Start from until the agent is created", async () => {
+    const store = new MemorySkillStore();
+    store.library = {
+      skills: [],
+      templates: [{ id: "tpl", name: "Reader", backend: "claude", model: null, role: "Reads.", profile: null }],
+      packages: [],
+      equipped: {}
+    };
+    const client = new FakeAgentsClient();
+    client.seed({ name: "writer" });
+    render(<AgentsPanel client={client} handoffs={none} folder="C:\\work" onOpenChat={() => {}} skills={store} />);
+    press("New agent");
+    const start = await screen.findByRole("combobox", { name: "Start from" }) as HTMLSelectElement;
+    fireEvent.change(start, { target: { value: "tpl" } });
+    expect(start.value).toBe("tpl");
+    expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Reader");
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Reader two" } });
+    expect((screen.getByRole("combobox", { name: "Start from" }) as HTMLSelectElement).value).toBe("tpl");
   });
 });
 

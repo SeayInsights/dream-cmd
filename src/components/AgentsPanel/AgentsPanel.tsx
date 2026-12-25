@@ -5,8 +5,7 @@ import type { Agent, AgentsClient } from "./agents";
 import { tauriAgentsClient } from "./tauriAgents";
 import { modelsOf, PROVIDERS } from "./choices";
 import { browserSkillStore, type SkillStore } from "./skillStore";
-import { emptyLibrary, instructionBytes, MAX_ROLE_BYTES, roleWithSkills, type AgentTemplate, type FolderLibrary } from "./skills";
-import { SkillsSection } from "./SkillsSection";
+import { emptyLibrary, instructionBytes, MAX_ROLE_BYTES, normalizeLibrary, roleWithSkills, type AgentTemplate, type FolderLibrary } from "./skills";
 import type { Handoff, HandoffsClient, HandoffStatus } from "./handoffs";
 import { tauriHandoffsClient } from "./tauriHandoffs";
 
@@ -82,6 +81,9 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const [detail, setDetail] = useState<{ id: string; handoff: Handoff | null; error: string | null } | null>(null);
   const [library, setLibrary] = useState<FolderLibrary>(emptyLibrary);
   const [pendingSkills, setPendingSkills] = useState<string[]>([]);
+  const [startedFrom, setStartedFrom] = useState("");
+  const [startedPackage, setStartedPackage] = useState("");
+  const [showAllSkills, setShowAllSkills] = useState(false);
   const [profileVersion, setProfileVersion] = useState(0);
 
   const alive = useRef(true);
@@ -95,6 +97,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const wasShown = useRef(shown);
 
   useEffect(() => {
+    if (shown === false) return;
     let cancel = false;
     setPendingSkills([]);
     if (folder === "") {
@@ -102,20 +105,20 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
       return;
     }
     void skills.read(folder).then((next) => {
-      if (!cancel && folderRef.current === folder) setLibrary(next);
+      if (!cancel && folderRef.current === folder) setLibrary(normalizeLibrary(next));
     }).catch((error) => {
       if (!cancel && folderRef.current === folder) setActionError(words(error));
     });
     return () => {
       cancel = true;
     };
-  }, [folder, skills]);
+  }, [folder, shown, skills]);
 
   const writeLibrary = (next: FolderLibrary) => {
     setLibrary(next);
     if (folder === "") return;
     void skills.write(folder, next).then((stored) => {
-      if (alive.current && folderRef.current === folder) setLibrary(stored);
+      if (alive.current && folderRef.current === folder) setLibrary(normalizeLibrary(stored));
     }).catch((error) => {
       if (alive.current) setActionError(words(error));
     });
@@ -196,6 +199,9 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   useEffect(() => {
     setAgents(null);
     setDraft(null);
+    setStartedFrom("");
+    setStartedPackage("");
+    setShowAllSkills(false);
     setConfirming(null);
     setActionError(null);
     setNewAgent(null);
@@ -324,6 +330,9 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const startNew = () => {
     setConfirming(null);
     setNewAgent(null);
+    setStartedFrom("");
+    setStartedPackage("");
+    setPendingSkills([]);
     setDraft(blank(backends?.[0] ?? "claude"));
   };
 
@@ -331,6 +340,8 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     setConfirming(null);
     setActionError(null);
     setNewAgent(null);
+    setStartedFrom("");
+    setStartedPackage("");
     setDraft({ id: agent.id, name: agent.name, backend: agent.backend, model: agent.model ?? "", role: agent.role, orchestrator: agent.orchestrator_id ?? "", profile: agent.profile ?? "" });
   };
 
@@ -378,6 +389,8 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
       }
       if (alive.current && folderRef.current === project) {
         setDraft(null);
+        setStartedFrom("");
+        setStartedPackage("");
         if (form.id === null) setNewAgent({ id: saved.id, name: saved.name });
       }
       onAgentsChange?.();
@@ -429,21 +442,13 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
       if (startError) throw startError;
     }, agent.id);
 
-  const buildFrom = (template: AgentTemplate) => {
+  const buildFrom = (template: AgentTemplate, skillIds: string[] = [], packageId = "") => {
     setConfirming(null);
     setNewAgent(null);
-    setPendingSkills([]);
-    setDraft({ id: null, name: template.name, backend: template.backend, model: template.model ?? "", role: template.role, orchestrator: "", profile: template.profile ?? "" });
-  };
-
-  const addFrom = (template: AgentTemplate) => {
-    if (folder === "") return;
-    const project = folder;
-    void run("save", async () => {
-      const saved = await client.create(project, { name: template.name, backend: template.backend, model: template.model, role: template.role, profile: template.profile });
-      if (alive.current && folderRef.current === project) setNewAgent({ id: saved.id, name: saved.name });
-      onAgentsChange?.();
-    });
+    setStartedFrom(template.id);
+    setStartedPackage(packageId);
+    setPendingSkills(skillIds.filter((id) => library.skills.some((skill) => skill.id === id)));
+    setDraft({ id: null, name: template.name, backend: template.backend || (backends?.[0] ?? ""), model: template.model ?? "", role: template.role, orchestrator: "", profile: template.profile ?? "" });
   };
 
   const others = (draft?.id === null || draft === null ? agents : agents?.filter((a) => a.id !== draft.id)) ?? [];
@@ -464,10 +469,6 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
         </button>
       </div>
       <p className="ap-note">{folder === "" ? "Open a folder in Files first: the agents are the project's, and the project is the folder that is open." : <>Agents of <code>{folder}</code></>}</p>
-
-      {folder === "" ? null : (
-        <SkillsSection folder={folder} agents={agents ?? []} library={library} busy={busy !== null} onLibrary={writeLibrary} onBuild={buildFrom} onAdd={addFrom} />
-      )}
 
       {loadError !== null ? (
         <p className="ap-error" role="alert">
@@ -577,27 +578,35 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             <option value="custom">Custom</option>
           </select>
           {draft.backend === "grok" ? <p className="ap-note">A running session keeps the flags it started with. A profile change applies the next time that session starts.</p> : null}
-          {draft.id === null && library.packages.length > 0 ? (
+          {draft.id === null && (library.packages ?? []).length > 0 ? (
             <>
               <label htmlFor="ap-package">Package</label>
-              <select id="ap-package" value="" onChange={(event) => {
-                const pack = library.packages.find((item) => item.id === event.target.value);
-                const template = library.templates.find((item) => item.id === pack?.templateId);
-                if (!pack || !template) return;
-                buildFrom(template);
-                setPendingSkills(pack.skillIds.filter((id) => library.skills.some((skill) => skill.id === id)));
+              <select id="ap-package" value={(library.packages ?? []).some((item) => item.id === startedPackage) ? startedPackage : ""} onChange={(event) => {
+                const pack = (library.packages ?? []).find((item) => item.id === event.target.value);
+                if (!pack) { setStartedPackage(""); return; }
+                const template = library.templates.find((item) => item.id === pack.templateId);
+                if (!template) return;
+                buildFrom(template, pack.skillIds, pack.id);
               }}>
                 <option value="">Choose a package</option>
-                {library.packages.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+                {(library.packages ?? []).map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
               </select>
             </>
           ) : null}
           {draft.id === null && library.templates.length > 0 ? (
             <>
               <label htmlFor="ap-template">Start from</label>
-              <select id="ap-template" value="" onChange={(event) => {
-                const template = library.templates.find((item) => item.id === event.target.value);
-                if (template) buildFrom(template);
+              <select id="ap-template" value={library.templates.some((item) => item.id === startedFrom) ? startedFrom : ""} onChange={(event) => {
+                const chosen = event.target.value;
+                if (chosen === "") {
+                  setStartedFrom("");
+                  setStartedPackage("");
+                  setPendingSkills([]);
+                  setDraft(blank(backends?.[0] ?? "claude"));
+                  return;
+                }
+                const template = library.templates.find((item) => item.id === chosen);
+                if (template) buildFrom(template, [], startedPackage);
               }}>
                 <option value="">Blank agent</option>
                 {library.templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
@@ -606,14 +615,15 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
           ) : null}
           {library.skills.length > 0 ? (
             <fieldset className="ap-skill-picks">
-              <legend>Skills</legend>
-              {library.skills.map((skill) => {
+              <legend>Attach skills</legend>
+              {(showAllSkills || library.skills.length <= 8 ? library.skills : library.skills.slice(0, 8).concat(library.skills.slice(8).filter((skill) => (draft.id === null ? pendingSkills : (library.equipped[draft.id] ?? [])).includes(skill.id)))).map((skill) => {
                 const picked = draft.id === null ? pendingSkills.includes(skill.id) : (library.equipped[draft.id] ?? []).includes(skill.id);
                 return (
-                  <label key={skill.id}>
+                  <label className="ap-skill-pick" key={skill.id}>
                     <input
                       type="checkbox"
                       checked={picked}
+                      aria-label={`Attach ${skill.name}`}
                       onChange={() => {
                         if (draft.id === null) {
                           setPendingSkills((ids) => ids.includes(skill.id) ? ids.filter((id) => id !== skill.id) : [...ids, skill.id]);
@@ -624,10 +634,14 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
                         writeLibrary({ ...library, equipped: { ...library.equipped, [draft.id]: nextIds } });
                       }}
                     />
-                    {skill.name}
+                    <span>
+                      <strong>{skill.name}</strong>
+                      {skill.description ? <small>{skill.description}</small> : null}
+                    </span>
                   </label>
                 );
               })}
+              {library.skills.length > 8 && !showAllSkills ? <button type="button" className="ap-skill-rest" onClick={() => setShowAllSkills(true)}>Show the rest</button> : null}
             </fieldset>
           ) : null}
           <label htmlFor="ap-role">Instructions</label>
@@ -648,7 +662,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             ))}
           </select>
           <div className="ap-form-foot">
-            <button type="button" onClick={() => setDraft(null)} disabled={busy !== null}>
+            <button type="button" onClick={() => { setDraft(null); setStartedFrom(""); setStartedPackage(""); }} disabled={busy !== null}>
               Cancel
             </button>
             <button type="submit" disabled={busy !== null || draft.name.trim() === "" || draft.backend === ""}>

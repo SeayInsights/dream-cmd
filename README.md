@@ -45,4 +45,4 @@ None of these are required to run Dream Command.
 
 [Dream Studio](https://github.com/SeayInsights/dream-studio) is the system of record for projects and work orders. When it is installed with Dream Command, it reads that record and can ask `ds` to write a change.
 
-Agents and skills are brought in from the Agents panel. You choose a folder, JSON, Markdown, or other files. A catalog folder becomes packages, and the package you pick while creating an agent fills in that agent and the skills that belong with it. A Markdown agent that does not name a provider waits until you choose one.
+Agent templates and skill templates are opened from Templates in the top bar. You choose a folder, JSON, Markdown, or other files there, then switch between the agent templates and the skill templates. A catalog folder becomes packages. When you build or edit an agent, you can start from a template and attach skills. A Markdown template that does not name a provider asks for one on that form.

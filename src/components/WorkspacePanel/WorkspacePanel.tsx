@@ -113,6 +113,27 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
 
   return (
     <div className="workspace-panel" ref={bodyRef} style={active === "terminal" ? { ["--dock-height" as string]: `${dockHeight}px` } : undefined}>
+      <div className="wp-tabs" role="tablist" aria-label="Workspace">
+        {TABS.map((tab, index) => (
+          <button
+            key={tab.id}
+            ref={(el) => {
+              tabs.current[tab.id] = el;
+            }}
+            id={tabId(tab.id)}
+            type="button"
+            role="tab"
+            aria-selected={active === tab.id}
+            aria-controls={panelId(tab.id)}
+            tabIndex={active === tab.id ? 0 : -1}
+            className={active === tab.id ? "wp-tab wp-active" : "wp-tab"}
+            onClick={() => show(tab.id)}
+            onKeyDown={(event) => onKeyDown(event, index)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
       <div className="wp-stage">
         <div id={panelId("files")} role="tabpanel" aria-labelledby={tabId("files")} className="wp-panel" hidden={!filesWithTerminal}>
           <FilesPanel
@@ -145,27 +166,6 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
         </div>
       </div>
 
-      <div className="wp-tabs" role="tablist" aria-label="Workspace">
-        {TABS.map((tab, index) => (
-          <button
-            key={tab.id}
-            ref={(el) => {
-              tabs.current[tab.id] = el;
-            }}
-            id={tabId(tab.id)}
-            type="button"
-            role="tab"
-            aria-selected={active === tab.id}
-            aria-controls={panelId(tab.id)}
-            tabIndex={active === tab.id ? 0 : -1}
-            className={active === tab.id ? "wp-tab wp-active" : "wp-tab"}
-            onClick={() => show(tab.id)}
-            onKeyDown={(event) => onKeyDown(event, index)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
       {active === "terminal" ? (
         <div
           className="wp-resize"

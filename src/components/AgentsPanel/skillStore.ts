@@ -50,17 +50,16 @@ export const browserSkillStore: SkillStore = {
       stored = await tauriSkillsClient.save(folder, local.skills, linksOf(local.equipped));
     }
     rememberTemplates(folder, local.templates, local.packages);
-    return { skills: stored.skills, templates: local.templates, packages: local.packages, equipped: equippedOf(stored.equipped, stored.skills) };
+    return normalizeLibrary({ skills: stored.skills, templates: local.templates, packages: local.packages, equipped: equippedOf(stored.equipped, stored.skills) });
   },
   async write(folder, library) {
     if (!usesDatabase()) {
       localStorage.setItem(PREFIX + folder, JSON.stringify(library));
       return library;
     }
+    rememberTemplates(folder, library.templates, library.packages ?? []);
     const stored = await tauriSkillsClient.save(folder, library.skills, linksOf(library.equipped));
-    const next = { skills: stored.skills, templates: library.templates, equipped: equippedOf(stored.equipped, stored.skills) };
-    rememberTemplates(folder, library.templates, library.packages);
-    return { ...next, packages: library.packages };
+    return normalizeLibrary({ skills: stored.skills, templates: library.templates, packages: library.packages, equipped: equippedOf(stored.equipped, stored.skills) });
   }
 };
 

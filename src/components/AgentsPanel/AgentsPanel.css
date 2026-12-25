@@ -334,8 +334,73 @@
   font-size: var(--ui-type-small);
 }
 
+.ap-form .ap-skill-picks {
+  gap: 0;
+  max-height: 240px;
+  margin-top: var(--ui-space-2);
+  overflow: auto;
+  border-top: 1px solid var(--ui-border-subtle);
+  scrollbar-color: var(--ui-border) transparent;
+  scrollbar-width: thin;
+}
+
+.ap-form .ap-skill-picks::-webkit-scrollbar { width: 8px; height: 8px; }
+.ap-form .ap-skill-picks::-webkit-scrollbar-thumb { background: var(--ui-border); border-radius: var(--ui-radius-lg); }
+.ap-form .ap-skill-picks::-webkit-scrollbar-track,
+.ap-form .ap-skill-picks::-webkit-scrollbar-corner { background: transparent; }
+
+.ap-form .ap-skill-picks legend {
+  margin-bottom: 4px;
+  color: var(--ui-foreground-secondary);
+  font-size: var(--ui-type-small);
+}
+
+.ap-form .ap-skill-picks label {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  flex-direction: row;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 6px 2px;
+  text-align: left;
+  border-bottom: 1px solid var(--ui-border-faint);
+}
+
+.ap-form .ap-skill-picks label span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ap-form .ap-skill-picks strong {
+  color: var(--ui-foreground);
+  font-size: var(--ui-type-small);
+  font-weight: 600;
+}
+
+.ap-form .ap-skill-picks small {
+  color: var(--ui-foreground-quiet);
+  font-size: var(--ui-type-caption);
+  line-height: 1.35;
+}
+
+.ap-form .ap-skill-picks input[type="checkbox"] {
+  margin-top: 2px;
+}
+
+.ap-form .ap-skill-rest,
+.ap-library > .ap-skill-rest {
+  width: 100%;
+  height: 32px;
+  margin-top: 6px;
+}
+
 .ap-library .ap-text {
-  max-height: 96px;
+  max-height: 240px;
+  overflow: auto;
 }
 
 .agents-slot {
@@ -345,8 +410,16 @@
   min-height: 0;
 }
 
-.agents-slot[hidden] {
+.agents-slot[hidden],
+.templates-slot[hidden] {
   display: none;
+}
+
+.templates-slot {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
 }
 
 /* The hand-offs the agents give each other (ADR 0022): read only. The status is said in words, and the colour only repeats it. */
