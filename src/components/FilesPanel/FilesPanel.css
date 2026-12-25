@@ -87,7 +87,6 @@
 .fp-tree {
   flex: none;
   min-height: 0;
-  border-right: 1px solid var(--ui-raised);
 }
 
 .fp-tree[hidden] { display: none; }
@@ -102,4 +101,13 @@
   .fp-body { flex-direction: column; }
   .fp-tree { width: 100% !important; height: min(35vh, 240px); border-right: 0; border-bottom: 1px solid var(--ui-border-subtle); }
   .fp-body .resize-handle { display: none; }
+}
+
+.fp-body { gap: 8px; padding: 8px; }
+.fp-tree,
+.fp-editor {
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+  overflow: hidden;
+  background: var(--ui-canvas);
 }

@@ -897,3 +897,10 @@
   .timeline-stage { overflow: auto; }
   .timeline-gantt .timeline-flow-scroll { min-height: 140px; }
 }
+.timeline-workspace { gap: 8px; padding: 8px; background: transparent; }
+.timeline-filters,
+.timeline-stage {
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-canvas);
+}

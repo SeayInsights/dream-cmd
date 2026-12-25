@@ -1745,4 +1745,42 @@ html, body, #root {
   background: transparent;
 }
 
+/* The other workspaces use the same canvas as Command Center: the page border comes off, and each region is its own card. */
+.app-shell.mode-ide .panel-slot,
+.app-shell.mode-board .board-slot,
+.app-shell.mode-analytics .analytics-slot,
+.app-shell.mode-timeline .timeline-slot,
+.app-shell.mode-zen .panel-slot {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.app-shell.mode-ide .panel-slot {
+  gap: 8px;
+  padding: 8px;
+}
+.app-shell.mode-ide .workspace-slot,
+.app-shell.mode-ide .sessions-slot,
+.app-shell.mode-ide.has-sidecar .panel-slot > :not(.workspace-slot):not(.sessions-slot):not([hidden]) {
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+  overflow: hidden;
+  background: var(--ui-canvas);
+}
+.app-shell.mode-board.has-panel .panel-slot,
+.app-shell.mode-analytics.has-panel .panel-slot,
+.app-shell.mode-timeline.has-panel .panel-slot,
+.app-shell.mode-zen.has-zen-context .panel-slot > :not(.sessions-slot) {
+  margin: 8px 8px 8px 0;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+  overflow: hidden;
+  background: var(--ui-canvas);
+}
+.app-shell.mode-zen .zen-surface {
+  margin: 8px 8px 0;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+}
+
 .app-shell.mode-zen .command-bar { display: none; }
