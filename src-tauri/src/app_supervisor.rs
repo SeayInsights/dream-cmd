@@ -772,13 +772,21 @@ impl AppSupervisor {
     pub fn resume(&self, session_id: &str) -> Result<Vec<Event>, SessionError> {
         let summary = self.list()?.into_iter().find(|session| session.session_id == session_id)
             .ok_or_else(|| SessionError::new("unknown_session", format!("there is no session {session_id:?}")))?;
-        let profile = match summary.agent_id {
-            Some(agent_id) => self.with_agents(|store| store.get(&agent_id))
-                .map_err(|error| SessionError::new(&error.code, format!("instructions of this agent could not be read: {error}")))?
-                .and_then(|agent| agent.profile),
-            None => None,
+        let (profile, tool_rules) = match summary.agent_id {
+            Some(agent_id) => {
+                let agent = self.with_agents(|store| store.get(&agent_id))
+                    .map_err(|error| SessionError::new(&error.code, format!("instructions of this agent could not be read: {error}")))?;
+                match agent {
+                    Some(a) => (a.profile, a.tool_rules),
+                    None => (None, std::collections::BTreeMap::new()),
+                }
+            }
+            None => (None, std::collections::BTreeMap::new()),
         };
         self.gate.bind_session_profile(session_id, profile.as_deref());
+        if !tool_rules.is_empty() {
+            self.gate.bind_session_tool_rules(session_id, &tool_rules);
+        }
         self.events(Command::Resume { session_id: session_id.to_string() })
     }
 

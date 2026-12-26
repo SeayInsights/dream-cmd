@@ -181,7 +181,7 @@ pub struct Environment {
 /// `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_GIT_BASH_PATH`) is not on the list and is kept: removing it would break a sign-in
 /// or the Bash tool without a word. The list is exact names and prefixes, so a marker a later version adds passes until it
 /// is added; an app started by the owner, and not from inside Claude Code, has none of them in any case.
-const SESSION_MARKERS: [&str; 18] = [
+const SESSION_MARKERS: [&str; 21] = [
     "CLAUDECODE",
     "CLAUDE_AGENT_SDK_VERSION",
     "CLAUDE_CODE_CHILD_SESSION",
@@ -190,12 +190,15 @@ const SESSION_MARKERS: [&str; 18] = [
     "CLAUDE_CODE_ENABLE_TASKS",
     "CLAUDE_CODE_ENTRYPOINT",
     "CLAUDE_CODE_EXECPATH",
+    "CLAUDE_CODE_HOST_CREDS_FILE",
     "CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF",
+    "CLAUDE_CODE_HOST_OWNED_CONFIG_DIR",
     "CLAUDE_CODE_MESSAGING_SOCKET",
     "CLAUDE_CODE_MESSAGING_TOKEN",
     "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
     "CLAUDE_CODE_SESSION_ATTENDED",
     "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE",
     "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
     "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
     "CLAUDE_EFFORT",
@@ -215,7 +218,7 @@ pub fn scrub_environment<I: IntoIterator<Item = (OsString, OsString)>>(vars: I) 
     for (name, value) in vars {
         let text = name.to_string_lossy();
         let upper = text.to_uppercase();
-        if is_session_marker(&upper) {
+        if is_session_marker(&upper) || crate::connections::secrets::is_connection_env_secret(&upper) {
             removed.push(text.into_owned());
         } else {
             kept.push((name, value));
@@ -223,4 +226,29 @@ pub fn scrub_environment<I: IntoIterator<Item = (OsString, OsString)>>(vars: I) 
     }
     removed.sort();
     Environment { kept, removed }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn host_creds_config_and_connector_markers_are_scrubbed() {
+        let vars = vec![
+            (OsString::from("CLAUDE_CODE_HOST_CREDS_FILE"), OsString::from("/tmp/creds")),
+            (OsString::from("CLAUDE_CODE_HOST_OWNED_CONFIG_DIR"), OsString::from("/tmp/cfg")),
+            (OsString::from("CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE"), OsString::from("1")),
+            (OsString::from("PATH"), OsString::from("/usr/bin")),
+        ];
+        let env = scrub_environment(vars);
+        assert_eq!(env.kept, vec![(OsString::from("PATH"), OsString::from("/usr/bin"))]);
+        assert_eq!(
+            env.removed,
+            vec![
+                "CLAUDE_CODE_HOST_CREDS_FILE",
+                "CLAUDE_CODE_HOST_OWNED_CONFIG_DIR",
+                "CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE",
+            ]
+        );
+    }
 }

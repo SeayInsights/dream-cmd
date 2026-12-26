@@ -100,7 +100,7 @@
 
 .wf-error {
   margin: 0;
-  color: var(--ui-danger, #ef4444);
+  color: var(--ui-danger);
 }
 
 .wf-muted {
