@@ -322,6 +322,25 @@
       "scenario": null
     },
     {
+      "id": "studio-verified-runs",
+      "area": "VerifiedRuns",
+      "covers": [
+        "command:verified_run_capabilities",
+        "command:verified_run_list",
+        "command:verified_run_show",
+        "command:verified_run_start",
+        "command:verified_run_approve",
+        "command:verified_run_promote",
+        "command:verified_run_marker",
+        "component:StudioRunPanel"
+      ],
+      "reached": "Verified runs button in the top bar; check Dream Studio verified-run compatibility, start/inspect runs, waive gates, and promote only through Dream Studio",
+      "fixture": null,
+      "evidence": ["screenshot", "text", "calls"],
+      "risk": "high",
+      "scenario": null
+    },
+    {
       "id": "workflows-panel",
       "area": "Workflows",
       "covers": ["component:WorkflowsPanel"],

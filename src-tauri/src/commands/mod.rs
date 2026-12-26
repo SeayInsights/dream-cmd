@@ -19,3 +19,4 @@ pub mod profiles;
 pub mod pull_requests;
 pub mod timeline;
 pub mod analytics;
+pub mod verified_run;

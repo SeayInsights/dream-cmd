@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Files, Library, ListChecks, MessageSquare, Moon, Scan, ScrollText, Sun, Workflow, type LucideIcon } from "lucide-react";
+import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Files, Library, ListChecks, MessageSquare, Moon, Scan, ScrollText, ShieldCheck, Sun, Workflow, type LucideIcon } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import { WorkspaceModes, type AvailableWorkspaceMode } from "../WorkspaceModes";
@@ -8,7 +8,7 @@ import type { HiddenProject } from "./hiddenProjects";
 import { ProjectMenu } from "./ProjectMenu";
 import "./TopBar.css";
 
-export type PanelId = "overview" | "files" | "sessions" | "agents" | "templates" | "connections" | "workflows" | "tasks" | "audit";
+export type PanelId = "overview" | "files" | "sessions" | "agents" | "templates" | "connections" | "workflows" | "studio-runs" | "tasks" | "audit";
 
 export interface TopBarProps {
   /** The panel that is open on the right, if any. */
@@ -120,6 +120,9 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
           </button>
           <button type="button" aria-label="Workflows" aria-pressed={panel === "workflows"} title="Multi-step agent workflows" onClick={() => onToggle("workflows")}>
             <Workflow size={17} aria-hidden="true" />
+          </button>
+          <button type="button" aria-label="Verified runs" aria-pressed={panel === "studio-runs"} title="Dream Studio verified runs" onClick={() => onToggle("studio-runs")}>
+            <ShieldCheck size={17} aria-hidden="true" />
           </button>
         </div>
         <div className="tb-group" role="group" aria-label="Library">

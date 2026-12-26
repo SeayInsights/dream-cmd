@@ -36,6 +36,10 @@ use commands::sessions::{
 };
 use commands::status::{get_adapters, get_status};
 use commands::timeline::get_timeline;
+use commands::verified_run::{
+    verified_run_approve, verified_run_capabilities, verified_run_list, verified_run_marker,
+    verified_run_promote, verified_run_show, verified_run_start,
+};
 use commands::work_orders::get_work_order_graph;
 use commands::board_write::{board_capabilities, board_change, board_pending, board_recover, board_transition};
 use pty::commands::{pty_ack, pty_kill, pty_resize, pty_spawn, pty_write, PtyState};
@@ -175,6 +179,13 @@ pub fn run() {
             profile_tool_status,
             repo_pull_requests,
             repo_pull_request,
+            verified_run_capabilities,
+            verified_run_list,
+            verified_run_show,
+            verified_run_start,
+            verified_run_approve,
+            verified_run_promote,
+            verified_run_marker,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
