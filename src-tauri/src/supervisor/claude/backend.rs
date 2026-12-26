@@ -245,17 +245,24 @@ impl ClaudeFactory {
         ProcessTree::prepare(&mut command);
         let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;
         let tree = ProcessTree::adopt(&child);
-        let (said, heard) = mpsc::channel::<(bool, String)>();
+        // each reader writes what it reads into a buffer as it goes and says when its stream ended: on a system that does not end
+        // what the CLI left running (Unix; see `ProcessTree::kill_after_exit`) a stream can stay open for ever, and what was
+        // already read is still the CLI's answer
+        let (said, heard) = mpsc::channel::<bool>();
+        let out_buf = Arc::new(Mutex::new(Vec::new()));
+        let err_buf = Arc::new(Mutex::new(Vec::new()));
         if let Some(mut s) = child.stdout.take() {
-            let said = said.clone();
+            let (said, buf) = (said.clone(), out_buf.clone());
             std::thread::spawn(move || {
-                let _ = said.send((false, read_capped(&mut s)));
+                read_capped(&mut s, &buf);
+                let _ = said.send(false);
             });
         }
         if let Some(mut s) = child.stderr.take() {
-            let said = said.clone();
+            let (said, buf) = (said.clone(), err_buf.clone());
             std::thread::spawn(move || {
-                let _ = said.send((true, read_capped(&mut s)));
+                read_capped(&mut s, &buf);
+                let _ = said.send(true);
             });
         }
         drop(said);
@@ -273,21 +280,21 @@ impl ClaudeFactory {
                 Err(e) => return Err(format!("could not wait for the CLI: {e}")),
             }
         };
-        let (mut err_text, mut out_text) = (None, None);
+        let (mut err_done, mut out_done) = (false, false);
         let collect_until = Instant::now() + READER_GRACE;
-        while err_text.is_none() || out_text.is_none() {
+        while !(err_done && out_done) {
             match heard.recv_timeout(collect_until.saturating_duration_since(Instant::now())) {
-                Ok((true, text)) => err_text = Some(text),
-                Ok((false, text)) => out_text = Some(text),
+                Ok(true) => err_done = true,
+                Ok(false) => out_done = true,
                 Err(RecvTimeoutError::Disconnected) => break,
                 Err(RecvTimeoutError::Timeout) => {
-                    // something the process started still holds its output: end it (safe after reap), and give the readers a moment more
+                    // something the process started still holds its output: end it where that is safe after the reap, and give the readers a moment more
                     tree.kill_after_exit();
                     let more = Instant::now() + READER_GRACE;
-                    while (err_text.is_none() || out_text.is_none()) && Instant::now() < more {
+                    while !(err_done && out_done) && Instant::now() < more {
                         match heard.recv_timeout(more.saturating_duration_since(Instant::now())) {
-                            Ok((true, text)) => err_text = Some(text),
-                            Ok((false, text)) => out_text = Some(text),
+                            Ok(true) => err_done = true,
+                            Ok(false) => out_done = true,
                             Err(_) => break,
                         }
                     }
@@ -295,7 +302,8 @@ impl ClaudeFactory {
                 }
             }
         }
-        let (err_text, out_text) = (err_text.unwrap_or_default(), out_text.unwrap_or_default());
+        let text = |buf: &Mutex<Vec<u8>>| String::from_utf8_lossy(&buf.lock().unwrap_or_else(|e| e.into_inner())).into_owned();
+        let (err_text, out_text) = (text(&err_buf), text(&out_buf));
         if status.success() {
             Ok(true)
         } else if err_text.contains("No conversation found") || out_text.contains("No conversation found") {
@@ -327,18 +335,18 @@ fn the_cli_s_words(err: &str, out: &str) -> String {
     }
 }
 
-fn read_capped(stream: &mut impl Read) -> String {
-    let mut buf = Vec::new();
+/// Reads the stream to its end into `sink`, as it goes, keeping the first 64 KiB.
+fn read_capped(stream: &mut impl Read, sink: &Mutex<Vec<u8>>) {
     let mut chunk = [0u8; 4096];
     while let Ok(n) = stream.read(&mut chunk) {
         if n == 0 {
             break;
         }
+        let mut buf = sink.lock().unwrap_or_else(|e| e.into_inner());
         if buf.len() < 64 * 1024 {
             buf.extend_from_slice(&chunk[..n]);
         }
     }
-    String::from_utf8_lossy(&buf).into_owned()
 }
 
 fn spawn_thread(name: &str, body: impl FnOnce() + Send + 'static) -> Result<(), String> {

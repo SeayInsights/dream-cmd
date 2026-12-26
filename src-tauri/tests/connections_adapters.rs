@@ -9,8 +9,7 @@ mod support;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dream_command_lib::connections::{Adapter, AdapterError, HttpAdapter, KeychainProvider, Limits, Reason, SecretError, SecretPlace, SecretProvider, StdioAdapter, ToolOutput};
@@ -30,10 +29,8 @@ fn place(name: &str, entry: &str) -> SecretPlace {
     SecretPlace { name: name.to_string(), reference: format!("keychain:{entry}") }
 }
 
-/// Where cargo put the stand-in: asked of cargo, because where a test program is, next to the examples, differs between versions.
 fn server_exe() -> String {
-    static BUILT: OnceLock<PathBuf> = OnceLock::new();
-    BUILT.get_or_init(|| support::example("fake_mcp_server")).to_string_lossy().to_string()
+    support::fake_mcp_server()
 }
 
 fn stdio(places: &[SecretPlace], provider: Arc<dyn SecretProvider>, limits: Limits) -> StdioAdapter {
