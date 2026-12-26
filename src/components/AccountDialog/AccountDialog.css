@@ -147,6 +147,11 @@
   font-size: var(--ui-type-small);
 }
 
+.account-signin-output {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .account-error {
   margin: 0;
   padding: var(--ui-space-2) 10px;

@@ -67,6 +67,11 @@
   font-size: var(--ui-type-small);
 }
 
+.cp-signin-output {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .cp-note code {
   font-family: var(--ui-font-code);
   color: var(--ui-foreground-secondary);

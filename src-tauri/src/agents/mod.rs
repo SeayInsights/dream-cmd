@@ -19,8 +19,8 @@ use crate::supervisor::backend::valid_model;
 use crate::supervisor::engine::valid_field;
 
 /// The layout of the file, kept in SQLite's `user_version`. Layout 2 adds `profile`. Layout 3 adds `skills` and
-/// `skill_equipment`. A file at an older layout with this application's mark is altered in place. A newer layout is refused.
-const LAYOUT_VERSION: i64 = 3;
+/// `skill_equipment`. Layout 4 adds `tool_rules_json`. A file at an older layout with this application's mark is altered in place.
+const LAYOUT_VERSION: i64 = 4;
 const MAX_SKILLS: usize = 80;
 const MAX_SKILL_NAME: usize = 80;
 const MAX_SKILL_DESCRIPTION: usize = 400;
@@ -110,6 +110,9 @@ pub struct Agent {
     /// The gate profile for this agent's sessions, or none for the profile in the rules file.
     /// `reviewer`, `builder`, `research`, `custom`, or none.
     pub profile: Option<String>,
+    /// Per-tool `allow` / `ask` / `deny` overrides for this agent's sessions.
+    #[serde(default)]
+    pub tool_rules: std::collections::BTreeMap<String, String>,
 }
 
 pub struct AgentStore {
@@ -151,10 +154,25 @@ fn check_fields(name: &str, backend: &str, model: &Option<String>, role: &str, p
     profile_word(profile)
 }
 
-const COLUMNS: &str = "id, project, name, backend, model, role, orchestrator_id, profile";
+const COLUMNS: &str = "id, project, name, backend, model, role, orchestrator_id, profile, tool_rules_json";
+
+fn parse_tool_rules(json: &str) -> std::collections::BTreeMap<String, String> {
+    serde_json::from_str(json).unwrap_or_default()
+}
 
 fn row_agent(r: &rusqlite::Row<'_>) -> rusqlite::Result<Agent> {
-    Ok(Agent { id: r.get(0)?, project: r.get(1)?, name: r.get(2)?, backend: r.get(3)?, model: r.get(4)?, role: r.get(5)?, orchestrator_id: r.get(6)?, profile: r.get(7)? })
+    let raw_rules: String = r.get(8)?;
+    Ok(Agent {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        name: r.get(2)?,
+        backend: r.get(3)?,
+        model: r.get(4)?,
+        role: r.get(5)?,
+        orchestrator_id: r.get(6)?,
+        profile: r.get(7)?,
+        tool_rules: parse_tool_rules(&raw_rules),
+    })
 }
 
 fn load(conn: &Connection, id: &str) -> Result<Option<Agent>, AgentError> {
@@ -203,6 +221,7 @@ impl AgentStore {
                          role TEXT NOT NULL,
                          orchestrator_id TEXT REFERENCES agents(id),
                          profile TEXT,
+                         tool_rules_json TEXT NOT NULL DEFAULT '{{}}',
                          UNIQUE (project, name)
                      );
                      {SKILL_TABLES}
@@ -217,6 +236,14 @@ impl AgentStore {
                         .map_err(sql)?;
                     if has_profile == 0 {
                         tx.execute("ALTER TABLE agents ADD COLUMN profile TEXT", []).map_err(sql)?;
+                    }
+                }
+                if found < 4 {
+                    let has_rules: i64 = tx
+                        .query_row("SELECT COUNT(*) FROM pragma_table_info('agents') WHERE name = 'tool_rules_json'", [], |r| r.get(0))
+                        .map_err(sql)?;
+                    if has_rules == 0 {
+                        tx.execute("ALTER TABLE agents ADD COLUMN tool_rules_json TEXT NOT NULL DEFAULT '{}'", []).map_err(sql)?;
                     }
                 }
                 tx.execute_batch(&format!("{SKILL_TABLES} PRAGMA user_version = {LAYOUT_VERSION};")).map_err(sql)?;
@@ -255,10 +282,32 @@ impl AgentStore {
             rusqlite::params![id, new.project, new.name, new.backend, new.model, new.role, profile],
         );
         match result {
-            Ok(_) => Ok(Agent { id, project: new.project.clone(), name: new.name.clone(), backend: new.backend.clone(), model: new.model.clone(), role: new.role.clone(), orchestrator_id: None, profile }),
+            Ok(_) => Ok(Agent { id, project: new.project.clone(), name: new.name.clone(), backend: new.backend.clone(), model: new.model.clone(), role: new.role.clone(), orchestrator_id: None, profile, tool_rules: std::collections::BTreeMap::new() }),
             Err(e) if is_name_clash(&e) => Err(AgentError::NameTaken(new.name.clone())),
             Err(e) => Err(sql(e)),
         }
+    }
+
+    /// Sets per-tool `allow` / `ask` / `deny` overrides on an existing agent.
+    pub fn set_tool_rules(&mut self, id: &str, rules: std::collections::BTreeMap<String, String>) -> Result<Agent, AgentError> {
+        let mut clean = std::collections::BTreeMap::new();
+        for (tool, decision) in rules {
+            let tool = tool.trim();
+            if tool.is_empty() || tool.len() > 64 {
+                return Err(AgentError::Invalid("each tool rule name must be 1 to 64 characters".to_string()));
+            }
+            let norm = decision.trim().to_ascii_lowercase();
+            if !matches!(norm.as_str(), "allow" | "ask" | "deny") {
+                return Err(AgentError::Invalid(format!("{decision:?} is not allow, ask, or deny")));
+            }
+            clean.insert(tool.to_string(), norm);
+        }
+        let json = serde_json::to_string(&clean).map_err(|e| AgentError::Invalid(e.to_string()))?;
+        let changed = self.conn.execute("UPDATE agents SET tool_rules_json = ?2 WHERE id = ?1", rusqlite::params![id, json]).map_err(sql)?;
+        if changed == 0 {
+            return Err(AgentError::NotFound(id.to_string()));
+        }
+        load(&self.conn, id)?.ok_or_else(|| AgentError::NotFound(id.to_string()))
     }
 
     pub fn get(&self, id: &str) -> Result<Option<Agent>, AgentError> {

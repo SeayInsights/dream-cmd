@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import "./ConnectionsPanel.css";
 import type { Agent, AgentsClient } from "../AgentsPanel/agents";
 import { tauriAgentsClient } from "../AgentsPanel/tauriAgents";
-import { defaultProfilesClient, type ProfilesClient } from "../AgentsPanel/tauriProfiles";
+import { defaultProfilesClient, isSignInReport, signInState, type ProfilesClient, type SignInReport } from "../AgentsPanel/tauriProfiles";
 import { SessionCallError } from "../SessionsPanel/sessions";
 import type { AddKind, Connection, ConnectionsClient, ToolState } from "./connections";
 import { tauriConnectionsClient } from "./tauriConnections";
@@ -67,7 +67,8 @@ const SIGN_IN_APPS = [
   { id: "codex", label: "Codex" },
   { id: "claude", label: "Claude" },
   { id: "github", label: "GitHub" },
-  { id: "1password", label: "1Password" }
+  { id: "1password", label: "1Password" },
+  { id: "antigravity", label: "Antigravity" }
 ] as const;
 
 const addressOf = (c: Connection) => c.address.join(" ");
@@ -98,6 +99,8 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState<{ kind: string; id?: string } | null>(null);
   const [signInNote, setSignInNote] = useState<string | null>(null);
+  const [signInStatus, setSignInStatus] = useState<Record<string, SignInReport>>({});
+  const [pendingSignIn, setPendingSignIn] = useState<string | null>(null);
   const profilesRef = useRef<ProfilesClient | null>(profiles ?? null);
   if (profiles) profilesRef.current = profiles;
   else profilesRef.current ??= defaultProfilesClient();
@@ -113,6 +116,48 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
       alive.current = false;
     };
   }, []);
+
+  const readSignInStatus = useCallback(() => {
+    const api = profilesRef.current;
+    if (!api?.toolStatus) return;
+    const status = api.toolStatus;
+    void Promise.all(SIGN_IN_APPS.map(async (app) => [app.id, await status(app.id)] as const)).then(
+      (rows) => { if (alive.current) setSignInStatus(Object.fromEntries(rows)); },
+      () => { /* a missing status leaves the button's last mark */ }
+    );
+  }, []);
+
+  useEffect(() => {
+    readSignInStatus();
+    const again = () => readSignInStatus();
+    window.addEventListener("dream-command-profile", again);
+    return () => window.removeEventListener("dream-command-profile", again);
+  }, [readSignInStatus]);
+
+  useEffect(() => {
+    const api = profilesRef.current;
+    if (!pendingSignIn || !api?.signInRead) return;
+    const tool = pendingSignIn;
+    const read = api.signInRead;
+    let active = true;
+    let polls = 0;
+    let timer = 0;
+    const tick = () => {
+      void read(tool).then((report) => {
+        if (!active || !alive.current) return;
+        setSignInNote(report.message);
+        setSignInStatus((held) => ({ ...held, [tool]: report }));
+        if (!report.pending || polls >= 120) {
+          setPendingSignIn(null);
+          return;
+        }
+        polls += 1;
+        timer = window.setTimeout(tick, 1000);
+      }, () => { if (active) setPendingSignIn(null); });
+    };
+    timer = window.setTimeout(tick, 1000);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [pendingSignIn]);
 
   // The connections, whether each secret place's reference names something that is there, and (for the agent chosen) each connection's
   // tools and the strict switch. A read that finishes after a newer one started is dropped.
@@ -324,19 +369,27 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
       <p className="cp-note">Sign in to the apps you already use. A custom server is only for a tool that is not in that list. Keychain reads stay closed until you unlock them for this session. Another program running as you can still read Windows Credential Manager after that. Bitwarden and 1Password tokens are held in memory for this session and are not written to the keychain.</p>
       <section className="cp-apps" aria-label="Sign in to an app">
         <span className="cp-step">Sign in</span>
-        <p className="cp-note">Each button opens a console titled Dream Command sign-in. Finish there. The login stays with this account profile. Dream Command does not keep the token.</p>
+        <p className="cp-note">Each button shows whether that app is already signed in. Sign-in stays in this window: a code, a link, or an error from the app is shown here. Dream Command does not copy the token. Antigravity writes its login into this profile&apos;s folder and does not use the Gemini login already on this computer.</p>
         <ul className="cp-app-list">
           {SIGN_IN_APPS.map((app) => (
             <li key={app.id} className="cp-app">
               <strong>{app.label}</strong>
-              <button type="button" disabled={busy !== null} onClick={() => void run("signin", async () => {
-                await profilesRef.current?.signIn(app.id);
-                if (alive.current) setSignInNote(`A console opened for ${app.label}. Finish sign-in there.`);
+              <span>{signInState(signInStatus[app.id])}</span>
+              <button type="button" disabled={busy !== null || pendingSignIn === app.id} onClick={() => void run("signin", async () => {
+                const report = await profilesRef.current?.signIn(app.id);
+                if (!alive.current) return;
+                if (isSignInReport(report)) {
+                  setSignInNote(report.message);
+                  setSignInStatus((held) => ({ ...held, [app.id]: report }));
+                  setPendingSignIn(report.pending ? app.id : null);
+                } else {
+                  setSignInNote(`${app.label} sign-in ran inside Dream Command.`);
+                }
               })}>Sign in to {app.label}</button>
             </li>
           ))}
         </ul>
-        {signInNote !== null ? <p className="cp-note" role="status">{signInNote}</p> : null}
+        {signInNote !== null ? <p className="cp-note cp-signin-output" role="status">{signInNote}</p> : null}
       </section>
 
       <div className="cp-setup" role="group" aria-label="Agent tool setup">
@@ -392,6 +445,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
             <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as AddKind })}>
               <option value="mcp-stdio">A program on this computer</option>
               <option value="mcp-http">A web address</option>
+              <option value="http-api">A direct API (OpenAPI)</option>
             </select>
           </label>
           {draft.kind === "mcp-stdio" ? (

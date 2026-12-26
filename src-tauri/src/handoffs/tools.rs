@@ -1,4 +1,5 @@
-//! The four tools an agent has for hand-offs (ADR 0022): `send_task`, `read_handoff`, `reply` and `check_replies`.
+//! The tools an agent has for hand-offs (ADR 0022): `send_task`, `read_handoff`, `reply` and `check_replies`.
+//! An agent that answers to nobody also has `register_agent`, which adds an agent that answers to the caller.
 //!
 //! Pure with respect to the outside: the tools work on the hand-off store, a roster that says who the agents are, and a
 //! notifier that is told after a task or a reply is committed. Who is calling is an argument of the call that the *server*
@@ -19,6 +20,10 @@ pub trait Roster: Send + Sync {
     fn by_name(&self, project: &str, name: &str) -> Option<Agent>;
     /// The agents that answer to `id`.
     fn subordinates(&self, id: &str) -> Vec<Agent>;
+    /// Adds an agent that answers to `caller`. The default roster cannot. The caller must answer to nobody.
+    fn register(&self, _caller: &Agent, _name: &str, _backend: &str, _role: &str) -> Result<Agent, String> {
+        Err("this roster does not register agents".to_string())
+    }
 }
 
 /// Told after a hand-off or its reply is committed, so that the target or the sender can be nudged. It must not wait for a
@@ -93,7 +98,7 @@ pub struct ToolSpec {
     pub schema: &'static str,
 }
 
-pub const TOOLS: [ToolSpec; 4] = [
+pub const TOOLS: [ToolSpec; 5] = [
     ToolSpec {
         name: "send_task",
         description: "Hand a task to one of the agents that answer to you. Give the agent's name and the task in full: the agent does not see this conversation. The task is stored and the agent is told to read it; its answer comes back to you as a message, and check_replies lists what is waiting.",
@@ -113,6 +118,11 @@ pub const TOOLS: [ToolSpec; 4] = [
         name: "check_replies",
         description: "List the hand-offs you have sent that are still open, and those that have ended and that you have not yet read with read_handoff.",
         schema: r#"{"type":"object","properties":{},"additionalProperties":false}"#,
+    },
+    ToolSpec {
+        name: "register_agent",
+        description: "Register a specialist that answers to you. Use this only when you answer to nobody. Give a short name, a provider (claude, codex, grok, or antigravity), and what the agent is for. It is created on the builder permissions with the provider's own model. Then hand it work with send_task. An agent that already answers to someone cannot call this.",
+        schema: r#"{"type":"object","properties":{"name":{"type":"string","description":"A short name, unique in this project."},"provider":{"type":"string","description":"claude, codex, grok, or antigravity."},"purpose":{"type":"string","description":"What this agent is for and how it should work."}},"required":["name","provider","purpose"],"additionalProperties":false}"#,
     },
 ];
 
@@ -139,6 +149,14 @@ struct Reply {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NoArguments {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RegisterAgent {
+    name: String,
+    provider: String,
+    purpose: String,
+}
 
 pub struct HandoffTools {
     store: Arc<Mutex<HandoffStore>>,
@@ -218,7 +236,11 @@ impl HandoffTools {
                 Ok(_) => self.check_replies(&me),
                 Err(e) => ToolOutput::refused(format!("check_replies takes no arguments: {e}")),
             },
-            other => ToolOutput::refused(format!("there is no tool {other:?}; the tools are send_task, read_handoff, reply and check_replies")),
+            "register_agent" => match serde_json::from_value::<RegisterAgent>(arguments) {
+                Ok(a) => self.register_agent(&me, &a.name, &a.provider, &a.purpose),
+                Err(e) => ToolOutput::refused(format!("register_agent takes a name, a provider and a purpose: {e}")),
+            },
+            other => ToolOutput::refused(format!("there is no tool {other:?}; the tools are send_task, read_handoff, reply, check_replies and register_agent")),
         }
     }
 
@@ -286,6 +308,30 @@ impl HandoffTools {
         };
         self.notifier.handoff_replied(&done);
         ToolOutput::ok(format!("Your answer to hand-off {} is recorded. A message that names it goes to {} when its session can take one.", done.id, self.name_of(&done.sender_id)))
+    }
+
+    fn register_agent(&self, me: &Agent, name: &str, provider: &str, purpose: &str) -> ToolOutput {
+        if me.orchestrator_id.is_some() {
+            return ToolOutput::refused("only an agent that answers to nobody can register another agent");
+        }
+        let name = name.trim();
+        let provider = provider.trim().to_ascii_lowercase();
+        if name.is_empty() {
+            return ToolOutput::refused("register_agent takes a name");
+        }
+        if purpose.trim().is_empty() {
+            return ToolOutput::refused("register_agent takes a purpose");
+        }
+        if !matches!(provider.as_str(), "claude" | "antigravity" | "codex" | "grok") {
+            return ToolOutput::refused(format!("a provider is claude, antigravity, codex, or grok; {provider:?} is not one of them"));
+        }
+        match self.roster.register(me, name, &provider, purpose) {
+            Ok(agent) => ToolOutput::ok(format!(
+                "Agent {:?} is registered. It answers to you, runs on {}, and uses the builder permissions with that provider's own model. Hand it work with send_task.",
+                agent.name, agent.backend
+            )),
+            Err(why) => ToolOutput::refused(why),
+        }
     }
 
     fn check_replies(&self, me: &Agent) -> ToolOutput {

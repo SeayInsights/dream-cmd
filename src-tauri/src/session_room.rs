@@ -51,6 +51,32 @@ pub fn prepare_edit_folder(project: &Path, session_id: &str) -> Result<PathBuf, 
     Ok(path)
 }
 
+/// An editing session's folder is `<project>/.dream-command/sessions/<session id>`.
+/// Both paths must already be the canonical folder. A shared prefix or another project's worktree is not this one.
+pub fn is_editing_worktree(session: &Path, project: &Path) -> bool {
+    let Some(id) = session.file_name() else { return false };
+    let id = id.to_string_lossy();
+    if id.is_empty() || id.contains(['/', '\\', '.']) {
+        return false;
+    }
+    let Some(sessions) = session.parent() else { return false };
+    if sessions.file_name() != Some(std::ffi::OsStr::new("sessions")) {
+        return false;
+    }
+    let Some(dream) = sessions.parent() else { return false };
+    if dream.file_name() != Some(std::ffi::OsStr::new(".dream-command")) {
+        return false;
+    }
+    dream.parent() == Some(project)
+}
+
+/// The session is working in the project folder, or in that project's editing worktree.
+pub fn same_project_folder(session_cwd: &Path, project: &Path) -> bool {
+    let Ok(session) = std::fs::canonicalize(session_cwd) else { return false };
+    let Ok(project) = std::fs::canonicalize(project) else { return false };
+    session.is_dir() && project.is_dir() && (session == project || is_editing_worktree(&session, &project))
+}
+
 fn exclude_sessions(project: &Path) -> Result<(), String> {
     let listed = git(project, &["rev-parse", "--git-path", "info/exclude"])?;
     if !listed.status.success() {

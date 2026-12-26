@@ -2,7 +2,7 @@
 //! These commands are not agent commands. A gate profile is still the word on an agent.
 
 use crate::commands::connections::CommandError;
-use crate::profiles::{self, ProfileList, ProfileView, ToolStatus};
+use crate::profiles::{self, ProfileList, ProfileView, SignInReport, ToolStatus};
 
 fn failed(message: String) -> CommandError {
     let code = if message.contains("not installed") || message.contains("not available") { "unavailable" } else { "invalid" };
@@ -34,6 +34,16 @@ pub async fn profile_github_status() -> Result<ToolStatus, CommandError> {
 }
 
 #[tauri::command]
-pub async fn profile_sign_in(tool: String) -> Result<(), CommandError> {
+pub async fn profile_tool_status(tool: String) -> Result<SignInReport, CommandError> {
+    run(move || profiles::tool_status(&tool)).await
+}
+
+#[tauri::command]
+pub async fn profile_sign_in(tool: String) -> Result<SignInReport, CommandError> {
     run(move || profiles::sign_in(&tool)).await
+}
+
+#[tauri::command]
+pub async fn profile_sign_in_read(tool: String) -> Result<SignInReport, CommandError> {
+    run(move || profiles::sign_in_read(&tool)).await
 }

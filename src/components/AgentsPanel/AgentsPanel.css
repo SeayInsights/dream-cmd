@@ -526,6 +526,23 @@
   color: var(--ui-foreground-quiet);
 }
 
+.ap-more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+  margin-top: var(--ui-space-2);
+  padding: var(--ui-space-2);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+}
+
+.ap-more summary {
+  height: 28px;
+  cursor: pointer;
+  color: var(--ui-foreground-secondary);
+  font-size: var(--ui-type-small);
+}
+
 .ap-text {
   margin: 0;
   max-height: 240px;

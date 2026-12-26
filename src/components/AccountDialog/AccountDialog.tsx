@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { defaultProfilesClient, type AccountProfileList, type ProfilesClient, type ToolStatus } from "../AgentsPanel/tauriProfiles";
+import { defaultProfilesClient, isSignInReport, signInState, type AccountProfileList, type ProfilesClient, type SignInReport, type ToolStatus } from "../AgentsPanel/tauriProfiles";
 import { SessionCallError } from "../SessionsPanel/sessions";
 import "./AccountDialog.css";
 
@@ -11,6 +11,15 @@ export interface AccountDialogProps {
 }
 
 type Page = "profile" | "signin" | "vaults";
+
+const SIGN_IN = [
+  ["grok", "Grok"],
+  ["codex", "Codex"],
+  ["claude", "Claude"],
+  ["github", "GitHub"],
+  ["1password", "1Password"],
+  ["antigravity", "Antigravity"]
+] as const;
 
 const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
 
@@ -28,6 +37,8 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
   const [profileName, setProfileName] = useState("");
   const [github, setGithub] = useState<ToolStatus | null>(null);
   const [signInNote, setSignInNote] = useState<string | null>(null);
+  const [signInStatus, setSignInStatus] = useState<Record<string, SignInReport>>({});
+  const [pendingSignIn, setPendingSignIn] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [bwsToken, setBwsToken] = useState("");
   const [opToken, setOpToken] = useState("");
@@ -52,6 +63,13 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
         if (!stale) setAccountError(words(error));
       }
     );
+    if (api.toolStatus) {
+      const status = api.toolStatus;
+      void Promise.all(SIGN_IN.map(async ([id]) => [id, await status(id)] as const)).then(
+        (rows) => { if (!stale) setSignInStatus(Object.fromEntries(rows)); },
+        () => { /* the buttons keep the last mark */ }
+      );
+    }
     api.githubStatus().then(
       (status) => {
         if (!stale) setGithub(status);
@@ -67,6 +85,30 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
       stale = true;
     };
   }, [api, version]);
+
+  useEffect(() => {
+    if (!pendingSignIn || !api.signInRead) return;
+    const tool = pendingSignIn;
+    const read = api.signInRead;
+    let active = true;
+    let polls = 0;
+    let timer = 0;
+    const tick = () => {
+      void read(tool).then((report) => {
+        if (!active) return;
+        setSignInNote(report.message);
+        setSignInStatus((held) => ({ ...held, [tool]: report }));
+        if (!report.pending || polls >= 120) {
+          setPendingSignIn(null);
+          return;
+        }
+        polls += 1;
+        timer = window.setTimeout(tick, 1000);
+      }, () => { if (active) setPendingSignIn(null); });
+    };
+    timer = window.setTimeout(tick, 1000);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [api, pendingSignIn]);
 
   const accountRun = async (work: () => Promise<void>) => {
     setAccountError(null);
@@ -140,7 +182,7 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
 
         {page === "profile" ? (
           <section className="account-page" aria-label="Account profiles">
-            <p className="account-note">Each profile keeps its own Grok, Codex, Claude, GitHub, and 1Password logins, and its own connection secrets. This computer keeps the logins you already have. Antigravity still uses this computer&apos;s login. A gate profile on an agent is separate: it only decides what a session is allowed to do.</p>
+            <p className="account-note">Each profile keeps its own Grok, Codex, Claude, GitHub, 1Password, and Antigravity logins, and its own connection secrets. This computer keeps the Grok, Codex, Claude, GitHub, and 1Password logins you already have. Antigravity uses the selected profile&apos;s own folder, including for This computer, and does not use the Gemini login already on this computer. A gate profile on an agent is separate: it only decides what a session is allowed to do.</p>
             <label className="account-field" htmlFor="account-profile">
               Account profile
               <select
@@ -173,16 +215,26 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
 
         {page === "signin" ? (
           <section className="account-page" aria-label="CLI sign-in">
-            <p className="account-note">Sign-in opens a console titled Dream Command sign-in. Finish there. The login stays in this profile&apos;s own folder. A token is not copied into Dream Command.</p>
+            <p className="account-note">Each app shows whether it is already signed in. Sign-in stays in this window. A code, a link, or an error is shown here. The login stays in this profile&apos;s own folder. A token is not copied into Dream Command. Antigravity writes its login into this profile&apos;s folder.</p>
             <div className="account-row">
-              <button type="button" onClick={() => void accountRun(async () => { await api.signIn("grok"); setSignInNote("A console opened for Grok. Finish sign-in there, then look again."); })}>Sign in to Grok</button>
-              <button type="button" onClick={() => void accountRun(async () => { await api.signIn("codex"); setSignInNote("A console opened for Codex. Finish sign-in there, then look again."); })}>Sign in to Codex</button>
-              <button type="button" onClick={() => void accountRun(async () => { await api.signIn("claude"); setSignInNote("A console opened for Claude. Finish sign-in there, then look again."); })}>Sign in to Claude</button>
-              <button type="button" onClick={() => void accountRun(async () => { await api.signIn("github"); setSignInNote("A console opened for GitHub. Finish sign-in there, then look again."); })}>Sign in to GitHub</button>
-              <button type="button" onClick={() => void accountRun(async () => { await api.signIn("1password"); setSignInNote("A console opened for 1Password. Finish sign-in there. That login is separate from a service-account token."); })}>Sign in to 1Password</button>
+              {SIGN_IN.map(([id, label]) => (
+                <span key={id} className="account-inline">
+                  <button type="button" disabled={pendingSignIn === id} onClick={() => void accountRun(async () => {
+                    const report = await api.signIn(id);
+                    if (isSignInReport(report)) {
+                      setSignInNote(report.message);
+                      setSignInStatus((held) => ({ ...held, [id]: report }));
+                      setPendingSignIn(report.pending ? id : null);
+                    } else {
+                      setSignInNote(`${label} sign-in ran inside Dream Command.`);
+                    }
+                  })}>Sign in to {label}</button>
+                  {api.toolStatus ? <span>{signInState(signInStatus[id])}</span> : null}
+                </span>
+              ))}
             </div>
             <p className="account-note">{githubLine}</p>
-            {signInNote !== null ? <p className="account-note">{signInNote}</p> : null}
+            {signInNote !== null ? <p className="account-note account-signin-output">{signInNote}</p> : null}
           </section>
         ) : null}
 

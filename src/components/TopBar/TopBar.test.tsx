@@ -66,6 +66,11 @@ describe("TopBar", () => {
     expect(screen.getByRole("button", { name: "Connections" })).toBeTruthy();
   });
 
+  it("shows live local session count when provided", () => {
+    render(<TopBar panel={null} onToggle={() => {}} liveSessionCount={3} />);
+    expect(screen.getByLabelText("3 live local sessions").textContent).toBe("3 live");
+  });
+
   it("routes primary actions and keeps the theme control accessible", () => {
     const onToggle = vi.fn();
     const onThemeChange = vi.fn();

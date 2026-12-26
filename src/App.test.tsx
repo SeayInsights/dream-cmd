@@ -999,7 +999,7 @@ describe("App shell", () => {
     expect(screen.getByText("notion")).toBeTruthy();
     expect(agents.calls).toContain("list C:/last");
     // a form half filled in is kept when the panel is closed and opened again, and the connections are not read again
-    press(/new connection/i);
+    press(/add a custom server/i);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "half" } });
     const reads = connections.calls.filter((c) => c === "list").length;
     press(/^connections$/i);
@@ -1029,7 +1029,7 @@ describe("App shell", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Allow search of notion" }));
     await settle();
     expect(connections.calls).toContain(`allow ${reviewer.id} ${notion.id} search`);
-    press(/new connection/i);
+    press(/add a custom server/i);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "unfinished" } });
     press(/back to agents/i);
     expect(screen.getByRole("region", { name: /^agents$/i })).toBeTruthy();

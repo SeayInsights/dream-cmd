@@ -62,9 +62,9 @@ describe("tauriAgentsClient", () => {
     expect(invoke.mock.calls).toEqual([
       ["agent_list", { project: "C:\\work" }],
       ["agent_backends"],
-      ["agent_create", { project: "C:\\work", name: "writer", backend: "claude", model: "claude-opus-5-5", role: "writes", profile: null }],
-      ["agent_create", { project: "C:\\work", name: "plain", backend: "claude", model: null, role: "", profile: null }],
-      ["agent_update", { id: "a1", name: "builder", backend: "codex", model: null, role: "builds", profile: null }],
+      ["agent_create", { project: "C:\\work", name: "writer", backend: "claude", model: "claude-opus-5-5", role: "writes", profile: null, toolRules: null }],
+      ["agent_create", { project: "C:\\work", name: "plain", backend: "claude", model: null, role: "", profile: null, toolRules: null }],
+      ["agent_update", { id: "a1", name: "builder", backend: "codex", model: null, role: "builds", profile: null, toolRules: null }],
       ["agent_set_orchestrator", { id: "a1", orchestrator: "a2" }],
       ["agent_set_orchestrator", { id: "a1", orchestrator: null }],
       ["agent_remove", { id: "a1" }],

@@ -129,6 +129,40 @@ fn after_scheme<'a>(reference: &'a str, scheme: &str) -> Result<&'a str, SecretE
 /// `env:NAME`: the value of an environment variable of Dream Command's own process.
 pub struct EnvProvider;
 
+static CONNECTION_ENV_SECRETS: std::sync::OnceLock<std::sync::RwLock<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+
+fn env_secrets_slot() -> &'static std::sync::RwLock<std::collections::HashSet<String>> {
+    CONNECTION_ENV_SECRETS.get_or_init(|| std::sync::RwLock::new(std::collections::HashSet::new()))
+}
+
+/// Records the `env:NAME` variable names used by configured connections so agent and terminal children never inherit them.
+pub fn set_connection_env_secrets<I, S>(names: I)
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let next: std::collections::HashSet<String> = names
+        .into_iter()
+        .filter_map(|s| s.as_ref().trim().strip_prefix("env:").map(|n| n.trim().to_string()))
+        .filter(|n| !n.is_empty())
+        .collect();
+    *env_secrets_slot().write().unwrap_or_else(|e| e.into_inner()) = next;
+}
+
+/// Whether `name` is an `env:NAME` variable held for a connection (and must be scrubbed from agent/terminal children).
+pub fn is_connection_env_secret(name: &str) -> bool {
+    let slot = env_secrets_slot().read().unwrap_or_else(|e| e.into_inner());
+    slot.iter().any(|item| item.eq_ignore_ascii_case(name))
+}
+
+/// Removes all recorded connection `env:NAME` variables from `command`.
+pub fn scrub_connection_env_secrets(command: &mut std::process::Command) {
+    let slot = env_secrets_slot().read().unwrap_or_else(|e| e.into_inner());
+    for name in slot.iter() {
+        command.env_remove(name);
+    }
+}
+
 const ENV_NAME_RULE: &str = "an environment variable's name is letters, digits and `_`, not starting with a digit, at most 128";
 
 fn valid_env_name(name: &str) -> bool {

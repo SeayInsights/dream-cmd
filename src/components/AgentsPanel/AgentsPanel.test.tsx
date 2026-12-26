@@ -171,7 +171,7 @@ describe("AgentsPanel form", () => {
     expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
     field("Name", "  writer ");
     field("Model", "claude-sonnet-5-5[1m]");
-    field("Gate profile", "reviewer");
+    field("Permissions", "reviewer");
     field("Instructions", "writes the code");
     press("Add agent");
     await settle();
@@ -219,10 +219,10 @@ describe("AgentsPanel form", () => {
       c.signedIn = async (backend) => (backend === "grok" ? false : null);
     });
     press("New agent");
-    expect((screen.getByLabelText("Gate profile") as HTMLSelectElement).value).toBe("");
+    expect((screen.getByLabelText("Permissions") as HTMLSelectElement).value).toBe("");
     fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "grok" } });
-    expect((screen.getByLabelText("Gate profile") as HTMLSelectElement).value).toBe("builder");
-    expect(within(screen.getByLabelText("Gate profile")).getByRole("option", { name: "Research" })).toBeTruthy();
+    expect((screen.getByLabelText("Permissions") as HTMLSelectElement).value).toBe("builder");
+    expect(within(screen.getByLabelText("Permissions")).getByRole("option", { name: "Research" })).toBeTruthy();
     expect(screen.getByText("A running session keeps the flags it started with. A profile change applies the next time that session starts.")).toBeTruthy();
     await settle();
     expect(within(screen.getByLabelText("Provider")).getByRole("option", { name: "grok · not signed in" })).toBeTruthy();
@@ -231,9 +231,38 @@ describe("AgentsPanel form", () => {
     await settle();
     expect(client.agents[0]).toMatchObject({ name: "scout", backend: "grok", profile: "builder" });
     expect(rows()[0].textContent).toContain("not signed in");
+    expect(screen.queryByText(/Choose the tools/)).toBeNull();
   });
 
-  it("keeps what was typed (name, model, instructions and who it answers to) when the provider is changed", async () => {
+  it("stands up an orchestrator and opens its chat when the project has no agent", async () => {
+    const onOpenChat = vi.fn();
+    const { client } = await open(() => {}, "C:\\work", onOpenChat);
+    expect(screen.getByRole("button", { name: "Set up the orchestrator" })).toBeTruthy();
+    press("Set up the orchestrator");
+    await settle();
+    expect(client.agents[0]).toMatchObject({ name: "Orchestrator", backend: "claude", profile: "builder", model: null, orchestrator_id: null });
+    expect(client.agents[0].role).toContain("register_agent");
+    expect(onOpenChat).toHaveBeenCalledWith(`session-of-${client.agents[0].id}`);
+    expect(screen.queryByRole("form")).toBeNull();
+  });
+
+  it("opens the chat after a provider other than Claude is saved", async () => {
+    const onOpenChat = vi.fn();
+    const onOpenTools = vi.fn();
+    const { client } = await open((c) => {
+      c.names = ["claude", "grok"];
+    }, "C:\\work", onOpenChat, onOpenTools);
+    press("New agent");
+    field("Name", "scout");
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "grok" } });
+    press("Add agent");
+    await settle();
+    expect(onOpenChat).toHaveBeenCalledWith(`session-of-${client.agents[0].id}`);
+    expect(onOpenTools).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Choose the tools/)).toBeNull();
+  });
+
+  it("changes the model to one the new provider offers and keeps the name, instructions and who it answers to", async () => {
     const { client } = await open((c) => void c.seed({ name: "lead" }));
     press("New agent");
     field("Name", "writer");
@@ -241,11 +270,26 @@ describe("AgentsPanel form", () => {
     field("Instructions", "write the tests first");
     field("Answers to", client.agents[0].id);
     const typed = () => ["Name", "Model", "Instructions", "Answers to"].map((label) => (screen.getByLabelText(label) as HTMLInputElement).value);
-    const kept = ["writer", "my-own-model", "write the tests first", client.agents[0].id];
     fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "codex" } });
-    expect(typed()).toEqual(kept);
+    expect(typed()).toEqual(["writer", "", "write the tests first", client.agents[0].id]);
     fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "claude" } });
-    expect(typed()).toEqual(kept);
+    expect(typed()).toEqual(["writer", "opus", "write the tests first", client.agents[0].id]);
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "grok" } });
+    expect(typed()).toEqual(["writer", "grok-4.7", "write the tests first", client.agents[0].id]);
+    field("Model", "grok-4.5");
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "grok" } });
+    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("grok-4.5");
+  });
+
+  it("shows the provider being chosen on the agent card before it is saved", async () => {
+    await open((c) => void c.seed({ name: "Orchestrator", backend: "grok", model: "grok-4.7", profile: "builder" }));
+    expect(rows()[0].textContent).toContain("grok");
+    expect(rows()[0].textContent).toContain("grok-4.7");
+    press("Edit Orchestrator");
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "claude" } });
+    expect(rows()[0].textContent).toContain("claude");
+    expect(rows()[0].textContent).toContain("opus");
+    expect(rows()[0].textContent).not.toContain("grok-4.7");
   });
 
   it("lists the providers the app reports first and the ones it does not report after them, marked not available yet", async () => {

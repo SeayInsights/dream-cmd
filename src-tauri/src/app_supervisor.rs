@@ -42,7 +42,7 @@ use crate::supervisor::claude::{Approvals, ClaudeFactory, ClaudeOptions, Instruc
 use crate::supervisor::codex::{CodexFactory, CodexOptions};
 use crate::supervisor::codex::BACKEND_NAME as CODEX_BACKEND_NAME;
 use crate::supervisor::grok::{self, Approvals as GrokApprovals, GrokFactory, GrokOptions};
-use crate::supervisor::event_log::{EventLog, LogError, Thread, ThreadEvent, ThreadMember};
+use crate::supervisor::event_log::{EventLog, LogError, LogLock, Thread, ThreadEvent, ThreadMember};
 use crate::supervisor::protocol::{Command, Event, EventKind, Outcome, RejectCode, Request, SessionState, SessionSummary, PROTOCOL_VERSION};
 use crate::supervisor::router::RouterFactory;
 use crate::commands::db::open_db;
@@ -180,6 +180,7 @@ pub struct ThreadDispatch {
 
 pub struct AppSupervisor {
     supervisor: Supervisor,
+    _log_lock: LogLock,
     session_log_path: PathBuf,
     /// The agents of the projects (ADR 0021), or why there are none: the app still starts, and sessions without an agent still run.
     agents: Result<Arc<Mutex<AgentStore>>, SessionError>,
@@ -346,7 +347,11 @@ impl AppSupervisor {
         let mut router = RouterFactory::new().with(BACKEND_NAME, Arc::new(claude));
         router = router.with(grok::BACKEND_NAME, Arc::new(grok));
         if let Some(codex) = codex {
-            router = router.with(CODEX_BACKEND_NAME, Arc::new(CodexFactory::new(codex).with_instructions(instructions.clone())));
+            let mut factory = CodexFactory::new(codex).with_instructions(instructions.clone());
+            if let Ok(h) = &handoffs {
+                factory = factory.with_tool_access(h.access.clone());
+            }
+            router = router.with(CODEX_BACKEND_NAME, Arc::new(factory));
         }
         if let Some(antigravity_options) = antigravity {
             let mut factory = AntigravityFactory::new(antigravity_options).with_instructions(instructions.clone());
@@ -357,8 +362,9 @@ impl AppSupervisor {
         }
         let backends = router.backends();
         let session_log_path = folder.join("sessions.db");
+        let _log_lock = EventLog::lock_exclusive(&session_log_path).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
         let supervisor = Supervisor::open_with_gate(&session_log_path, Arc::new(router), system_clock(), gate.clone()).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
-        Ok(AppSupervisor { supervisor, session_log_path, agents, handoffs, gate, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()), thread_sending: Mutex::new(()), plans: Arc::new(Mutex::new(HashMap::new())), turn_watch: AtomicBool::new(false) })
+        Ok(AppSupervisor { supervisor, _log_lock, session_log_path, agents, handoffs, gate, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()), thread_sending: Mutex::new(()), plans: Arc::new(Mutex::new(HashMap::new())), turn_watch: AtomicBool::new(false) })
     }
 
     /// Serves the owner's connections' tools to the agents' sessions from now on (ADR 0023 decision 6): the server is started before
@@ -483,7 +489,11 @@ impl AppSupervisor {
                 format!("agent {:?} runs on {:?}, which this app cannot start yet (it can start: {can}); change the agent's provider or wait for that one", agent.name, agent.backend),
             ));
         }
-        self.start_on(&agent.project, &agent.backend, Some(agent.id.clone()), agent.model.clone(), agent.profile.clone())
+        let started = self.start_on(&agent.project, &agent.backend, Some(agent.id.clone()), agent.model.clone(), agent.profile.clone())?;
+        if !agent.tool_rules.is_empty() {
+            self.gate.bind_session_tool_rules(&started.session_id, &agent.tool_rules);
+        }
+        Ok(started)
     }
 
     /// Starts the selected registered backend, then sends the owner's reviewed text through the
@@ -542,6 +552,10 @@ impl AppSupervisor {
         let project = canonical_folder(project)?;
         let new = NewAgent { project, name: name.to_string(), backend: backend.to_string(), model: model.map(str::to_string), role: role.to_string(), profile: profile.map(str::to_string) };
         self.with_agents(|store| store.create(&new))
+    }
+
+    pub fn set_agent_tool_rules(&self, id: &str, rules: std::collections::BTreeMap<String, String>) -> Result<Agent, SessionError> {
+        self.with_agents(|store| store.set_tool_rules(id, rules))
     }
 
     /// The agents of the project in `project`, in the order they were made.
@@ -703,7 +717,9 @@ impl AppSupervisor {
             if page.len() < 200 { break; }
             after = page.last().map(|member| member.session_id.clone());
         }
-        let current = self.list()?.into_iter().rev().find(|s| s.agent_id.as_deref() == Some(agent_id) && s.cwd == cwd && members.contains(&s.session_id) && s.state != SessionState::Ended);
+        let sessions = self.list()?;
+        let in_workspace = |session_cwd: &str| session_cwd == cwd || session_room::same_project_folder(Path::new(session_cwd), Path::new(&cwd));
+        let current = sessions.iter().rev().find(|s| s.agent_id.as_deref() == Some(agent_id) && in_workspace(&s.cwd) && members.contains(&s.session_id) && s.state != SessionState::Ended);
         let (session_id, created_session) = if let Some(session) = current {
             match session.state {
                 SessionState::Idle => {},
@@ -712,11 +728,19 @@ impl AppSupervisor {
                 SessionState::WaitingApproval => return Err(SessionError::new("approval_waiting", "the agent is waiting for an approval in Individual sessions")),
                 SessionState::Ended => unreachable!(),
             }
-            (session.session_id, false)
+            (session.session_id.clone(), false)
+        } else if let Some(existing) = sessions.iter().rev().find(|s| s.agent_id.as_deref() == Some(agent_id) && in_workspace(&s.cwd) && s.state != SessionState::Ended) {
+            // A session started for this conversation and then refused is still this agent's session. Join it instead of starting another.
+            self.thread_log()?.attach_session(thread_id, &existing.session_id, Path::new(&cwd)).map_err(|error| SessionError {
+                code: "thread_attach_failed".into(), message: format!("session {} could not join the conversation: {error}", existing.session_id), session_id: Some(existing.session_id.clone())
+            })?;
+            (existing.session_id.clone(), false)
         } else {
             let started = self.start_agent(agent_id)?;
             if let Err(error) = self.thread_log()?.attach_session(thread_id, &started.session_id, Path::new(&cwd)) {
-                return Err(SessionError { code: "thread_attach_failed".into(), message: format!("session {} started but could not join the conversation: {error}", started.session_id), session_id: Some(started.session_id) });
+                let session_id = started.session_id.clone();
+                let _ = self.end(&session_id);
+                return Err(SessionError { code: "thread_attach_failed".into(), message: format!("session {session_id} started but could not join the conversation: {error}"), session_id: Some(session_id) });
             }
             (started.session_id, true)
         };

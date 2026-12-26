@@ -1,0 +1,109 @@
+.workflows-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  overflow: auto;
+  color: var(--ui-foreground);
+  font-size: var(--ui-type-small);
+}
+
+.wf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wf-head h2 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.wf-head-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.wf-name,
+.wf-step-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ui-foreground-secondary);
+}
+
+.wf-name input,
+.wf-step-card input,
+.wf-step-card select,
+.wf-step-card textarea {
+  padding: 6px 8px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 6px;
+  background: var(--ui-canvas);
+  color: var(--ui-foreground);
+  font: inherit;
+}
+
+.wf-steps,
+.wf-progress-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-step-card,
+.wf-run-step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+}
+
+.wf-step-head,
+.wf-run-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wf-step-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.wf-status-pill {
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border-subtle);
+  font-size: 11px;
+}
+
+.wf-output {
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--ui-canvas);
+  white-space: pre-wrap;
+  max-height: 160px;
+  overflow: auto;
+}
+
+.wf-error {
+  margin: 0;
+  color: var(--ui-danger, #ef4444);
+}
+
+.wf-muted {
+  margin: 0;
+  color: var(--ui-foreground-muted);
+}

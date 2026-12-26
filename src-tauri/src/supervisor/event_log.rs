@@ -29,6 +29,11 @@ use serde::Serialize;
 
 use super::protocol::{Event, EventKind, PROTOCOL_VERSION};
 
+/// Exclusive process lock on a session log directory (`<log>.lock`), held for the lifetime of a supervisor.
+pub struct LogLock {
+    _file: std::fs::File,
+}
+
 /// The layout of the file, kept in SQLite's `user_version`. A file with a higher number is not ours to write to.
 const LAYOUT_VERSION: i64 = 2;
 /// How long a writer waits for another writer to finish before it gives up.
@@ -118,6 +123,30 @@ fn canonical_workspace(path: &Path) -> Result<String, LogError> {
 }
 
 impl EventLog {
+    /// Acquires an exclusive non-blocking lock beside `log_path` so a second supervisor cannot run on the same log.
+    pub fn lock_exclusive(log_path: &Path) -> Result<LogLock, LogError> {
+        if let Some(parent) = log_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent).map_err(|e| LogError::Io(e.to_string()))?;
+            }
+        }
+        let lock_path = log_path.with_extension("db.lock");
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&lock_path)
+            .map_err(|e| LogError::Io(e.to_string()))?;
+        match file.try_lock() {
+            Ok(()) => Ok(LogLock { _file: file }),
+            Err(std::fs::TryLockError::WouldBlock) => Err(LogError::Io(
+                "another Dream Command supervisor is already using this session log".to_string(),
+            )),
+            Err(std::fs::TryLockError::Error(e)) => Err(LogError::Io(e.to_string())),
+        }
+    }
+
     /// Opens the log at `path`, making the file and its folders when they are not there.
     pub fn open(path: &Path) -> Result<EventLog, LogError> {
         if let Some(parent) = path.parent() {
@@ -363,7 +392,9 @@ impl EventLog {
         let EventKind::SessionStarted { cwd: session_cwd, .. } = kind else {
             return Err(LogError::SessionNotFound(session_id.to_string()));
         };
-        if seq != 1 || canonical_workspace(Path::new(&session_cwd))? != cwd {
+        let session_path = canonical_workspace(Path::new(&session_cwd))?;
+        // A builder session works in this project's detached worktree. That folder is still this workspace.
+        if seq != 1 || (session_path != cwd && !crate::session_room::is_editing_worktree(Path::new(&session_path), Path::new(&cwd))) {
             return Err(LogError::WorkspaceMismatch);
         }
         let existing: Option<String> = tx.query_row(
@@ -459,5 +490,24 @@ impl EventLog {
         }
         if newest { out.reverse(); }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    #[test]
+    fn second_supervisor_on_same_log_is_refused_until_first_drops() {
+        let dir = std::env::temp_dir().join(format!("dc_lock_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log_path = dir.join("sessions.db");
+        let first = EventLog::lock_exclusive(&log_path).expect("first lock succeeds");
+        let err = EventLog::lock_exclusive(&log_path).err().expect("second lock must fail");
+        assert!(err.to_string().contains("another Dream Command supervisor"), "{err}");
+        drop(first);
+        let _reacquired = EventLog::lock_exclusive(&log_path).expect("lock succeeds after drop");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -85,6 +85,8 @@ pub trait ApprovalGate: Send + Sync {
     /// The profile this session uses instead of the one in the rules file. `None` clears it.
     /// A gate with one profile for every session ignores it (the default).
     fn bind_session_profile(&self, _session_id: &str, _profile: Option<&str>) {}
+    /// Per-tool `allow` / `ask` / `deny` overrides bound to one session.
+    fn bind_session_tool_rules(&self, _session_id: &str, _rules: &std::collections::BTreeMap<String, String>) {}
     /// Whether this session's profile allows file edits. False when this gate has one profile for every session.
     fn allows_file_edits(&self, _session_id: &str) -> bool {
         false
