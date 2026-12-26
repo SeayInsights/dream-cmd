@@ -4,7 +4,7 @@
   z-index: 40;
   display: grid;
   place-items: center;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--ui-shadow);
 }
 
 .onboarding-dialog {
@@ -37,7 +37,7 @@
 }
 
 .ob-error {
-  color: var(--ui-danger, #ef4444);
+  color: var(--ui-danger);
 }
 
 .ob-list {

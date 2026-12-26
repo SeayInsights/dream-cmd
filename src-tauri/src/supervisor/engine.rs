@@ -169,8 +169,7 @@ pub(crate) fn misleading(c: char) -> bool {
             | '\u{00AD}' // soft hyphen
             | '\u{034F}' // combining grapheme joiner
             | '\u{115F}' | '\u{1160}' // Hangul fillers
-            | '\u{17B4}' | '\u{17B5}' // Khmer inherent vowels
-            | '\u{180B}'..='\u{180F}' // Mongolian variation selectors and vowel separator
+            | '\u{180E}' // Mongolian vowel separator
             | '\u{2028}' | '\u{2029}' // line and paragraph separators
             | '\u{202A}'..='\u{202E}' // bidirectional embeddings and overrides
             | '\u{2060}'..='\u{2064}' // word joiner and invisible operators
@@ -1044,6 +1043,36 @@ impl Drop for Shared {
         backends.append(&mut inner.pending_stops);
         for backend in backends {
             backend.stop();
+        }
+    }
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+
+    #[test]
+    fn real_names_pass_and_invisible_marks_are_refused() {
+        let valid = [
+            "C:/Users/danni/builds/dream-cmd",
+            "José-María",
+            "claude",
+            "grok-code-1",
+            "ភាសាខ្មែរ\u{17B4}",
+            "ᠮᠣᠩᠭᠣᠯ\u{180B}",
+        ];
+        for name in valid {
+            assert!(valid_field(name), "expected valid field: {name:?}");
+        }
+        let invalid = [
+            "bad\u{200B}name",
+            "bad\u{00AD}name",
+            "bad\u{202E}name",
+            "bad\u{2066}name",
+            "bad\u{FEFF}name",
+        ];
+        for name in invalid {
+            assert!(!valid_field(name), "expected invalid field: {name:?}");
         }
     }
 }
