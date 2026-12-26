@@ -89,13 +89,29 @@ pub async fn get_capabilities() -> Result<CapabilitiesResponse, String> {
 pub fn list_capabilities(_db: &rusqlite::Connection) -> Result<CapabilitiesResponse, String> {
     Ok(CapabilitiesResponse {
         route: "/api/dream-command/capabilities".to_string(),
-        capabilities: vec![Capability {
-            id: "skills-registry".to_string(),
-            name: "Skills registry".to_string(),
-            frame: "Observe".to_string(),
-            status: "placeholder".to_string(),
-            summary: "Not available yet: Dream Studio's database has no skills table to read capabilities from.".to_string(),
-        }],
+        capabilities: vec![
+            Capability {
+                id: "approval-gate".to_string(),
+                name: "Approval gate & audit log".to_string(),
+                frame: "Enforce".to_string(),
+                status: "active".to_string(),
+                summary: "Permission requests map to approval_requested / approval_decided events with per-agent profiles and tool overrides.".to_string(),
+            },
+            Capability {
+                id: "backend-gate-limits".to_string(),
+                name: "Provider gate coverage".to_string(),
+                frame: "Enforce".to_string(),
+                status: "partial".to_string(),
+                summary: "Claude (AskHost hook + stdio), Codex (app-server approvals; safe reads self-approved), Grok (ACP), and Antigravity (ACP).".to_string(),
+            },
+            Capability {
+                id: "skills-registry".to_string(),
+                name: "Skills registry".to_string(),
+                frame: "Observe".to_string(),
+                status: "placeholder".to_string(),
+                summary: "Not available yet: Dream Studio's database has no skills table to read capabilities from.".to_string(),
+            },
+        ],
     })
 }
 
