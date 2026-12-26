@@ -33,7 +33,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - if: ${{ !cancelled() }}
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --no-fail-fast --manifest-path src-tauri/Cargo.toml
 
   release:
     needs: checks

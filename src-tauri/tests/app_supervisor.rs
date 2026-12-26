@@ -96,6 +96,7 @@ fn thread_command_sends_only_to_member_in_workspace() {
     let again = a.app.send_thread_message(&thread.thread_id, &cwd, &alpha.id, "say again").unwrap();
     assert_eq!(again.session_id, first.session_id);
     assert!(!again.created_session);
+    a.wait_log(&first.session_id, "the third turn to end", |events| count(events, "turn_ended") == 2);
     let rows = a.app.thread_events(&thread.thread_id, &cwd, 0, None).unwrap();
     let addressed: Vec<_> = rows.iter().filter_map(|row| match &row.event.kind {
         EventKind::MessageSent { text, .. } => Some((row.event.session_id.as_str(), text.as_str())),
