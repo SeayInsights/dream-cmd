@@ -220,16 +220,16 @@ fn a_file_from_a_newer_layout_or_made_by_something_else_is_refused_and_left_as_i
         conn.execute_batch(&format!("CREATE TABLE agents (id TEXT); PRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 99;")).unwrap();
     }
     let before = std::fs::read(&newer).unwrap();
-    assert_eq!(AgentStore::open(&newer).err(), Some(AgentError::UnsupportedLayout { found: 99, supported: 3 }));
+    assert_eq!(AgentStore::open(&newer).err(), Some(AgentError::UnsupportedLayout { found: 99, supported: 4 }));
     assert_eq!(std::fs::read(&newer).unwrap(), before, "a newer file is left byte for byte");
     // the very next layout number is newer too
     let next = dir.path().join("next.db");
     {
         let conn = Connection::open(&next).unwrap();
-        conn.execute_batch(&format!("CREATE TABLE agents (id TEXT); PRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 4;")).unwrap();
+        conn.execute_batch(&format!("CREATE TABLE agents (id TEXT); PRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = 5;")).unwrap();
     }
     let before_next = std::fs::read(&next).unwrap();
-    assert_eq!(AgentStore::open(&next).err(), Some(AgentError::UnsupportedLayout { found: 4, supported: 3 }), "layout 4 is not ours to write to");
+    assert_eq!(AgentStore::open(&next).err(), Some(AgentError::UnsupportedLayout { found: 5, supported: 4 }), "layout 5 is not ours to write to");
     assert_eq!(std::fs::read(&next).unwrap(), before_next, "layout 4 is left byte for byte");
 
     // layout 1 of this application gains the profile column and keeps the row
