@@ -281,8 +281,8 @@ impl ClaudeFactory {
                 Ok((false, text)) => out_text = Some(text),
                 Err(RecvTimeoutError::Disconnected) => break,
                 Err(RecvTimeoutError::Timeout) => {
-                    // something the process started still holds its output: end it, and give the readers a moment more
-                    tree.kill();
+                    // something the process started still holds its output: end it (safe after reap), and give the readers a moment more
+                    tree.kill_after_exit();
                     let more = Instant::now() + READER_GRACE;
                     while (err_text.is_none() || out_text.is_none()) && Instant::now() < more {
                         match heard.recv_timeout(more.saturating_duration_since(Instant::now())) {
