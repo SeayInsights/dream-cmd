@@ -219,7 +219,7 @@ describe("the files scenario", () => {
     expect(failed(await play(files, app(), [call("fs_list"), call("fs_read", "src/App.tsx")]))).toEqual(["the page wrote it with fs_write and was answered"]);
     expect(failed(await play(files, app(), [call("fs_list"), call("fs_read", "src/other.ts"), call("fs_write", "src/App.tsx")]))).toEqual(["the page read the file with fs_read and was answered"]);
     expect(failed(await play(files, app(), [call("fs_list"), call("fs_read", "src/App.tsx"), { command: "fs_write", ok: false, args: { path: "src/App.tsx" } }]))).toEqual(["the page wrote it with fs_write and was answered"]);
-  });
+  }, 30_000); // five plays in a row: more than 5 s on a busy runner
 
   it("does not count a call that was never answered (no ok yet) as answered", async () => {
     expect(failed(await play(files, app(), [{ command: "fs_list" }, call("fs_read", "src/App.tsx"), call("fs_write", "src/App.tsx")]))).toEqual(["the page asked for the folder with fs_list and was answered"]);
