@@ -251,4 +251,36 @@ mod env_tests {
             ]
         );
     }
+
+    #[test]
+    fn multiline_and_special_instructions_stay_one_argument_under_ask_host_and_trust() {
+        let dir = std::env::temp_dir().join(format!("dc_trust_test_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let long_instructions = format!("--leading-dash\nLine 2 \"quoted\" & $VAR\n{}", "x".repeat(7900));
+        let mut options = ClaudeOptions {
+            program: PathBuf::from("claude"),
+            model: Some("haiku".to_string()),
+            approvals: Approvals::AskHost,
+            settings: Settings::Owner,
+            trusted_folders: Vec::new(),
+            probe_timeout: Duration::from_secs(5),
+            instructions: Some(long_instructions.clone()),
+            reread_instructions: true,
+        };
+
+        // Untrusted folder: only "user" settings, AskHost hook present, instructions preserved whole in one arg.
+        assert!(!is_trusted(&options, &dir));
+        let args = arguments(&options, "uuid-1", Mode::Resume, false);
+        assert!(args.contains(&format!("--append-system-prompt={long_instructions}")));
+        assert!(args.windows(2).any(|w| w == ["--system-prompt-snapshot", "off"]));
+        assert!(args.windows(2).any(|w| w == ["--setting-sources", "user"]));
+        assert!(args.windows(2).any(|w| w == ["--permission-prompt-tool", "stdio"]));
+
+        // Trusted folder: "user,project,local"
+        options.trusted_folders.push(dir.clone());
+        assert!(is_trusted(&options, &dir));
+        let trusted_args = arguments(&options, "uuid-1", Mode::New, true);
+        assert!(trusted_args.windows(2).any(|w| w == ["--setting-sources", "user,project,local"]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

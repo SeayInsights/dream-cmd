@@ -1170,5 +1170,18 @@ describe("AgentsPanel imported skills", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Reader two" } });
     expect((screen.getByRole("combobox", { name: "Start from" }) as HTMLSelectElement).value).toBe("tpl");
   });
+
+  it("pins model box spellcheck, autocomplete, placeholders, and unlisted provider in Edit", async () => {
+    const client = new FakeAgentsClient();
+    const custom = client.seed({ name: "custom", backend: "ollama", role: "Local." });
+    render(<AgentsPanel client={client} handoffs={none} folder={custom.project} onOpenChat={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit custom" }));
+    const provider = (await screen.findByRole("combobox", { name: "Provider" })) as HTMLSelectElement;
+    expect(provider.value).toBe("ollama");
+    const model = screen.getByRole("combobox", { name: "Model" }) as HTMLInputElement;
+    expect(model.getAttribute("spellcheck")).toBe("false");
+    expect(model.getAttribute("autocomplete")).toBe("off");
+    expect(model.getAttribute("placeholder")).toBe("the provider's default: pick one or type a name");
+  });
 });
 
