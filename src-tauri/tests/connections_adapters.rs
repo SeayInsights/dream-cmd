@@ -4,11 +4,12 @@
 // reaches a place it should not (the command line, the app's own environment going to a program, an address in the clear, a
 // redirect), one that comes back in a result or an error, a server left running, a call that hangs.
 
+mod support;
+
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dream_command_lib::connections::{Adapter, AdapterError, HttpAdapter, KeychainProvider, Limits, Reason, SecretError, SecretPlace, SecretProvider, StdioAdapter, ToolOutput};
@@ -29,20 +30,7 @@ fn place(name: &str, entry: &str) -> SecretPlace {
 }
 
 fn server_exe() -> String {
-    static BUILT: OnceLock<PathBuf> = OnceLock::new();
-    BUILT
-        .get_or_init(|| {
-            let status = std::process::Command::new(env!("CARGO"))
-                .args(["build", "--example", "fake_mcp_server"])
-                .current_dir(env!("CARGO_MANIFEST_DIR"))
-                .status()
-                .expect("cargo can be run");
-            assert!(status.success(), "the stand-in server could not be built");
-            let target = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().to_path_buf(); // target/debug
-            target.join("examples").join(if cfg!(windows) { "fake_mcp_server.exe" } else { "fake_mcp_server" })
-        })
-        .to_string_lossy()
-        .to_string()
+    support::fake_mcp_server()
 }
 
 fn stdio(places: &[SecretPlace], provider: Arc<dyn SecretProvider>, limits: Limits) -> StdioAdapter {

@@ -21,9 +21,29 @@ use support::{count, fake_claude, pid_in, process_alive, wait_gone, wait_until, 
 const LIMIT: Duration = Duration::from_secs(30);
 
 struct App {
-    app: AppSupervisor,
+    app: Slot,
     work: std::path::PathBuf,
     dir: Dir,
+}
+
+/// The app of a test, which can be closed and opened again: the old one is dropped before the new one opens, as the end of the app is what lets go of the session log (a second supervisor on one log is refused).
+struct Slot(Option<AppSupervisor>);
+
+impl std::ops::Deref for Slot {
+    type Target = AppSupervisor;
+    fn deref(&self) -> &AppSupervisor {
+        self.0.as_ref().expect("the app is closed")
+    }
+}
+
+impl Slot {
+    fn close(&mut self) {
+        drop(self.0.take());
+    }
+    fn reopen(&mut self, open: impl FnOnce() -> AppSupervisor) {
+        self.close();
+        self.0 = Some(open());
+    }
 }
 
 fn open_in(dir: &Path, asking: bool) -> Result<AppSupervisor, SessionError> {
@@ -33,8 +53,7 @@ fn open_in(dir: &Path, asking: bool) -> Result<AppSupervisor, SessionError> {
 
 fn app_limited(max: usize) -> App {
     let mut a = app(false);
-    let limited = open_in(a.dir.path(), false).unwrap().limited_to(max);
-    drop(std::mem::replace(&mut a.app, limited));
+    a.app.reopen(|| open_in(a.dir.path(), false).unwrap().limited_to(max));
     a
 }
 
@@ -42,7 +61,7 @@ fn app(asking: bool) -> App {
     let dir = Dir::new();
     let work = dir.path().join("work");
     std::fs::create_dir(&work).unwrap();
-    App { app: open_in(dir.path(), asking).unwrap(), work, dir }
+    App { app: Slot(Some(open_in(dir.path(), asking).unwrap())), work, dir }
 }
 
 impl App {
@@ -95,6 +114,7 @@ fn thread_command_sends_only_to_member_in_workspace() {
     let again = a.app.send_thread_message(&thread.thread_id, &cwd, &alpha.id, "say again").unwrap();
     assert_eq!(again.session_id, first.session_id);
     assert!(!again.created_session);
+    a.wait_log(&first.session_id, "the third turn to end", |events| count(events, "turn_ended") == 2);
     let rows = a.app.thread_events(&thread.thread_id, &cwd, 0, None).unwrap();
     let addressed: Vec<_> = rows.iter().filter_map(|row| match &row.event.kind {
         EventKind::MessageSent { text, .. } => Some((row.event.session_id.as_str(), text.as_str())),
@@ -178,7 +198,7 @@ fn a_session_started_in_the_app_replies_and_is_found_suspended_and_resumable_aft
 
     // the app is closed and opened again on the same data directory
     a.app.shutdown();
-    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.reopen(|| open_in(a.dir.path(), false).unwrap());
     let listed = a.app.list().unwrap();
     assert_eq!(listed.len(), 1, "the session survives the restart");
     assert_eq!(listed[0].state, SessionState::Suspended, "no process outlived the app");
@@ -412,7 +432,7 @@ fn shutting_down_ends_the_process_of_a_session_and_leaves_it_to_resume() {
     assert!(process_alive(pid));
     a.app.shutdown();
     wait_gone(pid);
-    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.reopen(|| open_in(a.dir.path(), false).unwrap());
     a.app.resume(&id).unwrap();
     let again = pid_in(&a.say(&id, "pid"), "pid=");
     assert_ne!(again, pid, "a new process continues the session");
@@ -546,7 +566,7 @@ fn a_session_that_runs_or_is_suspended_is_live_for_the_limit() {
     let mut b = app_limited(1);
     let id = b.start();
     b.app.shutdown();
-    drop(std::mem::replace(&mut b.app, open_in(b.dir.path(), false).unwrap().limited_to(1)));
+    b.app.reopen(|| open_in(b.dir.path(), false).unwrap().limited_to(1));
     assert_eq!(b.app.list().unwrap()[0].state, SessionState::Suspended);
     assert_eq!(b.app.start(&b.work.to_string_lossy()).unwrap_err().code, "too_many_sessions", "a suspended session is counted");
     b.app.end(&id).unwrap();
@@ -670,7 +690,7 @@ fn an_agents_session_resumed_after_the_app_was_opened_again_runs_the_cli_on_the_
     let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
     a.app.shutdown();
     wait_gone(pid);
-    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.reopen(|| open_in(a.dir.path(), false).unwrap());
     a.app.resume(&started.session_id).unwrap();
     // the CLI is asked first whether the conversation exists (a probe, which names no model: the model does not decide that),
     // and then started on it: the third line the stand-in wrote down
@@ -762,7 +782,7 @@ fn an_agents_instructions_are_given_to_the_cli_when_its_session_starts_and_when_
     let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
     a.app.shutdown();
     wait_gone(pid);
-    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.reopen(|| open_in(a.dir.path(), false).unwrap());
     a.app.resume(&started.session_id).unwrap();
     // the probe (start 4) asks only whether the conversation exists and is given none; the start that continues it (start 5) is
     assert_eq!(instructions_in(&start_args(&a.work, 4)), None, "the probe is given no instructions");
@@ -788,7 +808,7 @@ fn an_agents_instructions_reach_the_cli_whole_and_as_one_argument_however_they_a
     let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
     a.app.shutdown();
     wait_gone(pid);
-    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.reopen(|| open_in(a.dir.path(), false).unwrap());
     a.app.resume(&started.session_id).unwrap();
     let resumed = argv_of(&a.work, 3);
     assert!(resumed.iter().any(|x| x == "--resume"), "{resumed:?}");
@@ -816,7 +836,7 @@ fn a_resumed_agents_session_is_told_not_to_reuse_the_recorded_prompt_also_when_i
     a.app.shutdown();
     wait_gone(pid);
     wait_gone(plain_pid);
-    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.reopen(|| open_in(a.dir.path(), false).unwrap());
     a.app.resume(&started.session_id).unwrap();
     let probe = argv_of(&a.work, 3);
     assert!(!snapshot_off(&probe), "the question whether the conversation exists is not the resume of the session: {probe:?}");
@@ -846,7 +866,7 @@ fn model_and_instructions_on_a_start_and_a_resume(options: ClaudeOptions) {
     let dir = Dir::new();
     let work = dir.path().join("work");
     std::fs::create_dir(&work).unwrap();
-    let mut a = App { app: AppSupervisor::open(dir.path(), options.clone(), Arc::new(Gate::new(dir.path()))).unwrap(), work, dir };
+    let mut a = App { app: Slot(Some(AppSupervisor::open(dir.path(), options.clone(), Arc::new(Gate::new(dir.path()))).unwrap())), work, dir };
     let project = a.work.to_string_lossy().to_string();
     let writer = a.app.create_agent(&project, "writer", "claude", Some("haiku"), "first words").unwrap();
     let started = a.app.start_agent(&writer.id).unwrap();
@@ -860,7 +880,7 @@ fn model_and_instructions_on_a_start_and_a_resume(options: ClaudeOptions) {
     let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
     a.app.shutdown();
     wait_gone(pid);
-    drop(std::mem::replace(&mut a.app, AppSupervisor::open(a.dir.path(), options.clone(), Arc::new(Gate::new(a.dir.path()))).unwrap()));
+    a.app.reopen(|| AppSupervisor::open(a.dir.path(), options.clone(), Arc::new(Gate::new(a.dir.path()))).unwrap());
     a.app.resume(&started.session_id).unwrap();
     let probe = argv_of(&a.work, 2);
     assert!(!snapshot_off(&probe), "the question whether the conversation exists is not the resume: {probe:?}");
@@ -953,7 +973,7 @@ fn an_agent_whose_instructions_cannot_be_read_is_not_started_or_resumed_without_
     let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
     a.app.shutdown();
     wait_gone(pid);
-    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.reopen(|| open_in(a.dir.path(), false).unwrap());
     // the agents file stops answering the one question a start asks it
     {
         let c = rusqlite::Connection::open(a.dir.path().join("agents").join("agents.db")).unwrap();
@@ -982,9 +1002,9 @@ fn an_agents_session_is_not_resumed_without_its_instructions_when_the_agents_fil
     wait_gone(pid);
     // let go of the agents file, damage it so that it is no database, and open the app on it again
     let elsewhere = Dir::new();
-    drop(std::mem::replace(&mut a.app, open_in(elsewhere.path(), false).unwrap()));
+    a.app.reopen(|| open_in(elsewhere.path(), false).unwrap());
     std::fs::write(a.dir.path().join("agents").join("agents.db"), vec![b'x'; 4096]).unwrap();
-    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.reopen(|| open_in(a.dir.path(), false).unwrap());
     assert_eq!(a.app.list_agents(&project).unwrap_err().code, "agents_unavailable", "the damaged file is not readable");
     let said = match a.app.resume(&started.session_id) {
         Ok(events) => format!("{events:?}"),
@@ -1008,7 +1028,7 @@ fn a_session_of_an_agent_that_was_removed_resumes_with_no_instructions() {
     let pid = pid_in(&a.say(&started.session_id, "pid"), "pid=");
     a.app.shutdown();
     wait_gone(pid);
-    drop(std::mem::replace(&mut a.app, open_in(a.dir.path(), false).unwrap()));
+    a.app.reopen(|| open_in(a.dir.path(), false).unwrap());
     a.app.remove_agent(&writer.id).unwrap();
     a.app.resume(&started.session_id).unwrap();
     // the probe is start 2 and the start that continues the conversation start 3: the agent is gone, so its text is too
@@ -1190,8 +1210,8 @@ fn the_agent_commands_are_the_fields_of_an_agent_and_an_id_and_each_is_registere
     for (name, call) in [
         ("agent_list", "list_in(&state, project).await"),
         ("agent_backends", "backends_in(&state).await"),
-        ("agent_create", "create_in(&state, project, name, backend, model, role, profile).await"),
-        ("agent_update", "update_in(&state, id, name, backend, model, role, profile).await"),
+        ("agent_create", "create_in(&state, project, name, backend, model, role, profile, tool_rules).await"),
+        ("agent_update", "update_in(&state, id, name, backend, model, role, profile, tool_rules).await"),
         ("agent_models", "models_in(&state, backend).await"),
         ("agent_signed_in", "signed_in_in(&state, backend).await"),
         ("agent_set_orchestrator", "set_orchestrator_in(&state, id, orchestrator).await"),
@@ -1217,7 +1237,8 @@ fn block_on<T>(work: impl std::future::Future<Output = T>) -> T {
     tauri::async_runtime::block_on(work)
 }
 
-fn state_of(a: App) -> (SessionsState, App) {
+fn state_of(mut a: App) -> (SessionsState, App) {
+    a.app.close(); // the app that `app` opened is dropped, and lets go of the log, before this one opens it
     let state = SessionsState::new();
     state.install(Ok(Arc::new(open_in(a.dir.path(), false).unwrap())));
     (state, a)
@@ -1233,9 +1254,9 @@ fn the_agent_commands_do_the_work_with_what_the_window_sends_and_hand_back_what_
     assert_eq!(block_on(backends_in(&state)).unwrap(), vec!["antigravity".to_string(), "claude".to_string(), "grok".to_string()]);
     assert!(block_on(models_in(&state, "claude".into())).unwrap().is_empty());
     // every field goes to its own place: the model and the role are not dropped or swapped
-    let lead = block_on(create_in(&state, project.clone(), "lead".into(), "claude".into(), Some("claude-opus-5-5".into()), "plans the work".into(), None)).unwrap();
+    let lead = block_on(create_in(&state, project.clone(), "lead".into(), "claude".into(), Some("claude-opus-5-5".into()), "plans the work".into(), None, None)).unwrap();
     assert_eq!((lead.name.as_str(), lead.backend.as_str(), lead.model.as_deref(), lead.role.as_str(), lead.profile.as_deref()), ("lead", "claude", Some("claude-opus-5-5"), "plans the work", None));
-    let worker = block_on(create_in(&state, project.clone(), "worker".into(), "claude".into(), None, "builds".into(), None)).unwrap();
+    let worker = block_on(create_in(&state, project.clone(), "worker".into(), "claude".into(), None, "builds".into(), None, None)).unwrap();
     assert_eq!(worker.model, None);
     let listed = block_on(list_in(&state, project.clone())).unwrap();
     assert_eq!(listed.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["lead", "worker"]);
@@ -1243,32 +1264,32 @@ fn the_agent_commands_do_the_work_with_what_the_window_sends_and_hand_back_what_
 
     // the instructions arrive as written through the window's commands too: the longest text, over several lines, blanks at both ends
     let ascii = longest_ascii_instructions();
-    let long = block_on(create_in(&state, project.clone(), "long".into(), "claude".into(), None, ascii.clone(), None)).unwrap();
+    let long = block_on(create_in(&state, project.clone(), "long".into(), "claude".into(), None, ascii.clone(), None, None)).unwrap();
     assert_eq!(long.role, ascii, "what create gives back");
     assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == long.id).unwrap().role, ascii, "what the list holds");
-    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, awkward_instructions("edited"), None)).unwrap();
+    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, awkward_instructions("edited"), None, None)).unwrap();
     assert_eq!(long.role, awkward_instructions("edited"), "what update gives back");
     assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == long.id).unwrap().role, awkward_instructions("edited"), "what the list holds after an edit");
-    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, ascii.clone(), None)).unwrap();
+    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, ascii.clone(), None, None)).unwrap();
     assert_eq!(long.role, ascii, "what update gives back for the text with no multi-byte character");
     let every = every_character_instructions();
-    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, every.clone(), None)).unwrap();
+    let long = block_on(update_in(&state, long.id.clone(), "long".into(), "claude".into(), None, every.clone(), None, None)).unwrap();
     assert_eq!(long.role, every, "what update gives back for a text with every kind of character");
     assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == long.id).unwrap().role, every, "what the list holds");
-    let made = block_on(create_in(&state, project.clone(), "made".into(), "claude".into(), None, every.clone(), None)).unwrap();
+    let made = block_on(create_in(&state, project.clone(), "made".into(), "claude".into(), None, every.clone(), None, None)).unwrap();
     assert_eq!(made.role, every, "what create gives back for a text with every kind of character");
     block_on(remove_in(&state, made.id.clone())).unwrap();
     block_on(remove_in(&state, long.id.clone())).unwrap();
     // an edit changes the agent named, with every field, and the backend is the one sent (a codex agent stays codex)
-    let edited = block_on(update_in(&state, worker.id.clone(), "builder".into(), "claude".into(), Some("claude-sonnet-5-5[1m]".into()), "builds it".into(), Some("reviewer".into()))).unwrap();
+    let edited = block_on(update_in(&state, worker.id.clone(), "builder".into(), "claude".into(), Some("claude-sonnet-5-5[1m]".into()), "builds it".into(), Some("reviewer".into()), None)).unwrap();
     assert_eq!((edited.id.as_str(), edited.name.as_str(), edited.model.as_deref(), edited.role.as_str(), edited.profile.as_deref()), (worker.id.as_str(), "builder", Some("claude-sonnet-5-5[1m]"), "builds it", Some("reviewer")));
-    let codex = block_on(create_in(&state, project.clone(), "reviewer".into(), "codex".into(), Some("gpt-5".into()), "".into(), Some("builder".into()))).unwrap();
+    let codex = block_on(create_in(&state, project.clone(), "reviewer".into(), "codex".into(), Some("gpt-5".into()), "".into(), Some("builder".into()), None)).unwrap();
     assert_eq!(codex.profile.as_deref(), Some("builder"));
-    let kept = block_on(update_in(&state, codex.id.clone(), "reviewer".into(), "codex".into(), Some("gpt-5".into()), "reads the diff".into(), Some("custom".into()))).unwrap();
+    let kept = block_on(update_in(&state, codex.id.clone(), "reviewer".into(), "codex".into(), Some("gpt-5".into()), "reads the diff".into(), Some("custom".into()), None)).unwrap();
     assert_eq!((kept.backend.as_str(), kept.role.as_str(), kept.profile.as_deref()), ("codex", "reads the diff", Some("custom")));
-    assert_eq!(block_on(update_in(&state, worker.id.clone(), "lead".into(), "claude".into(), None, "".into(), Some("nope".into()))).unwrap_err().code, "bad_request");
+    assert_eq!(block_on(update_in(&state, worker.id.clone(), "lead".into(), "claude".into(), None, "".into(), Some("nope".into()), None)).unwrap_err().code, "bad_request");
     assert_eq!(block_on(list_in(&state, project.clone())).unwrap().iter().find(|x| x.id == worker.id).unwrap().profile.as_deref(), Some("reviewer"), "a refused profile changed nothing");
-    assert_eq!(block_on(update_in(&state, worker.id.clone(), "lead".into(), "claude".into(), None, "".into(), None)).unwrap_err().code, "name_taken");
+    assert_eq!(block_on(update_in(&state, worker.id.clone(), "lead".into(), "claude".into(), None, "".into(), None, None)).unwrap_err().code, "name_taken");
 
     // the orchestrator the window names is the one stored, and None clears it
     assert_eq!(block_on(set_orchestrator_in(&state, worker.id.clone(), Some(lead.id.clone()))).unwrap().orchestrator_id.as_deref(), Some(lead.id.as_str()));
@@ -1308,7 +1329,7 @@ fn an_antigravity_agent_starts_with_its_model_and_instructions_gates_approvals_a
     };
     let open = || AppSupervisor::open_with_backends(dir.path(), claude_opts.clone(), None, Some(agy_opts.clone()), Arc::new(Gate::new(dir.path()))).unwrap();
 
-    let mut sup = open();
+    let sup = open();
     let project = work.to_string_lossy().to_string();
     let agent = sup.create_agent(&project, "gemini", "antigravity", Some("gemini-4-hydrogen-low"), "answer tersely").unwrap();
     let started = sup.start_agent(&agent.id).unwrap();
@@ -1332,7 +1353,8 @@ fn an_antigravity_agent_starts_with_its_model_and_instructions_gates_approvals_a
     assert_eq!(words(&log), "gemini-4-hydrogen-low");
 
     sup.shutdown();
-    drop(std::mem::replace(&mut sup, open()));
+    drop(sup);
+    let sup = open();
     assert_eq!(sup.list().unwrap()[0].state, SessionState::Suspended);
     sup.resume(&sid).unwrap();
     let before = count(&sup.replay(&sid, 0).unwrap(), "turn_ended");
@@ -1388,7 +1410,7 @@ fn the_delivery_host_of_the_app_fails_a_start_or_a_resume_the_supervisor_refuses
     let a = app(false);
     let project = a.work.to_string_lossy().to_string();
     let writer = a.app.create_agent(&project, "writer", "claude", None, "").unwrap();
-    let host: &dyn DeliveryHost = &a.app;
+    let host: &dyn DeliveryHost = &*a.app;
 
     // a start the supervisor refuses is an error in its words, and not an empty session id that a delivery would then talk to
     let refused = host.start("no-such-agent").unwrap_err();
@@ -1413,7 +1435,7 @@ fn the_delivery_host_of_the_app_fails_a_send_to_a_session_that_is_not_there_and_
     let project = a.work.to_string_lossy().to_string();
     let writer = a.app.create_agent(&project, "writer", "claude", None, "").unwrap();
     let other = a.app.create_agent(&project, "other", "claude", None, "").unwrap();
-    let host: &dyn DeliveryHost = &a.app;
+    let host: &dyn DeliveryHost = &*a.app;
 
     // a send the supervisor refuses is an error, and not a message the delivery then counts as said
     let send_error = host.send("no-such-session", "hello").unwrap_err();

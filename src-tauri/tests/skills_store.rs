@@ -38,7 +38,7 @@ fn a_layout_2_file_gains_skill_tables_and_keeps_its_agent() {
     assert_eq!(agent.role, "drafts");
     assert!(store.list_skills("C:/work").unwrap().skills.is_empty());
     let version: i64 = Connection::open(&path).unwrap().query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, 4);
 }
 
 #[test]

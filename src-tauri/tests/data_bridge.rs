@@ -178,9 +178,9 @@ fn capabilities_report_a_placeholder_when_there_is_no_skills_source() {
     let conn = real_schema_db("nocaps"); // has no reg_skills
     let response = list_capabilities(&conn).expect("a missing skills table is not an error");
 
-    assert_eq!(response.capabilities.len(), 1);
-    assert_eq!(response.capabilities[0].status, "placeholder");
-    assert!(response.capabilities[0].summary.to_lowercase().contains("not available"), "{}", response.capabilities[0].summary);
+    let skills = response.capabilities.iter().find(|c| c.id == "skills-registry").expect("the skills registry is listed");
+    assert_eq!(skills.status, "placeholder");
+    assert!(skills.summary.to_lowercase().contains("not available"), "{}", skills.summary);
 }
 
 #[test]
@@ -480,9 +480,8 @@ fn capabilities_are_an_explicit_placeholder_and_never_read_an_assumed_skills_tab
     )
     .expect("seed");
     let caps = list_capabilities(&conn).expect("capabilities").capabilities;
-    assert_eq!(caps.len(), 1);
-    assert_eq!(caps[0].status, "placeholder");
-    assert_eq!(caps[0].id, "skills-registry");
+    let skills = caps.iter().find(|c| c.id == "skills-registry").expect("the skills registry is listed");
+    assert_eq!(skills.status, "placeholder", "a skills table that is there is still not read");
 }
 
 #[test]

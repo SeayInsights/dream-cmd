@@ -118,9 +118,19 @@ fn slash(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
+/// The path as the filesystem names it. A CI runner spells its temp folder with an 8.3 short name (`RUNNER~1`) and git reports the
+/// long one (`runneradmin`); a folder that is gone is named by its parent.
+fn real_name(p: &Path) -> String {
+    let resolved = std::fs::canonicalize(p).or_else(|e| match (p.parent(), p.file_name()) {
+        (Some(dir), Some(name)) => std::fs::canonicalize(dir).map(|dir| dir.join(name)),
+        _ => Err(e),
+    });
+    resolved.unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().trim_start_matches(r"\\?\").to_string()
+}
+
 fn same_place(a: &str, b: &Path) -> bool {
     let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_lowercase();
-    norm(a) == norm(&slash(b))
+    norm(a) == norm(&slash(Path::new(&real_name(b))))
 }
 
 // ---- the worktrees ----------------------------------------------------------------------------------

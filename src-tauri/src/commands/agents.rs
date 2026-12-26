@@ -20,12 +20,28 @@ pub async fn backends_in(state: &SessionsState) -> Result<Vec<String>, SessionEr
     with_supervisor(state, |s| Ok(s.agent_backends())).await
 }
 
-pub async fn create_in(state: &SessionsState, project: String, name: String, backend: String, model: Option<String>, role: String, profile: Option<String>) -> Result<Agent, SessionError> {
-    with_supervisor(state, move |s| s.create_agent_with_profile(&project, &name, &backend, model.as_deref(), &role, profile.as_deref())).await
+type ToolRules = std::collections::BTreeMap<String, String>;
+
+pub async fn create_in(state: &SessionsState, project: String, name: String, backend: String, model: Option<String>, role: String, profile: Option<String>, tool_rules: Option<ToolRules>) -> Result<Agent, SessionError> {
+    with_supervisor(state, move |s| {
+        let agent = s.create_agent_with_profile(&project, &name, &backend, model.as_deref(), &role, profile.as_deref())?;
+        with_rules(s, agent, tool_rules)
+    }).await
 }
 
-pub async fn update_in(state: &SessionsState, id: String, name: String, backend: String, model: Option<String>, role: String, profile: Option<String>) -> Result<Agent, SessionError> {
-    with_supervisor(state, move |s| s.update_agent_with_profile(&id, &name, &backend, model.as_deref(), &role, profile.as_deref())).await
+pub async fn update_in(state: &SessionsState, id: String, name: String, backend: String, model: Option<String>, role: String, profile: Option<String>, tool_rules: Option<ToolRules>) -> Result<Agent, SessionError> {
+    with_supervisor(state, move |s| {
+        let agent = s.update_agent_with_profile(&id, &name, &backend, model.as_deref(), &role, profile.as_deref())?;
+        with_rules(s, agent, tool_rules)
+    }).await
+}
+
+/// The agent as saved, with its per-tool rules set when the window sent some.
+fn with_rules(s: &crate::app_supervisor::AppSupervisor, agent: Agent, rules: Option<ToolRules>) -> Result<Agent, SessionError> {
+    match rules {
+        Some(rules) => s.set_agent_tool_rules(&agent.id, rules),
+        None => Ok(agent),
+    }
 }
 
 pub async fn models_in(state: &SessionsState, backend: String) -> Result<Vec<String>, SessionError> {
@@ -61,26 +77,12 @@ pub async fn agent_backends(state: State<'_, SessionsState>) -> Result<Vec<Strin
 
 #[tauri::command]
 pub async fn agent_create(state: State<'_, SessionsState>, project: String, name: String, backend: String, model: Option<String>, role: String, profile: Option<String>, tool_rules: Option<std::collections::BTreeMap<String, String>>) -> Result<Agent, SessionError> {
-    with_supervisor(&state, move |s| {
-        let agent = s.create_agent_with_profile(&project, &name, &backend, model.as_deref(), &role, profile.as_deref())?;
-        if let Some(rules) = tool_rules {
-            s.set_agent_tool_rules(&agent.id, rules)
-        } else {
-            Ok(agent)
-        }
-    }).await
+    create_in(&state, project, name, backend, model, role, profile, tool_rules).await
 }
 
 #[tauri::command]
 pub async fn agent_update(state: State<'_, SessionsState>, id: String, name: String, backend: String, model: Option<String>, role: String, profile: Option<String>, tool_rules: Option<std::collections::BTreeMap<String, String>>) -> Result<Agent, SessionError> {
-    with_supervisor(&state, move |s| {
-        let agent = s.update_agent_with_profile(&id, &name, &backend, model.as_deref(), &role, profile.as_deref())?;
-        if let Some(rules) = tool_rules {
-            s.set_agent_tool_rules(&agent.id, rules)
-        } else {
-            Ok(agent)
-        }
-    }).await
+    update_in(&state, id, name, backend, model, role, profile, tool_rules).await
 }
 
 /// Model ids for one backend. Grok reads `grok models` and falls back to a known list. Other backends return nothing.

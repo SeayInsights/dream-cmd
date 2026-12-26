@@ -310,20 +310,8 @@ pub fn within<T>(rx: &std::sync::mpsc::Receiver<T>, limit: Duration, what: &str)
 }
 
 /// The stand-in MCP server of `examples/fake_mcp_server.rs`, built once for the test run (a test binary does not build the
-/// examples of its own package), as the path of its program.
+/// examples of its own package), as the path of its program, found by asking cargo (see `example`).
 pub fn fake_mcp_server() -> String {
     static BUILT: OnceLock<PathBuf> = OnceLock::new();
-    BUILT
-        .get_or_init(|| {
-            let status = std::process::Command::new(env!("CARGO"))
-                .args(["build", "--example", "fake_mcp_server"])
-                .current_dir(env!("CARGO_MANIFEST_DIR"))
-                .status()
-                .expect("cargo can be run");
-            assert!(status.success(), "the stand-in server could not be built");
-            let target = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().to_path_buf(); // target/debug
-            target.join("examples").join(if cfg!(windows) { "fake_mcp_server.exe" } else { "fake_mcp_server" })
-        })
-        .to_string_lossy()
-        .to_string()
+    BUILT.get_or_init(|| example("fake_mcp_server")).to_string_lossy().to_string()
 }

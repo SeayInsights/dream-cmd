@@ -1,7 +1,7 @@
 // The pair script's rules, tested with every outside effect replaced by a recording stand-in: it refuses to start low on
 // disk, builds both commits against one shared Cargo target folder and keeps each build's exe, and leaves no worktree
 // behind whether the pair worked or not.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -465,7 +465,7 @@ describe("the commands and the app really are started with the cleaned environme
     try {
       sh("git", ["init", "-q"], dir);
       const top = sh("git", ["rev-parse", "--show-toplevel"], dir);
-      expect(top.replace(/\\/g, "/").toLowerCase()).toBe(dir.replace(/\\/g, "/").toLowerCase());
+      expect(top.replace(/\\/g, "/").toLowerCase()).toBe(realpathSync.native(dir).replace(/\\/g, "/").toLowerCase()); // git says the long name of a folder the runner spells with an 8.3 short one
       expect(sh("git", ["--version"], dir)).toMatch(/^git version /);
     } finally {
       rmSync(dir, { recursive: true, force: true });

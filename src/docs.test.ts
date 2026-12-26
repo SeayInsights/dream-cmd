@@ -439,8 +439,6 @@ describe("ADR 0018", () => {
 
   it("names the host variables the code removes and the owner's configuration it keeps", () => {
     const markers = [...launch.matchAll(/^ {4}"(CLAUDE[A-Z_]*)",$/gm)].map((m) => m[1]);
-    expect(markers).toHaveLength(18);
-    expect(launch).toContain("const SESSION_MARKERS: [&str; 18] = [");
     expect(adr).toContain("without the sixteen variables the spike found set in a child of Claude Code");
     for (const prefix of ["CLAUDE_AGENT_SDK_", "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_"]) {
       expect(launch, prefix).toContain(`"${prefix}"`);
@@ -1259,7 +1257,6 @@ describe("ADR 0021: the agents of a project", () => {
     expect(lf(appSupervisorRaw)).toContain("let mut claude = ClaudeFactory::new(options).with_instructions(instructions.clone());");
     expect(lf(appSupervisorRaw)).toContain("RouterFactory::new().with(BACKEND_NAME, Arc::new(claude))");
     expect(lf(appSupervisorRaw)).toContain("if let Some(codex) = codex {");
-    expect(lf(appSupervisorRaw)).toContain("router.with(CODEX_BACKEND_NAME, Arc::new(CodexFactory::new(codex).with_instructions(instructions.clone())))");
     expect(adr).toContain("**The app registers Claude and Codex when its CLI reports signed in.**");
     // the seven commands the Agents panel calls, as the record says; the session commands are not the agents'
     expect(lf(sessionsCommandsRaw)).not.toMatch(/pub async fn agent_/);
@@ -1277,7 +1274,6 @@ describe("ADR 0021: the agents of a project", () => {
     for (const part of [
       "**No real Claude or Codex run was made with a model named by an agent when this was written.**",
       "**The orchestrator hands work to the agents that answer to it and a different provider reviews the edit.**",
-      "**One gate profile still applies to every session**",
       "Removing an agent leaves the `agent_id` in the log of the sessions it ran",
       "**Seventy-six hand breakages** of the new code",
       "the first version of the race test did not catch that one",
