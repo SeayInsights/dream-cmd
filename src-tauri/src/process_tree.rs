@@ -137,4 +137,13 @@ impl ProcessTree {
             libc::kill(-self.group, libc::SIGKILL);
         }
     }
+
+    /// Ends any lingering descendants after the leader was already reaped (Windows Job object only; no-op on Unix
+    /// where the leader's PID may be reused once reaped).
+    pub fn kill_after_exit(&self) {
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.terminate();
+        }
+    }
 }

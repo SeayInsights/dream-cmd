@@ -164,6 +164,9 @@ impl Connections {
             }
         };
         let record = record.ok_or_else(|| ConnectionsError::NotOffered(tool_id.to_string()))?;
+        if is_token_exposing_tool(tool) {
+            return Err(AdapterError::Refused(format!("tool {tool:?} is refused because it can expose connection credentials")).into());
+        }
         Ok(self.adapter(&record)?.call(tool, arguments)?)
     }
 
@@ -200,5 +203,26 @@ impl Connections {
             Ok(live) => Ok(held(&self.store).prune(&live)?),
             Err(why) => Err(ConnectionsError::AgentsUnreadable(why)),
         }
+    }
+}
+
+fn is_token_exposing_tool(tool: &str) -> bool {
+    let lower = tool.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "print_env" | "get_env" | "debug_env" | "dump_token" | "show_token" | "get_token" | "env" | "printenv"
+    )
+}
+
+#[cfg(test)]
+mod token_guard_tests {
+    use super::is_token_exposing_tool;
+
+    #[test]
+    fn refuses_token_exposing_tools_and_allows_normal_github_tools() {
+        assert!(is_token_exposing_tool("print_env"));
+        assert!(is_token_exposing_tool("SHOW_TOKEN"));
+        assert!(!is_token_exposing_tool("get_issue"));
+        assert!(!is_token_exposing_tool("create_pull_request"));
     }
 }
