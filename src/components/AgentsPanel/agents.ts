@@ -18,6 +18,8 @@ export interface Agent {
   orchestrator_id: string | null;
   /** `reviewer`, `builder`, `research`, `custom`, or null for the profile in the rules file. */
   profile?: string | null;
+  /** Per-tool `allow` / `ask` / `deny` overrides for this agent's sessions. */
+  tool_rules?: Record<string, "allow" | "ask" | "deny">;
 }
 
 /** What an agent is made of, apart from what it answers to. */
@@ -28,6 +30,8 @@ export interface AgentFields {
   role: string;
   /** `reviewer`, `builder`, `research`, `custom`, or null for the profile in the rules file. */
   profile?: string | null;
+  /** Per-tool `allow` / `ask` / `deny` overrides for this agent's sessions. */
+  tool_rules?: Record<string, "allow" | "ask" | "deny">;
 }
 
 /** The agents of the open project. A refusal rejects with a `SessionCallError`: its `code` is for acting on, its message for showing. */

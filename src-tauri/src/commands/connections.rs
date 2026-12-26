@@ -82,7 +82,16 @@ impl ConnectionsApi {
                 .with("op", Box::new(crate::profiles::OnePasswordProvider::native(keychain.clone()))),
         );
         let service = Arc::new(Connections::new(store, secrets.clone(), Limits::default()));
-        Ok(ConnectionsApi { service, secrets, keychain, agents })
+        let api = ConnectionsApi { service, secrets, keychain, agents };
+        api.sync_env_secrets();
+        Ok(api)
+    }
+
+    fn sync_env_secrets(&self) {
+        if let Ok(list) = self.service.list() {
+            let refs = list.into_iter().flat_map(|c| c.secrets.into_iter().map(|s| s.reference));
+            crate::connections::secrets::set_connection_env_secrets(refs);
+        }
     }
 
     pub fn list(&self) -> Result<Vec<ConnectionRecord>, CommandError> {
@@ -90,12 +99,16 @@ impl ConnectionsApi {
     }
 
     pub fn add(&self, name: &str, kind: &str, address: Vec<String>, secrets: Vec<SecretPlace>) -> Result<ConnectionRecord, CommandError> {
-        let kind = ConnectionKind::parse(kind).ok_or_else(|| CommandError::new("invalid", format!("{kind:?} is not a kind of connection: it is mcp-stdio or mcp-http")))?;
-        self.service.add(&NewConnection { name: name.to_string(), kind, address, secrets }).map_err(from_connections)
+        let kind = ConnectionKind::parse(kind).ok_or_else(|| CommandError::new("invalid", format!("{kind:?} is not a kind of connection: it is mcp-stdio, mcp-http, or http-api")))?;
+        let record = self.service.add(&NewConnection { name: name.to_string(), kind, address, secrets }).map_err(from_connections)?;
+        self.sync_env_secrets();
+        Ok(record)
     }
 
     pub fn remove(&self, id: &str) -> Result<(), CommandError> {
-        self.service.remove(id).map_err(from_connections)
+        self.service.remove(id).map_err(from_connections)?;
+        self.sync_env_secrets();
+        Ok(())
     }
 
     /// Asks the connection for its tools (it may take as long as the adapter's limit) and keeps what it says.

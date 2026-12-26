@@ -23,7 +23,7 @@ use crate::supervisor::engine::valid_field;
 
 mod adapters;
 mod gateway;
-mod secrets;
+pub mod secrets;
 mod service;
 
 pub use adapters::{adapter_for, Adapter, AdapterError, HttpAdapter, Limits, StdioAdapter, ToolOutput};
@@ -84,11 +84,12 @@ fn invalid<T>(why: String) -> Result<T, ConnectionError> {
     Err(ConnectionError::Invalid(why))
 }
 
-/// What a connection speaks. `http-api` (a direct API described by OpenAPI) is work order C's and is not here.
+/// What a connection speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum ConnectionKind {
     McpStdio,
     McpHttp,
+    HttpApi,
 }
 
 impl ConnectionKind {
@@ -96,6 +97,7 @@ impl ConnectionKind {
         match self {
             ConnectionKind::McpStdio => "mcp-stdio",
             ConnectionKind::McpHttp => "mcp-http",
+            ConnectionKind::HttpApi => "http-api",
         }
     }
 
@@ -103,6 +105,7 @@ impl ConnectionKind {
         match text {
             "mcp-stdio" => Some(ConnectionKind::McpStdio),
             "mcp-http" => Some(ConnectionKind::McpHttp),
+            "http-api" => Some(ConnectionKind::HttpApi),
             _ => None,
         }
     }
@@ -243,11 +246,11 @@ fn check_connection(new: &NewConnection) -> Result<(), ConnectionError> {
     if new.address.is_empty() || new.address.len() > MAX_ADDRESS_PARTS || new.address.iter().any(|part| !valid_field(part)) {
         return invalid(format!("an address is 1 to {MAX_ADDRESS_PARTS} parts, none empty, with no control characters or invisible formatting marks"));
     }
-    if new.kind == ConnectionKind::McpHttp {
+    if matches!(new.kind, ConnectionKind::McpHttp | ConnectionKind::HttpApi) {
         let url = &new.address[0];
         let host = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
         if new.address.len() != 1 || host.is_none_or(|h| h.is_empty()) {
-            return invalid("an mcp-http connection's address is one URL, beginning http:// or https://".to_string());
+            return invalid(format!("a {} connection's address is one URL, beginning http:// or https://", new.kind.as_str()));
         }
         if address_carries_credential(url) {
             return invalid(adapters::http::ADDRESS_CREDENTIAL.to_string());
@@ -260,10 +263,10 @@ fn check_connection(new: &NewConnection) -> Result<(), ConnectionError> {
     for place in &new.secrets {
         let name_fits = match new.kind {
             ConnectionKind::McpStdio => env_name_ok(&place.name),
-            ConnectionKind::McpHttp => header_name_ok(&place.name),
+            ConnectionKind::McpHttp | ConnectionKind::HttpApi => header_name_ok(&place.name),
         };
         if !name_fits {
-            return invalid(format!("{:?} is not a name for a secret's place: an environment variable for mcp-stdio, an HTTP header for mcp-http", place.name));
+            return invalid(format!("{:?} is not a name for a secret's place: an environment variable for mcp-stdio, an HTTP header for mcp-http or http-api", place.name));
         }
         if !reference_ok(&place.reference) {
             return invalid(format!("a secret is given as a reference, `scheme:place` (keychain:notion, bitwarden:SECRET_ID, op:vault/item/field), of at most {MAX_REFERENCE} bytes; {:?} is not one", place.name));

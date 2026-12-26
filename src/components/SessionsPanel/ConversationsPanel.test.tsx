@@ -89,27 +89,33 @@ it("starts a workspace conversation from the main canvas and returns there from 
   expect(threads.threads).toHaveLength(1);
 });
 
-it("keeps one workspace thread and its draft while switching recipient agents", async () => {
+it("keeps one workspace thread while a plain message goes to the orchestrator and @ picks another agent", async () => {
   const { agents, sessions, threads, handoffs, alpha, beta } = fixture();
-  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} onBringIn={() => undefined} />);
   await settle();
+  expect(screen.queryByRole("button", { name: "Bring in a template" })).toBeNull();
   fireEvent.change(screen.getByRole("textbox", { name: "New conversation" }), { target: { value: "Build review" } });
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   await settle();
-  const recipient = screen.getByRole("combobox", { name: "Send to agent" });
-  fireEvent.change(recipient, { target: { value: alpha.id } });
-  fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Review this plan" } });
-  fireEvent.change(recipient, { target: { value: beta.id } });
-  expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("Review this plan");
+  expect(screen.queryByRole("combobox", { name: "Send to agent" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Bring in a template" })).toBeNull();
+  const message = screen.getByRole("textbox", { name: "Message" });
+  fireEvent.change(message, { target: { value: "Review this plan" } });
+  expect(screen.getByText(`Sending to ${alpha.name}. Type @ to reach another agent.`)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await settle();
-  expect(threads.calls).toEqual([`${beta.id}:Review this plan`]);
-  expect(within(screen.getByRole("log", { name: "Workspace conversation" })).getByText("You → Beta")).toBeTruthy();
-  fireEvent.change(recipient, { target: { value: alpha.id } });
-  fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Now build it" } });
+  expect(threads.calls).toEqual([`${alpha.id}:Review this plan`]);
+  expect(within(screen.getByRole("log", { name: "Workspace conversation" })).getByText("You → Alpha")).toBeTruthy();
+  fireEvent.change(message, { target: { value: "@" } });
+  const choices = screen.getByRole("listbox", { name: "Agents in this workspace" });
+  expect(within(choices).getByRole("option", { name: "Alpha" })).toBeTruthy();
+  expect(within(choices).getByRole("option", { name: "Beta" })).toBeTruthy();
+  fireEvent.click(within(choices).getByRole("option", { name: "Beta" }));
+  expect((message as HTMLTextAreaElement).value).toBe("@Beta ");
+  fireEvent.change(message, { target: { value: "@Beta Now build it" } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await settle();
-  expect(threads.calls).toEqual([`${beta.id}:Review this plan`, `${alpha.id}:Now build it`]);
+  expect(threads.calls).toEqual([`${alpha.id}:Review this plan`, `${beta.id}:@Beta Now build it`]);
   expect(screen.getByRole("heading", { name: "Build review" })).toBeTruthy();
   expect(within(screen.getByRole("log", { name: "Workspace conversation" })).getAllByText(/^You →/)).toHaveLength(2);
 });
@@ -124,17 +130,16 @@ it("targets_an_agent_from_its_reply", async () => {
   const message = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
   fireEvent.change(message, { target: { value: "Please fix it" } });
   fireEvent.click(reply);
-  expect((screen.getByRole("combobox", { name: "Send to agent" }) as HTMLSelectElement).value).toBe(beta.id);
   expect(document.activeElement).toBe(message);
-  expect(message.value).toBe("Please fix it");
+  expect(message.value).toBe("@Beta Please fix it");
   expect(threads.calls).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await settle();
-  expect(threads.calls).toEqual([`${beta.id}:Please fix it`]);
+  expect(threads.calls).toEqual([`${beta.id}:@Beta Please fix it`]);
 });
 
 it("targets_a_thread_participant", async () => {
-  const { agents, sessions, threads, handoffs, alpha } = fixture();
+  const { agents, sessions, threads, handoffs } = fixture();
   sessions.availableBackends = ["claude"];
   threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:\\work", created_ms: 1 });
   threads.memberRows.push({ session_id: "s-alpha", attached_after_event_id: 0 }, { session_id: "s-beta", attached_after_event_id: 0 }, { session_id: "unknown", attached_after_event_id: 0 });
@@ -144,20 +149,18 @@ it("targets_a_thread_participant", async () => {
   const message = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
   fireEvent.change(message, { target: { value: "Keep this draft" } });
   fireEvent.click(participant);
-  expect((screen.getByRole("combobox", { name: "Send to agent" }) as HTMLSelectElement).value).toBe(alpha.id);
   expect(document.activeElement).toBe(message);
-  expect(message.value).toBe("Keep this draft");
+  expect(message.value).toBe("@Alpha Keep this draft");
   expect(threads.calls).toEqual([]);
 });
 
 it("retains a failed send draft and scopes conversations to the selected folder", async () => {
-  const { agents, sessions, threads, handoffs, alpha } = fixture();
+  const { agents, sessions, threads, handoffs } = fixture();
   threads.threads.push({ thread_id: "thread-1", title: "Workspace A", workspace_cwd: "C:\\work", created_ms: 1 });
   threads.threads.push({ thread_id: "thread-2", title: "Workspace B", workspace_cwd: "C:\\other", created_ms: 2 });
   threads.failSend = true;
   const view = render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
   await settle();
-  fireEvent.change(screen.getByRole("combobox", { name: "Send to agent" }), { target: { value: alpha.id } });
   fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Keep this draft" } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await settle();
@@ -272,7 +275,6 @@ it("interrupts a working agent explicitly and keeps the reply unsent until its t
   sessions.push("s-alpha", { type: "agent_text", text: "Working on it" }, "running", false);
   render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
   await settle();
-  fireEvent.change(screen.getByRole("combobox", { name: "Send to agent" }), { target: { value: alpha.id } });
   fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Please check the edge case" } });
   expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Interrupt to reply" }));
@@ -291,14 +293,13 @@ it("interrupts a working agent explicitly and keeps the reply unsent until its t
 });
 
 it("keeps the draft and reports a refused interrupt", async () => {
-  const { agents, sessions, threads, handoffs, alpha } = fixture();
+  const { agents, sessions, threads, handoffs } = fixture();
   threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:\\work", created_ms: 1 });
   threads.memberRows.push({ session_id: "s-alpha", attached_after_event_id: 0 });
   sessions.push("s-alpha", { type: "agent_text", text: "Working on it" }, "running", false);
   sessions.failNext("interrupt", "wrong_state", "The turn already ended");
   render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
   await settle();
-  fireEvent.change(screen.getByRole("combobox", { name: "Send to agent" }), { target: { value: alpha.id } });
   fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Do not lose this" } });
   fireEvent.click(screen.getByRole("button", { name: "Interrupt to reply" }));
   await settle();

@@ -308,6 +308,27 @@ impl ApprovalGate for Gate {
         }
     }
 
+    fn bind_session_tool_rules(&self, session_id: &str, rules: &std::collections::BTreeMap<String, String>) {
+        let mut session_rules = self.session_rules.lock().unwrap_or_else(|e| e.into_inner());
+        session_rules.retain(|r| !matches!(&r.scope, Scope::Session(id) if id == session_id));
+        for (tool, decision_str) in rules {
+            let decision = match decision_str.as_str() {
+                "allow" => Decision::Allow,
+                "ask" => Decision::Ask,
+                "deny" => Decision::Deny,
+                _ => continue,
+            };
+            session_rules.push(Rule {
+                id: self.new_rule_id(),
+                scope: Scope::Session(session_id.to_string()),
+                target: Target::Tool(tool.clone()),
+                decision,
+                set_at: (self.now)(),
+                set_by: "agent".into(),
+            });
+        }
+    }
+
     fn preview(&self, request: &ApprovalRequest) -> Preview {
         match self.verdict(request).decision {
             Decision::Allow => Preview::Allow,

@@ -104,9 +104,9 @@ fn names(listed: &Value) -> Vec<String> {
 #[test]
 fn an_agent_is_listed_its_hand_off_tools_and_the_connection_tools_allowed_to_it_and_no_others() {
     let rig = rig(&["search"]);
-    assert_eq!(names(&ask(&rig, "boss", "tools/list", json!({}))), ["check_replies", "notion__search", "read_handoff", "reply", "send_task"]);
+    assert_eq!(names(&ask(&rig, "boss", "tools/list", json!({}))), ["check_replies", "notion__search", "read_handoff", "register_agent", "reply", "send_task"]);
     // another agent was allowed nothing: it has the hand-off tools only
-    assert_eq!(names(&ask(&rig, "writer", "tools/list", json!({}))), ["check_replies", "read_handoff", "reply", "send_task"]);
+    assert_eq!(names(&ask(&rig, "writer", "tools/list", json!({}))), ["check_replies", "read_handoff", "register_agent", "reply", "send_task"]);
     let listed = ask(&rig, "boss", "tools/list", json!({}));
     let mine = listed["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "notion__search").unwrap();
     assert_eq!((mine["description"].as_str(), mine["inputSchema"].clone()), (Some("search of the service"), json!({"type": "object"})));
@@ -140,7 +140,7 @@ fn a_tool_the_model_cannot_name_is_not_offered_even_when_it_was_allowed() {
     // 60 characters is too long once `mcp__dream-command__notion__` is put in front, and a dot is not in the names a model may use
     let long = "x".repeat(60);
     let rig = rig(&["search", &long, "page.read"]);
-    assert_eq!(names(&ask(&rig, "boss", "tools/list", json!({}))), ["check_replies", "notion__search", "read_handoff", "reply", "send_task"]);
+    assert_eq!(names(&ask(&rig, "boss", "tools/list", json!({}))), ["check_replies", "notion__search", "read_handoff", "register_agent", "reply", "send_task"]);
     let refused = ask(&rig, "boss", "tools/call", json!({"name": "notion__page.read", "arguments": {}}));
     assert!(refused["error"].is_object(), "{refused}");
 }
@@ -169,7 +169,7 @@ fn the_server_lists_the_connection_tools_once_the_gateway_is_attached_and_not_be
     let tokens = Arc::new(Tokens::new());
     let server = HandoffServer::start(rig.tools.clone(), tokens.clone()).unwrap();
     let token = tokens.mint("s1", "boss").unwrap();
-    assert_eq!(list_over_http(&server, &token), ["check_replies", "read_handoff", "reply", "send_task"], "the app starts the server before the connections are open");
+    assert_eq!(list_over_http(&server, &token), ["check_replies", "read_handoff", "register_agent", "reply", "send_task"], "the app starts the server before the connections are open");
     *server.connections().write().unwrap() = Some(rig.service.clone() as Arc<dyn ConnectionTools>);
-    assert_eq!(list_over_http(&server, &token), ["check_replies", "notion__search", "read_handoff", "reply", "send_task"]);
+    assert_eq!(list_over_http(&server, &token), ["check_replies", "notion__search", "read_handoff", "register_agent", "reply", "send_task"]);
 }

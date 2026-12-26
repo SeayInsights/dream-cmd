@@ -4,8 +4,8 @@
 // `keychain:notion`, `bitwarden:SECRET_ID`, or `op:vault/item/field`), and the value goes to `secretSet` once and nowhere else.
 
 /** How Rust writes the kind of a connection back. `add` takes the other spelling (`AddKind`). */
-export type ConnectionKind = "McpStdio" | "McpHttp";
-export type AddKind = "mcp-stdio" | "mcp-http";
+export type ConnectionKind = "McpStdio" | "McpHttp" | "HttpApi";
+export type AddKind = "mcp-stdio" | "mcp-http" | "http-api";
 
 /** Where one secret goes (an environment variable of a server the app starts, or an HTTP header) and the reference to it. */
 export interface SecretPlace {

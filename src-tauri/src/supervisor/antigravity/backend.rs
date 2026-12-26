@@ -139,6 +139,13 @@ impl BackendFactory for AntigravityFactory {
         if !environment.removed.is_empty() {
             log::debug!("the Antigravity backend leaves out {} variables of the app's environment: {}", environment.removed.len(), environment.removed.join(", "));
         }
+        let mut kept = environment.kept;
+        let mut args = arguments(&self.options);
+        // The profile folder replaces this computer's Gemini login. Tests that do not install profiles leave `agy` on its own files.
+        if let Some(login) = crate::profiles::antigravity_login() {
+            args.extend(["--gemini-dir".to_string(), login.gemini_dir.display().to_string(), "--app-data-dir".to_string(), login.app_data_dir.display().to_string()]);
+            crate::profiles::overlay_backend("antigravity", &mut kept);
+        }
 
         // Re-resolve when left at the bare default name so installing `agy` while the app is open works without restart.
         let program = if self.options.program == std::path::Path::new("agy") {
@@ -147,8 +154,8 @@ impl BackendFactory for AntigravityFactory {
             self.options.program.clone()
         };
         let mut command = Command::new(&program);
-        command.args(arguments(&self.options)).current_dir(&spec.cwd).env_clear();
-        command.envs(environment.kept.iter().map(|(k, v)| (k, v)));
+        command.args(&args).current_dir(&spec.cwd).env_clear();
+        command.envs(kept.iter().map(|(k, v)| (k, v)));
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

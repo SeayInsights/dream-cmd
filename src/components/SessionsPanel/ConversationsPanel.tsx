@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ChevronUp, PanelRight, Plus, Send, Square, Trash2 } from "lucide-react";
+import { ChevronUp, PanelRight, Send, Square, Trash2 } from "lucide-react";
 import { AGENT_IMAGE_EVENT, agentImageOf, agentInitials, readAgentImageFile, saveAgentImage } from "../AgentsPanel/agentImage";
+import { AGENT_DRAFT_EVENT, type AgentDraftDetail } from "../AgentsPanel/choices";
 import type { AgentsClient, Agent } from "../AgentsPanel/agents";
 import type { HandoffsClient } from "../AgentsPanel/handoffs";
 import { tauriAgentsClient } from "../AgentsPanel/tauriAgents";
@@ -9,6 +10,7 @@ import { SessionCallError } from "./sessions";
 import { tauriSessionsClient } from "./tauriSessions";
 import { tauriThreadsClient } from "./tauriThreads";
 import type { ThreadEvent, ThreadMember, ThreadsClient, WorkspaceThread } from "./threads";
+import { addressDraft, findMention, insertMention, mentionMatches, messageTarget } from "./address";
 import { ThreadWorkInspector } from "./ThreadWorkInspector";
 import type { PullRequestClient, PullRequestDetail } from "./pullRequests";
 import { tauriPullRequestClient } from "./tauriPullRequests";
@@ -57,10 +59,12 @@ export interface ConversationsPanelProps {
   pullRequests?: PullRequestClient;
   /** Open work orders for the selected project. Tests pass a stand-in. */
   workOrders?: WorkOrderGraphClient;
-  /** Opens the template library. Empty agent and message states use it as the next action. */
+  /** Opens the template library from the command context, outside the message window. */
   onBringIn?: () => void;
   /** A thread the owner picked from search. The same id can be asked for again. */
   requestedThread?: { id: string; nonce: number } | null;
+  /** Advances when an agent is saved, so this panel reads the provider again. */
+  agentsVersion?: number;
 }
 
 /** Open GitHub pull requests for the folder that is open, and the one the operator chooses to read. */
@@ -273,7 +277,7 @@ function CommandContext({ agents, onBringIn }: { agents: Agent[]; onBringIn?: ()
 }
 
 /** A workspace thread is one view over several existing supervisor sessions. */
-export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient, handoffsClient, selectedProjectId, layout = "workspace", prompt = "Message Dream Command...", pullRequests, workOrders, onBringIn, requestedThread = null }: ConversationsPanelProps) {
+export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient, handoffsClient, selectedProjectId, layout = "workspace", prompt = "Message Dream Command...", pullRequests, workOrders, onBringIn, requestedThread = null, agentsVersion = 0 }: ConversationsPanelProps) {
   const [threads, setThreads] = useState<WorkspaceThread[] | null>(null);
   const [loadedFolder, setLoadedFolder] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -284,15 +288,14 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     setCreating(false);
   }, [requestedThread?.id, requestedThread?.nonce]);
   const [agents, setAgents] = useState<Agent[]>([]);
+  const [draftView, setDraftView] = useState<AgentDraftDetail | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [backends, setBackends] = useState<string[]>([]);
   const [members, setMembers] = useState<ThreadMember[]>([]);
   const [rows, setRows] = useState<ThreadEvent[]>([]);
-  const [recipient, setRecipient] = useState("");
-  const [attachChoice, setAttachChoice] = useState("");
   const [title, setTitle] = useState("");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<"create" | "send" | "interrupt" | "attach" | "older" | "newer" | "delete" | null>(null);
+  const [busy, setBusy] = useState<"create" | "send" | "interrupt" | "older" | "newer" | "delete" | null>(null);
   const [menuThread, setMenuThread] = useState<string | null>(null);
   const [interruptRequestedId, setInterruptRequestedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -311,12 +314,13 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
   const visibleThreads = loadedFolder === folder ? threads : null;
+  const listedAgents = agents.map((agent) => (draftView && draftView.id === agent.id ? { ...agent, backend: draftView.backend, model: draftView.model === "" ? null : draftView.model } : agent));
   const thread = visibleThreads?.find((item) => item.thread_id === selected) ?? null;
   const key = thread ? draftKey(folder, thread.thread_id) : "";
   const draft = drafts[key] ?? "";
   const memberIds = new Set(members.map((member) => member.session_id));
   const sessionById = new Map(sessions.map((session) => [session.session_id, session]));
-  const agentById = new Map(agents.map((agent) => [agent.id, agent]));
+  const agentById = new Map(listedAgents.map((agent) => [agent.id, agent]));
   const agentForSession = (sessionId: string) => {
     if (!memberIds.has(sessionId)) return null;
     const id = sessionById.get(sessionId)?.agent_id;
@@ -326,16 +330,33 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     const id = sessionById.get(sessionId)?.agent_id;
     return (id ? agentById.get(id)?.name : null) ?? sessionById.get(sessionId)?.backend ?? "Agent";
   };
-  const recipientAgent = agents.find((agent) => agent.id === recipient) ?? null;
-  const recipientSession = [...sessions].reverse().find((session) => session.agent_id === recipient && memberIds.has(session.session_id) && session.state !== "ended") ?? null;
-  const sendBlock = recipientSession?.state === "running" ? "This agent is working. Write your reply, then interrupt its turn or wait until it finishes."
-    : recipientSession?.state === "waiting_approval" ? "This agent needs an approval in Individual sessions."
-      : recipientAgent && !backends.includes(recipientAgent.backend) ? `${recipientAgent.backend} is unavailable on this machine.` : null;
+  const mention = findMention(draft, listedAgents);
+  const target = messageTarget(draft, listedAgents);
+  const recipientAgent = target.agent;
+  const recipientSession = recipientAgent ? [...sessions].reverse().find((session) => session.agent_id === recipientAgent.id && memberIds.has(session.session_id) && session.state !== "ended") ?? null : null;
+  const sendBlock = target.block
+    ?? (recipientSession?.state === "running" ? "This agent is working. Write your reply, then interrupt its turn or wait until it finishes."
+      : recipientSession?.state === "waiting_approval" ? "This agent needs an approval in Individual sessions."
+        : recipientAgent && !backends.includes(recipientAgent.backend) ? `${recipientAgent.backend} is unavailable on this machine.` : null);
+  const mentionChoices = mention?.kind === "pick" ? mentionMatches(listedAgents, mention.query) : [];
+
+  const putMention = (name: string) => {
+    if (!key) return;
+    setDrafts((held) => {
+      const current = held[key] ?? "";
+      const open = findMention(current, listedAgents);
+      const next = open
+        ? insertMention(current, name, open.at, open.kind === "agent" ? open.agent.name.length : open.query.length)
+        : addressDraft(current, name, listedAgents);
+      return { ...held, [key]: next };
+    });
+    composerRef.current?.focus();
+  };
 
   const chooseAgent = (agentId: string) => {
-    if (busy || !agentById.has(agentId)) return;
-    setRecipient(agentId);
-    composerRef.current?.focus();
+    const agent = agentById.get(agentId);
+    if (busy || !agent) return;
+    putMention(agent.name);
   };
 
   useEffect(() => { if (recipientSession?.state !== "running") setInterruptRequestedId(null); }, [recipientSession?.state, recipientSession?.session_id]);
@@ -350,9 +371,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     setTitle("");
     setRows([]);
     setMembers([]);
-    setRecipient("");
     setInterruptRequestedId(null);
-    setAttachChoice("");
     setError(null);
     if (!folder) return;
     let active = true;
@@ -372,6 +391,25 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   }, [folder, client, agentsClient, sessionsClient]);
 
   useEffect(() => {
+    const onDraft = (event: Event) => {
+      const detail = (event as CustomEvent<AgentDraftDetail | null>).detail;
+      setDraftView(detail && typeof detail.id === "string" ? detail : null);
+    };
+    window.addEventListener(AGENT_DRAFT_EVENT, onDraft);
+    return () => window.removeEventListener(AGENT_DRAFT_EVENT, onDraft);
+  }, []);
+
+  useEffect(() => {
+    if (!folder || agentsVersion === 0) return;
+    let active = true;
+    agentsClient.list(folder).then(
+      (agentList) => { if (active) setAgents(agentList); },
+      () => { /* the folder load already reported a failure */ }
+    );
+    return () => { active = false; };
+  }, [agentsVersion, folder, agentsClient]);
+
+  useEffect(() => {
     if (!thread || !folder) return;
     ++scopeRef.current;
     setBusy(null);
@@ -385,9 +423,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     setHistorical(false);
     setHasOlder(false);
     setNewerAvailable(false);
-    setRecipient("");
     setInterruptRequestedId(null);
-    setAttachChoice("");
     const refreshMembers = async () => {
       const all: ThreadMember[] = [];
       let after: string | null = null;
@@ -465,7 +501,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
 
   const send = async (event: FormEvent) => {
     event.preventDefault();
-    if (!thread || !recipient || !draft.trim() || busy || sendBlock) return;
+    if (!thread || !recipientAgent || !draft.trim() || busy || sendBlock) return;
     const id = thread.thread_id;
     const cwd = folder;
     const scope = scopeRef.current;
@@ -473,24 +509,9 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     setBusy("send");
     setError(null);
     try {
-      await client.send(id, cwd, recipient, text);
+      await client.send(id, cwd, recipientAgent.id, text);
       if (scopeRef.current === scope) setDrafts((held) => held[draftKey(cwd, id)]?.trim() === text ? { ...held, [draftKey(cwd, id)]: "" } : held);
       await refreshAfterAction(id, cwd, scope);
-    } catch (reason) { if (scopeRef.current === scope && folderRef.current === cwd) setError(errorWords(reason)); }
-    finally { if (scopeRef.current === scope && folderRef.current === cwd) setBusy(null); }
-  };
-
-  const attach = async () => {
-    if (!thread || !attachChoice || busy) return;
-    const id = thread.thread_id;
-    const cwd = folder;
-    const scope = scopeRef.current;
-    setBusy("attach");
-    setError(null);
-    try {
-      await client.attach(id, cwd, attachChoice);
-      await refreshAfterAction(id, cwd, scope);
-      if (scopeRef.current === scope && folderRef.current === cwd) setAttachChoice("");
     } catch (reason) { if (scopeRef.current === scope && folderRef.current === cwd) setError(errorWords(reason)); }
     finally { if (scopeRef.current === scope && folderRef.current === cwd) setBusy(null); }
   };
@@ -577,7 +598,6 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     finally { if (scopeRef.current === scope) setBusy(null); }
   };
 
-  const attachable = sessions.filter((session) => sameFolder(session.cwd, folder) && session.state !== "ended" && !memberIds.has(session.session_id));
   const showStart = visibleThreads !== null && (creating || !thread);
 
   return <section className={`wc-panel${layout === "zen" ? " wc-layout-zen" : ""}${layout === "command" ? " wc-layout-command" : ""}`} aria-label="Workspace conversations">
@@ -596,17 +616,17 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
             <button type="button" className="wc-thread-menu" aria-label={`Actions for ${item.title}`} aria-expanded={menuThread === item.thread_id} onClick={() => setMenuThread((current) => current === item.thread_id ? null : item.thread_id)}>…</button>
             <button type="button" className="wc-thread-delete icon-button" aria-label={`Delete ${item.title}`} title={busy === "delete" ? "Deleting…" : `Delete ${item.title}`} disabled={busy !== null} onClick={() => removeThread(item)}><Trash2 size={14} aria-hidden="true" /></button>
           </li>)}</ul>}
-        {layout === "command" ? <OpenWork folder={folder} projectId={selectedProjectId} agents={agents} sessions={sessions} client={workOrders} /> : null}
+        {layout === "command" ? <OpenWork folder={folder} projectId={selectedProjectId} agents={listedAgents} sessions={sessions} client={workOrders} /> : null}
         {layout === "command" ? <PullRequests folder={folder} client={pullRequests} /> : null}
       </aside>
       <div className={`wc-main${showStart ? " is-start" : ""}`}>
         {thread && !creating ? <>
           <div className="wc-thread-head"><h3>{thread.title}</h3><span>{members.length} {members.length === 1 ? "session" : "sessions"}</span>{layout === "command" ? null : <button type="button" className="icon-button" aria-label="Work & agents" title="Work & agents" aria-expanded={inspectorOpen} onClick={() => setInspectorOpen((open) => !open)}><PanelRight size={15} aria-hidden="true" /></button>}</div>
           <div className={`wc-thread-content${layout !== "command" && inspectorOpen ? " has-inspector" : ""}`}><div className="wc-thread-primary">
-          <div className="wc-pager">
+          {hasOlder || historical ? <div className="wc-pager">
             <button type="button" className="icon-button" aria-label="Earlier messages" title="Earlier messages" onClick={older} disabled={!hasOlder || busy !== null}><ChevronUp size={15} aria-hidden="true" /></button>
             {historical ? <button type="button" onClick={newer} disabled={busy !== null}>{newerAvailable ? "New messages · Next" : "Newer messages"}</button> : null}
-          </div>
+          </div> : null}
           <div className="wc-log" role="log" aria-label="Workspace conversation" aria-live={historical ? "off" : "polite"} tabIndex={0}>
             {rows.length === 0 ? <p className="wc-empty">No messages in this conversation yet.</p> : null}
             {rows.map((row) => {
@@ -631,14 +651,14 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
             })}
           </div>
           <form className="wc-compose" onSubmit={send}>
-            <label htmlFor="wc-recipient">Send to agent</label>
-            <select id="wc-recipient" value={recipient} disabled={busy !== null || agents.length === 0} onChange={(event) => setRecipient(event.target.value)} hidden={agents.length === 0}>
-              <option value="">{agents.length === 0 ? "No agents registered" : "Agents"}</option>
-              {agents.map((agent) => <option key={agent.id} value={agent.id} disabled={!backends.includes(agent.backend)}>{agent.name} · {agent.backend}{agent.model ? ` / ${agent.model}` : ""}</option>)}
-            </select>
-            {agents.length === 0 ? <p>No agents are registered in this folder. {onBringIn ? <button type="button" className="wc-next" onClick={onBringIn}>Bring in a template</button> : "Bring in a template first."}</p> : null}
             <label htmlFor="wc-message">Message</label>
-            <textarea id="wc-message" ref={composerRef} value={draft} rows={2} placeholder={prompt} onChange={(event) => setDrafts((held) => ({ ...held, [key]: event.target.value }))} />
+            <textarea id="wc-message" ref={composerRef} value={draft} rows={2} placeholder={prompt} onChange={(event) => setDrafts((held) => ({ ...held, [key]: event.target.value }))} onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.shiftKey) return;
+              event.preventDefault();
+              if (mention?.kind === "pick" && mentionChoices.length === 1) { putMention(mentionChoices[0].name); return; }
+              event.currentTarget.form?.requestSubmit();
+            }} />
+            {mentionChoices.length > 0 ? <ul className="wc-mentions" role="listbox" aria-label="Agents in this workspace">{mentionChoices.map((agent) => <li key={agent.id} role="presentation"><button type="button" role="option" disabled={busy !== null || !backends.includes(agent.backend)} onClick={() => putMention(agent.name)}>{agent.name}</button></li>)}</ul> : null}
             <label className="wc-attach-file">Attach a file
               <input type="file" aria-label="Attach a file to the message" onChange={(event) => {
                 const file = event.target.files?.[0];
@@ -655,22 +675,13 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
             </label>
             <div className="wc-compose-foot"><span>{recipientSession?.state === "running" && interruptRequestedId === recipientSession.session_id
               ? "Interrupt requested. Your reply is still a draft; send it when this turn ends."
-              : sendBlock ?? (recipientSession?.state === "suspended" ? "This agent's session will resume when you send." : recipient ? "The agent's session will be opened here when needed." : "Choose who should receive this message.")}</span>
+              : sendBlock ?? (recipientSession?.state === "suspended" ? `Sending to ${recipientAgent?.name ?? "this agent"}. Its session will resume when you send.` : recipientAgent ? (mention?.kind === "agent" ? `Sending to ${recipientAgent.name}.` : `Sending to ${recipientAgent.name}. Type @ to reach another agent.`) : "")}</span>
               {recipientSession?.state === "running" && interruptRequestedId !== recipientSession.session_id ? <button type="button" className="icon-button" aria-label="Interrupt to reply" title={busy === "interrupt" ? "Interrupting…" : "Stops this agent's current turn. The reply remains a draft."} disabled={!draft.trim() || busy !== null} onClick={interruptForReply}><Square size={14} aria-hidden="true" /></button> : null}
-              <button type="submit" disabled={!draft.trim() || !recipient || busy !== null || !!sendBlock}><span className="wc-send-label">{busy === "send" ? "Sending…" : "Send"}</span><Send size={16} aria-hidden="true" /></button></div>
+              <button type="submit" disabled={!draft.trim() || !recipientAgent || busy !== null || !!sendBlock}><span className="wc-send-label">{busy === "send" ? "Sending…" : "Send"}</span><Send size={16} aria-hidden="true" /></button></div>
           </form>
-          {attachable.length ? <div className="wc-attach"><label htmlFor="wc-existing">Add an existing session</label>
-            <select id="wc-existing" value={attachChoice} onChange={(event) => setAttachChoice(event.target.value)}>
-              <option value="">Choose a session in this folder</option>
-              {attachable.map((session) => <option key={session.session_id} value={session.session_id}>{agents.find((agent) => agent.id === session.agent_id)?.name ?? session.backend} · {session.state}</option>)}
-            </select>
-            <button type="button" className="icon-button" aria-label="Add session" title="Add session" disabled={!attachChoice || busy !== null} onClick={attach}><Plus size={15} aria-hidden="true" /></button>
-            <p>Only messages after attachment join this conversation. Earlier messages stay in Individual sessions.</p>
-          </div> : null}
-          </div>{layout !== "command" && inspectorOpen ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={agents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /> : null}</div>
+          </div>{layout !== "command" && inspectorOpen ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={listedAgents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /> : null}</div>
         </> : showStart ? <div className="wc-start">
           <p className="wc-empty">No messages in this folder yet.</p>
-          {onBringIn ? <button type="button" className="wc-next" onClick={onBringIn}>Bring in a template</button> : null}
           <h3 className="sr-only">What would you like to work on?</h3>
           <form onSubmit={create} className="wc-create">
             <label htmlFor="wc-title">New conversation</label>
@@ -680,7 +691,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
           {creating && thread ? <button className="wc-start-cancel" type="button" onClick={() => setCreating(false)}>Back to conversation</button> : null}
         </div> : <p className="wc-empty" role="status">Opening conversations…</p>}
       </div>
-      {layout === "command" ? (thread && !creating ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={agents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /> : <CommandContext agents={agents} onBringIn={onBringIn} />) : null}
+      {layout === "command" ? (thread && !creating ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={listedAgents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /> : <CommandContext agents={listedAgents} onBringIn={onBringIn} />) : null}
     </div> : null}
   </section>;
 }

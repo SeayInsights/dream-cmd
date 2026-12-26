@@ -153,7 +153,7 @@ pub fn environment<I: IntoIterator<Item = (OsString, OsString)>>(vars: I) -> Env
     let mut out = Environment::default();
     for (name, value) in vars {
         let upper = name.to_string_lossy().to_ascii_uppercase();
-        if KEPT.contains(&upper.as_str()) {
+        if KEPT.contains(&upper.as_str()) && !crate::connections::secrets::is_connection_env_secret(&upper) {
             out.kept.push((name, value));
         } else {
             out.removed.push(name.to_string_lossy().into_owned());

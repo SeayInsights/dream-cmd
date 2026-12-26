@@ -76,7 +76,8 @@ export class FakeConnectionsClient implements ConnectionsClient {
     await this.enter("add", `${name} ${kind}`);
     if (this.connections.some((c) => c.name.toLowerCase() === name.toLowerCase())) throw new SessionCallError("name_taken", `there is already a connection named ${JSON.stringify(name)}`);
     if (!/^[A-Za-z0-9-]{1,32}$/.test(name)) throw new SessionCallError("invalid", "a connection's name is letters, digits and - (32 at most)");
-    return { ...this.seed({ name, kind: kind === "mcp-stdio" ? "McpStdio" : "McpHttp", address, secrets }) };
+    const mappedKind = kind === "mcp-stdio" ? "McpStdio" : kind === "http-api" ? "HttpApi" : "McpHttp";
+    return { ...this.seed({ name, kind: mappedKind, address, secrets }) };
   }
 
   async remove(id: string) {

@@ -215,7 +215,7 @@
     {
       "id": "workspace-conversations",
       "area": "Sessions",
-      "covers": ["command:thread_attach", "command:thread_create", "command:thread_events", "command:thread_list", "command:thread_members", "command:thread_send"],
+      "covers": ["command:thread_attach", "command:thread_create", "command:thread_delete", "command:thread_events", "command:thread_list", "command:thread_members", "command:thread_send"],
       "reached": "Open Sessions, create a workspace conversation, choose a registered agent, send a message, and inspect replies from attached agent sessions in the same thread",
       "fixture": "agent-backend",
       "evidence": ["screenshot", "text", "calls", "datadir"],
@@ -237,6 +237,8 @@
         "command:agent_start",
         "command:handoff_list",
         "command:handoff_read",
+        "command:skill_list",
+        "command:skill_save",
         "component:AgentsPanel"
       ],
       "reached": "Agents button; make an agent with a provider, model and role, change it, set the agent it answers to, remove it, press Chat to start a session as it, and read the hand-offs between the project's agents (Refresh, Show and Hide)",
@@ -261,12 +263,82 @@
         "command:connection_secret_set",
         "command:connection_secret_remove",
         "command:connection_secret_exists",
+        "command:connection_secret_unlock",
         "component:ConnectionsPanel"
       ],
       "reached": "Connections button; add a connection (a command and its arguments, or a web address) with secret places that name where each secret is kept, read its tools, tick the tools the chosen agent may use, turn the agent's strict mode on or off, and remove a connection",
       "fixture": null,
       "evidence": ["screenshot", "text", "a11y", "calls"],
       "risk": "high",
+      "scenario": null
+    },
+    {
+      "id": "account-profiles",
+      "area": "Profiles",
+      "covers": [
+        "command:profile_create",
+        "command:profile_github_status",
+        "command:profile_list",
+        "command:profile_select",
+        "command:profile_sign_in",
+        "command:profile_sign_in_read",
+        "command:profile_tool_status",
+        "component:AccountDialog"
+      ],
+      "reached": "Account person icon in the top bar; create, select, and sign in to isolated CLI account profiles",
+      "fixture": null,
+      "evidence": ["screenshot", "text", "calls"],
+      "risk": "high",
+      "scenario": null
+    },
+    {
+      "id": "templates-panel",
+      "area": "Templates",
+      "covers": ["component:TemplatesPanel"],
+      "reached": "Templates button in the top bar; open a folder, JSON, or Markdown file to import agent and skill templates",
+      "fixture": null,
+      "evidence": ["screenshot", "text"],
+      "risk": "medium",
+      "scenario": null
+    },
+    {
+      "id": "project-add",
+      "area": "Projects",
+      "covers": ["command:project_add"],
+      "reached": "Project menu in the top bar; add a local folder as a project",
+      "fixture": null,
+      "evidence": ["text", "calls"],
+      "risk": "medium",
+      "scenario": null
+    },
+    {
+      "id": "onboarding-dialog",
+      "area": "Onboarding",
+      "covers": ["component:OnboardingDialog"],
+      "reached": "First launch in desktop mode; detects installed CLI providers and lets the user jump to Agents or dismiss",
+      "fixture": null,
+      "evidence": ["screenshot", "text"],
+      "risk": "low",
+      "scenario": null
+    },
+    {
+      "id": "workflows-panel",
+      "area": "Workflows",
+      "covers": ["component:WorkflowsPanel"],
+      "reached": "Workflows button in the top bar; define multi-step agent workflows with inter-step output handoffs and monitor step progress",
+      "fixture": null,
+      "evidence": ["screenshot", "text"],
+      "risk": "medium",
+      "scenario": null
+    },
+    {
+      "id": "pull-requests",
+      "area": "Git",
+      "covers": ["command:repo_pull_request", "command:repo_pull_requests"],
+      "reached": "Git or conversation view; inspect repository pull requests without merging",
+      "fixture": null,
+      "evidence": ["text", "calls"],
+      "risk": "medium",
       "scenario": null
     }
   ],

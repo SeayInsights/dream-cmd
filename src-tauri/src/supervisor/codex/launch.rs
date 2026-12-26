@@ -142,7 +142,7 @@ pub fn environment<I: IntoIterator<Item = (OsString, OsString)>>(vars: I) -> Env
     let mut out = Environment::default();
     for (name, value) in vars {
         let upper = name.to_string_lossy().to_ascii_uppercase();
-        if KEPT.contains(&upper.as_str()) {
+        if KEPT.contains(&upper.as_str()) && !crate::connections::secrets::is_connection_env_secret(&upper) {
             out.kept.push((name, value));
         } else {
             out.removed.push(name.to_string_lossy().into_owned());
@@ -159,6 +159,38 @@ pub fn arguments(options: &CodexOptions, configured_servers: &[String]) -> Vec<S
         for name in configured_servers {
             args.push("-c".to_string());
             args.push(format!("mcp_servers.{name}.enabled=false"));
+        }
+    }
+    args
+}
+
+/// Converts Dream Command's `--mcp-config` JSON into Codex `-c mcp_servers.<name>.*` overrides so Codex sessions
+/// reach the same MCP gateway and approved connection tools without writing `config.toml`.
+pub fn mcp_server_overrides(mcp_config_json: &str) -> Vec<String> {
+    let Ok(doc) = serde_json::from_str::<serde_json::Value>(mcp_config_json) else {
+        return Vec::new();
+    };
+    let Some(servers) = doc.get("mcpServers").and_then(|v| v.as_object()) else {
+        return Vec::new();
+    };
+    let mut args = Vec::new();
+    for (raw_name, cfg) in servers {
+        let name: String = raw_name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+            .collect();
+        if name.is_empty() {
+            continue;
+        }
+        if let Some(url) = cfg.get("url").and_then(|v| v.as_str()) {
+            args.push("-c".to_string());
+            args.push(format!("mcp_servers.{name}.url={url:?}"));
+        }
+        if let Some(auth) = cfg.pointer("/headers/Authorization").and_then(|v| v.as_str()) {
+            if let Some(var) = auth.strip_prefix("Bearer ${").and_then(|s| s.strip_suffix('}')) {
+                args.push("-c".to_string());
+                args.push(format!("mcp_servers.{name}.bearer_token_env_var={var:?}"));
+            }
         }
     }
     args

@@ -26,3 +26,19 @@ export const MODEL_CHOICES: Readonly<Record<string, readonly string[]>> = {
 };
 
 export const modelsOf = (provider: string): readonly string[] => MODEL_CHOICES[provider] ?? [];
+
+/** The model box follows the provider. A name that provider lists is kept. Anything else becomes that provider's first model, or empty when it has no list. */
+export const modelFor = (provider: string, current: string): string => {
+  const choices = modelsOf(provider);
+  if (current !== "" && choices.includes(current)) return current;
+  return choices[0] ?? "";
+};
+
+/** The agent being edited, so other panels can show the provider before it is saved. */
+export const AGENT_DRAFT_EVENT = "dream-command-agent-draft";
+
+export interface AgentDraftDetail {
+  id: string;
+  backend: string;
+  model: string;
+}

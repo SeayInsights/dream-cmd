@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Files, Library, ListChecks, MessageSquare, Moon, Scan, ScrollText, Sun, type LucideIcon } from "lucide-react";
+import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Files, Library, ListChecks, MessageSquare, Moon, Scan, ScrollText, Sun, Workflow, type LucideIcon } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import { WorkspaceModes, type AvailableWorkspaceMode } from "../WorkspaceModes";
@@ -8,7 +8,7 @@ import type { HiddenProject } from "./hiddenProjects";
 import { ProjectMenu } from "./ProjectMenu";
 import "./TopBar.css";
 
-export type PanelId = "overview" | "files" | "sessions" | "agents" | "templates" | "connections" | "tasks" | "audit";
+export type PanelId = "overview" | "files" | "sessions" | "agents" | "templates" | "connections" | "workflows" | "tasks" | "audit";
 
 export interface TopBarProps {
   /** The panel that is open on the right, if any. */
@@ -41,6 +41,8 @@ export interface TopBarProps {
   folder?: string;
   projectId?: string | null;
   onOpenSearch?: (hit: SearchHit) => void;
+  /** Number of live local agent sessions (running, idle, or waiting_approval). */
+  liveSessionCount?: number;
 }
 
 const modeLabel: Record<AvailableWorkspaceMode, string> = {
@@ -63,7 +65,7 @@ const tabIcon: Record<AvailableWorkspaceMode, LucideIcon> = {
 };
 
 /** Where the owner is. Files, conversations, and work orders are the workspace modes, not a second toolbar. */
-export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, openTabs, onCloseTab, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch }: TopBarProps) {
+export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, openTabs, onCloseTab, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount }: TopBarProps) {
   const tabs = (openTabs && openTabs.length > 0 ? openTabs : mode ? [mode] : []).slice().sort((a, b) => tabModes.indexOf(a) - tabModes.indexOf(b));
   const [addOpen, setAddOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -100,6 +102,11 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
         <WorkspaceModes mode={mode} defaultMode={defaultMode} saveError={defaultSaveError} onChange={onModeChange} onSetDefault={onSetDefaultMode} />
       ) : null}
       {folder && onOpenSearch ? <FolderSearch folder={folder} projectId={projectId} onOpen={onOpenSearch} /> : null}
+      {typeof liveSessionCount === "number" ? (
+        <span className="tb-live-sessions" aria-label={`${liveSessionCount} live local sessions`} title="Live local sessions">
+          {liveSessionCount} live
+        </span>
+      ) : null}
       <nav className="tb-buttons" aria-label="Workspace tools">
         <div className="tb-mode-owned">
           <button type="button" aria-label="Files" aria-pressed={panel === "files"} title="Files, editor, changes and terminal" onClick={() => onToggle("files")}>
@@ -110,6 +117,9 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
           </button>
           <button type="button" aria-label="Tasks" aria-pressed={panel === "tasks"} title="Work orders and tasks" onClick={() => onToggle("tasks")}>
             <ListChecks size={17} aria-hidden="true" />
+          </button>
+          <button type="button" aria-label="Workflows" aria-pressed={panel === "workflows"} title="Multi-step agent workflows" onClick={() => onToggle("workflows")}>
+            <Workflow size={17} aria-hidden="true" />
           </button>
         </div>
         <div className="tb-group" role="group" aria-label="Library">

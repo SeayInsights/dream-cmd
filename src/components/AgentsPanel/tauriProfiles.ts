@@ -17,13 +17,38 @@ export interface ToolStatus {
   account: string | null;
 }
 
+/** What a sign-in button shows. `message` is the CLI's text, already without tokens. */
+export interface SignInReport {
+  installed: boolean;
+  signed_in: boolean;
+  account: string | null;
+  message: string;
+  pending: boolean;
+}
+
+export const signInState = (report: SignInReport | undefined): string => {
+  if (!report) return "Checking sign-in…";
+  if (!report.installed) return "Not installed";
+  if (report.signed_in) return report.account ? `Signed in as ${report.account}` : "Signed in";
+  return "Not signed in";
+};
+
+export const isSignInReport = (value: unknown): value is SignInReport => {
+  if (typeof value !== "object" || value === null) return false;
+  const report = value as Partial<SignInReport>;
+  return typeof report.installed === "boolean" && typeof report.signed_in === "boolean" && typeof report.message === "string" && typeof report.pending === "boolean";
+};
+
 /** The account-profile door. A secret value is an argument of `saveToken` and is not returned. */
 export interface ProfilesClient {
   list(): Promise<AccountProfileList>;
   create(name: string): Promise<AccountProfile>;
   select(id: string): Promise<void>;
   githubStatus(): Promise<ToolStatus>;
-  signIn(tool: string): Promise<void>;
+  /** Omitted by tests that only record the click. The desktop client always has it. */
+  toolStatus?(tool: string): Promise<SignInReport>;
+  signIn(tool: string): Promise<SignInReport | void>;
+  signInRead?(tool: string): Promise<SignInReport>;
   saveToken(entry: string, value: string): Promise<void>;
 }
 
@@ -39,6 +64,12 @@ async function rethrow<T>(call: Promise<T>): Promise<T> {
   }
 }
 
+async function readSignIn(call: Promise<unknown>): Promise<SignInReport> {
+  const value = await rethrow(call);
+  if (!isSignInReport(value)) throw new SessionCallError("unexpected", "sign-in did not report a result");
+  return { ...value, account: typeof value.account === "string" ? value.account : null };
+}
+
 export function createTauriProfilesClient(): ProfilesClient {
   return {
     list: () => rethrow(invoke("profile_list")),
@@ -50,7 +81,9 @@ export function createTauriProfilesClient(): ProfilesClient {
       const account = value.account;
       return { signed_in: signed === true, account: typeof account === "string" ? account : null };
     },
-    signIn: (tool) => rethrow(invoke("profile_sign_in", { tool })),
+    toolStatus: (tool) => readSignIn(invoke("profile_tool_status", { tool })),
+    signIn: (tool) => readSignIn(invoke("profile_sign_in", { tool })),
+    signInRead: (tool) => readSignIn(invoke("profile_sign_in_read", { tool })),
     saveToken: (entry, value) => rethrow(invoke("connection_secret_set", { entry, value }))
   };
 }
@@ -77,9 +110,11 @@ export function memoryProfilesClient(): ProfilesClient {
       active = id;
     },
     githubStatus: async () => ({ signed_in: false, account: null }),
+    toolStatus: async () => ({ installed: false, signed_in: false, account: null, message: "Sign-in runs in the desktop app.", pending: false }),
     signIn: async () => {
-      throw new SessionCallError("unavailable", "Sign-in opens a console in the desktop app.");
+      throw new SessionCallError("unavailable", "Sign-in runs in the desktop app.");
     },
+    signInRead: async () => ({ installed: false, signed_in: false, account: null, message: "Sign-in runs in the desktop app.", pending: false }),
     saveToken: async (entry, value) => {
       if (entry.trim() === "" || value === "") throw new SessionCallError("invalid", "the token was empty");
     }

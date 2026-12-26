@@ -13,6 +13,7 @@
 //! not panic if it is.
 
 pub(crate) mod http;
+pub(crate) mod http_api;
 mod stdio;
 
 use std::future::Future;
@@ -27,6 +28,7 @@ use serde_json::{Map, Value};
 use super::{ConnectionKind, ConnectionRecord, SecretError, SecretPlace, SecretProvider, SecretValue, Tool};
 
 pub use http::HttpAdapter;
+pub use http_api::HttpApiAdapter;
 pub use stdio::StdioAdapter;
 
 /// How long each thing may take. The first two are the ADR's and the owner's; the last is how long a server that nobody
@@ -95,6 +97,7 @@ pub fn adapter_for(record: &ConnectionRecord, secrets: Arc<dyn SecretProvider>, 
     match record.kind {
         ConnectionKind::McpStdio => Ok(Box::new(StdioAdapter::new(&record.address, &record.secrets, secrets, limits)?)),
         ConnectionKind::McpHttp => Ok(Box::new(HttpAdapter::new(&record.address, &record.secrets, secrets, limits)?)),
+        ConnectionKind::HttpApi => Ok(Box::new(HttpApiAdapter::new(&record.address, &record.secrets, secrets, limits)?)),
     }
 }
 

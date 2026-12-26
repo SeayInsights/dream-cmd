@@ -218,6 +218,29 @@ fn thread_store_pages_members_in_global_order() {
 }
 
 #[test]
+fn an_editing_worktree_of_this_workspace_can_join_the_conversation() {
+    let dir = Dir::new();
+    let workspace = dir.0.join("workspace");
+    let worktree = workspace.join(".dream-command").join("sessions").join("s1");
+    let nested = worktree.join("deeper");
+    let foreign = dir.0.join("other").join(".dream-command").join("sessions").join("s1");
+    let dotted = workspace.join(".dream-command").join("sessions").join("s.1");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::create_dir_all(&foreign).unwrap();
+    std::fs::create_dir_all(&dotted).unwrap();
+    let mut log = EventLog::open(&dir.file()).unwrap();
+    log.append("editor", 1, &started_in(&worktree)).unwrap();
+    log.append("deep", 2, &started_in(&nested)).unwrap();
+    log.append("foreign", 3, &started_in(&foreign)).unwrap();
+    log.append("dotted", 4, &started_in(&dotted)).unwrap();
+    log.create_thread("room", "Talk", &workspace, 1).unwrap();
+    assert!(log.attach_session("room", "editor", &workspace).is_ok());
+    assert!(matches!(log.attach_session("room", "deep", &workspace), Err(LogError::WorkspaceMismatch)));
+    assert!(matches!(log.attach_session("room", "foreign", &workspace), Err(LogError::WorkspaceMismatch)));
+    assert!(matches!(log.attach_session("room", "dotted", &workspace), Err(LogError::WorkspaceMismatch)));
+}
+
+#[test]
 fn thread_read_does_not_skip_late_committed_lower_id() {
     let dir = Dir::new();
     let workspace = dir.0.join("workspace");

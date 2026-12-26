@@ -21,10 +21,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::launch::{arguments, codex_home, environment, mcp_server_names, CodexOptions, McpServers, Sandbox, ThreadRecord};
+use super::launch::{arguments, codex_home, environment, mcp_server_names, mcp_server_overrides, CodexOptions, McpServers, Sandbox, ThreadRecord};
 use super::protocol::{self, classify, Asked, Message};
 use crate::process_tree::ProcessTree;
-use crate::supervisor::backend::{summarize_tool_input, AgentInstructions, BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec};
+use crate::supervisor::backend::{summarize_tool_input, AgentInstructions, BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec, ToolAccessProvider};
 use crate::supervisor::claude::batch::TextBatcher;
 use crate::supervisor::claude::stream::{clip, clip_end, drop_partial_start, plain, Frame, LineFramer, MAX_LINE_BYTES};
 
@@ -43,15 +43,21 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct CodexFactory {
     options: CodexOptions,
     instructions: Option<AgentInstructions>,
+    tools: Option<Arc<dyn ToolAccessProvider>>,
 }
 
 impl CodexFactory {
     pub fn new(options: CodexOptions) -> CodexFactory {
-        CodexFactory { options, instructions: None }
+        CodexFactory { options, instructions: None, tools: None }
     }
 
     pub fn with_instructions(mut self, of: AgentInstructions) -> CodexFactory {
         self.instructions = Some(of);
+        self
+    }
+
+    pub fn with_tool_access(mut self, provider: Arc<dyn ToolAccessProvider>) -> CodexFactory {
+        self.tools = Some(provider);
         self
     }
 }
@@ -115,9 +121,18 @@ impl BackendFactory for CodexFactory {
         } else {
             Vec::new()
         };
+        let access = self.tools.as_ref().and_then(|t| t.access_for(spec));
         let mut command = Command::new(&self.options.program);
-        command.args(arguments(&self.options, &configured)).current_dir(&spec.cwd).env_clear();
+        let mut args = arguments(&self.options, &configured);
+        if let Some(access) = &access {
+            args.extend(mcp_server_overrides(&access.mcp_config));
+        }
+        command.args(&args).current_dir(&spec.cwd).env_clear();
         command.envs(environment.kept.iter().map(|(k, v)| (k, v)));
+        if let Some(access) = &access {
+            command.envs(access.env.iter().map(|(k, v)| (k, v)));
+        }
+        let release = access.map(|a| a.release);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -125,7 +140,15 @@ impl BackendFactory for CodexFactory {
         }
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         ProcessTree::prepare(&mut command);
-        let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(e) => {
+                if let Some(release) = &release {
+                    release();
+                }
+                return Err(self.spawn_error(&e));
+            }
+        };
         let tree = ProcessTree::adopt(&child);
         let stdin = child.stdin.take().ok_or("the process has no input")?;
         let stdout = child.stdout.take().ok_or("the process has no output")?;
@@ -140,6 +163,7 @@ impl BackendFactory for CodexFactory {
             state: Mutex::new(State::default()),
             next_id: AtomicU64::new(1),
             to_pump: Mutex::new(to_pump.clone()),
+            release: Mutex::new(release),
         });
         let tail = Arc::new(Mutex::new(Vec::<u8>::new()));
         let tail_done = Arc::new(AtomicBool::new(false));
@@ -379,6 +403,7 @@ struct Shared {
     state: Mutex<State>,
     next_id: AtomicU64,
     to_pump: Mutex<Sender<Msg>>,
+    release: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 impl Shared {
@@ -386,6 +411,9 @@ impl Shared {
         if let Some(p) = lock(&self.proc).as_mut() {
             p.tree.kill();
             let _ = p.child.kill();
+        }
+        if let Some(release) = lock(&self.release).take() {
+            release();
         }
     }
 
@@ -893,6 +921,7 @@ mod tests {
             state: Mutex::new(State::default()),
             next_id: AtomicU64::new(1),
             to_pump: Mutex::new(to_pump),
+            release: Mutex::new(None),
         });
         Handshake { shared, from_reader, framer: LineFramer::new(), held: Vec::new(), limit: Duration::from_secs(1), tail: Arc::new(Mutex::new(said.as_bytes().to_vec())) }
     }
@@ -931,6 +960,7 @@ mod tests {
             state: Mutex::new(State::default()),
             next_id: AtomicU64::new(1),
             to_pump: Mutex::new(to_pump),
+            release: Mutex::new(None),
         });
         {
             // B waits behind A, and A has just been answered: nothing is announced, and the promotion has not been handled yet

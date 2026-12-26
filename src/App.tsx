@@ -49,8 +49,11 @@ import { BoardWorkspace } from "./components/Board";
 import type { ConnectionsClient } from "./components/ConnectionsPanel/connections";
 import { SessionsPanel } from "./components/SessionsPanel";
 import type { SessionsClient } from "./components/SessionsPanel/sessions";
+import { tauriSessionsClient } from "./components/SessionsPanel/tauriSessions";
 import { TasksPanel } from "./components/TasksPanel";
 import type { WorkOrderGraphClient } from "./components/TasksPanel/workOrderGraph";
+import { OnboardingDialog, ONBOARDED_KEY } from "./components/OnboardingDialog";
+import { WorkflowsPanel } from "./components/WorkflowsPanel";
 import { TopBar, type PanelId } from "./components/TopBar";
 import type { SearchHit } from "./components/TopBar/FolderSearch";
 import { WorkspacePanel, type WorkspacePanelProps } from "./components/WorkspacePanel";
@@ -474,7 +477,7 @@ const THEME_KEY = "dream-command.theme";
 const DEFAULT_MODE_KEY = "dream-command.default-workspace-mode";
 const PLACE_KEY = "dream-command.place";
 const PLACE_MODES = ["command", "ide", "analytics", "zen", "timeline", "board"] as const;
-const PLACE_PANELS = ["overview", "files", "sessions", "agents", "templates", "connections", "tasks", "audit"] as const;
+const PLACE_PANELS = ["overview", "files", "sessions", "agents", "templates", "connections", "workflows", "tasks", "audit"] as const;
 
 function readPlace(): { mode: AvailableWorkspaceMode; tabs: AvailableWorkspaceMode[]; panel: PanelId | null } | null {
   try {
@@ -589,6 +592,15 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   const [fileFocus, setFileFocus] = useState<{ path: string; nonce: number } | null>(null);
   const [threadFocus, setThreadFocus] = useState<{ id: string; nonce: number } | null>(null);
   const [workFocus, setWorkFocus] = useState<{ id: string; nonce: number } | null>(null);
+  const [liveSessionCount, setLiveSessionCount] = useState<number | undefined>(undefined);
+  const [onboardingOpen, setOnboardingOpen] = useState(() => {
+    if (getConfiguredDataMode() !== "tauri" || typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return false;
+    try {
+      return window.localStorage?.getItem(ONBOARDED_KEY) !== "1";
+    } catch {
+      return false;
+    }
+  });
   const focusNonce = useRef(0);
 
   useEffect(() => {
@@ -671,6 +683,28 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (getConfiguredDataMode() !== "tauri") return;
+    const sessionsClient = sessions ?? tauriSessionsClient;
+    let alive = true;
+    const refresh = () => {
+      sessionsClient.list().then(
+        (list) => {
+          if (!alive) return;
+          const count = list.filter((item) => item.state !== "ended" && item.state !== "suspended").length;
+          setLiveSessionCount(count);
+        },
+        () => {}
+      );
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [sessions]);
 
   if (error) {
     return (
@@ -898,15 +932,15 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       ) : undefined}
       analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} /> : undefined}
       board={boardBuilt ? <BoardWorkspace projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} client={tasks} folder={root} sessionsClient={sessions} agentsClient={agents} onOpenChat={() => openPanel("sessions")} focusWork={workFocus} /> : undefined}
-      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} openTabs={openTabs} onCloseTab={closeTab} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} onAddProject={getConfiguredDataMode() === "tauri" ? addProject : undefined} onRemoveProject={removeProject} hiddenProjects={hiddenProjects} onRestoreProject={restoreProject} folder={root} projectId={scopedProject?.id ?? null} onOpenSearch={root ? openSearchHit : undefined} />}
+      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} openTabs={openTabs} onCloseTab={closeTab} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} onAddProject={getConfiguredDataMode() === "tauri" ? addProject : undefined} onRemoveProject={removeProject} hiddenProjects={hiddenProjects} onRestoreProject={restoreProject} folder={root} projectId={scopedProject?.id ?? null} onOpenSearch={root ? openSearchHit : undefined} liveSessionCount={liveSessionCount} />}
       panel={
-        workspaceBuilt || sessionsBuilt || agentsBuilt || templatesBuilt || connectionsBuilt || panel === "tasks" || panel === "audit" ? (
+        workspaceBuilt || sessionsBuilt || agentsBuilt || templatesBuilt || connectionsBuilt || panel === "workflows" || panel === "tasks" || panel === "audit" ? (
           <>
             <div className="workspace-slot" hidden={panel !== "files" && mode !== "ide"}>
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} requestedFile={fileFocus} /> : null}
             </div>
             <div className="sessions-slot" hidden={mode !== "command" && mode !== "zen" && mode !== "ide" && panel !== "sessions"}>
-              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "zen" ? "zen" : mode === "command" ? "command" : "workspace"} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} onBringIn={() => openPanel("templates")} requestedThread={threadFocus} /> : null}
+              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} folder={root} show={showSession} prefill={sessionPrefill} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "zen" ? "zen" : mode === "command" ? "command" : "workspace"} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} onBringIn={() => openPanel("templates")} requestedThread={threadFocus} agentsVersion={agentsVersion} /> : null}
             </div>
             {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={viewData} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>
@@ -918,6 +952,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
             <div className="connections-slot" hidden={panel !== "connections"}>
               {connectionsBuilt ? <ConnectionsPanel client={connections} agents={agents} folder={root} requestedAgent={toolTarget} onOpenAgents={() => openPanel("agents")} agentsVersion={agentsVersion} /> : null}
             </div>
+            {panel === "workflows" ? <WorkflowsPanel folder={root} sessionsClient={sessions} agentsClient={agents} onOpenSession={openChat} /> : null}
             {panel === "tasks" ? <TasksPanel projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} client={tasks} /> : null}
             {panel === "audit" ? <AuditLogPanel client={audit} /> : null}
           </>
@@ -926,6 +961,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       panelOpen={panel !== null || (mode === "command" && shownProject !== null)}
     />
     {projectSwitchError ? <div className="project-switch-error" role="alert">{projectSwitchError}<button type="button" onClick={() => setProjectSwitchError(null)} aria-label="Dismiss project folder error">×</button></div> : null}
+    {onboardingOpen ? <OnboardingDialog onOpenAgents={() => openPanel("agents")} onDismiss={() => setOnboardingOpen(false)} /> : null}
     </>
   );
 }

@@ -114,7 +114,9 @@ pub fn default_program() -> PathBuf {
 // ---- the environment --------------------------------------------------------------------------------------------------
 
 /// Variables passed to `agy acp`: an explicit allow-list modeled on the Codex backend (ADR 0020, ADR 0028).
-/// No `ANTIGRAVITY_*`, `CLAUDE*`, or `GEMINI_*` variables are forwarded; `agy` authenticates using its own stored login.
+/// No `ANTIGRAVITY_*`, `CLAUDE*`, or `GEMINI_*` variables are forwarded. When an account profile is installed, the
+/// session is also given that profile's `--gemini-dir` and `--app-data-dir`, and `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`,
+/// so the login is a file in the profile folder rather than this computer's Gemini login.
 const KEPT: [&str; 35] = [
     "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR", "PROGRAMDATA",
     "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES", "USERNAME", "USERDOMAIN", "COMPUTERNAME", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS", "LANG", "LC_ALL",
@@ -132,7 +134,7 @@ pub fn environment<I: IntoIterator<Item = (OsString, OsString)>>(vars: I) -> Env
     let mut out = Environment::default();
     for (name, value) in vars {
         let upper = name.to_string_lossy().to_ascii_uppercase();
-        if KEPT.contains(&upper.as_str()) {
+        if KEPT.contains(&upper.as_str()) && !crate::connections::secrets::is_connection_env_secret(&upper) {
             out.kept.push((name, value));
         } else {
             out.removed.push(name.to_string_lossy().into_owned());

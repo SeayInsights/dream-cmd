@@ -4,7 +4,7 @@ import { AGENT_IMAGE_EVENT, agentImageOf, agentInitials, readAgentImageFile, sav
 import { SessionCallError } from "../SessionsPanel/sessions";
 import type { Agent, AgentsClient } from "./agents";
 import { tauriAgentsClient } from "./tauriAgents";
-import { modelsOf, PROVIDERS } from "./choices";
+import { AGENT_DRAFT_EVENT, modelFor, modelsOf, PROVIDERS, type AgentDraftDetail } from "./choices";
 import { browserSkillStore, type SkillStore } from "./skillStore";
 import { emptyLibrary, instructionBytes, MAX_ROLE_BYTES, normalizeLibrary, roleWithSkills, type AgentTemplate, type FolderLibrary } from "./skills";
 import type { Handoff, HandoffsClient, HandoffStatus } from "./handoffs";
@@ -20,6 +20,9 @@ const STATUS_WORDS: Record<HandoffStatus, string> = {
   replied: "answered",
   failed: "failed"
 };
+
+/** What the one-step orchestrator is told. It registers the other agents from the conversation. */
+const ORCHESTRATOR_ROLE = "You are the orchestrator for this project. The owner talks to you. When the work needs a specialist, call register_agent with a short name, a provider (claude, codex, grok, or antigravity), and what that agent is for. The new agent answers to you and uses the builder permissions. Then hand it the task with send_task. Read what comes back with read_handoff and check_replies. Do a specialist's work yourself only when no agent that answers to you should do it.";
 
 export interface AgentsPanelProps {
   /** Defaults to the Rust commands. Tests pass a stand-in. */
@@ -52,9 +55,11 @@ interface Draft {
   orchestrator: string;
   /** Empty: the profile in the rules file. Otherwise reviewer, builder, research, or custom. */
   profile: string;
+  /** Per-tool allow / ask / deny overrides. */
+  toolRules: Array<{ tool: string; decision: "allow" | "ask" | "deny" }>;
 }
 
-const blank = (backend: string): Draft => ({ id: null, name: "", backend, model: "", role: "", orchestrator: "", profile: backend === "grok" ? "builder" : "" });
+const blank = (backend: string): Draft => ({ id: null, name: "", backend, model: "", role: "", orchestrator: "", profile: backend === "grok" ? "builder" : "", toolRules: [] });
 
 /**
  * The agents of the open project: each with its provider, model and role and the agent it answers to, a form to make one or change
@@ -84,6 +89,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const [pendingSkills, setPendingSkills] = useState<string[]>([]);
   const [startedFrom, setStartedFrom] = useState("");
   const [startedPackage, setStartedPackage] = useState("");
+  const [moreOpen, setMoreOpen] = useState(false);
   const [showAllSkills, setShowAllSkills] = useState(false);
   const [profileVersion, setProfileVersion] = useState(0);
   const [portrait, setPortrait] = useState<string | null>(null);
@@ -250,6 +256,15 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     }
   }, [draft?.id, draft !== null]);
 
+  // The registered-agent card lives in another panel. It reads this until Save writes the provider.
+  useEffect(() => {
+    const detail: AgentDraftDetail | null = draft?.id === null || draft === null ? null : { id: draft.id, backend: draft.backend, model: draft.model };
+    window.dispatchEvent(new CustomEvent(AGENT_DRAFT_EVENT, { detail }));
+    return () => {
+      window.dispatchEvent(new CustomEvent(AGENT_DRAFT_EVENT, { detail: null }));
+    };
+  }, [draft?.id, draft?.backend, draft?.model]);
+
   const toggle = (id: string) => {
     if (openedRef.current === id) {
       setOpened(null);
@@ -351,6 +366,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     setStartedFrom("");
     setStartedPackage("");
     setPendingSkills([]);
+    setMoreOpen(false);
     clearPortrait();
     setDraft(blank(backends?.[0] ?? "claude"));
   };
@@ -361,10 +377,20 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     setNewAgent(null);
     setStartedFrom("");
     setStartedPackage("");
+    setMoreOpen(true);
     setPortrait(agentImageOf(agent.id));
     setPortraitNote(null);
     portraitDirty.current = false;
-    setDraft({ id: agent.id, name: agent.name, backend: agent.backend, model: agent.model ?? "", role: agent.role, orchestrator: agent.orchestrator_id ?? "", profile: agent.profile ?? "" });
+    setDraft({
+      id: agent.id,
+      name: agent.name,
+      backend: agent.backend,
+      model: agent.model ?? "",
+      role: agent.role,
+      orchestrator: agent.orchestrator_id ?? "",
+      profile: agent.profile ?? "",
+      toolRules: Object.entries(agent.tool_rules ?? {}).map(([tool, decision]) => ({ tool, decision })),
+    });
   };
 
   const save = (event: FormEvent) => {
@@ -374,10 +400,23 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     const project = folder;
     const image = portrait;
     const imageDirty = portraitDirty.current;
-    const fields = { name: form.name.trim(), backend: form.backend, model: form.model.trim() === "" ? null : form.model.trim(), role: form.role, profile: form.profile === "" ? null : form.profile };
+    const before = form.id === null ? null : (agents?.find((a) => a.id === form.id) ?? null);
+    const rulesRecord: Record<string, "allow" | "ask" | "deny"> = {};
+    for (const r of form.toolRules) {
+      const name = r.tool.trim();
+      if (name) rulesRecord[name] = r.decision;
+    }
+    const hasRules = Object.keys(rulesRecord).length > 0 || Object.keys(before?.tool_rules ?? {}).length > 0;
+    const fields = {
+      name: form.name.trim(),
+      backend: form.backend,
+      model: form.model.trim() === "" ? null : form.model.trim(),
+      role: form.role,
+      profile: form.profile === "" ? null : form.profile,
+      ...(hasRules ? { tool_rules: rulesRecord } : {}),
+    };
     if (fields.name === "" || fields.backend === "") return;
     void run("save", async () => {
-      const before = form.id === null ? null : (agents?.find((a) => a.id === form.id) ?? null);
       const saved = form.id === null ? await client.create(project, fields) : await client.update(form.id, fields);
       if (imageDirty) {
         try {
@@ -423,7 +462,10 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
         setStartedFrom("");
         setStartedPackage("");
         clearPortrait();
-        if (form.id === null) setNewAgent({ id: saved.id, name: saved.name });
+        const openTools = form.id === null && saved.backend === "claude" && onOpenTools !== undefined;
+        if (openTools) setNewAgent({ id: saved.id, name: saved.name });
+        else setNewAgent(null);
+        if (form.id === null && !openTools) await startChat(saved, pendingSkills);
       }
       onAgentsChange?.();
     });
@@ -443,36 +485,58 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     }, agent.id);
   };
 
-  const chat = (agent: Agent) =>
-    void run("chat", async () => {
-      const equipped = (library.equipped[agent.id] ?? []).flatMap((id) => {
-        const skill = library.skills.find((item) => item.id === id);
-        return skill ? [skill] : [];
-      });
-      const merged = roleWithSkills(agent.role, equipped);
-      const fields = { name: agent.name, backend: agent.backend, model: agent.model, role: agent.role, profile: agent.profile ?? null };
-      if (merged !== agent.role) {
-        if (instructionBytes(merged) > MAX_ROLE_BYTES) throw new Error(`Equipped skills do not fit in the ${MAX_ROLE_BYTES} byte instructions. Shorten a skill or unequip one.`);
-        await client.update(agent.id, { ...fields, role: merged });
-      }
-      let started: Awaited<ReturnType<typeof client.start>> | null = null;
-      let startError: unknown = null;
+  const startChat = async (agent: Agent, skillIds?: string[]) => {
+    const ids = skillIds ?? library.equipped[agent.id] ?? [];
+    const equipped = ids.flatMap((id) => {
+      const skill = library.skills.find((item) => item.id === id);
+      return skill ? [skill] : [];
+    });
+    const merged = roleWithSkills(agent.role, equipped);
+    const fields = { name: agent.name, backend: agent.backend, model: agent.model, role: agent.role, profile: agent.profile ?? null };
+    if (merged !== agent.role) {
+      if (instructionBytes(merged) > MAX_ROLE_BYTES) throw new Error(`Equipped skills do not fit in the ${MAX_ROLE_BYTES} byte instructions. Shorten a skill or unequip one.`);
+      await client.update(agent.id, { ...fields, role: merged });
+    }
+    let started: Awaited<ReturnType<typeof client.start>> | null = null;
+    let startError: unknown = null;
+    try {
+      started = await client.start(agent.id);
+    } catch (error) {
+      startError = error;
+    }
+    if (merged !== agent.role) {
       try {
-        started = await client.start(agent.id);
+        await client.update(agent.id, fields);
       } catch (error) {
-        startError = error;
+        if (startError === null) startError = error;
       }
-      if (merged !== agent.role) {
-        try {
-          await client.update(agent.id, fields);
-        } catch (error) {
-          if (startError === null) startError = error;
-        }
+    }
+    // the session was started; it is shown whichever folder is open now, since the Sessions panel lists every session
+    if (alive.current && started) onOpenChat(started.session_id);
+    if (startError) throw startError;
+  };
+
+  const chat = (agent: Agent) => void run("chat", () => startChat(agent), agent.id);
+
+  const orchestratorBackend = () => {
+    const known = backends ?? [];
+    return PROVIDERS.find((name) => known.includes(name)) ?? known[0] ?? "claude";
+  };
+
+  const standUp = () => {
+    if (folder === "" || busy !== null) return;
+    const project = folder;
+    const backend = orchestratorBackend();
+    void run("orchestrator", async () => {
+      const saved = await client.create(project, { name: "Orchestrator", backend, model: null, role: ORCHESTRATOR_ROLE, profile: "builder" });
+      if (alive.current && folderRef.current === project) {
+        setDraft(null);
+        setNewAgent(null);
       }
-      // the session was started; it is shown whichever folder is open now, since the Sessions panel lists every session
-      if (alive.current && started) onOpenChat(started.session_id);
-      if (startError) throw startError;
-    }, agent.id);
+      await startChat(saved);
+      onAgentsChange?.();
+    });
+  };
 
   const buildFrom = (template: AgentTemplate, skillIds: string[] = [], packageId = "") => {
     setConfirming(null);
@@ -480,8 +544,9 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     setStartedFrom(template.id);
     setStartedPackage(packageId);
     setPendingSkills(skillIds.filter((id) => library.skills.some((skill) => skill.id === id)));
+    setMoreOpen(true);
     clearPortrait();
-    setDraft({ id: null, name: template.name, backend: template.backend || (backends?.[0] ?? ""), model: template.model ?? "", role: template.role, orchestrator: "", profile: template.profile ?? "" });
+    setDraft({ id: null, name: template.name, backend: template.backend || (backends?.[0] ?? ""), model: template.model ?? "", role: template.role, orchestrator: "", profile: template.profile ?? "", toolRules: [] });
   };
 
   const others = (draft?.id === null || draft === null ? agents : agents?.filter((a) => a.id !== draft.id)) ?? [];
@@ -527,12 +592,30 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
       ) : agents.length === 0 ? (
         <div className="ap-empty">
           <p className="ap-note" role="status">No agent in this project yet.</p>
-          <p>Choose a provider and give it a purpose. You can connect tools after it is saved.</p>
-          {draft === null ? <button type="button" onClick={startNew}>Create your first agent</button> : null}
+          <p>Set up the orchestrator. In its chat, ask it to add the other agents. It registers them, and they answer to it.</p>
+          {draft === null ? (
+            <span className="ap-actions">
+              <button type="button" onClick={standUp} disabled={busy !== null}>Set up the orchestrator</button>
+              <button type="button" onClick={startNew} disabled={busy !== null}>Create an agent yourself</button>
+            </span>
+          ) : null}
         </div>
       ) : (
+        <>
+        {agents.every((agent) => agent.orchestrator_id !== null) ? (
+          <div className="ap-next-step">
+            <span>No agent here is an orchestrator. Set one up, then ask it to add the others.</span>
+            <button type="button" onClick={standUp} disabled={busy !== null || draft !== null}>Set up the orchestrator</button>
+          </div>
+        ) : null}
         <ul className="ap-list" aria-label="Agents of the project">
-          {agents.map((agent) => (
+          {agents.map((agent) => {
+            const editing = draft?.id === agent.id;
+            const backend = editing ? draft.backend : agent.backend;
+            const model = editing ? (draft.model === "" ? null : draft.model) : agent.model;
+            const profile = editing ? (draft.profile === "" ? null : draft.profile) : agent.profile;
+            const shown = editing ? { ...agent, backend, model, profile } : agent;
+            return (
             <li key={agent.id} className="ap-agent">
               <div className="ap-agent-head">
                 {(() => {
@@ -542,16 +625,16 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
                 })()}
                 <strong className="ap-name">{agent.name}</strong>
                 <span className="ap-provider">
-                  {agent.backend} · <span className="ap-model">{agent.model ?? "default model"}</span>
-                  {agent.backend === "grok" && grokSignedIn !== null ? (grokSignedIn ? " · signed in" : " · not signed in") : ""}
-                  {agent.profile ? ` · ${agent.profile}` : ""}
+                  {shown.backend} · <span className="ap-model">{shown.model ?? "default model"}</span>
+                  {shown.backend === "grok" && grokSignedIn !== null ? (grokSignedIn ? " · signed in" : " · not signed in") : ""}
+                  {shown.profile ? ` · ${shown.profile}` : ""}
                 </span>
               </div>
               {agent.role !== "" ? <p className="ap-role">{agent.role}</p> : null}
               {agent.orchestrator_id !== null ? <p className="ap-note">Answers to {nameOf(agent.orchestrator_id)}</p> : null}
-              {!canStart(agent) ? <p className="ap-note">{agent.backend === "codex" ? "Codex is unavailable. Check sign-in with codex login status and restart Dream Command. The agent is kept and can be edited." : `${agent.backend} cannot be started by this app yet: it is kept, and can be edited.`}</p> : null}
+              {!canStart(shown) ? <p className="ap-note">{shown.backend === "codex" ? "Codex is unavailable. Check sign-in with codex login status and restart Dream Command. The agent is kept and can be edited." : `${shown.backend} cannot be started by this app yet: it is kept, and can be edited.`}</p> : null}
               <span className="ap-actions">
-                <button type="button" onClick={() => chat(agent)} disabled={busy !== null || !canStart(agent)} aria-label={`Chat with ${agent.name}`}>
+                <button type="button" onClick={() => chat(agent)} disabled={busy !== null || !canStart(shown)} aria-label={`Chat with ${agent.name}`}>
                   {busy?.kind === "chat" && busy.id === agent.id ? "Starting…" : "Chat"}
                 </button>
                 <button type="button" onClick={() => edit(agent)} disabled={busy !== null} aria-label={`Edit ${agent.name}`}>
@@ -575,78 +658,14 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
                 )}
               </span>
             </li>
-          ))}
+            );
+          })}
         </ul>
+        </>
       )}
 
       {draft !== null ? (
         <form ref={formRef} className="ap-form" onSubmit={save} aria-label={draft.id === null ? "New agent" : "Edit agent"}>
-          <div className="ap-portrait">
-            {portrait ? <img src={portrait} alt="" /> : <span aria-hidden="true">{draft.name.trim() ? agentInitials(draft.name) : ""}</span>}
-            <button type="button" onClick={() => portraitInput.current?.click()}>{portrait ? "Change image" : "Add image"}</button>
-            {portrait ? <button type="button" onClick={() => { setPortrait(null); portraitDirty.current = true; setPortraitNote(null); }}>Remove image</button> : null}
-            <input ref={portraitInput} type="file" hidden accept="image/*" aria-label={draft.id === null ? "Image for the new agent" : `Image for ${draft.name || "this agent"}`} onChange={(event) => {
-              const file = event.target.files?.[0] ?? null;
-              event.target.value = "";
-              if (!file) return;
-              void readAgentImageFile(file).then((value) => {
-                setPortrait(value);
-                portraitDirty.current = true;
-                setPortraitNote(null);
-              }).catch((error) => setPortraitNote(error instanceof Error ? error.message : "Use an image under 80 KB."));
-            }} />
-            {portraitNote ? <p className="ap-note">{portraitNote}</p> : null}
-          </div>
-          <label htmlFor="ap-name">Name</label>
-          <input id="ap-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoFocus />
-          <label htmlFor="ap-backend">Provider</label>
-          <select
-            id="ap-backend"
-            value={draft.backend}
-            onChange={(e) => {
-              const backend = e.target.value;
-              const profile = draft.id === null && draft.profile === "" && backend === "grok" ? "builder" : draft.profile;
-              setDraft({ ...draft, backend, profile });
-            }}
-          >
-            {draft.backend === "" ? <option value="">Choose a provider</option> : null}
-            {offered.map((name) => (
-              <option key={name} value={name}>
-                {providerOption(name)}
-              </option>
-            ))}
-          </select>
-          <label htmlFor="ap-model">Model</label>
-          <input id="ap-model" list="ap-models" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="the provider's default: pick one or type a name" spellCheck={false} autoComplete="off" />
-          <datalist id="ap-models">
-            {(fetchedModels && fetchedModels.length > 0 ? fetchedModels : modelsOf(draft.backend)).map((name) => (
-              <option key={name} value={name} />
-            ))}
-          </datalist>
-          <label htmlFor="ap-profile">Gate profile</label>
-          <select id="ap-profile" value={draft.profile} onChange={(e) => setDraft({ ...draft, profile: e.target.value })}>
-            <option value="">The app's profile</option>
-            <option value="reviewer">Reviewer</option>
-            <option value="builder">Builder</option>
-            <option value="research">Research</option>
-            <option value="custom">Custom</option>
-          </select>
-          {draft.backend === "grok" ? <p className="ap-note">A running session keeps the flags it started with. A profile change applies the next time that session starts.</p> : null}
-          {draft.id === null && (library.packages ?? []).length > 0 ? (
-            <>
-              <label htmlFor="ap-package">Package</label>
-              <select id="ap-package" value={(library.packages ?? []).some((item) => item.id === startedPackage) ? startedPackage : ""} onChange={(event) => {
-                const pack = (library.packages ?? []).find((item) => item.id === event.target.value);
-                if (!pack) { setStartedPackage(""); return; }
-                const template = library.templates.find((item) => item.id === pack.templateId);
-                if (!template) return;
-                buildFrom(template, pack.skillIds, pack.id);
-              }}>
-                <option value="">Choose a package</option>
-                {(library.packages ?? []).map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
-              </select>
-            </>
-          ) : null}
           {draft.id === null && library.templates.length > 0 ? (
             <>
               <label htmlFor="ap-template">Start from</label>
@@ -656,6 +675,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
                   setStartedFrom("");
                   setStartedPackage("");
                   setPendingSkills([]);
+                  setMoreOpen(false);
                   clearPortrait();
                   setDraft(blank(backends?.[0] ?? "claude"));
                   return;
@@ -668,37 +688,26 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
               </select>
             </>
           ) : null}
-          {library.skills.length > 0 ? (
-            <fieldset className="ap-skill-picks">
-              <legend>Attach skills</legend>
-              {(showAllSkills || library.skills.length <= 8 ? library.skills : library.skills.slice(0, 8).concat(library.skills.slice(8).filter((skill) => (draft.id === null ? pendingSkills : (library.equipped[draft.id] ?? [])).includes(skill.id)))).map((skill) => {
-                const picked = draft.id === null ? pendingSkills.includes(skill.id) : (library.equipped[draft.id] ?? []).includes(skill.id);
-                return (
-                  <label className="ap-skill-pick" key={skill.id}>
-                    <input
-                      type="checkbox"
-                      checked={picked}
-                      aria-label={`Attach ${skill.name}`}
-                      onChange={() => {
-                        if (draft.id === null) {
-                          setPendingSkills((ids) => ids.includes(skill.id) ? ids.filter((id) => id !== skill.id) : [...ids, skill.id]);
-                          return;
-                        }
-                        const current = library.equipped[draft.id] ?? [];
-                        const nextIds = current.includes(skill.id) ? current.filter((id) => id !== skill.id) : [...current, skill.id];
-                        writeLibrary({ ...library, equipped: { ...library.equipped, [draft.id]: nextIds } });
-                      }}
-                    />
-                    <span>
-                      <strong>{skill.name}</strong>
-                      {skill.description ? <small>{skill.description}</small> : null}
-                    </span>
-                  </label>
-                );
-              })}
-              {library.skills.length > 8 && !showAllSkills ? <button type="button" className="ap-skill-rest" onClick={() => setShowAllSkills(true)}>Show the rest</button> : null}
-            </fieldset>
-          ) : null}
+          <label htmlFor="ap-name">Name</label>
+          <input id="ap-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoFocus />
+          <label htmlFor="ap-backend">Provider</label>
+          <select
+            id="ap-backend"
+            value={draft.backend}
+            onChange={(e) => {
+              const backend = e.target.value;
+              const profile = draft.id === null && draft.profile === "" && backend === "grok" ? "builder" : draft.profile;
+              setDraft({ ...draft, backend, profile, model: modelFor(backend, draft.model) });
+            }}
+          >
+            {draft.backend === "" ? <option value="">Choose a provider</option> : null}
+            {offered.map((name) => (
+              <option key={name} value={name}>
+                {providerOption(name)}
+              </option>
+            ))}
+          </select>
+          <p className="ap-note">{draft.backend === "grok" && grokSignedIn !== null ? (grokSignedIn ? "Grok is signed in for this account profile." : "Grok is not signed in for this account profile. Sign in from Connections.") : "Sign-in for this provider is in Connections. This form only knows whether Grok is signed in."}</p>
           <label htmlFor="ap-role">Instructions</label>
           <textarea
             id="ap-role"
@@ -707,15 +716,141 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             placeholder="What this agent is for and how it should work. It is given to the agent when its session starts."
             onChange={(e) => setDraft({ ...draft, role: e.target.value })}
           />
-          <label htmlFor="ap-orchestrator">Answers to</label>
-          <select id="ap-orchestrator" value={draft.orchestrator} onChange={(e) => setDraft({ ...draft, orchestrator: e.target.value })}>
-            <option value="">Nobody (an orchestrator or on its own)</option>
-            {others.map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.name}
-              </option>
-            ))}
-          </select>
+          <details className="ap-more" open={moreOpen} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
+            <summary>More</summary>
+            <div className="ap-portrait">
+              {portrait ? <img src={portrait} alt="" /> : <span aria-hidden="true">{draft.name.trim() ? agentInitials(draft.name) : ""}</span>}
+              <button type="button" onClick={() => portraitInput.current?.click()}>{portrait ? "Change image" : "Add image"}</button>
+              {portrait ? <button type="button" onClick={() => { setPortrait(null); portraitDirty.current = true; setPortraitNote(null); }}>Remove image</button> : null}
+              <input ref={portraitInput} type="file" hidden accept="image/*" aria-label={draft.id === null ? "Image for the new agent" : `Image for ${draft.name || "this agent"}`} onChange={(event) => {
+                const file = event.target.files?.[0] ?? null;
+                event.target.value = "";
+                if (!file) return;
+                void readAgentImageFile(file).then((value) => {
+                  setPortrait(value);
+                  portraitDirty.current = true;
+                  setPortraitNote(null);
+                }).catch((error) => setPortraitNote(error instanceof Error ? error.message : "Use an image under 80 KB."));
+              }} />
+              {portraitNote ? <p className="ap-note">{portraitNote}</p> : null}
+            </div>
+            <label htmlFor="ap-model">Model</label>
+            <input id="ap-model" list="ap-models" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="the provider's default: pick one or type a name" spellCheck={false} autoComplete="off" />
+            <datalist id="ap-models">
+              {(fetchedModels && fetchedModels.length > 0 ? fetchedModels : modelsOf(draft.backend)).map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+            <label htmlFor="ap-profile">Permissions</label>
+            <select id="ap-profile" value={draft.profile} onChange={(e) => setDraft({ ...draft, profile: e.target.value })}>
+              <option value="">The app's profile</option>
+              <option value="reviewer">Reviewer</option>
+              <option value="builder">Builder</option>
+              <option value="research">Research</option>
+              <option value="custom">Custom</option>
+            </select>
+            <p className="ap-note">Permissions decide what a session may do. They are not the account profile.</p>
+            <div className="ap-tool-rules">
+              <div className="ap-tool-rules-head">
+                <span>Tool overrides</span>
+                <button
+                  type="button"
+                  onClick={() => setDraft({ ...draft, toolRules: [...draft.toolRules, { tool: "", decision: "deny" }] })}
+                >
+                  Add tool rule
+                </button>
+              </div>
+              {draft.toolRules.map((rule, index) => (
+                <div className="ap-tool-rule-row" key={index}>
+                  <input
+                    aria-label={`Tool name ${index + 1}`}
+                    placeholder="Tool (e.g. Bash, Write)"
+                    value={rule.tool}
+                    onChange={(e) => {
+                      const next = draft.toolRules.slice();
+                      next[index] = { ...rule, tool: e.target.value };
+                      setDraft({ ...draft, toolRules: next });
+                    }}
+                  />
+                  <select
+                    aria-label={`Tool decision ${index + 1}`}
+                    value={rule.decision}
+                    onChange={(e) => {
+                      const next = draft.toolRules.slice();
+                      next[index] = { ...rule, decision: e.target.value as "allow" | "ask" | "deny" };
+                      setDraft({ ...draft, toolRules: next });
+                    }}
+                  >
+                    <option value="allow">Allow</option>
+                    <option value="ask">Ask</option>
+                    <option value="deny">Deny</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setDraft({ ...draft, toolRules: draft.toolRules.filter((_, i) => i !== index) })}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+            {draft.backend === "grok" ? <p className="ap-note">A running session keeps the flags it started with. A profile change applies the next time that session starts.</p> : null}
+            {draft.id === null && (library.packages ?? []).length > 0 ? (
+              <>
+                <label htmlFor="ap-package">Package</label>
+                <select id="ap-package" value={(library.packages ?? []).some((item) => item.id === startedPackage) ? startedPackage : ""} onChange={(event) => {
+                  const pack = (library.packages ?? []).find((item) => item.id === event.target.value);
+                  if (!pack) { setStartedPackage(""); return; }
+                  const template = library.templates.find((item) => item.id === pack.templateId);
+                  if (!template) return;
+                  buildFrom(template, pack.skillIds, pack.id);
+                }}>
+                  <option value="">Choose a package</option>
+                  {(library.packages ?? []).map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+                </select>
+              </>
+            ) : null}
+            {library.skills.length > 0 ? (
+              <fieldset className="ap-skill-picks">
+                <legend>Attach skills</legend>
+                {(showAllSkills || library.skills.length <= 8 ? library.skills : library.skills.slice(0, 8).concat(library.skills.slice(8).filter((skill) => (draft.id === null ? pendingSkills : (library.equipped[draft.id] ?? [])).includes(skill.id)))).map((skill) => {
+                  const picked = draft.id === null ? pendingSkills.includes(skill.id) : (library.equipped[draft.id] ?? []).includes(skill.id);
+                  return (
+                    <label className="ap-skill-pick" key={skill.id}>
+                      <input
+                        type="checkbox"
+                        checked={picked}
+                        aria-label={`Attach ${skill.name}`}
+                        onChange={() => {
+                          if (draft.id === null) {
+                            setPendingSkills((ids) => ids.includes(skill.id) ? ids.filter((id) => id !== skill.id) : [...ids, skill.id]);
+                            return;
+                          }
+                          const current = library.equipped[draft.id] ?? [];
+                          const nextIds = current.includes(skill.id) ? current.filter((id) => id !== skill.id) : [...current, skill.id];
+                          writeLibrary({ ...library, equipped: { ...library.equipped, [draft.id]: nextIds } });
+                        }}
+                      />
+                      <span>
+                        <strong>{skill.name}</strong>
+                        {skill.description ? <small>{skill.description}</small> : null}
+                      </span>
+                    </label>
+                  );
+                })}
+                {library.skills.length > 8 && !showAllSkills ? <button type="button" className="ap-skill-rest" onClick={() => setShowAllSkills(true)}>Show the rest</button> : null}
+              </fieldset>
+            ) : null}
+            <label htmlFor="ap-orchestrator">Answers to</label>
+            <select id="ap-orchestrator" value={draft.orchestrator} onChange={(e) => setDraft({ ...draft, orchestrator: e.target.value })}>
+              <option value="">Nobody (an orchestrator or on its own)</option>
+              {others.map((agent) => (
+                <option key={agent.id} value={agent.id}>
+                  {agent.name}
+                </option>
+              ))}
+            </select>
+          </details>
           <div className="ap-form-foot">
             <button type="button" onClick={() => { setDraft(null); setStartedFrom(""); setStartedPackage(""); clearPortrait(); }} disabled={busy !== null}>
               Cancel

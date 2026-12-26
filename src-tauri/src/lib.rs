@@ -18,7 +18,7 @@ use commands::skills::{skill_list, skill_save};
 use commands::analytics::{get_analytics, get_analytics_work};
 use commands::audit_log::{audit_log_read, audit_log_repair};
 use commands::handoffs::{handoff_list, handoff_read};
-use commands::profiles::{profile_create, profile_github_status, profile_list, profile_select, profile_sign_in};
+use commands::profiles::{profile_create, profile_github_status, profile_list, profile_select, profile_sign_in, profile_sign_in_read, profile_tool_status};
 use commands::pull_requests::{repo_pull_request, repo_pull_requests};
 use commands::connections::{
     connection_add, connection_allow, connection_disallow, connection_list, connection_refresh, connection_remove, connection_secret_exists, connection_secret_remove, connection_secret_set, connection_secret_unlock,
@@ -171,6 +171,8 @@ pub fn run() {
             profile_select,
             profile_github_status,
             profile_sign_in,
+            profile_sign_in_read,
+            profile_tool_status,
             repo_pull_requests,
             repo_pull_request,
         ])

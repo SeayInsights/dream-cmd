@@ -236,7 +236,7 @@ impl PtyManager {
         let mut command = CommandBuilder::new(&spec.program);
         command.args(&spec.args);
         for (name, _) in std::env::vars_os() {
-            if name.to_str().is_some_and(is_vendor_credential) {
+            if name.to_str().is_some_and(|n| is_vendor_credential(n) || crate::connections::secrets::is_connection_env_secret(n)) {
                 command.env_remove(name);
             }
         }
