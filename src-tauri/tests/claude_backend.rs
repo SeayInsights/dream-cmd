@@ -214,11 +214,11 @@ fn the_markers_a_newer_cli_sets_in_a_host_are_not_inherited_either() {
     // seen set in the environment the app was started from, by a Claude Code host (the names are all that is known of them): a session of this app
     // does not pass them on, and another name of the same family is kept as before (what it is, is work order 9de0f913)
     let said = started_with_only(
-        &[("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1"), ("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "1"), ("CLAUDE_CODE_HOST_CREDS_FILE", "kept as before"), ("CLAUDE_CODE_HOST_OWNED_CONFIG_DIR", "kept as before"), ("CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE", "kept as before"), ("CLAUDE_CODE_OAUTH_TOKEN", "the owner's own login")],
+        &[("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF", "1"), ("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "1"), ("CLAUDE_CODE_HOST_CREDS_FILE", "a marker since 9de0f913"), ("CLAUDE_CODE_HOST_OWNED_CONFIG_DIR", "a marker since 9de0f913"), ("CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE", "a marker since 9de0f913"), ("CLAUDE_CODE_OAUTH_TOKEN", "the owner's own login")],
         |rig| rig.said("s1", "env"),
     );
-    // the two markers are not passed on; the owner's login is, and so are three other names of the same families (kept as before: work order 9de0f913)
-    assert_eq!(said, "env:CLAUDE_CODE_HOST_CREDS_FILE,CLAUDE_CODE_HOST_OWNED_CONFIG_DIR,CLAUDE_CODE_OAUTH_TOKEN,CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE", "the markers of a host a newer CLI sets are not passed on, and what the owner configured is");
+    // the five markers are not passed on (three since work order 9de0f913); the owner's login is
+    assert_eq!(said, "env:CLAUDE_CODE_OAUTH_TOKEN", "the markers of a host a newer CLI sets are not passed on, and what the owner configured is");
 }
 
 #[test]

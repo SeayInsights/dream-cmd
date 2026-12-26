@@ -411,9 +411,9 @@ fn the_environment_loses_the_markers_of_a_host_and_keeps_what_the_owner_set_to_c
         (os("CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF"), os("seen set in the app's environment by a Claude Code host: on the list by name")),
         (os("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS"), os("seen set in the app's environment by a Claude Code host: on the list by name")),
         (os("claude_code_host_honors_default_to_no_in_diff"), os("the same name, in any case")),
-        (os("CLAUDE_CODE_HOST_CREDS_FILE"), os("of the same family, not on the list: kept as before (work order 9de0f913)")),
-        (os("CLAUDE_CODE_HOST_OWNED_CONFIG_DIR"), os("of the same family, not on the list: kept as before (work order 9de0f913)")),
-        (os("CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE"), os("of the same family, not on the list: kept as before (work order 9de0f913)")),
+        (os("CLAUDE_CODE_HOST_CREDS_FILE"), os("a host marker since work order 9de0f913: removed (work order 9de0f913)")),
+        (os("CLAUDE_CODE_HOST_OWNED_CONFIG_DIR"), os("a host marker since work order 9de0f913: removed (work order 9de0f913)")),
+        (os("CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE"), os("a host marker since work order 9de0f913: removed (work order 9de0f913)")),
         (os("CLAUDE_CODE_STARTER_OTHER_NAME"), os("of the same family as a marker, not on the list: kept")),
         (os("CLAUDE_CONFIG_DIR"), os("C:\\cfg")),
         (os("CLAUDE_CODE_OAUTH_TOKEN"), os("the owner's own login, from `claude setup-token`")),
@@ -432,7 +432,7 @@ fn the_environment_loses_the_markers_of_a_host_and_keeps_what_the_owner_set_to_c
         let found = out.kept.iter().find(|(k, _)| k == &os(name)).unwrap_or_else(|| panic!("{name} was not kept"));
         assert_eq!(found.1, os(value), "{name}");
     }
-    assert_eq!(kept, vec!["PATH", "CLAUDE_CODE_HOST_CREDS_FILE", "CLAUDE_CODE_HOST_OWNED_CONFIG_DIR", "CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE", "CLAUDE_CODE_STARTER_OTHER_NAME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_GIT_BASH_PATH", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_API_KEY", "SystemRoot"]);
+    assert_eq!(kept, vec!["PATH", "CLAUDE_CODE_STARTER_OTHER_NAME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_GIT_BASH_PATH", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_API_KEY", "SystemRoot"]);
     assert_eq!(
         out.removed,
         vec![
@@ -440,10 +440,13 @@ fn the_environment_loses_the_markers_of_a_host_and_keeps_what_the_owner_set_to_c
             "CLAUDE_AGENT_SDK_FUTURE",
             "CLAUDE_CODE_CHILD_FUTURE",
             "CLAUDE_CODE_ENTRYPOINT",
+            "CLAUDE_CODE_HOST_CREDS_FILE",
             "CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF",
+            "CLAUDE_CODE_HOST_OWNED_CONFIG_DIR",
             "CLAUDE_CODE_MESSAGING_FUTURE",
             "CLAUDE_CODE_SESSION_FUTURE",
             "CLAUDE_CODE_SESSION_ID",
+            "CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE",
             "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
             "claude_code_host_honors_default_to_no_in_diff",
             "claude_code_messaging_socket"

@@ -32,6 +32,7 @@ import reviewRaw from "../src-tauri/src/commands/git/review.rs?raw";
 import tauriGitRaw from "./components/GitPanel/tauriGit.ts?raw";
 import tauriReviewRaw from "./components/ReviewPanel/tauriReview.ts?raw";
 import pullRequestsRaw from "../src-tauri/src/commands/pull_requests.rs?raw";
+import verifiedRunRaw from "../src-tauri/src/commands/verified_run.rs?raw";
 import tauriPullRequestsRaw from "./components/SessionsPanel/tauriPullRequests.ts?raw";
 import workOrdersRaw from "../src-tauri/src/commands/work_orders.rs?raw";
 import tauriWorkOrdersRaw from "./components/TasksPanel/tauriWorkOrders.ts?raw";
@@ -70,7 +71,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|git(_watch)?|fs|work_orders|board_write|project_write|ds_write|audit_log|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|git(_watch)?|fs|work_orders|board_write|project_write|ds_write|verified_run|audit_log|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -214,6 +215,7 @@ describe("Tauri hardening", () => {
     const accountProfiles = names(profilesCommandsRaw);
     const skills = names(skillsCommandsRaw);
     const pullRequests = names(pullRequestsRaw);
+    const verifiedRun = names(verifiedRunRaw);
     const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
       .map((m) => m[1].split("::").pop() as string)
       .sort();
@@ -248,7 +250,8 @@ describe("Tauri hardening", () => {
     expect(accountProfiles).toEqual(["profile_create", "profile_github_status", "profile_list", "profile_select", "profile_sign_in", "profile_sign_in_read", "profile_tool_status"]);
     expect(skills).toEqual(["skill_list", "skill_save"]);
     expect(pullRequests).toEqual(["repo_pull_request", "repo_pull_requests"]);
-    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...workOrders, ...board, ...projectWrites, ...audit, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests].sort());
+    expect(verifiedRun).toEqual(["verified_run_approve", "verified_run_capabilities", "verified_run_list", "verified_run_marker", "verified_run_promote", "verified_run_show", "verified_run_start"]);
+    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...workOrders, ...board, ...projectWrites, ...audit, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests, ...verifiedRun].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect(calledAnalytics).toEqual(analytics);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);

@@ -180,7 +180,8 @@ pub struct ThreadDispatch {
 
 pub struct AppSupervisor {
     supervisor: Supervisor,
-    _log_lock: LogLock,
+    /// Held while this supervisor owns the session log; `shutdown` lets it go, as ending the app does, so the same folder can be opened again.
+    log_lock: Mutex<Option<LogLock>>,
     session_log_path: PathBuf,
     /// The agents of the projects (ADR 0021), or why there are none: the app still starts, and sessions without an agent still run.
     agents: Result<Arc<Mutex<AgentStore>>, SessionError>,
@@ -362,9 +363,9 @@ impl AppSupervisor {
         }
         let backends = router.backends();
         let session_log_path = folder.join("sessions.db");
-        let _log_lock = EventLog::lock_exclusive(&session_log_path).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
+        let log_lock = Mutex::new(Some(EventLog::lock_exclusive(&session_log_path).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?));
         let supervisor = Supervisor::open_with_gate(&session_log_path, Arc::new(router), system_clock(), gate.clone()).map_err(|e| SessionError::new("log_unavailable", e.to_string()))?;
-        Ok(AppSupervisor { supervisor, _log_lock, session_log_path, agents, handoffs, gate, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()), thread_sending: Mutex::new(()), plans: Arc::new(Mutex::new(HashMap::new())), turn_watch: AtomicBool::new(false) })
+        Ok(AppSupervisor { supervisor, log_lock, session_log_path, agents, handoffs, gate, backends, next: AtomicU64::new(1), max_live: MAX_LIVE_SESSIONS, starting: Mutex::new(()), thread_sending: Mutex::new(()), plans: Arc::new(Mutex::new(HashMap::new())), turn_watch: AtomicBool::new(false) })
     }
 
     /// Serves the owner's connections' tools to the agents' sessions from now on (ADR 0023 decision 6): the server is started before
@@ -833,6 +834,8 @@ impl AppSupervisor {
         if let Ok(h) = &self.handoffs {
             h.server.lock().unwrap_or_else(|e| e.into_inner()).stop();
         }
+        // last: nothing of this supervisor is running, so another may take the log
+        self.log_lock.lock().unwrap_or_else(|e| e.into_inner()).take();
     }
 
     /// Hands the owner's text to each agent that answers to this session's agent. One level, not a swarm.
