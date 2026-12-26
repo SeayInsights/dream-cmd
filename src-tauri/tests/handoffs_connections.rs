@@ -22,7 +22,7 @@ use support::Dir;
 struct NoRoster;
 impl Roster for NoRoster {
     fn get(&self, id: &str) -> Option<Agent> {
-        ["boss", "writer"].contains(&id).then(|| Agent { id: id.to_string(), project: "p".to_string(), name: id.to_string(), backend: "claude".to_string(), model: None, role: String::new(), orchestrator_id: None, profile: None })
+        ["boss", "writer"].contains(&id).then(|| Agent { id: id.to_string(), project: "p".to_string(), name: id.to_string(), backend: "claude".to_string(), model: None, role: String::new(), orchestrator_id: None, profile: None, tool_rules: Default::default() })
     }
     fn by_name(&self, _: &str, _: &str) -> Option<Agent> {
         None
