@@ -556,3 +556,10 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.provider-health { display: inline-flex; align-items: center; gap: var(--ui-space-2); flex-wrap: wrap; }
+.ph-chip { border: 1px solid var(--ui-border); border-radius: var(--ui-radius-pill); padding: 0 var(--ui-space-2); font-size: var(--ui-type-small); }
+.ph-ready { border-color: var(--ui-success); }
+.ph-not-signed-in, .ph-not-installed { border-color: var(--ui-warning); }
+.ph-hint { font-size: var(--ui-type-small); color: var(--ui-foreground-muted); }
+.ap-presets { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); align-items: center; }

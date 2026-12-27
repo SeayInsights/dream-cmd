@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { defaultProfilesClient, isSignInReport, signInState, type AccountProfileList, type ProfilesClient, type SignInReport, type ToolStatus } from "../AgentsPanel/tauriProfiles";
+import { useSignIn } from "../AgentsPanel/useSignIn";
+import { defaultProfilesClient, signInState, type AccountProfileList, type ProfilesClient, type ToolStatus } from "../AgentsPanel/tauriProfiles";
 import { SessionCallError } from "../SessionsPanel/sessions";
 import "./AccountDialog.css";
 
@@ -36,9 +37,8 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
   const [accountError, setAccountError] = useState<string | null>(null);
   const [profileName, setProfileName] = useState("");
   const [github, setGithub] = useState<ToolStatus | null>(null);
-  const [signInNote, setSignInNote] = useState<string | null>(null);
-  const [signInStatus, setSignInStatus] = useState<Record<string, SignInReport>>({});
-  const [pendingSignIn, setPendingSignIn] = useState<string | null>(null);
+  const signInHook = useSignIn(api, SIGN_IN.map(([id]) => id));
+  const { status: signInStatus, note: signInNote, pending: pendingSignIn } = signInHook;
   const [version, setVersion] = useState(0);
   const [bwsToken, setBwsToken] = useState("");
   const [opToken, setOpToken] = useState("");
@@ -63,13 +63,6 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
         if (!stale) setAccountError(words(error));
       }
     );
-    if (api.toolStatus) {
-      const status = api.toolStatus;
-      void Promise.all(SIGN_IN.map(async ([id]) => [id, await status(id)] as const)).then(
-        (rows) => { if (!stale) setSignInStatus(Object.fromEntries(rows)); },
-        () => { /* the buttons keep the last mark */ }
-      );
-    }
     api.githubStatus().then(
       (status) => {
         if (!stale) setGithub(status);
@@ -86,29 +79,9 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
     };
   }, [api, version]);
 
-  useEffect(() => {
-    if (!pendingSignIn || !api.signInRead) return;
-    const tool = pendingSignIn;
-    const read = api.signInRead;
-    let active = true;
-    let polls = 0;
-    let timer = 0;
-    const tick = () => {
-      void read(tool).then((report) => {
-        if (!active) return;
-        setSignInNote(report.message);
-        setSignInStatus((held) => ({ ...held, [tool]: report }));
-        if (!report.pending || polls >= 120) {
-          setPendingSignIn(null);
-          return;
-        }
-        polls += 1;
-        timer = window.setTimeout(tick, 1000);
-      }, () => { if (active) setPendingSignIn(null); });
-    };
-    timer = window.setTimeout(tick, 1000);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [api, pendingSignIn]);
+  // a profile switch (`version`) changes whose CLI logins are read
+  useEffect(() => signInHook.refresh(), [version]); // eslint-disable-line react-hooks/exhaustive-deps
+
 
   const accountRun = async (work: () => Promise<void>) => {
     setAccountError(null);
@@ -192,7 +165,7 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
                   const id = event.target.value;
                   void accountRun(async () => {
                     await api.select(id);
-                    setSignInNote(null);
+                    signInHook.clearNote();
                   });
                 }}
               >
@@ -220,14 +193,7 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
               {SIGN_IN.map(([id, label]) => (
                 <span key={id} className="account-inline">
                   <button type="button" disabled={pendingSignIn === id} onClick={() => void accountRun(async () => {
-                    const report = await api.signIn(id);
-                    if (isSignInReport(report)) {
-                      setSignInNote(report.message);
-                      setSignInStatus((held) => ({ ...held, [id]: report }));
-                      setPendingSignIn(report.pending ? id : null);
-                    } else {
-                      setSignInNote(`${label} sign-in ran inside Dream Command.`);
-                    }
+                    await signInHook.signIn(id, label);
                   })}>Sign in to {label}</button>
                   {api.toolStatus ? <span>{signInState(signInStatus[id])}</span> : null}
                 </span>

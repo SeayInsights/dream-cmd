@@ -4,7 +4,10 @@ import { AGENT_IMAGE_EVENT, agentImageOf, agentInitials, readAgentImageFile, sav
 import { SessionCallError } from "../SessionsPanel/sessions";
 import type { Agent, AgentsClient } from "./agents";
 import { tauriAgentsClient } from "./tauriAgents";
-import { AGENT_DRAFT_EVENT, modelFor, modelsOf, PROVIDERS, type AgentDraftDetail } from "./choices";
+import { AGENT_DRAFT_EVENT, modelFor, modelsOf, PROFILE_WORDS, PROVIDERS, ROLE_PRESETS, type AgentDraftDetail } from "./choices";
+import { defaultProfilesClient, type ProfilesClient } from "./tauriProfiles";
+import { useSignIn } from "./useSignIn";
+import { ProviderHealth } from "./ProviderHealth";
 import { browserSkillStore, type SkillStore } from "./skillStore";
 import { emptyLibrary, instructionBytes, MAX_ROLE_BYTES, normalizeLibrary, roleWithSkills, type AgentTemplate, type FolderLibrary } from "./skills";
 import type { Handoff, HandoffsClient } from "./handoffs";
@@ -40,6 +43,8 @@ export interface AgentsPanelProps {
   onAgentsChange?: () => void;
   /** Imported agents and skills for the open folder. Defaults to this app's saved library. */
   skills?: SkillStore;
+  /** Where each provider's sign-in state is read. Defaults to the desktop app's; tests pass a stand-in. */
+  profiles?: ProfilesClient;
 }
 
 const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
@@ -53,8 +58,12 @@ const blank = (backend: string): Draft => ({ id: null, name: "", backend, model:
  * the agents file holds, read back after each change, and a refusal is shown in the store's own words. A provider that this app
  * cannot start is shown in the agent's row, and its chat button is off with that reason: the agent can still be kept and edited.
  */
-export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClient = tauriHandoffsClient, folder, onOpenChat, onOpenTools, shown = true, onAgentsChange, skills = browserSkillStore }: AgentsPanelProps) {
+export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClient = tauriHandoffsClient, folder, onOpenChat, onOpenTools, shown = true, onAgentsChange, skills = browserSkillStore, profiles }: AgentsPanelProps) {
   const [agents, setAgents] = useState<Agent[] | null>(null);
+  const profilesHolder = useRef<ProfilesClient | null>(profiles ?? null);
+  if (profiles) profilesHolder.current = profiles;
+  else profilesHolder.current ??= defaultProfilesClient();
+  const providerHealth = useSignIn(profilesHolder.current, PROVIDERS);
   // true only while the list held is what the latest read of the agents returned and no newer read has started. Not read yet, a read on its way
   // (after a save, say) or a read that failed all leave it false: the list held then may be older than the file and cannot say an agent is gone.
   const [agentsCurrent, setAgentsCurrent] = useState(false);
@@ -625,6 +634,14 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
               </select>
             </>
           ) : null}
+          {draft.id === null ? (
+            <div className="ap-presets" role="group" aria-label="Start from a role">
+              <span>Start from a role:</span>
+              {ROLE_PRESETS.map((preset) => (
+                <button key={preset.id} type="button" onClick={() => setDraft({ ...draft, name: draft.name.trim() === "" ? preset.label : draft.name, role: preset.role, profile: preset.profile })}>{preset.label}</button>
+              ))}
+            </div>
+          ) : null}
           <label htmlFor="ap-name">Name</label>
           <input id="ap-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoFocus />
           <label htmlFor="ap-backend">Provider</label>
@@ -644,6 +661,9 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
               </option>
             ))}
           </select>
+          {draft.backend !== "" && draft.backend !== "grok" && providerHealth.status[draft.backend] ? (
+            <p className="ap-note"><ProviderHealth id={draft.backend} report={providerHealth.status[draft.backend]} pending={providerHealth.pending === draft.backend} onSignIn={() => { void providerHealth.signIn(draft.backend, draft.backend).catch((reason) => setActionError(words(reason))); }} />{providerHealth.note ? <> {providerHealth.note}</> : null}</p>
+          ) : null}
           <p className="ap-note">{draft.backend === "grok" && grokSignedIn !== null ? (grokSignedIn ? "Grok is signed in for this account profile." : "Grok is not signed in for this account profile. Sign in from Connections.") : "Sign-in for this provider is in Connections. This form only knows whether Grok is signed in."}</p>
           <label htmlFor="ap-role">Instructions</label>
           <textarea
@@ -686,7 +706,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
               <option value="research">Research</option>
               <option value="custom">Custom</option>
             </select>
-            <p className="ap-note">Permissions decide what a session may do. They are not the account profile.</p>
+            <p className="ap-note">{PROFILE_WORDS[draft.profile] ?? PROFILE_WORDS[""]} Permissions decide what a session may do. They are not the account profile.</p>
             <ToolRulesEditor rules={draft.toolRules} onChange={(toolRules) => setDraft({ ...draft, toolRules })} />
             {draft.backend === "grok" ? <p className="ap-note">A running session keeps the flags it started with. A profile change applies the next time that session starts.</p> : null}
             {draft.id === null && (library.packages ?? []).length > 0 ? (

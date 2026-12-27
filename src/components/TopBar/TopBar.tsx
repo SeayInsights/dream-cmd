@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Files, Library, ListChecks, Lock, MessageSquare, Moon, Scan, ScrollText, ShieldCheck, Sun, Workflow, type LucideIcon } from "lucide-react";
+import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Compass, Files, Library, ListChecks, Lock, MessageSquare, Moon, Scan, ScrollText, ShieldCheck, Sun, Workflow, type LucideIcon } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import { WorkspaceModes, type AvailableWorkspaceMode } from "../WorkspaceModes";
@@ -47,6 +47,8 @@ export interface TopBarProps {
   needsYou?: Array<{ id: string; label: string }>;
   /** Show one of those sessions. */
   onOpenSession?: (sessionId: string) => void;
+  /** Show the welcome checklist again. Absent leaves the button out. */
+  onOpenSetup?: () => void;
 }
 
 const modeLabel: Record<AvailableWorkspaceMode, string> = {
@@ -69,7 +71,7 @@ const tabIcon: Record<AvailableWorkspaceMode, LucideIcon> = {
 };
 
 /** Where the owner is. Files, conversations, and work orders are the workspace modes, not a second toolbar. */
-export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, openTabs, onCloseTab, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount, needsYou, onOpenSession }: TopBarProps) {
+export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, openTabs, onCloseTab, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount, needsYou, onOpenSession, onOpenSetup }: TopBarProps) {
   const tabs = (openTabs && openTabs.length > 0 ? openTabs : mode ? [mode] : []).slice().sort((a, b) => tabModes.indexOf(a) - tabModes.indexOf(b));
   const [addOpen, setAddOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -162,6 +164,11 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
         </div>
         <div className="tb-group" role="group" aria-label="Account">
           <span className="tb-group-label">Account</span>
+          {onOpenSetup ? (
+            <button type="button" aria-label="Setup guide" title="Setup guide: sign in, choose a folder, start" onClick={onOpenSetup}>
+              <Compass size={17} aria-hidden="true" />
+            </button>
+          ) : null}
           <button type="button" aria-label="Account" aria-pressed={accountOpen} title="Account profile, sign-in, and vaults" onClick={() => setAccountOpen((open) => !open)}>
             <CircleUser size={17} aria-hidden="true" />
           </button>
