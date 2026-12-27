@@ -23,7 +23,7 @@
 .rv-field {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ui-space-half);
   min-width: 0;
   flex: 1 1 200px;
   color: var(--ui-foreground-secondary);
@@ -32,7 +32,7 @@
 
 .rv-field select {
   min-width: 0;
-  padding: 3px 6px;
+  padding: 3px var(--ui-space-1-5);
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
   border: 1px solid var(--ui-border-control);
@@ -49,7 +49,7 @@
   color: var(--ui-foreground);
   border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-sm);
-  padding: 3px 10px;
+  padding: 3px var(--ui-space-2-5);
   font: inherit;
   cursor: pointer;
 }
@@ -70,7 +70,7 @@
 
 .rv-summary {
   margin: 0;
-  padding: 6px var(--ui-space-3);
+  padding: var(--ui-space-1-5) var(--ui-space-3);
   color: var(--ui-foreground-secondary);
   background: var(--ui-surface);
   border-bottom: 1px solid var(--ui-border);
@@ -120,7 +120,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--ui-space-2);
-  padding: 6px var(--ui-space-3);
+  padding: var(--ui-space-1-5) var(--ui-space-3);
   background: var(--ui-sidebar);
 }
 

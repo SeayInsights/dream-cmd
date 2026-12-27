@@ -14,7 +14,7 @@
 .gp-lead, .gp-meta, .gp-empty { color: var(--ui-foreground-muted); }
 .gp-error { border-left: 3px solid var(--ui-danger); padding-left: var(--ui-space-2); }
 .gp-table { border-collapse: collapse; margin-top: var(--ui-space-2); }
-.gp-table th, .gp-table td { text-align: left; padding: 2px var(--ui-space-3) 2px 0; font-weight: normal; }
+.gp-table th, .gp-table td { text-align: left; padding: var(--ui-space-half) var(--ui-space-3) var(--ui-space-half) 0; font-weight: normal; }
 .gp-table thead th { font-weight: 600; }
 .gp-rules { list-style: none; margin: var(--ui-space-2) 0 0; padding: 0; display: grid; gap: var(--ui-space-2); }
 .gp-rules li { display: flex; justify-content: space-between; align-items: center; gap: var(--ui-space-3); }

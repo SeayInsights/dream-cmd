@@ -8,7 +8,7 @@
   flex-direction: column;
   align-items: center;
   width: 44px;
-  padding: 8px 4px 44px;
+  padding: var(--ui-space-2) var(--ui-space-1) 44px;
   overflow: hidden;
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-lg);
@@ -25,7 +25,7 @@
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
 }
-.workspace-mode-buttons { display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; width: 100%; min-height: 0; gap: 4px; overflow-x: hidden; overflow-y: auto; }
+.workspace-mode-buttons { display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; width: 100%; min-height: 0; gap: var(--ui-space-1); overflow-x: hidden; overflow-y: auto; }
 .workspace-mode-buttons button {
   display: grid;
   place-items: center;

@@ -58,6 +58,8 @@
   --ui-type-caption: 11px;
   --ui-type-small: 12px;
   --ui-type-body: 13px;
+  --ui-type-lead: 14px;
+  --ui-type-subtitle: 16px;
   --ui-type-title-small: 17px;
   --ui-type-title: 18px;
   --ui-type-display-small: 28px;
@@ -69,8 +71,11 @@
   --ui-radius-lg: 8px;
   --ui-radius-xl: 10px;
   --ui-radius-pill: 999px;
+  --ui-space-half: 2px;
   --ui-space-1: 4px;
+  --ui-space-1-5: 6px;
   --ui-space-2: 8px;
+  --ui-space-2-5: 10px;
   --ui-space-3: 12px;
   --ui-space-4: 16px;
   --ui-space-5: 24px;

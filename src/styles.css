@@ -259,7 +259,7 @@ small,
 .capability-list,
 .approval-list {
   display: grid;
-  gap: 10px;
+  gap: var(--ui-space-2-5);
 }
 
 .room-button {
@@ -267,7 +267,7 @@ small,
   grid-template-columns: 38px minmax(0, 1fr) auto;
   align-items: center;
   width: 100%;
-  gap: 10px;
+  gap: var(--ui-space-2-5);
   padding: var(--ui-space-3);
   border: 1px solid var(--ui-border-faint);
   border-radius: var(--ui-radius-lg);
@@ -296,7 +296,7 @@ small,
 .room-copy {
   display: grid;
   min-width: 0;
-  gap: 2px;
+  gap: var(--ui-space-half);
 }
 
 .room-copy strong,
@@ -324,7 +324,7 @@ small,
 
 .hero-strip p {
   max-width: 680px;
-  margin-top: 10px;
+  margin-top: var(--ui-space-2-5);
   color: var(--ui-foreground-secondary);
   line-height: 1.5;
 }
@@ -378,14 +378,14 @@ small,
 .signal-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--ui-space-2-5);
 }
 
 .signal-tile {
   display: flex;
   min-height: 76px;
   align-items: center;
-  gap: 10px;
+  gap: var(--ui-space-2-5);
   padding: var(--ui-space-3);
   border: 1px solid var(--ui-border-faint);
   border-radius: var(--ui-radius-lg);
@@ -479,14 +479,14 @@ small,
 .atlas-map {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--ui-space-2-5);
 }
 
 .atlas-node {
   display: grid;
   min-height: 92px;
   align-content: center;
-  gap: 6px;
+  gap: var(--ui-space-1-5);
   padding: 13px;
   border: 1px solid var(--ui-border-faint);
   border-radius: var(--ui-radius-lg);
@@ -517,7 +517,7 @@ small,
 }
 
 .edge-strip span {
-  padding: 7px 10px;
+  padding: 7px var(--ui-space-2-5);
   border-radius: var(--ui-radius-lg);
   background: var(--ui-hover);
   color: var(--ui-foreground-secondary);
@@ -688,12 +688,12 @@ small,
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-1-5) var(--ui-space-3);
   border-top: 1px solid var(--ui-border-subtle);
   background: var(--ui-canvas);
   color: var(--ui-foreground-secondary);
-  font-size: 12px;
+  font-size: var(--ui-type-small);
 }
 .command-meta,
 .command-input label,
@@ -749,13 +749,13 @@ small,
   flex: 1 1 120px;
   min-width: 0;
   height: 26px;
-  padding: 0 12px;
+  padding: 0 var(--ui-space-3);
   border: 1px solid var(--ui-border-control);
   border-radius: 13px;
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--ui-type-small);
 }
 
 .command-input input:focus-visible,
@@ -1123,7 +1123,7 @@ small,
 .mode-zen .empty-centre { grid-column: 1 / -1; }
 .mode-zen .sessions-slot { min-width: 0; min-height: 0; }
 .mode-zen .sp-workspace { background: var(--ui-canvas); }
-.mode-zen .sessions-panel { width: min(100%, 960px); margin-inline: auto; padding: clamp(16px, 3vw, 36px); background: transparent; }
+.mode-zen .sessions-panel { width: min(100%, 960px); margin-inline: auto; padding: clamp(var(--ui-space-4), 3vw, 36px); background: transparent; }
 .mode-zen .sp-view-tabs { justify-content: flex-start; background: transparent; min-height: 32px; }
 .app-shell.mode-zen .command-bar { display: none; }
 .mode-zen .wc-panel,
@@ -1164,7 +1164,7 @@ small,
 }
 
 /* Modes occupy a persistent, narrow icon rail beside every workspace. */
-.app-shell.has-top-bar { padding: 8px 8px 8px 64px; }
+.app-shell.has-top-bar { padding: var(--ui-space-2) var(--ui-space-2) var(--ui-space-2) 64px; }
 .app-shell.has-top-bar > .shell-handle-project,
 .app-shell.has-top-bar > .shell-handle-detail { top: 48px; }
 .app-shell.has-top-bar > .shell-handle-project { left: calc(64px + var(--shell-project-width) - 8px); }
@@ -1227,7 +1227,7 @@ small,
 /* Projects are a compact navigation list, not a stack of tiles. */
 .left-rail { gap: var(--ui-space-4); padding: var(--ui-space-3); }
 .left-rail .rooms { display: flex; flex-direction: column; gap: var(--ui-space-2); }
-.left-rail .room-list { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+.left-rail .room-list { display: flex; flex-direction: column; align-items: stretch; gap: var(--ui-space-half); }
 .room-button {
   flex: none;
   grid-template-columns: 22px minmax(0, 1fr) auto;
@@ -1515,7 +1515,7 @@ body { overflow: hidden; }
   box-sizing: border-box;
   width: min(640px, calc(100% - 28px));
   max-width: 640px;
-  margin: 12px auto 20px;
+  margin: var(--ui-space-3) auto 20px;
 }
 @media (max-width: 1100px), (max-height: 760px) {
   .app-shell.mode-ide .panel-slot,
@@ -1756,8 +1756,8 @@ html, body, #root {
   background: transparent;
 }
 .app-shell.mode-ide .panel-slot {
-  gap: 8px;
-  padding: 8px;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2);
 }
 .app-shell.mode-ide .workspace-slot,
 .app-shell.mode-ide .sessions-slot,
@@ -1772,7 +1772,7 @@ html, body, #root {
 .app-shell.mode-analytics.has-panel .panel-slot,
 .app-shell.mode-timeline.has-panel .panel-slot,
 .app-shell.mode-zen.has-zen-context .panel-slot > :not(.sessions-slot) {
-  margin: 8px 8px 8px 0;
+  margin: var(--ui-space-2) var(--ui-space-2) var(--ui-space-2) 0;
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-lg);
   overflow: hidden;
@@ -1780,7 +1780,7 @@ html, body, #root {
   box-shadow: var(--ui-shadow);
 }
 .app-shell.mode-zen .zen-surface {
-  margin: 8px 8px 0;
+  margin: var(--ui-space-2) var(--ui-space-2) 0;
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-lg);
   background: var(--ui-surface);
@@ -1805,13 +1805,13 @@ html, body, #root {
   color: var(--ui-foreground);
   box-shadow: 0 8px 28px var(--ui-shadow);
 }
-.first-run-note p { margin: 4px 0; color: var(--ui-foreground-secondary); }
-.first-run-note code { overflow-wrap: anywhere; font-size: 11px; }
+.first-run-note p { margin: var(--ui-space-1) 0; color: var(--ui-foreground-secondary); }
+.first-run-note code { overflow-wrap: anywhere; font-size: var(--ui-type-caption); }
 .first-run-note button { color: inherit; background: none; border: 0; cursor: pointer; }
 
 .boot-screen button { cursor: pointer; }
 .boot-details { max-width: min(560px, 90vw); color: var(--ui-foreground-secondary); }
-.boot-details code { display: block; margin-top: 6px; overflow-wrap: anywhere; font-size: 11px; }
+.boot-details code { display: block; margin-top: var(--ui-space-1-5); overflow-wrap: anywhere; font-size: var(--ui-type-caption); }
 .boot-skeleton {
   display: block;
   width: 180px;

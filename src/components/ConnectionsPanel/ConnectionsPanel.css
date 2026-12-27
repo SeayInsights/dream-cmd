@@ -6,7 +6,7 @@
   min-height: 0;
   overflow: auto;
   padding: var(--ui-space-4);
-  gap: 10px;
+  gap: var(--ui-space-2-5);
   background: var(--ui-surface);
   color: var(--ui-foreground);
   font-family: var(--ui-font);
@@ -32,7 +32,7 @@
 .connections-panel button {
   flex: none;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--ui-space-2-5);
   background: transparent;
   color: var(--ui-foreground-secondary);
   border: 1px solid var(--ui-border-control);
@@ -81,8 +81,8 @@
 .cp-apps {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2-5) var(--ui-space-3);
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-md);
   background: var(--ui-canvas);
@@ -91,7 +91,7 @@
 .cp-app-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--ui-space-1-5);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -101,7 +101,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--ui-space-2);
   min-height: 32px;
 }
 
@@ -144,7 +144,7 @@
 
 .cp-error {
   margin: 0;
-  padding: var(--ui-space-2) 10px;
+  padding: var(--ui-space-2) var(--ui-space-2-5);
   background: var(--ui-danger-surface);
   color: var(--ui-danger);
   border-radius: var(--ui-radius-sm);
@@ -154,7 +154,7 @@
 .cp-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--ui-space-1-5);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -165,7 +165,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--ui-space-1);
-  padding: var(--ui-space-2) 10px;
+  padding: var(--ui-space-2) var(--ui-space-2-5);
   background: var(--ui-sidebar);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
@@ -185,7 +185,7 @@
   min-width: 0;
   height: 32px;
   margin: 0;
-  padding: 0 28px 0 10px;
+  padding: 0 28px 0 var(--ui-space-2-5);
   appearance: none;
   background-color: var(--ui-canvas);
   background-image: linear-gradient(45deg, transparent 50%, var(--ui-foreground-muted) 50%), linear-gradient(135deg, var(--ui-foreground-muted) 50%, transparent 50%);
@@ -233,7 +233,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--ui-space-1-5);
 }
 
 .cp-tools {
@@ -247,13 +247,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--ui-space-1) 10px;
+  gap: var(--ui-space-1) var(--ui-space-2-5);
 }
 
 .cp-tool label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ui-space-1-5);
 }
 
 .cp-tool-name {
@@ -277,7 +277,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--ui-space-1);
-  padding: 10px;
+  padding: var(--ui-space-2-5);
   background: var(--ui-sidebar);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
@@ -286,7 +286,7 @@
 .cp-form label {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ui-space-half);
   margin-top: var(--ui-space-1);
   color: var(--ui-foreground-secondary);
   font-size: var(--ui-type-small);
@@ -301,7 +301,7 @@
   min-width: 0;
   flex: none;
   margin: 0;
-  padding: 0 10px;
+  padding: 0 var(--ui-space-2-5);
   background-color: var(--ui-canvas);
   color: var(--ui-foreground);
   border: 1px solid var(--ui-border-control);
@@ -331,7 +331,7 @@
   height: auto;
   min-height: 64px;
   max-height: 120px;
-  padding: 8px 10px;
+  padding: var(--ui-space-2) var(--ui-space-2-5);
   resize: vertical;
   line-height: 1.4;
   font-family: var(--ui-font-code);
@@ -340,7 +340,7 @@
 .cp-place {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--ui-space-2);
   margin: var(--ui-space-2) 0 0;
   padding: var(--ui-space-2);
   border: 1px solid var(--ui-border-subtle);
@@ -351,7 +351,7 @@
 .cp-place-line {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 32px;
-  gap: 8px;
+  gap: var(--ui-space-2);
   align-items: end;
 }
 
@@ -388,8 +388,8 @@
 .cp-leftover {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: var(--ui-space-2) 10px;
+  gap: var(--ui-space-1-5);
+  padding: var(--ui-space-2) var(--ui-space-2-5);
   background: var(--ui-sidebar);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);

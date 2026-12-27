@@ -48,7 +48,7 @@
 .ed-tab [role="tab"] {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ui-space-1-5);
   padding: var(--ui-space-2) var(--ui-space-1) var(--ui-space-2) var(--ui-space-3);
   background: transparent;
   color: var(--ui-foreground-secondary);
@@ -87,7 +87,7 @@
   justify-content: center;
   width: 20px;
   height: 20px;
-  margin-right: 6px;
+  margin-right: var(--ui-space-1-5);
   padding: 0;
 }
 
@@ -131,11 +131,11 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--ui-space-2);
-  padding: 6px var(--ui-space-3);
+  padding: var(--ui-space-1-5) var(--ui-space-3);
 }
 
 .ed-banner button {
-  padding: 2px 10px;
+  padding: var(--ui-space-half) var(--ui-space-2-5);
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
   border-color: var(--ui-border-control);

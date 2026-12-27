@@ -1,15 +1,15 @@
 /* Tokens from the approved workspace UI spec (docstore specs/workspace-ui/spec.md, section 10); the brief locked for the project. */
 .sp-workspace { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.sp-view-tabs { display: flex; align-items: center; gap: 2px; min-height: 28px; padding: 0 8px; background: var(--ui-canvas); border-bottom: 1px solid var(--ui-border-faint); }
+.sp-view-tabs { display: flex; align-items: center; gap: var(--ui-space-half); min-height: 28px; padding: 0 var(--ui-space-2); background: var(--ui-canvas); border-bottom: 1px solid var(--ui-border-faint); }
 .sp-view-tabs button { display: grid; place-items: center; width: 28px; min-width: 28px; height: 28px; padding: 0; color: var(--ui-foreground-secondary); background: transparent; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; line-height: 0; cursor: pointer; }
 .sp-view-tabs button svg { display: block; }
 .sp-view-tabs button[aria-pressed="true"] { color: var(--ui-foreground); border-color: var(--ui-border-control); border-top: 2px solid var(--ui-accent); }
 .sp-view-tabs button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
 .sp-view-tabs .sp-overview { margin-left: auto; }
-.sp-head { display: flex; align-items: center; gap: 8px; }
+.sp-head { display: flex; align-items: center; gap: var(--ui-space-2); }
 .sp-head h2 { margin-right: auto; }
-.sp-provider { display: flex; align-items: center; gap: 6px; color: var(--ui-foreground-muted); font-size: 11px; }
-.sp-provider select { height: 22px; max-width: 148px; border: 1px solid var(--ui-border-control); border-radius: 5px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: 11px; }
+.sp-provider { display: flex; align-items: center; gap: var(--ui-space-1-5); color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); }
+.sp-provider select { height: 22px; max-width: 148px; border: 1px solid var(--ui-border-control); border-radius: 5px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: var(--ui-type-caption); }
 .sessions-panel {
   display: flex;
   flex-direction: column;
@@ -17,7 +17,7 @@
   min-height: 0;
   overflow: hidden;
   padding: var(--ui-space-4);
-  gap: 10px;
+  gap: var(--ui-space-2-5);
   background: var(--ui-surface);
   color: var(--ui-foreground);
   font-family: var(--ui-font);
@@ -43,13 +43,13 @@
 .sessions-panel button {
   flex: none;
   height: 22px;
-  padding: 0 8px;
+  padding: 0 var(--ui-space-2);
   background: transparent;
   color: var(--ui-foreground);
   border: 1px solid var(--ui-border-control);
   border-radius: 5px;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--ui-type-caption);
   cursor: pointer;
 }
 
@@ -80,7 +80,7 @@
 
 .sp-error {
   margin: 0;
-  padding: var(--ui-space-2) 10px;
+  padding: var(--ui-space-2) var(--ui-space-2-5);
   background: var(--ui-danger-surface);
   color: var(--ui-danger);
   border-radius: var(--ui-radius-sm);
@@ -151,7 +151,7 @@
 
 /* The state is always said in words; the colour only backs it. */
 .sp-state {
-  padding: 1px 6px;
+  padding: 1px var(--ui-space-1-5);
   border-radius: var(--ui-radius-xs);
   font-size: var(--ui-type-small);
   background: var(--ui-accent-surface);
@@ -191,12 +191,12 @@
 
 .sp-actions {
   display: flex;
-  gap: 6px;
+  gap: var(--ui-space-1-5);
 }
 
 .sp-waiting {
   margin: 0;
-  padding: var(--ui-space-2) 10px;
+  padding: var(--ui-space-2) var(--ui-space-2-5);
   background: var(--ui-warning-surface);
   color: var(--ui-warning);
   border-radius: var(--ui-radius-sm);
@@ -207,7 +207,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-space-3);
-  padding: var(--ui-space-2) 10px;
+  padding: var(--ui-space-2) var(--ui-space-2-5);
   background: var(--ui-warning-surface);
   color: var(--ui-warning);
   border-radius: var(--ui-radius-sm);
@@ -216,7 +216,7 @@
 .sp-approval-body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--ui-space-1-5);
   min-width: 0;
   flex: 1;
 }
@@ -230,7 +230,7 @@
   margin: 0;
   max-height: 160px;
   overflow: auto;
-  padding: 6px var(--ui-space-2);
+  padding: var(--ui-space-1-5) var(--ui-space-2);
   background: var(--ui-surface);
   color: var(--ui-foreground);
   border: 1px solid var(--ui-border);
@@ -274,7 +274,7 @@
 }
 
 .sp-bubble {
-  padding: 6px 10px;
+  padding: var(--ui-space-1-5) var(--ui-space-2-5);
   border-radius: var(--ui-radius-md);
   background: var(--ui-raised);
 }
@@ -298,7 +298,7 @@
 }
 
 .sp-md code {
-  padding: 1px 4px;
+  padding: 1px var(--ui-space-1);
   border-radius: var(--ui-radius-xs);
   background: var(--ui-surface);
   font-family: var(--ui-font-code);
@@ -321,7 +321,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px var(--ui-space-2);
+  padding: var(--ui-space-1) var(--ui-space-2);
   background: var(--ui-surface);
   border-bottom: 1px solid var(--ui-border-faint);
   color: var(--ui-foreground-quiet);
@@ -332,8 +332,8 @@
 .sp-copy {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 6px;
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-half) var(--ui-space-1-5);
   font-size: var(--ui-type-caption);
 }
 
@@ -353,7 +353,7 @@
 
 .sp-who {
   display: block;
-  margin-bottom: 2px;
+  margin-bottom: var(--ui-space-half);
   color: var(--ui-foreground-quiet);
   font-size: var(--ui-type-caption);
 }
@@ -381,7 +381,7 @@
 .sp-compose textarea,
 .sp-compose select {
   resize: vertical;
-  padding: 6px var(--ui-space-2);
+  padding: var(--ui-space-1-5) var(--ui-space-2);
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
   border: 1px solid var(--ui-border-control);
