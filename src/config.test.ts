@@ -32,6 +32,7 @@ import unsavedWorkRaw from "./api/unsavedWork.ts?raw";
 import gateRaw from "../src-tauri/src/commands/gate.rs?raw";
 import tauriGateRaw from "./components/GatePanel/tauriGate.ts?raw";
 import dialogRaw from "../src-tauri/src/commands/dialog.rs?raw";
+import diagnosticsRaw from "../src-tauri/src/commands/diagnostics.rs?raw";
 import pickFolderRaw from "./api/pickFolder.ts?raw";
 import notifyOwnerRaw from "./api/notifyOwner.ts?raw";
 import gitRaw from "../src-tauri/src/commands/git.rs?raw";
@@ -80,7 +81,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|dialog|git(_watch)?|fs(_ops|_search)?|work_orders|board_write|project_write|ds_write|verified_run|audit_log|gate|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|dialog|diagnostics|git(_watch)?|fs(_ops|_search)?|work_orders|board_write|project_write|ds_write|verified_run|audit_log|gate|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -143,12 +144,18 @@ describe("Tauri hardening", () => {
     expect(libRaw).not.toContain("tauri_plugin_fs");
   });
 
-  it("keeps debug logging on stdout only, clearing the default targets first", () => {
+  it("logs to a size-capped rolling file in every build and to stdout only when developing, clearing the default targets first", () => {
     const clear = libRaw.indexOf(".clear_targets()");
+    const file = libRaw.indexOf("TargetKind::LogDir");
     const stdout = libRaw.indexOf("TargetKind::Stdout");
     expect(clear).toBeGreaterThan(-1);
-    expect(stdout).toBeGreaterThan(clear);
-    expect(libRaw).not.toContain("LogDir");
+    expect(file).toBeGreaterThan(clear);
+    expect(stdout).toBeGreaterThan(file);
+    expect(libRaw).toMatch(/\.max_file_size\(/);
+    expect(libRaw).toMatch(/RotationStrategy::KeepSome\(/);
+    // the console target sits behind the debug check; the file target does not
+    expect(libRaw.slice(libRaw.lastIndexOf("if cfg!(debug_assertions)"), stdout)).toContain("cfg!(debug_assertions)");
+    expect(libRaw.lastIndexOf("if cfg!(debug_assertions)")).toBeGreaterThan(file);
   });
 
   it("declares no inline capabilities in the Tauri config", () => {
@@ -214,6 +221,7 @@ describe("Tauri hardening", () => {
     const git = [...names(gitRaw), ...names(gitWatchRaw), ...names(reviewRaw), ...names(gitWriteRaw)].sort();
     const files = [...names(fsRaw), ...names(fsOpsRaw), ...names(fsSearchRaw)].sort();
     const dialog = names(dialogRaw);
+    const diagnostics = names(diagnosticsRaw);
     const workOrders = names(workOrdersRaw);
     const board = names(boardWriteRaw);
     const projectWrites = names(projectWriteRaw);
@@ -246,6 +254,8 @@ describe("Tauri hardening", () => {
     expect(files).toEqual(["fs_create", "fs_delete", "fs_find", "fs_list", "fs_read", "fs_rename", "fs_search", "fs_write"]);
     // the folder dialog is opened by the Rust side; the window needs no permission for it and gets back only the chosen path
     expect(dialog).toEqual(["notify_owner", "pick_folder", "set_unsaved_work"]);
+    // the Data and privacy page: the sizes of the folders Dream Command writes, and a file of the report and the end of the log, saved where the owner chooses
+    expect(diagnostics).toEqual(["diagnostics_export", "diagnostics_report"]);
     expect(workOrders).toEqual(["get_work_order_graph"]);
     expect(board).toEqual(["board_capabilities", "board_change", "board_pending", "board_recover", "board_transition"]);
     expect(projectWrites).toEqual(["project_add"]);
@@ -266,7 +276,7 @@ describe("Tauri hardening", () => {
     expect(skills).toEqual(["skill_list", "skill_save"]);
     expect(pullRequests).toEqual(["repo_pull_request", "repo_pull_request_create", "repo_pull_requests"]);
     expect(verifiedRun).toEqual(["verified_run_approve", "verified_run_capabilities", "verified_run_list", "verified_run_marker", "verified_run_promote", "verified_run_show", "verified_run_start"]);
-    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...dialog, ...workOrders, ...board, ...projectWrites, ...audit, ...gate, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests, ...verifiedRun].sort());
+    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...dialog, ...diagnostics, ...workOrders, ...board, ...projectWrites, ...audit, ...gate, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests, ...verifiedRun].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect(calledAnalytics).toEqual(analytics);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
