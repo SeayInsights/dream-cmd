@@ -39,9 +39,11 @@ export interface SessionsPanelProps {
   requestedThread?: { id: string; nonce: number } | null;
   /** Advances when an agent is saved, so the conversation reads the provider again. */
   agentsVersion?: number;
+  /** Show a file the agents changed. Absent leaves the changed-files strip as names only. */
+  onOpenFile?: (path: string) => void;
 }
 
-export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, onOverview, onBringIn, projects, selectedProjectId, onSelectProject, layout = "workspace", prompt = "Message Dream Command...", requestedThread = null, agentsVersion = 0, ...props }: SessionsPanelProps) {
+export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, onOverview, onBringIn, projects, selectedProjectId, onSelectProject, layout = "workspace", prompt = "Message Dream Command...", requestedThread = null, agentsVersion = 0, onOpenFile, ...props }: SessionsPanelProps) {
   const [view, setView] = useState<"conversation" | "individual">(props.show || props.prefill ? "individual" : "conversation");
   useEffect(() => { if (props.show || props.prefill) setView("individual"); }, [props.show, props.prefill]);
   useEffect(() => { if (requestedThread) setView("conversation"); }, [requestedThread?.nonce]);
@@ -51,7 +53,7 @@ export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, onO
       <button type="button" className="icon-button" aria-label="Individual sessions" title="Individual sessions" aria-pressed={view === "individual"} onClick={() => setView("individual")}><Users size={15} aria-hidden="true" /></button>
       {onOverview ? <button type="button" className="sp-overview icon-button" aria-label="Overview" title="Overview" onClick={onOverview}><LayoutDashboard size={15} aria-hidden="true" /></button> : null}
     </nav>
-    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} layout={layout} prompt={prompt} onBringIn={onBringIn} requestedThread={requestedThread} agentsVersion={agentsVersion} /> : <IndividualSessionsPanel {...props} />}
+    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} layout={layout} prompt={prompt} onBringIn={onBringIn} requestedThread={requestedThread} agentsVersion={agentsVersion} onOpenFile={onOpenFile} /> : <IndividualSessionsPanel {...props} />}
   </div>;
 }
 

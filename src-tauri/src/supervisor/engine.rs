@@ -950,6 +950,7 @@ impl Supervisor {
             };
             let (kind, ends_backend) = match event {
                 BackendEvent::Text(text) => (EventKind::AgentText { text }, false),
+                BackendEvent::ToolUsed { tool, summary, file } => (EventKind::ToolUsed { tool: clip(tool), summary: summary.map(clip), file: file.map(clip) }, false),
                 BackendEvent::TurnEnded { ok, reason } => (EventKind::TurnEnded { ok, reason: reason.map(clip) }, false),
                 BackendEvent::UsageReported(_) => unreachable!("a usage report returns before the session log"),
                 BackendEvent::ApprovalRequested { request_id, tool, detail } => (EventKind::ApprovalRequested { request_id, tool, detail: detail.map(clip) }, false),

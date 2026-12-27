@@ -659,6 +659,13 @@ impl Pump {
                 }
                 self.say(BackendEvent::TurnEnded { ok, reason });
             }
+            Incoming::ToolUses(uses) => {
+                // words that came before the tool call are said first, so the thread reads in the order things happened
+                self.flush_text();
+                for used in uses {
+                    self.say(BackendEvent::ToolUsed { tool: used.tool, summary: used.summary, file: used.file });
+                }
+            }
             Incoming::PermissionRequest { request_id, tool, input } => {
                 let detail = summarize_tool_input(&input);
                 let announce = {

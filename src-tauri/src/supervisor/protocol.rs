@@ -102,6 +102,16 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
     },
+    /// The backend called a tool. The owner sees it; nothing is decided by it. A call the owner was asked about has its own
+    /// `approval_requested` as well.
+    ToolUsed {
+        tool: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
+        /// The file it changed, for a tool that edits a file.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<String>,
+    },
     ApprovalAnswered { request_id: String, allow: bool },
     /// The approval gate answered the request by its rules (ADR 0007), so that no one was asked. `by` says what decided it, in
     /// words. `audit_unavailable` is true when the answer is a refusal because the decision could not be recorded in the audit
@@ -213,6 +223,7 @@ pub fn next_state(state: Option<SessionState>, kind: &EventKind) -> Option<Sessi
         (EventKind::AgentText { .. }, Running | WaitingApproval) => Some(Running),
         // An interrupt of a turn that waits for an approval ends the turn: the CLI withdraws the request and prints an
         // aborted `result` (ADR 0018), and the approval that waited is then moot.
+        (EventKind::ToolUsed { .. }, Running | WaitingApproval) => Some(state),
         (EventKind::TurnEnded { .. }, Running | WaitingApproval) => Some(Idle),
         (EventKind::CheckRan { .. }, Idle) => Some(Idle),
         (EventKind::ApprovalRequested { .. }, Running) => Some(WaitingApproval),

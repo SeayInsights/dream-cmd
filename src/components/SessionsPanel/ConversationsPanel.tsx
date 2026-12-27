@@ -37,10 +37,14 @@ export interface ConversationsPanelProps {
   requestedThread?: { id: string; nonce: number } | null;
   /** Advances when an agent is saved, so this panel reads the provider again. */
   agentsVersion?: number;
+  /** Show a file an agent changed. Absent: the changed-files strip lists names only. */
+  onOpenFile?: (path: string) => void;
 }
 
+const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+
 /** A workspace thread is one view over several existing supervisor sessions. */
-export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient, handoffsClient, selectedProjectId, layout = "workspace", prompt = "Message Dream Command...", pullRequests, workOrders, onBringIn, requestedThread = null, agentsVersion = 0 }: ConversationsPanelProps) {
+export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient, handoffsClient, selectedProjectId, layout = "workspace", prompt = "Message Dream Command...", pullRequests, workOrders, onBringIn, requestedThread = null, agentsVersion = 0, onOpenFile }: ConversationsPanelProps) {
   const [threads, setThreads] = useState<WorkspaceThread[] | null>(null);
   const [loadedFolder, setLoadedFolder] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -115,13 +119,15 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
             : kind.type === "check_ran" ? `${agent} ran a check: ${kind.timed_out ? "it timed out" : kind.exit_code === 0 ? "it passed" : `it failed (exit ${kind.exit_code ?? "unknown"})`}.`
               : kind.type === "suspended" ? `${agent}'s session was suspended: ${kind.reason}`
                 : kind.type === "interrupted" ? `${agent} was interrupted.`
-                  : kind.type === "session_ended" ? `${agent}'s session ended: ${kind.reason}` : null;
+                  : kind.type === "tool_used" ? `${agent} used ${kind.tool}${kind.summary ? `: ${kind.summary}` : ""}${kind.file ? ` (${kind.file})` : ""}`
+                    : kind.type === "session_ended" ? `${agent}'s session ended: ${kind.reason}` : null;
   };
   const whoOf = (row: ThreadEvent) => {
     const kind = row.event.kind;
     const agent = agentOfSession(row.event.session_id);
     return kind.type === "message_sent" ? (kind.from === "owner" ? `You → ${agent}` : `${kind.from} → ${agent}`) : agent;
   };
+  const changedFiles = [...new Set(rows.flatMap((row) => (row.event.kind.type === "tool_used" && row.event.kind.file ? [row.event.kind.file] : [])))];
   const shownRows = find.trim() === "" ? rows : rows.filter((row) => `${whoOf(row)} ${rowText(row) ?? ""}`.toLowerCase().includes(find.trim().toLowerCase()));
   const attachFile = (file: File) => {
     if (file.size > 100_000) { setError("That file is too large to attach to the message."); return; }
@@ -478,12 +484,16 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
           </div> : null}
           <div className="wc-log" role="log" aria-label="Workspace conversation" aria-live={historical ? "off" : "polite"} tabIndex={0}>
             {rows.length === 0 ? <p className="wc-empty">No messages in this conversation yet.</p> : shownRows.length === 0 ? <p className="wc-empty" role="status">Nothing here matches that search.</p> : null}
+            {changedFiles.length > 0 ? <div className="wc-changed" role="group" aria-label="Files changed in this conversation"><span>Files changed:</span>{changedFiles.map((path) => onOpenFile ? <button key={path} type="button" title={path} onClick={() => onOpenFile(path)}>{baseName(path)}</button> : <code key={path} title={path}>{baseName(path)}</code>)}</div> : null}
             {shownRows.map((row) => {
               const kind = row.event.kind;
               const replyAgent = kind.type === "agent_text" ? agentForSession(row.event.session_id) : null;
               const answered = kind.type === "approval_requested" && rows.some((other) => (other.event.kind.type === "approval_answered" || other.event.kind.type === "approval_decided") && other.event.kind.request_id === kind.request_id);
               const text = rowText(row);
               if (text === null) return null;
+              if (kind.type === "tool_used") {
+                return <article key={row.id} className="wc-message wc-tool"><details><summary>{agentOfSession(row.event.session_id)} used {kind.tool}{kind.file ? ` — ${baseName(kind.file)}` : ""}</summary>{kind.summary ? <p>{kind.summary}</p> : null}{kind.file ? <p><code>{kind.file}</code></p> : null}</details></article>;
+              }
               const who = whoOf(row);
               const time = timeOf(row.event.at_ms);
               return <article key={row.id} className={`wc-message ${kind.type === "message_sent" && kind.from === "owner" ? "wc-message-owner" : ""}`}>
