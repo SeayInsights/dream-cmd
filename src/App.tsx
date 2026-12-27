@@ -412,7 +412,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       ) : undefined}
       analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} /> : undefined}
       board={boardBuilt ? <BoardWorkspace projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} client={tasks} folder={root} sessionsClient={sessions} agentsClient={agents} onOpenChat={() => openPanel("sessions")} focusWork={workFocus} /> : undefined}
-      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} openTabs={openTabs} onCloseTab={closeTab} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} onAddProject={getConfiguredDataMode() === "tauri" ? addProject : undefined} onRemoveProject={removeProject} hiddenProjects={hiddenProjects} onRestoreProject={restoreProject} folder={root} projectId={scopedProject?.id ?? null} onOpenSearch={root ? openSearchHit : undefined} liveSessionCount={attention?.running} needsYou={attention?.needsYou} onOpenSession={openChat} />}
+      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} openTabs={openTabs} onCloseTab={closeTab} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} onAddProject={getConfiguredDataMode() === "tauri" ? addProject : undefined} onRemoveProject={removeProject} hiddenProjects={hiddenProjects} onRestoreProject={restoreProject} folder={root} projectId={scopedProject?.id ?? null} onOpenSearch={root ? openSearchHit : undefined} liveSessionCount={attention?.running} needsYou={attention?.needsYou} onOpenSession={openChat} onOpenSetup={() => setOnboardingOpen(true)} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || templatesBuilt || connectionsBuilt || panel === "workflows" || panel === "studio-runs" || panel === "tasks" || panel === "audit" || panel === "gate" ? (
           <>
@@ -444,7 +444,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     />
     {data.dreamStudio ? <FirstRunNotice detail={data.dreamStudio.detail} /> : null}
     {projectSwitchError ? <div className="project-switch-error" role="alert">{projectSwitchError}<button type="button" onClick={() => setProjectSwitchError(null)} aria-label="Dismiss project folder error">×</button></div> : null}
-    {onboardingOpen ? <OnboardingDialog onOpenAgents={() => openPanel("agents")} onDismiss={() => setOnboardingOpen(false)} /> : null}
+    {onboardingOpen ? <OnboardingDialog folder={root} onOpenAgents={() => openPanel("agents")} onOpenFiles={() => openPanel("files")} onOpenChat={() => openPanel("sessions")} onDismiss={() => setOnboardingOpen(false)} /> : null}
     </>
   );
 }

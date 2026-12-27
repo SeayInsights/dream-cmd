@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import "./ConnectionsPanel.css";
 import type { Agent, AgentsClient } from "../AgentsPanel/agents";
 import { tauriAgentsClient } from "../AgentsPanel/tauriAgents";
-import { defaultProfilesClient, isSignInReport, signInState, type ProfilesClient, type SignInReport } from "../AgentsPanel/tauriProfiles";
+import { defaultProfilesClient, signInState, type ProfilesClient } from "../AgentsPanel/tauriProfiles";
+import { useSignIn } from "../AgentsPanel/useSignIn";
 import { SessionCallError } from "../SessionsPanel/sessions";
 import type { AddKind, Connection, ConnectionsClient, ToolState } from "./connections";
 import { tauriConnectionsClient } from "./tauriConnections";
@@ -98,12 +99,12 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState<{ kind: string; id?: string } | null>(null);
-  const [signInNote, setSignInNote] = useState<string | null>(null);
-  const [signInStatus, setSignInStatus] = useState<Record<string, SignInReport>>({});
-  const [pendingSignIn, setPendingSignIn] = useState<string | null>(null);
   const profilesRef = useRef<ProfilesClient | null>(profiles ?? null);
   if (profiles) profilesRef.current = profiles;
   else profilesRef.current ??= defaultProfilesClient();
+
+  const signInHook = useSignIn(profilesRef.current, SIGN_IN_APPS.map((app) => app.id));
+  const { status: signInStatus, note: signInNote, pending: pendingSignIn } = signInHook;
 
   const alive = useRef(true);
   const readRound = useRef(0);
@@ -116,48 +117,6 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
       alive.current = false;
     };
   }, []);
-
-  const readSignInStatus = useCallback(() => {
-    const api = profilesRef.current;
-    if (!api?.toolStatus) return;
-    const status = api.toolStatus;
-    void Promise.all(SIGN_IN_APPS.map(async (app) => [app.id, await status(app.id)] as const)).then(
-      (rows) => { if (alive.current) setSignInStatus(Object.fromEntries(rows)); },
-      () => { /* a missing status leaves the button's last mark */ }
-    );
-  }, []);
-
-  useEffect(() => {
-    readSignInStatus();
-    const again = () => readSignInStatus();
-    window.addEventListener("dream-command-profile", again);
-    return () => window.removeEventListener("dream-command-profile", again);
-  }, [readSignInStatus]);
-
-  useEffect(() => {
-    const api = profilesRef.current;
-    if (!pendingSignIn || !api?.signInRead) return;
-    const tool = pendingSignIn;
-    const read = api.signInRead;
-    let active = true;
-    let polls = 0;
-    let timer = 0;
-    const tick = () => {
-      void read(tool).then((report) => {
-        if (!active || !alive.current) return;
-        setSignInNote(report.message);
-        setSignInStatus((held) => ({ ...held, [tool]: report }));
-        if (!report.pending || polls >= 120) {
-          setPendingSignIn(null);
-          return;
-        }
-        polls += 1;
-        timer = window.setTimeout(tick, 1000);
-      }, () => { if (active) setPendingSignIn(null); });
-    };
-    timer = window.setTimeout(tick, 1000);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [pendingSignIn]);
 
   // The connections, whether each secret place's reference names something that is there, and (for the agent chosen) each connection's
   // tools and the strict switch. A read that finishes after a newer one started is dropped.
@@ -376,15 +335,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
               <strong>{app.label}</strong>
               <span>{signInState(signInStatus[app.id])}</span>
               <button type="button" disabled={busy !== null || pendingSignIn === app.id} onClick={() => void run("signin", async () => {
-                const report = await profilesRef.current?.signIn(app.id);
-                if (!alive.current) return;
-                if (isSignInReport(report)) {
-                  setSignInNote(report.message);
-                  setSignInStatus((held) => ({ ...held, [app.id]: report }));
-                  setPendingSignIn(report.pending ? app.id : null);
-                } else {
-                  setSignInNote(`${app.label} sign-in ran inside Dream Command.`);
-                }
+                await signInHook.signIn(app.id, app.label);
               })}>Sign in to {app.label}</button>
             </li>
           ))}

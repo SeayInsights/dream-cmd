@@ -42,3 +42,27 @@ export interface AgentDraftDetail {
   backend: string;
   model: string;
 }
+
+/** A starting point for a new agent: what it is for, in the instructions it is given, and the permissions that fit the job. */
+export interface RolePreset {
+  id: string;
+  label: string;
+  profile: string;
+  role: string;
+}
+
+export const ROLE_PRESETS: readonly RolePreset[] = [
+  { id: "planner", label: "Planner", profile: "research", role: "You are the planner. Read the code and the task, and write a short plan: the steps, the files each touches, and what could go wrong. Do not change files or run commands." },
+  { id: "builder", label: "Builder", profile: "builder", role: "You are the builder. Make the change the task asks for, in small steps, and run the project's tests to check each step. Say what you changed and what you did not run." },
+  { id: "reviewer", label: "Reviewer", profile: "reviewer", role: "You are the reviewer. Read the change and report real problems with a file, a line and a failing case for each. Do not edit files." },
+  { id: "researcher", label: "Researcher", profile: "research", role: "You are the researcher. Find out what the task needs to know from the code and the web, and report what you found with where you found it. Do not edit files." }
+];
+
+/** What each permission profile lets a session do, in the words the form shows. Empty is the app's own profile. */
+export const PROFILE_WORDS: Record<string, string> = {
+  "": "Uses the profile the app is set to. See the Approval gate page.",
+  reviewer: "Reads files. Edits, the network, commits and pushes are refused; commands ask you.",
+  builder: "Reads and edits files. Commands, the network and commits ask you; a push is refused.",
+  research: "Reads files and uses the network. Edits, commands and git are refused.",
+  custom: "Every kind of tool asks you, unless you set rules for it below."
+};

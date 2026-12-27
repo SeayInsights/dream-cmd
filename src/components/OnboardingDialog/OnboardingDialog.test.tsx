@@ -41,10 +41,35 @@ describe("OnboardingDialog", () => {
     render(<OnboardingDialog profiles={profiles} onDismiss={onDismiss} />);
 
     await waitFor(() => {
-      expect(screen.getByText("Signed in")).toBeTruthy();
+      expect(screen.getByText("ready")).toBeTruthy();
     });
-    expect(screen.getByText("Not signed in")).toBeTruthy();
+    expect(screen.getAllByText("not signed in").length).toBe(1);
+    expect(screen.getAllByText("not installed").length).toBe(2);
     fireEvent.click(screen.getByRole("button", { name: "Get started" }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(store.get(ONBOARDED_KEY)).toBe("1");
+  });
+
+  const none: ProfilesClient = {
+    list: vi.fn(), select: vi.fn(), create: vi.fn(), githubStatus: vi.fn(), saveToken: vi.fn(),
+    signIn: vi.fn(async () => ({ installed: true, signed_in: false, account: null, message: "", pending: false })),
+    signInRead: vi.fn(async () => ({ installed: true, signed_in: false, account: null, message: "", pending: false }))
+  } as unknown as ProfilesClient;
+
+  it("marks the folder step done only when a folder is open, and offers to skip when nothing is signed in", async () => {
+    const { rerender } = render(<OnboardingDialog profiles={none} folder="" onOpenFiles={() => {}} onDismiss={() => {}} />);
+    await waitFor(() => expect(screen.getAllByText("not signed in").length).toBe(4));
+    expect(screen.getByRole("button", { name: "Skip for now" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Choose a folder" })).toBeTruthy();
+    rerender(<OnboardingDialog profiles={none} folder="C:\\work\\app" onOpenFiles={() => {}} onDismiss={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Choose a folder" })).toBeNull();
+    expect(screen.getByText("(done)")).toBeTruthy();
+  });
+
+  it("closes on Escape and remembers it was shown", async () => {
+    const onDismiss = vi.fn();
+    render(<OnboardingDialog profiles={none} onDismiss={onDismiss} />);
+    fireEvent.keyDown(window, { key: "Escape" });
     expect(onDismiss).toHaveBeenCalledTimes(1);
     expect(store.get(ONBOARDED_KEY)).toBe("1");
   });

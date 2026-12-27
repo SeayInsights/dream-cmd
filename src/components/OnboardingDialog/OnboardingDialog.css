@@ -64,3 +64,10 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+.ob-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
+.ob-steps h3 { margin: 0 0 4px; font-size: 13px; }
+.ob-mark { display: inline-block; width: 1.2em; }
+.ob-done { color: var(--ui-success); }
+.ob-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.ob-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }

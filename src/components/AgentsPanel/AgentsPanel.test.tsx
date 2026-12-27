@@ -165,6 +165,19 @@ describe("AgentsPanel folder changes during an action", () => {
 });
 
 describe("AgentsPanel form", () => {
+  it("a role preset fills the name, instructions and permissions, and the form says what those permissions allow", async () => {
+    const { client } = await open();
+    press("New agent");
+    press("Reviewer");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Reviewer");
+    expect((screen.getByLabelText("Permissions") as HTMLSelectElement).value).toBe("reviewer");
+    expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toContain("You are the reviewer");
+    expect(screen.getByText(/Reads files\. Edits, the network, commits and pushes are refused/)).toBeTruthy();
+    press("Add agent");
+    await settle();
+    expect(client.agents).toMatchObject([{ name: "Reviewer", profile: "reviewer" }]);
+  });
+
   it("adds an agent with a provider from the backends that exist, a model and a role, and shows it read back", async () => {
     const { client } = await open();
     press("New agent");
