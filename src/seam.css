@@ -14,13 +14,13 @@ html {
   to { clip-path: inset(0 0 0 0); }
 }
 
-.is-pulse { animation: ui-pulse 400ms ease-out; }
+.is-pulse { animation: ui-pulse var(--ui-duration-pulse) var(--ui-ease-standard); }
 
 .ap-form,
 .board-inspector dl,
 .tp-row,
 .analytics-card {
-  animation: ui-reveal 220ms ease;
+  animation: ui-reveal var(--ui-duration-slow) var(--ui-ease-standard);
 }
 
 .board-cell:has([aria-pressed="true"]) .board-work-row:not([aria-pressed="true"]),
@@ -31,7 +31,7 @@ html {
   opacity: 0.55;
 }
 
-button:not(:disabled):active { animation: ui-pulse 400ms ease-out; }
+button:not(:disabled):active { animation: ui-pulse var(--ui-duration-pulse) var(--ui-ease-standard); }
 
 .ap-form-foot button[type="submit"],
 .board-decision-actions button[type="button"]:first-child {
@@ -78,11 +78,14 @@ button:not(:disabled):active { animation: ui-pulse 400ms ease-out; }
   min-height: 28px;
 }
 
+/* One rule for all motion: anyone who asks for less gets none. A near-zero duration, not `none`, so that anything waiting for an animation to end still finishes. */
 @media (prefers-reduced-motion: reduce) {
-  .is-pulse,
-  .ap-form,
-  .board-inspector dl,
-  .tp-row,
-  .analytics-card,
-  button:not(:disabled):active { animation: none; }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -326,3 +326,38 @@ describe("target size", () => {
     }
   });
 });
+
+// Motion (work order be6e4eef). This is a work tool: motion only explains a change of state, so it is short and it is the same everywhere.
+// Durations and easing come from tokens, and one rule at the top turns all of it off for anyone who asks for less motion.
+describe("motion", () => {
+  const sheets = () =>
+    cssFiles(fileURLToPath(new URL("../", import.meta.url)))
+      .filter((path) => !path.endsWith("tokens.css"))
+      .map((path) => ({ path, css: readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "") }));
+
+  it("every transition and animation uses the motion tokens", () => {
+    for (const { path, css } of sheets()) {
+      for (const [, property, value] of css.matchAll(/(?:^|[;{\s])(transition|animation)\s*:\s*([^;}]+)/g)) {
+        const text = value.trim();
+        const bare = text.replace(/var\([^)]*\)/g, "");
+        if (/^none\b/.test(text)) continue;
+        // an endless sweep has no duration to share and no ease: it is linear on purpose
+        if (/\blinear\s+infinite\b/.test(text)) continue;
+        expect(bare, `${path}: ${property}: ${text} has a raw duration`).not.toMatch(/(?<![-\w.])\d+(\.\d+)?m?s\b/);
+        expect(bare, `${path}: ${property}: ${text} uses a built-in easing`).not.toMatch(/\b(ease|ease-in|ease-out|ease-in-out|linear)\b/);
+        expect(text, `${path}: ${property}: ${text} names no duration token`).toMatch(/var\(--ui-duration-/);
+      }
+    }
+  });
+
+  it("reduced motion turns off every transition and animation, in one place", () => {
+    const found = sheets().filter(({ css }) => css.includes("prefers-reduced-motion"));
+    expect(found.map(({ path }) => path.split(/[\\/]/).pop())).toEqual(["seam.css"]);
+    const css = found[0].css;
+    const block = css.slice(css.indexOf("prefers-reduced-motion"));
+    expect(block).toMatch(/\*,\s*\*::before,\s*\*::after/);
+    expect(block).toMatch(/animation-duration:\s*0\.01ms\s*!important/);
+    expect(block).toMatch(/transition-duration:\s*0\.01ms\s*!important/);
+    expect(block).toMatch(/scroll-behavior:\s*auto\s*!important/);
+  });
+});

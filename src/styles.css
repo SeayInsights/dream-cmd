@@ -1822,7 +1822,6 @@ html, body, #root {
   animation: boot-shimmer 1.4s linear infinite;
 }
 @keyframes boot-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .boot-skeleton { animation: none; } }
 
 .start-strip { display: flex; align-items: center; gap: var(--ui-space-3); padding: var(--ui-space-3) var(--ui-space-4); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); }
 .start-strip span { color: var(--ui-foreground-secondary); margin-right: auto; }
