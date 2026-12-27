@@ -18,7 +18,7 @@ Dream Studio's database, when it is installed on this computer, is opened read-o
 
 The current Windows build is 64-bit and expects the WebView2 runtime, which current Windows 11 already has.
 
-Download `Dream.Command_0.1.0_x64-setup.exe` from this repository's Releases page and run it. `Dream.Command_0.1.0_x64_en-US.msi` is the same build. The installed program contains the interface. It does not need a development server.
+Download `Dream.Command_0.2.0_x64-setup.exe` from this repository's Releases page and run it. `Dream.Command_0.2.0_x64_en-US.msi` is the same build. The installed program contains the interface. It does not need a development server.
 
 ## Build
 
