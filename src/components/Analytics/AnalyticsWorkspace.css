@@ -4,7 +4,7 @@
 .analytics-nav button{display:grid;place-items:center;width:28px;min-width:28px;height:28px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--ui-foreground-secondary);line-height:0;cursor:pointer}
 .analytics-nav button svg{display:block}
 .analytics-project{display:flex;flex-direction:column;gap:var(--ui-space-1);margin:0 0 var(--ui-space-2-5);color:var(--ui-foreground-muted);font-size:var(--ui-type-caption);font-weight:600}
-.analytics-project select{height:22px;padding:0 var(--ui-space-1-5);border:1px solid var(--ui-border-control);border-radius:6px;background:var(--ui-sidebar);color:var(--ui-foreground);font:inherit;font-size:var(--ui-type-caption)}
+.analytics-project select{height:24px;padding:0 var(--ui-space-1-5);border:1px solid var(--ui-border-control);border-radius:6px;background:var(--ui-sidebar);color:var(--ui-foreground);font:inherit;font-size:var(--ui-type-caption)}
 .analytics-nav button[aria-current="page"]{background:var(--ui-accent-surface);color:var(--ui-accent-strong)}
 .analytics-nav button:hover{background:var(--ui-hover);color:var(--ui-foreground)}
 .analytics-main{min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:var(--ui-space-4);padding:var(--ui-space-4) 20px var(--ui-space-4);scrollbar-color:var(--ui-border) transparent;scrollbar-width:thin}

@@ -9,7 +9,7 @@
 .sp-head { display: flex; align-items: center; gap: var(--ui-space-2); }
 .sp-head h2 { margin-right: auto; }
 .sp-provider { display: flex; align-items: center; gap: var(--ui-space-1-5); color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); }
-.sp-provider select { height: 22px; max-width: 148px; border: 1px solid var(--ui-border-control); border-radius: 5px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: var(--ui-type-caption); }
+.sp-provider select { height: 24px; max-width: 148px; border: 1px solid var(--ui-border-control); border-radius: 5px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: var(--ui-type-caption); }
 .sessions-panel {
   display: flex;
   flex-direction: column;
@@ -42,7 +42,7 @@
 
 .sessions-panel button {
   flex: none;
-  height: 22px;
+  height: 24px;
   padding: 0 var(--ui-space-2);
   background: transparent;
   color: var(--ui-foreground);

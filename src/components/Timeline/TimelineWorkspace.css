@@ -98,8 +98,8 @@
 .timeline-controls button,
 .timeline-more,
 .timeline-view-tabs button {
-  height: 22px;
-  min-height: 22px;
+  height: 24px;
+  min-height: 24px;
   padding: 0 var(--ui-space-2);
   border: 1px solid var(--ui-border-control);
   border-radius: 5px;
@@ -543,8 +543,8 @@
 .timeline-flow-node {
   position: absolute;
   z-index: 2;
-  width: 19px;
-  height: 19px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: var(--ui-radius-pill);
@@ -554,10 +554,12 @@
 }
 
 .timeline-flow-node::before {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 13px;
   height: 13px;
-  margin: 3px;
+  margin: auto;
   border: 2px solid var(--ui-canvas);
   border-radius: var(--ui-radius-pill);
   background: var(--ui-success);
@@ -895,6 +897,8 @@
 .timeline-gantt-lane strong { justify-content: space-between; gap: var(--ui-space-2); }
 .timeline-gantt-lane strong small { color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); font-weight: 500; }
 .timeline-gantt-span { height: 16px; }
+.timeline-gantt-span::after { content: ""; position: absolute; inset: -4px 0; }
+.timeline-gantt-marker::after { content: ""; position: absolute; inset: -6px; }
 .timeline-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-1-5); margin: 0; padding: 0 var(--ui-space-2); min-height: 28px; }
 .timeline-gantt > .timeline-flow-note { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 @media (max-width: 1180px) {

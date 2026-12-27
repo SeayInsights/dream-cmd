@@ -39,7 +39,7 @@
 
 .fp-folder button,
 .fp-confirm button {
-  height: 22px;
+  height: 24px;
   padding: 0 var(--ui-space-2);
   background: transparent;
   color: var(--ui-foreground);
