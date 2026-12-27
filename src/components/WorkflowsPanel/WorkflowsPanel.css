@@ -107,3 +107,9 @@
   margin: 0;
   color: var(--ui-foreground-muted);
 }
+
+.wf-saved { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.wf-ask { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--ui-warning-border); background: var(--ui-surface); }
+.wf-help { font-size: var(--ui-type-small); color: var(--ui-foreground-quiet); }
+.wf-id { font-size: var(--ui-type-small); color: var(--ui-foreground-quiet); }
+.wf-ask-first { display: flex; align-items: center; gap: 6px; }

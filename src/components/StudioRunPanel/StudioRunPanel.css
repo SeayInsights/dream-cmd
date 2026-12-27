@@ -108,3 +108,4 @@
   margin: 0;
   color: var(--ui-foreground-muted);
 }
+.sr-checks { border: 1px solid var(--ui-border); padding: 6px; display: flex; flex-direction: column; gap: 4px; } .sr-summary { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; }

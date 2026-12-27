@@ -6,6 +6,7 @@ import type {
   VerifiedRunDetail,
   VerifiedRunSummary,
 } from "./verifiedRun";
+import { describeItem } from "./describe";
 import "./StudioRunPanel.css";
 
 export interface StudioRunPanelProps {
@@ -24,8 +25,8 @@ export function StudioRunPanel({ folder, client = tauriVerifiedRunClient }: Stud
   const [request, setRequest] = useState("");
   const [provider, setProvider] = useState("claude");
   const [model, setModel] = useState("sonnet");
-  const [checkCmd, setCheckCmd] = useState("");
-  const [gateName, setGateName] = useState("");
+  const [checks, setChecks] = useState<Array<{ id: string; command: string }>>([{ id: "", command: "" }]);
+  const [waiving, setWaiving] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setError(null);
@@ -67,13 +68,13 @@ export function StudioRunPanel({ folder, client = tauriVerifiedRunClient }: Stud
     setBusy("start");
     setError(null);
     try {
-      const checks = checkCmd.trim() ? [checkCmd.trim()] : undefined;
+      const filled = checks.filter((c) => c.command.trim() !== "").map((c, i) => `${c.id.trim() || `check${i + 1}`}=${c.command.trim()}`);
       const started = await client.start({
         repo: folder,
         request: request.trim(),
         provider: provider.trim() || "claude",
         model: model.trim() || "sonnet",
-        checks,
+        checks: filled.length > 0 ? filled : undefined,
       });
       setRequest("");
       setDetail(started);
@@ -87,14 +88,14 @@ export function StudioRunPanel({ folder, client = tauriVerifiedRunClient }: Stud
     }
   };
 
-  const approveGate = async () => {
+  const approveGate = async (gate: string) => {
     if (!selectedId || busy) return;
     setBusy("approve");
     setError(null);
     try {
       const updated = await client.approve(
         selectedId,
-        gateName.trim() || undefined,
+        gate,
         detail?.head_hash ? String(detail.head_hash) : undefined
       );
       setDetail(updated);
@@ -102,6 +103,7 @@ export function StudioRunPanel({ folder, client = tauriVerifiedRunClient }: Stud
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(null);
+      setWaiving(null);
     }
   };
 
@@ -124,6 +126,7 @@ export function StudioRunPanel({ folder, client = tauriVerifiedRunClient }: Stud
     }
   };
 
+  const providers = Object.keys(caps?.data?.providers ?? {}).filter((p) => !(p in (caps?.data?.providers_not_implemented ?? {})));
   const gaps = caps?.data?.coverage_gaps ?? [];
   const notImpl = caps?.data?.providers_not_implemented ?? {};
   const verdict = detail?.verdict ? String(detail.verdict) : null;
@@ -185,22 +188,41 @@ export function StudioRunPanel({ folder, client = tauriVerifiedRunClient }: Stud
             <div className="sr-row">
               <label>
                 Provider
-                <input value={provider} onChange={(e) => setProvider(e.target.value)} disabled={busy !== null} />
+                {providers.length > 0 ? (
+                  <select value={providers.includes(provider) ? provider : providers[0]} onChange={(e) => setProvider(e.target.value)} disabled={busy !== null}>
+                    {providers.map((p) => <option key={p} value={p}>{p}</option>)}
+                  </select>
+                ) : (
+                  <input value={provider} onChange={(e) => setProvider(e.target.value)} disabled={busy !== null} />
+                )}
               </label>
               <label>
                 Model
-                <input value={model} onChange={(e) => setModel(e.target.value)} disabled={busy !== null} />
+                <input list="sr-models" value={model} onChange={(e) => setModel(e.target.value)} disabled={busy !== null} />
+                <datalist id="sr-models">
+                  <option value="sonnet" />
+                  <option value="opus" />
+                  <option value="haiku" />
+                </datalist>
               </label>
             </div>
-            <label>
-              Check command (optional, id=command)
-              <input
-                value={checkCmd}
-                onChange={(e) => setCheckCmd(e.target.value)}
-                placeholder="e.g. unit=npm test"
-                disabled={busy !== null}
-              />
-            </label>
+            <fieldset className="sr-checks">
+              <legend>Checks to run (optional)</legend>
+              {checks.map((check, index) => (
+                <div className="sr-row" key={index}>
+                  <label>
+                    Check name
+                    <input value={check.id} onChange={(e) => setChecks((list) => list.map((c, i) => (i === index ? { ...c, id: e.target.value } : c)))} placeholder="unit" disabled={busy !== null} />
+                  </label>
+                  <label>
+                    Command
+                    <input value={check.command} onChange={(e) => setChecks((list) => list.map((c, i) => (i === index ? { ...c, command: e.target.value } : c)))} placeholder="npm test" disabled={busy !== null} />
+                  </label>
+                  <button type="button" onClick={() => setChecks((list) => (list.length === 1 ? [{ id: "", command: "" }] : list.filter((_, i) => i !== index)))} disabled={busy !== null} aria-label={`Remove check ${index + 1}`}>Remove</button>
+                </div>
+              ))}
+              <button type="button" onClick={() => setChecks((list) => [...list, { id: "", command: "" }])} disabled={busy !== null}>Add a check</button>
+            </fieldset>
             <button type="submit" disabled={!folder || !request.trim() || busy !== null}>
               {busy === "start" ? "Starting…" : "Start verified run"}
             </button>
@@ -239,17 +261,32 @@ export function StudioRunPanel({ folder, client = tauriVerifiedRunClient }: Stud
               <p className="sr-muted">
                 Approvals and branch promotion are answered only through Dream Studio.
               </p>
+              <dl className="sr-summary">
+                <div><dt>Status</dt><dd>{detail.status ?? "unknown"}</dd></div>
+                <div><dt>Verdict</dt><dd>{verdict ?? "none yet"}</dd></div>
+                {typeof detail.branch === "string" ? <div><dt>Branch</dt><dd>{detail.branch}</dd></div> : null}
+                {detail.head_hash ? <div><dt>Record</dt><dd><code>{String(detail.head_hash).slice(0, 12)}</code></dd></div> : null}
+              </dl>
+              <div className="sr-gates" role="group" aria-label="Gates">
+                <strong>Gates that can be waived</strong>
+                {(detail.waivable_gates ?? []).length === 0 ? <p className="sr-muted">None: nothing in this run is waiting to be waived.</p> : (
+                  <ul className="sr-list">
+                    {(detail.waivable_gates ?? []).map((gate) => (
+                      <li key={gate}>
+                        <code>{gate}</code>{" "}
+                        {waiving === gate ? (
+                          <span role="alertdialog" aria-label={`Confirm waiving ${gate}`}>
+                            Waive <strong>{gate}</strong>? Dream Studio records that it was waived, by you, and the run goes on without it passing.{" "}
+                            <button type="button" onClick={() => void approveGate(gate)} disabled={busy !== null}>Waive {gate}</button>
+                            <button type="button" onClick={() => setWaiving(null)}>Keep it</button>
+                          </span>
+                        ) : <button type="button" onClick={() => setWaiving(gate)} disabled={busy !== null}>Waive</button>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
               <div className="sr-row">
-                <input
-                  aria-label="Gate to waive"
-                  placeholder="Waivable gate name (optional)"
-                  value={gateName}
-                  onChange={(e) => setGateName(e.target.value)}
-                  disabled={busy !== null}
-                />
-                <button type="button" onClick={() => void approveGate()} disabled={busy !== null}>
-                  Waive gate
-                </button>
                 <button
                   type="button"
                   onClick={() => void promoteRun()}
@@ -259,7 +296,19 @@ export function StudioRunPanel({ folder, client = tauriVerifiedRunClient }: Stud
                   Promote via Studio
                 </button>
               </div>
-              <pre className="sr-pre">{JSON.stringify(detail, null, 2)}</pre>
+              {(["checks", "events", "evidence"] as const).map((key) => {
+                const items = detail[key];
+                return Array.isArray(items) && items.length > 0 ? (
+                  <section key={key} aria-label={key}>
+                    <strong>{key === "checks" ? "Checks" : key === "events" ? "What happened" : "Evidence"} ({items.length})</strong>
+                    <ul className="sr-list">{items.map((item, i) => <li key={i}>{describeItem(item)}</li>)}</ul>
+                  </section>
+                ) : null;
+              })}
+              <details>
+                <summary>The whole record</summary>
+                <pre className="sr-pre">{JSON.stringify(detail, null, 2)}</pre>
+              </details>
             </div>
           ) : null}
         </>

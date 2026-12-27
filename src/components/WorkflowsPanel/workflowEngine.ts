@@ -9,6 +9,8 @@ export interface WorkflowStep {
   agentId?: string;
   backend?: string;
   promptTemplate: string;
+  /** Stop and ask the owner before this step starts, showing the prompt it would send. */
+  askFirst?: boolean;
 }
 
 export interface WorkflowStepRun {
@@ -60,6 +62,10 @@ export interface RunWorkflowOptions {
   agentsClient?: AgentsClient;
   signal?: AbortSignal;
   onUpdate: (run: WorkflowRun) => void;
+  /** Answers a step that asks first: true goes on, false stops the run there (the step and those after it are skipped). Without it a step that asks first is not asked. */
+  approve?: (ask: { step: WorkflowStep; index: number; prompt: string }) => Promise<boolean>;
+  /** An earlier run of these steps: its completed steps are kept as they were and the run goes on from the first one that is not. */
+  resumeFrom?: WorkflowRun;
 }
 
 /**
@@ -74,6 +80,8 @@ export async function executeWorkflow({
   agentsClient,
   signal,
   onUpdate,
+  approve,
+  resumeFrom,
 }: RunWorkflowOptions): Promise<WorkflowRun> {
   const run: WorkflowRun = {
     id: `wf-${Date.now()}`,
@@ -95,7 +103,19 @@ export async function executeWorkflow({
   let prevOutput = "";
   const outputsByStepId: Record<string, string> = {};
 
-  for (let i = 0; i < steps.length; i++) {
+  // a resumed run keeps the steps that were completed, in order, up to the first one that was not
+  let first = 0;
+  if (resumeFrom) {
+    while (first < steps.length && resumeFrom.steps[first]?.stepId === steps[first].id && resumeFrom.steps[first].status === "completed") {
+      const kept = resumeFrom.steps[first];
+      run.steps[first] = { ...kept };
+      prevOutput = kept.output;
+      outputsByStepId[steps[first].id] = kept.output;
+      first += 1;
+    }
+  }
+
+  for (let i = first; i < steps.length; i++) {
     if (signal?.aborted) {
       for (let j = i; j < run.steps.length; j++) {
         run.steps[j].status = "skipped";
@@ -108,8 +128,19 @@ export async function executeWorkflow({
     const step = steps[i];
     const stepRun = run.steps[i];
     const prompt = renderStepPrompt(step.promptTemplate, prevOutput, outputsByStepId);
-    stepRun.status = "running";
     stepRun.renderedPrompt = prompt;
+    if (step.askFirst && approve) {
+      stepRun.status = "pending";
+      onUpdate(snapshot());
+      const go = await approve({ step, index: i, prompt });
+      if (!go || signal?.aborted) {
+        for (let j = i; j < run.steps.length; j++) run.steps[j].status = "skipped";
+        run.status = "cancelled";
+        onUpdate(snapshot());
+        return snapshot();
+      }
+    }
+    stepRun.status = "running";
     onUpdate(snapshot());
 
     try {
