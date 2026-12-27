@@ -365,6 +365,14 @@
   ],
   "excluded": [
     {
+      "target": "command:diagnostics_report",
+      "reason": "Reads folder sizes and versions for the Data and privacy page; covered by the unit tests in src-tauri/src/commands/diagnostics.rs and src/components/AccountDialog/DataPage.test.tsx."
+    },
+    {
+      "target": "command:diagnostics_export",
+      "reason": "Opens the system save dialog and writes the report and the end of the log where the owner chooses; a native dialog the behavior harness cannot drive."
+    },
+    {
       "target": "component:CommandPalette",
       "reason": "A keyboard-first list of window actions; covered by its unit test and the Ctrl+K test in src/App.test.tsx."
     },

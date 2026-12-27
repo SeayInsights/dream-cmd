@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
+import { DataPage } from "./DataPage";
 import { useModal } from "../../shell/useModal";
 import { useSignIn } from "../AgentsPanel/useSignIn";
 import { defaultProfilesClient, signInState, type AccountProfileList, type ProfilesClient, type ToolStatus } from "../AgentsPanel/tauriProfiles";
@@ -12,7 +13,7 @@ export interface AccountDialogProps {
   onClose: () => void;
 }
 
-type Page = "profile" | "signin" | "vaults";
+type Page = "profile" | "signin" | "vaults" | "data";
 
 const SIGN_IN = [
   ["grok", "Grok"],
@@ -145,6 +146,9 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
           <button type="button" role="tab" aria-selected={page === "vaults"} onClick={() => setPage("vaults")}>
             Vaults
           </button>
+          <button type="button" role="tab" aria-selected={page === "data"} onClick={() => setPage("data")}>
+            Data and privacy
+          </button>
         </div>
 
         {page === "profile" ? (
@@ -197,6 +201,8 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
             {signInNote !== null ? <p className="account-note account-signin-output">{signInNote}</p> : null}
           </section>
         ) : null}
+
+        {page === "data" ? <DataPage /> : null}
 
         {page === "vaults" ? (
           <section className="account-page" aria-label="Vault setup">

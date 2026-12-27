@@ -26,6 +26,7 @@ use commands::connections::{
     connection_set_strict, connection_strict, connection_tools, ConnectionsState,
 };
 use commands::dialog::{notify_owner, pick_folder, set_unsaved_work};
+use commands::diagnostics::{diagnostics_export, diagnostics_report};
 use commands::gate::{approval_why, gate_overview, gate_rule_remove};
 use commands::fs::{fs_list, fs_read, fs_write};
 use commands::fs_ops::{fs_create, fs_delete, fs_rename};
@@ -53,7 +54,21 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // A crash in release leaves its reason in the log, not only on a console nobody sees.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        log::error!("the app panicked: {info}");
+        default_hook(info);
+    }));
     tauri::Builder::default()
+        // a second launch brings the first window forward instead of opening a window whose sessions cannot start
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .manage(PtyState(PtyManager::new()))
         .manage(GitWatchState(std::sync::Arc::new(Watchers::new())))
         .manage(SessionsState::new())
@@ -86,15 +101,17 @@ pub fn run() {
         })
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            // The log is a file in release builds too (up to three files of 2 MB), and a console line as well when developing.
+            let mut log = tauri_plugin_log::Builder::default()
+                .level(log::LevelFilter::Info)
+                .max_file_size(2_000_000)
+                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(3))
+                .clear_targets()
+                .target(tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::LogDir { file_name: Some(commands::diagnostics::LOG_NAME.into()) }));
             if cfg!(debug_assertions) {
-                app.handle().plugin(
-                    tauri_plugin_log::Builder::default()
-                        .level(log::LevelFilter::Info)
-                        .clear_targets()
-                        .target(tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout))
-                        .build(),
-                )?;
+                log = log.target(tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout));
             }
+            app.handle().plugin(log.build())?;
             if let (Ok(dir), Some(window)) = (app.path().app_data_dir(), app.get_webview_window("main")) {
                 window_state::restore(&window, &dir);
             }
@@ -159,6 +176,8 @@ pub fn run() {
             approval_why,
             notify_owner,
             set_unsaved_work,
+            diagnostics_report,
+            diagnostics_export,
             fs_list,
             fs_read,
             fs_write,
