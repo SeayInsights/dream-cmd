@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { CommitLine, GitClient, GitStatus } from "./gitClient";
 import { WorktreeList } from "./WorktreeList";
+import { Skeleton } from "../../shell/Skeleton";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const DEFAULT_BRANCHES = ["main", "master"];
@@ -102,7 +103,7 @@ export function GitActions({ repo, client, status, onChanged }: { repo: string; 
       {client.history ? (
         <details className="git-history" open={logOpen} onToggle={(event) => setLogOpen(event.currentTarget.open)}>
           <summary>History</summary>
-          {log === null ? <p className="git-note" role="status">Reading the history…</p> : log.length === 0 ? <p className="git-note">No commits yet.</p> : (
+          {log === null ? <Skeleton label="Reading the history…" /> : log.length === 0 ? <p className="git-note">No commits yet.</p> : (
             <ul aria-label="Recent commits">
               {log.map((line) => <li key={line.hash}><code>{line.short}</code> {line.subject} <span className="git-note-inline">{line.author}, {new Date(line.at * 1000).toLocaleDateString()}</span></li>)}
             </ul>

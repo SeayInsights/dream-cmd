@@ -10,6 +10,7 @@ import { tauriConnectionsClient } from "./tauriConnections";
 import type { FsClient } from "../../fs/fsClient";
 import { tauriFsClient } from "../../fs/tauriFs";
 import { classifyConnectionError, parseMcpJson, PRESETS, type Imported } from "./setup";
+import { Skeleton } from "../../shell/Skeleton";
 
 export interface AgentToolTarget { id: string; folder: string; sequence: number }
 
@@ -570,7 +571,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
 
       {connections === null ? (
         loadError === null ? (
-          <p className="cp-note" role="status">Reading the connections…</p>
+          <Skeleton label="Reading the connections…" />
         ) : null
       ) : connections.length === 0 ? (
         <p className="cp-note" role="status">No connection yet.</p>

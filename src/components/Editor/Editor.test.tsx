@@ -71,7 +71,7 @@ describe("Editor", () => {
     const { client, open } = await mount({ "a.txt": "A" });
     const release = client.hold("read:a.txt");
     await open("a.txt");
-    expect(screen.getByRole("status").textContent).toMatch(/Loading/);
+    expect(screen.getByText(/Loading/).closest("[role=status]")).not.toBeNull();
     release();
     await settle();
     expect(screen.queryByText(/Loading/)).toBeNull();
@@ -176,6 +176,16 @@ describe("Editor", () => {
     expect(client.textOf("a.txt")).toBe("ONE one\ntwo\n");
     expect(within(tab("a.txt")).queryByLabelText(/unsaved/i)).toBeNull();
     expect(saveButton().disabled).toBe(true);
+  });
+
+  it("says what was saved, so a save is not only a dot going away", async () => {
+    const { open } = await mount({ "a.txt": "x" });
+    await open("a.txt");
+    type("1");
+    expect(screen.getByRole("status", { name: "Editor activity" }).textContent).toBe("");
+    pressSave();
+    await settle();
+    expect(screen.getByRole("status", { name: "Editor activity" }).textContent).toBe("Saved a.txt");
   });
 
   it("saves with Ctrl+S, and a second save uses the version the first one gave back", async () => {

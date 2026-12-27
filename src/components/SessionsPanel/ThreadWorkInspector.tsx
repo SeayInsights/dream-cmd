@@ -5,6 +5,7 @@ import type { Handoff, HandoffsClient } from "../AgentsPanel/handoffs";
 import { tauriHandoffsClient } from "../AgentsPanel/tauriHandoffs";
 import type { SessionSummary, SessionState } from "./sessions";
 import type { ThreadMember } from "./threads";
+import { Skeleton } from "../../shell/Skeleton";
 import "./ThreadWorkInspector.css";
 
 const PAGE_SIZE = 20;
@@ -99,7 +100,7 @@ export function ThreadWorkInspector({ folder, threadId, members, agents, session
       <div className="tw-section-head"><h4 id="tw-handoffs-heading">Agent-to-agent work</h4><button type="button" className="icon-button" aria-label="Refresh" title="Read hand-offs again" onClick={() => setRefresh((value) => value + 1)}><RefreshCw size={15} aria-hidden="true" /></button></div>
       <p className="tw-muted">Work from this conversation is linked by the sending agent's session. Older project hand-offs remain separate.</p>
       {currentError ? <p className="tw-error" role="alert">Hand-offs could not be read: {currentError}</p>
-        : currentRows === null ? <p role="status">Loading hand-offs…</p> : linked.length + unlinked.length === 0 ? <p className="tw-muted">No hand-offs belong to this conversation or its agents.</p>
+        : currentRows === null ? <Skeleton label="Loading hand-offs…" /> : linked.length + unlinked.length === 0 ? <p className="tw-muted">No hand-offs belong to this conversation or its agents.</p>
           : <>
             {visibleLinked.length ? <><h5>In this conversation</h5><ul className="tw-handoffs">{visibleLinked.map((item) => <li key={item.id}>
               <button type="button" aria-expanded={selectedId === item.id} onClick={() => setSelected({ scope, id: item.id })}>
@@ -124,7 +125,7 @@ export function ThreadWorkInspector({ folder, threadId, members, agents, session
           <h6>Task</h6><pre>{currentDetail.item.task}</pre>
           {currentDetail.item.reply !== null ? <><h6>Reply</h6><pre>{currentDetail.item.reply}</pre></> : null}
           {currentDetail.item.failure !== null ? <><h6>Failure</h6><pre>{currentDetail.item.failure}</pre></> : null}
-        </> : <p role="status">Loading hand-off details…</p>}
+        </> : <Skeleton label="Loading hand-off details…" rows={2} />}
       </section> : null}
     </section>
   </aside>;

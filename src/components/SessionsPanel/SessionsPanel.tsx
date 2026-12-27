@@ -9,6 +9,7 @@ import type { AgentsClient } from "../AgentsPanel/agents";
 import type { HandoffsClient } from "../AgentsPanel/handoffs";
 import { ConversationsPanel } from "./ConversationsPanel";
 import { contiguousThrough, mergeEvents, pendingApproval, STATE_WORDS, transcript } from "./transcript";
+import { Skeleton } from "../../shell/Skeleton";
 
 
 /** The connection a tool of the gateway belongs to (`mcp__dream-command__<connection>__<tool>`), or none: hand-off tools and the CLI's own have no second `__`. */
@@ -405,7 +406,7 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
 
       {sessions === null ? (
         listError === null ? (
-          <p className="sp-note" role="status">Reading the sessions…</p>
+          <Skeleton label="Reading the sessions…" />
         ) : null
       ) : sessions.length === 0 ? (
         <p className="sp-note" role="status">No session yet.</p>
