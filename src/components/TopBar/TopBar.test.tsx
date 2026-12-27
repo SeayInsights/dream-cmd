@@ -30,13 +30,40 @@ describe("TopBar", () => {
     expect(onCloseTab).toHaveBeenCalledWith("analytics");
   });
 
-  it("keeps primary destinations as labeled, hoverable icon buttons", () => {
+  it("shows the name beside each daily tool and puts the others in a More menu", () => {
+    const onToggle = vi.fn();
+    render(<TopBar panel={null} onToggle={onToggle} onOpenSetup={() => {}} />);
+    const tools = screen.getByRole("navigation", { name: "Workspace tools" });
+    // the daily tools say what they are, in words, and still say it to a screen reader
+    expect(within(tools).getByRole("button", { name: "Agents" }).textContent).toBe("Agents");
+    expect(within(tools).getByRole("button", { name: "Connections" }).textContent).toBe("Connections");
+    expect(within(tools).getByRole("button", { name: "Approval gate" }).textContent).toBe("Gate");
+    // the rest are not on the bar until More is opened
+    expect(screen.queryByRole("button", { name: "Templates" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Audit log" })).toBeNull();
+    const more = screen.getByRole("button", { name: "More tools" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(more);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    const list = screen.getByRole("group", { name: "More tools" });
+    expect(within(list).getAllByRole("button").map((button) => button.textContent)).toEqual(["Templates", "Audit log", "Setup guide"]);
+    // Escape closes it and gives the focus back to the button that opened it
+    fireEvent.keyDown(list, { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "More tools" })).toBeNull();
+    expect(document.activeElement).toBe(more);
+    // choosing one does it, and closes the menu
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
+    expect(onToggle).toHaveBeenCalledWith("audit");
+    expect(screen.queryByRole("group", { name: "More tools" })).toBeNull();
+  });
+
+  it("keeps primary destinations as labeled, hoverable buttons", () => {
     const { rerender } = render(<TopBar panel={null} onToggle={() => {}} />);
     const tools = screen.getByRole("navigation", { name: "Workspace tools" });
-    const names = ["Agents", "Templates", "Connections", "Audit log", "Files", "Sessions", "Tasks"];
+    const names = ["Agents", "Connections", "Approval gate", "Files", "Sessions", "Tasks"];
     for (const name of names) {
       const button = within(tools).getByRole("button", { name });
-      expect(button.textContent).toBe("");
       expect(button.title.length).toBeGreaterThan(0);
       expect(button.getAttribute("aria-pressed")).toBe("false");
     }
@@ -56,6 +83,7 @@ describe("TopBar", () => {
   it("opens Audit directly and leaves the agent and tool controls available", () => {
     const onToggle = vi.fn();
     render(<TopBar panel={null} onToggle={onToggle} />);
+    fireEvent.click(screen.getByRole("button", { name: "More tools" }));
     fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
     expect(onToggle).toHaveBeenCalledWith("audit");
     expect(screen.queryByRole("button", { name: "Studio adapters" })).toBeNull();

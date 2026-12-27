@@ -399,3 +399,59 @@
   box-shadow: 0 8px 28px var(--ui-shadow);
 }
 .tb-needs-you li button { width: 100%; text-align: left; background: none; border: 0; color: inherit; cursor: pointer; padding: var(--ui-space-2); }
+
+/* a tool with its name beside the icon: the daily ones, so the bar is not a row of pictures to learn */
+.tb-buttons .tb-group > button.tb-named,
+.tb-buttons .tb-more > button.tb-named {
+  height: 28px;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-md);
+  background: transparent;
+  color: var(--ui-foreground-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+  width: auto;
+  padding: 0 var(--ui-space-2);
+  font-size: var(--ui-type-small);
+  line-height: 1;
+  white-space: nowrap;
+}
+.tb-buttons .tb-more > button.is-active {
+  color: var(--ui-accent-strong);
+  background: var(--ui-accent-surface);
+  border-color: var(--ui-accent-border);
+}
+.tb-more { position: relative; display: flex; align-items: center; }
+.tb-more > div {
+  position: absolute;
+  z-index: 20;
+  top: 100%;
+  right: 0;
+  display: grid;
+  min-width: 180px;
+  margin-top: var(--ui-space-1);
+  padding: var(--ui-space-1);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+}
+.tb-buttons .tb-more > div button {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  width: auto;
+  min-width: 0;
+  height: auto;
+  min-height: 28px;
+  padding: var(--ui-space-1-5) var(--ui-space-2);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ui-foreground);
+  font-size: var(--ui-type-small);
+  line-height: 1.2;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}

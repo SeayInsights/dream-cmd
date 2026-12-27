@@ -1,9 +1,9 @@
-import { useState } from "react";
-import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Compass, Files, Library, ListChecks, Lock, MessageSquare, Monitor, Moon, Scan, ScrollText, ShieldCheck, Sun, Workflow, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Compass, Ellipsis, Files, Library, ListChecks, Lock, MessageSquare, Monitor, Moon, Scan, ScrollText, ShieldCheck, Sun, Workflow, type LucideIcon } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import type { ThemeSetting } from "../../shell/storage";
-import { WorkspaceModes, type AvailableWorkspaceMode } from "../WorkspaceModes";
+import { WorkspaceModes, modeLabel, type AvailableWorkspaceMode } from "../WorkspaceModes";
 import { FolderSearch, type SearchHit } from "./FolderSearch";
 import type { HiddenProject } from "./hiddenProjects";
 import { ProjectMenu } from "./ProjectMenu";
@@ -49,15 +49,6 @@ export interface TopBarProps {
   onOpenSetup?: () => void;
 }
 
-const modeLabel: Record<AvailableWorkspaceMode, string> = {
-  command: "Command Center",
-  ide: "Modern IDE",
-  analytics: "Analytics",
-  zen: "Minimalist Zen",
-  timeline: "Timeline",
-  board: "Board"
-};
-
 const tabModes: AvailableWorkspaceMode[] = ["command", "ide", "zen", "timeline", "board", "analytics"];
 const tabIcon: Record<AvailableWorkspaceMode, LucideIcon> = {
   command: MessageSquare,
@@ -73,6 +64,24 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
   const tabs = (openTabs && openTabs.length > 0 ? openTabs : mode ? [mode] : []).slice().sort((a, b) => tabModes.indexOf(a) - tabModes.indexOf(b));
   const [addOpen, setAddOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  // the tools that are not on the bar sit in More; it closes when the owner clicks elsewhere or presses Escape (which also gives the focus back)
+  useEffect(() => {
+    if (!moreOpen) return;
+    const away = (event: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(event.target as Node)) setMoreOpen(false);
+    };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [moreOpen]);
+  const inMore = (id: PanelId) => (
+    <button type="button" aria-label={id === "templates" ? "Templates" : "Audit log"} aria-pressed={panel === id} title={id === "templates" ? "Agent templates, skill templates, and bringing files in" : "Audit log"} onClick={() => { setMoreOpen(false); onToggle(id); }}>
+      {id === "templates" ? <Library size={17} aria-hidden="true" /> : <ScrollText size={17} aria-hidden="true" />}
+      <span>{id === "templates" ? "Templates" : "Audit log"}</span>
+    </button>
+  );
   return (
     <header className="top-bar">
       {mode && !openTabs ? <p className="tb-title"><span>{modeLabel[mode]}</span></p> : null}
@@ -139,34 +148,41 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
             <ShieldCheck size={17} aria-hidden="true" />
           </button>
         </div>
-        <div className="tb-group" role="group" aria-label="Library">
-          <span className="tb-group-label">Library</span>
-          <button type="button" aria-label="Agents" aria-pressed={panel === "agents"} title="Agents, provider setup, and sign-in" onClick={() => onToggle("agents")}>
+        <div className="tb-group" role="group" aria-label="Daily tools">
+          <span className="tb-group-label">Daily tools</span>
+          <button type="button" className="tb-named" aria-label="Agents" aria-pressed={panel === "agents"} title="Agents, provider setup, and sign-in" onClick={() => onToggle("agents")}>
             <Bot size={17} aria-hidden="true" />
+            <span aria-hidden="true">Agents</span>
           </button>
-          <button type="button" aria-label="Templates" aria-pressed={panel === "templates"} title="Agent templates, skill templates, and bringing files in" onClick={() => onToggle("templates")}>
-            <Library size={17} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="tb-group" role="group" aria-label="Tools">
-          <span className="tb-group-label">Tools</span>
-          <button type="button" aria-label="Connections" aria-pressed={panel === "connections"} title="Tool connections and agent access" onClick={() => onToggle("connections")}>
+          <button type="button" className="tb-named" aria-label="Connections" aria-pressed={panel === "connections"} title="Tool connections and agent access" onClick={() => onToggle("connections")}>
             <Cable size={17} aria-hidden="true" />
+            <span aria-hidden="true">Connections</span>
           </button>
-          <button type="button" aria-label="Approval gate" aria-pressed={panel === "gate"} title="Approval gate: the rules that decide what agents may do" onClick={() => onToggle("gate")}>
+          <button type="button" className="tb-named" aria-label="Approval gate" aria-pressed={panel === "gate"} title="Approval gate: the rules that decide what agents may do" onClick={() => onToggle("gate")}>
             <Lock size={17} aria-hidden="true" />
+            <span aria-hidden="true">Gate</span>
           </button>
-          <button type="button" aria-label="Audit log" aria-pressed={panel === "audit"} title="Audit log" onClick={() => onToggle("audit")}>
-            <ScrollText size={17} aria-hidden="true" />
-          </button>
+          <div className="tb-more" ref={moreRef} onKeyDown={(event) => { if (event.key === "Escape" && moreOpen) { event.stopPropagation(); setMoreOpen(false); moreButton.current?.focus(); } }}>
+            <button type="button" ref={moreButton} className={panel === "templates" || panel === "audit" ? "tb-named is-active" : "tb-named"} aria-label="More tools" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
+              <Ellipsis size={17} aria-hidden="true" />
+              <span aria-hidden="true">More</span>
+            </button>
+            {moreOpen ? (
+              <div role="group" aria-label="More tools">
+                {inMore("templates")}
+                {inMore("audit")}
+                {onOpenSetup ? (
+                  <button type="button" aria-label="Setup guide" title="Setup guide: sign in, choose a folder, start" onClick={() => { setMoreOpen(false); onOpenSetup(); }}>
+                    <Compass size={17} aria-hidden="true" />
+                    <span>Setup guide</span>
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </div>
         <div className="tb-group" role="group" aria-label="Account">
           <span className="tb-group-label">Account</span>
-          {onOpenSetup ? (
-            <button type="button" aria-label="Setup guide" title="Setup guide: sign in, choose a folder, start" onClick={onOpenSetup}>
-              <Compass size={17} aria-hidden="true" />
-            </button>
-          ) : null}
           <button type="button" aria-label="Account" aria-pressed={accountOpen} title="Account profile, sign-in, and vaults" onClick={() => setAccountOpen((open) => !open)}>
             <CircleUser size={17} aria-hidden="true" />
           </button>
