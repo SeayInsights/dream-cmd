@@ -195,7 +195,8 @@ describe("WorkspacePanel", () => {
     await settle();
     // every tab names a panel that exists, shown or not
     const panels = screen.getAllByRole("tabpanel", { hidden: true });
-    expect(panels).toHaveLength(4);
+    // the four of the workspace and the one of the terminal that is open in its dock
+    expect(panels).toHaveLength(5);
     expect(panelOf0(panels, /^review$/i).hidden).toBe(true);
     const panelOf = (name: RegExp) => panels.find((el) => el.id === tab(name).getAttribute("aria-controls"))!;
     expect(panelOf(/^files$/i).hidden).toBe(false);

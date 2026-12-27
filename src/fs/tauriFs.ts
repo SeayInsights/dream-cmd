@@ -30,5 +30,7 @@ export const tauriFsClient: FsClient = {
   write: (root, path, text, bom, expectedVersion) => rethrow(invoke("fs_write", { root, path, text, bom, expectedVersion })),
   create: (root, path, kind) => rethrow(invoke("fs_create", { root, path, kind })),
   rename: (root, from, to) => rethrow(invoke("fs_rename", { root, from, to })),
-  delete: (root, path) => rethrow(invoke("fs_delete", { root, path }))
+  delete: (root, path) => rethrow(invoke("fs_delete", { root, path })),
+  find: (root, query) => rethrow(invoke("fs_find", { root, query })),
+  search: (root, text) => rethrow(invoke("fs_search", { root, text }))
 };

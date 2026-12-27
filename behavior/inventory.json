@@ -365,6 +365,14 @@
   ],
   "excluded": [
     {
+      "target": "command:fs_find",
+      "reason": "Walks the owner's folder for file names; covered by src-tauri/tests/fs_search.rs."
+    },
+    {
+      "target": "command:fs_search",
+      "reason": "Reads the owner's text files for a phrase; covered by src-tauri/tests/fs_search.rs."
+    },
+    {
       "target": "command:fs_create",
       "reason": "Makes a file or folder in the owner's folder; covered by src-tauri/tests/fs_ops.rs."
     },
@@ -427,6 +435,10 @@
     {
       "target": "command:repo_pull_request_create",
       "reason": "Opens a pull request on GitHub; its arguments are tested in pull_requests.rs, and it is not run against a live repository."
+    },
+    {
+      "target": "component:QuickOpen",
+      "reason": "A dialog over the files panel opened by Ctrl+P; covered by QuickOpen.test.tsx, and the search behind it by src-tauri/tests/fs_search.rs."
     },
     {
       "target": "component:GatePanel",

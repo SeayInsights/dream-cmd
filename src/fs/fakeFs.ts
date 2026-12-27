@@ -1,4 +1,4 @@
-import { FsError, type FsClient, type FsEntry, type FsFile, type FsListing, type FsWritten } from "./fsClient";
+import { FsError, type FsClient, type FsEntry, type FsFile, type FsFileMatches, type FsListing, type FsTextMatches, type FsWritten } from "./fsClient";
 
 interface StoredFile {
   text: string;
@@ -191,6 +191,20 @@ export class FakeFsClient implements FsClient {
     if (!this.taken(path)) throw new FsError("notFound", `"${path}" was not found`);
     for (const key of [...this.files.keys()]) if (key === path || key.startsWith(`${path}/`)) this.files.delete(key);
     for (const key of [...this.dirs]) if (key === path || key.startsWith(`${path}/`)) this.dirs.delete(key);
+  }
+
+  async find(_root: string, query: string): Promise<FsFileMatches> {
+    this.opCalls.push(`find ${query}`);
+    const q = query.trim().toLowerCase();
+    const paths = [...this.files.keys()].filter((p) => q !== "" && p.toLowerCase().includes(q) && !p.split("/").some((part) => FakeFsClient.SKIPPED.has(part))).sort((a, b) => a.length - b.length);
+    return { paths, truncated: false, notices: [] };
+  }
+
+  async search(_root: string, text: string): Promise<FsTextMatches> {
+    this.opCalls.push(`search ${text}`);
+    const q = text.trim().toLowerCase();
+    const hits = [...this.files].flatMap(([path, file]) => file.text.split("\n").flatMap((line, i) => (q !== "" && line.toLowerCase().includes(q) ? [{ path, line: i + 1, text: line.trim() }] : [])));
+    return { hits, truncated: false, filesRead: this.files.size, notices: [] };
   }
 
   async write(root: string, path: string, text: string, bom: boolean, expectedVersion: string): Promise<FsWritten> {

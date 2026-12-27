@@ -6,7 +6,7 @@ import { GitPanel } from "../GitPanel";
 import { ReviewPanel } from "../ReviewPanel";
 import type { ReviewClient } from "../ReviewPanel";
 import { tauriReviewClient } from "../ReviewPanel";
-import { Terminal } from "../Terminal";
+import { TerminalTabs } from "../Terminal";
 import type { FsClient } from "../../fs/fsClient";
 import { tauriFsClient } from "../../fs/tauriFs";
 import type { GitClient } from "../GitPanel";
@@ -210,7 +210,7 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
       ) : null}
 
       <div id={panelId("terminal")} role="tabpanel" aria-labelledby={tabId("terminal")} className="wp-dock" hidden={active !== "terminal"}>
-        {terminalStart === null ? null : <Terminal client={pty} cwd={terminalStart.cwd} />}
+        {terminalStart === null ? null : <TerminalTabs client={pty} cwd={terminalStart.cwd} />}
       </div>
     </div>
   );

@@ -51,6 +51,27 @@ export class FsError extends Error {
   }
 }
 
+export interface FsFileMatches {
+  /** Paths from the folder, best match first. */
+  paths: string[];
+  truncated: boolean;
+  notices: string[];
+}
+
+export interface FsTextHit {
+  path: string;
+  /** 1-based. */
+  line: number;
+  text: string;
+}
+
+export interface FsTextMatches {
+  hits: FsTextHit[];
+  truncated: boolean;
+  filesRead: number;
+  notices: string[];
+}
+
 export interface FsClient {
   /** One directory of the folder `root`; `dir` is relative to it, "" for the folder itself. */
   list(root: string, dir: string, all: boolean): Promise<FsListing>;
@@ -63,4 +84,8 @@ export interface FsClient {
   rename?(root: string, from: string, to: string): Promise<void>;
   /** Deletes for good: a folder with everything in it. Never the folder itself or a .git folder. */
   delete?(root: string, path: string): Promise<void>;
+  /** Files whose names match, best first; leaves out skipped folders and what the folder's .gitignore names. */
+  find?(root: string, query: string): Promise<FsFileMatches>;
+  /** Lines of text files that contain `text` (plain, any case). */
+  search?(root: string, text: string): Promise<FsTextMatches>;
 }
