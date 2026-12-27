@@ -750,7 +750,7 @@ small,
   min-width: 0;
   height: 26px;
   padding: 0 12px;
-  border: 1px solid var(--ui-border-subtle);
+  border: 1px solid var(--ui-border-control);
   border-radius: 13px;
   background: var(--ui-sidebar);
   color: var(--ui-foreground);

@@ -68,16 +68,16 @@
 .tb-projects > button:disabled { color: var(--ui-foreground-muted); cursor: default; }
 .tb-project-form { position: absolute; top: calc(100% + 6px); left: 0; z-index: 6; width: min(320px, 70vw); padding: 12px; border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); background: var(--ui-surface); }
 .tb-project-form label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; color: var(--ui-foreground-secondary); font-size: 12px; font-weight: 600; }
-.tb-project-form input { height: 32px; padding: 0 8px; border: 1px solid var(--ui-border-subtle); border-radius: 6px; background: var(--ui-canvas); color: var(--ui-foreground); font: inherit; }
+.tb-project-form input { height: 32px; padding: 0 8px; border: 1px solid var(--ui-border-control); border-radius: 6px; background: var(--ui-canvas); color: var(--ui-foreground); font: inherit; }
 .tb-project-form p { max-width: 65ch; margin: 0 0 8px; color: var(--ui-foreground-secondary); font-size: 12px; font-weight: 400; line-height: 1.6; }
 .tb-project-actions { display: flex; gap: 6px; }
-.tb-project-actions button { height: 28px; min-height: 28px; padding: 0 8px; border: 1px solid var(--ui-border-subtle); border-radius: 6px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: 12px; cursor: pointer; }
+.tb-project-actions button { height: 28px; min-height: 28px; padding: 0 8px; border: 1px solid var(--ui-border-control); border-radius: 6px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: 12px; cursor: pointer; }
 .tb-project-actions button:disabled { color: var(--ui-foreground-muted); cursor: default; }
 .tb-project-hidden { position: absolute; top: calc(100% + 6px); left: 148px; z-index: 5; width: min(280px, 60vw); padding: 8px; border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); background: var(--ui-surface); }
 .tb-project-hidden summary { cursor: pointer; font-size: 12px; }
 .tb-project-hidden ul { margin: 8px 0 0; padding: 0; list-style: none; }
 .tb-project-hidden li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
-.tb-project-hidden button { height: 28px; padding: 0 8px; border: 1px solid var(--ui-border-subtle); border-radius: 6px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: 12px; cursor: pointer; }
+.tb-project-hidden button { height: 28px; padding: 0 8px; border: 1px solid var(--ui-border-control); border-radius: 6px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: 12px; cursor: pointer; }
 
 .tb-tabs {
   scrollbar-color: var(--ui-border) transparent;
@@ -330,7 +330,7 @@
   width: 100%;
   height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--ui-border-subtle);
+  border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-md);
   background: var(--ui-surface);
   color: var(--ui-foreground);

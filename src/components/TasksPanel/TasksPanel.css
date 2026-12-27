@@ -40,7 +40,7 @@
   padding: var(--ui-space-1) var(--ui-space-3);
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-sm);
   font: inherit;
   cursor: pointer;

@@ -26,7 +26,7 @@
   padding: var(--ui-space-1) var(--ui-space-2);
   background: var(--ui-rail);
   color: var(--ui-foreground);
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-sm);
   font-family: var(--ui-font-code);
   font-size: var(--ui-type-small);
@@ -43,7 +43,7 @@
   padding: 0 8px;
   background: transparent;
   color: var(--ui-foreground);
-  border: 1px solid var(--ui-border-subtle);
+  border: 1px solid var(--ui-border-control);
   border-radius: 5px;
   font: inherit;
   font-size: 11px;
