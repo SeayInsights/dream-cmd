@@ -48,7 +48,7 @@
 .git-panel button:not(.git-file) {
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-sm);
   padding: 3px 10px;
   cursor: pointer;
@@ -277,7 +277,7 @@
   padding: 3px var(--ui-space-3);
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-sm);
   font: inherit;
   cursor: pointer;

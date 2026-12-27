@@ -212,3 +212,53 @@ describe("the files panel's stylesheets", () => {
     // (The order of the two rules does not matter: `:hover` and `:focus-within` outrank the plain class by specificity.)
   });
 });
+
+// Contrast, computed from the tokens themselves (work order 81a1a7f4). WCAG 1.4.3 asks 4.5:1 for text and 1.4.11 asks 3:1 for the edge of a
+// control, because an input you cannot see the edge of is an input you cannot find. The ratios are worked out here, so a palette change that
+// slips under either is a failure with the pair named.
+describe("contrast", () => {
+  const light = tokensCss.indexOf(':root[data-theme="light"]');
+  const themes: Record<string, string> = { dark: tokensCss.slice(0, light), light: tokensCss.slice(light) };
+  const hex = (block: string, name: string): string => {
+    const found = block.match(new RegExp(`--ui-${name}:\\s*(#[0-9a-f]{6})\\b`, "i"));
+    if (!found) throw new Error(`--ui-${name} is not a six-digit hex in this theme`);
+    return found[1];
+  };
+  const luminance = (color: string): number => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a: string, b: string): number => {
+    const [x, y] = [luminance(a), luminance(b)];
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  };
+  const surfaces = ["canvas", "rail", "sidebar", "surface", "raised", "hover"];
+
+  it("control edges reach 3:1 and every text token reaches 4.5:1 on every surface in both themes", () => {
+    for (const [theme, block] of Object.entries(themes)) {
+      for (const surface of surfaces) {
+        const ground = hex(block, surface);
+        expect(ratio(hex(block, "border-control"), ground), `${theme}: control edge on ${surface}`).toBeGreaterThanOrEqual(3);
+        for (const text of ["foreground", "foreground-secondary", "foreground-muted", "foreground-quiet"]) {
+          expect(ratio(hex(block, text), ground), `${theme}: ${text} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      for (const status of ["success", "warning", "danger", "info", "action"]) {
+        expect(ratio(hex(block, status), hex(block, `${status}-surface`)), `${theme}: ${status} on its surface`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("inputs, selects, textareas and buttons draw their edge with the control token, not a divider token", () => {
+    const rule = /([^{}@]+)\{([^{}]*)\}/g;
+    for (const path of cssFiles(fileURLToPath(new URL("../", import.meta.url)))) {
+      if (path.endsWith("tokens.css")) continue;
+      const css = readFileSync(path, "utf8");
+      for (const [, selector, body] of css.matchAll(rule)) {
+        if (!/(^|[\s>+~,.#\]):])(input|select|textarea|button)\b/.test(selector.replace(/\[[^\]]*\]/g, ""))) continue;
+        const edge = body.match(/(^|[;\s])border(-color)?:[^;]*var\(--ui-border(-subtle)?\)/);
+        expect(edge, `${path}: ${selector.trim().replace(/\s+/g, " ")} draws a control edge with a divider token`).toBeNull();
+      }
+    }
+  });
+});

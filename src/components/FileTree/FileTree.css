@@ -140,7 +140,7 @@
 .ft-error button {
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-sm);
   padding: 2px var(--ui-space-2);
   cursor: pointer;

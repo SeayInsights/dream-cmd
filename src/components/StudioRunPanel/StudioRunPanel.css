@@ -42,7 +42,7 @@
 .sr-form textarea,
 .sr-row input {
   padding: 6px 8px;
-  border: 1px solid var(--ui-border-subtle);
+  border: 1px solid var(--ui-border-control);
   border-radius: 6px;
   background: var(--ui-canvas);
   color: var(--ui-foreground);
@@ -78,7 +78,7 @@
   display: flex;
   justify-content: space-between;
   padding: 6px 8px;
-  border: 1px solid var(--ui-border-subtle);
+  border: 1px solid var(--ui-border-control);
   border-radius: 6px;
   background: var(--ui-canvas);
   color: var(--ui-foreground);

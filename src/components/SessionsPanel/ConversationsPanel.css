@@ -65,7 +65,7 @@
 .wc-layout-zen .wc-thread-head > span,
 .wc-layout-zen .wc-thread-head > button { display: none; }
 .wc-layout-zen .wc-sidebar-head { flex-direction: column; align-items: stretch; gap: 8px; }
-.wc-layout-zen .wc-sidebar-head button { height: auto; min-height: 28px; justify-content: flex-start; border: 1px solid var(--ui-border-subtle); border-radius: 6px; }
+.wc-layout-zen .wc-sidebar-head button { height: auto; min-height: 28px; justify-content: flex-start; border: 1px solid var(--ui-border-control); border-radius: 6px; }
 .wc-layout-zen .wc-thread-head h3 { font-size: 28px; font-weight: 650; }
 .wc-layout-zen .wc-layout { grid-template-columns: 240px minmax(0, 1fr); }
 .wc-layout-command .wc-layout { grid-template-columns: minmax(200px, 280px) minmax(0, 1fr) minmax(200px, 260px); gap: 8px; padding: 8px; }
@@ -90,7 +90,7 @@
 .wc-layout-command .wc-start { flex: none; width: min(640px, calc(100% - 24px)); margin-inline: auto; }
 .wc-layout-command .wc-thread-list button,
 .wc-layout-command .wc-agent-card {
-  border: 1px solid var(--ui-border-subtle);
+  border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-md);
 }
 .wc-layout-command .wc-agent-card { padding: 8px; }
@@ -100,7 +100,7 @@
   height: 28px;
   min-height: 28px;
   margin-inline-start: 6px;
-  border: 1px solid var(--ui-border-subtle);
+  border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-md);
   background: transparent;
 }
@@ -159,7 +159,7 @@
   min-height: 28px;
   padding: 4px 8px;
   text-align: left;
-  border: 1px solid var(--ui-border-subtle);
+  border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-md);
   background: transparent;
 }
@@ -237,12 +237,12 @@
 .wc-attach label { font-weight: 600; color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
 .wc-panel input, .wc-panel select, .wc-panel textarea {
   min-width: 0; width: 100%; box-sizing: border-box; padding: var(--ui-space-2);
-  color: var(--ui-foreground); background: var(--ui-surface); border: 1px solid var(--ui-border);
+  color: var(--ui-foreground); background: var(--ui-surface); border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-sm); font: inherit;
 }
 .wc-panel textarea { resize: vertical; min-height: 70px; }
 .wc-project { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; color: var(--ui-foreground-muted); font-size: 11px; font-weight: 600; }
-.wc-project select { height: 22px; padding: 0 6px; border: 1px solid var(--ui-border-subtle); border-radius: 6px; background: var(--ui-sidebar); color: var(--ui-foreground); font-size: 11px; }
+.wc-project select { height: 22px; padding: 0 6px; border: 1px solid var(--ui-border-control); border-radius: 6px; background: var(--ui-sidebar); color: var(--ui-foreground); font-size: 11px; }
 .wc-panel button {
   height: 22px; min-height: 22px; padding: 0 8px; color: var(--ui-foreground); background: transparent;
   border: 0; border-radius: 5px; font: inherit; font-size: 12px; cursor: pointer;
@@ -292,7 +292,7 @@
 .wc-compose { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "box box" "mentions mentions" "foot foot"; align-items: end; gap: 6px; width: min(720px, calc(100% - 48px)); margin: 12px auto 20px; }
 .wc-compose textarea { grid-area: box; min-height: 44px; max-height: 180px; field-sizing: content; overflow-y: auto; resize: none; }
 .wc-mentions { grid-area: mentions; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.wc-mentions button { height: 28px; min-height: 28px; padding: 0 10px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-sidebar); color: var(--ui-foreground); font-size: 13px; }
+.wc-mentions button { height: 28px; min-height: 28px; padding: 0 10px; border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-md); background: var(--ui-sidebar); color: var(--ui-foreground); font-size: 13px; }
 .wc-start { justify-content: center; }
 .wc-start .wc-empty { align-self: center; margin-bottom: 8px; }
 .wc-start .wc-create { width: min(720px, calc(100% - 48px)); margin: 0 auto 20px; }

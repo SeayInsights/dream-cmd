@@ -39,7 +39,7 @@
 .wf-step-card select,
 .wf-step-card textarea {
   padding: 6px 8px;
-  border: 1px solid var(--ui-border-subtle);
+  border: 1px solid var(--ui-border-control);
   border-radius: 6px;
   background: var(--ui-canvas);
   color: var(--ui-foreground);

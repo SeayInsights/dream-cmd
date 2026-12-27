@@ -35,7 +35,7 @@
   padding: 3px 6px;
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-sm);
   font: inherit;
   font-size: var(--ui-type-body);
@@ -47,7 +47,7 @@
 .rv-toolbar button {
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-sm);
   padding: 3px 10px;
   font: inherit;

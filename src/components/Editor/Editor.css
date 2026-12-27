@@ -138,7 +138,7 @@
   padding: 2px 10px;
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
-  border-color: var(--ui-border);
+  border-color: var(--ui-border-control);
 }
 
 .ed-problem {
