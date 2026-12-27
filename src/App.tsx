@@ -28,7 +28,7 @@ import { WorkflowsPanel } from "./components/WorkflowsPanel";
 import { TopBar, type PanelId } from "./components/TopBar";
 import type { SearchHit } from "./components/TopBar/FolderSearch";
 import { WorkspacePanel, type WorkspacePanelProps } from "./components/WorkspacePanel";
-import type { AvailableWorkspaceMode } from "./components/WorkspaceModes";
+import { modeLabel, modeOrder, type AvailableWorkspaceMode } from "./components/WorkspaceModes";
 import { TimelineWorkspace, type TimelineReader } from "./components/Timeline";
 
 import { AppView } from "./shell/AppView";
@@ -233,7 +233,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     preparePanel(next);
     setModePanels((current) => ({ ...current, [mode]: next }));
   };
-  const WORKSPACE_NAMES: Array<[AvailableWorkspaceMode, string]> = [["command", "Command Center"], ["ide", "Modern IDE"], ["zen", "Minimalist Zen"], ["timeline", "Timeline"], ["board", "Board"], ["analytics", "Analytics"]];
+  const WORKSPACE_NAMES: Array<[AvailableWorkspaceMode, string]> = modeOrder.map((id) => [id, modeLabel[id]]);
   const PANEL_NAMES: Array<[PanelId, string]> = [["overview", "Overview"], ["files", "Files"], ["sessions", "Sessions"], ["agents", "Agents"], ["templates", "Templates"], ["connections", "Connections"], ["workflows", "Workflows"], ["studio-runs", "Verified runs"], ["tasks", "Tasks"], ["audit", "Audit log"], ["gate", "Approval gate"]];
   const paletteActions: PaletteAction[] = [
     ...WORKSPACE_NAMES.map(([id, label], index): PaletteAction => ({ id: `mode-${id}`, group: "Workspace", label, keys: `Ctrl+Alt+${index + 1}`, run: () => changeMode(id) })),

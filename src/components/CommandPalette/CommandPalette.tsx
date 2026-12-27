@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { modeLabel, modeOrder } from "../WorkspaceModes";
 import { useModal } from "../../shell/useModal";
 import "./CommandPalette.css";
 
@@ -15,7 +16,7 @@ export interface PaletteAction {
 /** Every key the window answers to. The palette's "Keyboard shortcuts" page lists these, so a new shortcut belongs here too. */
 export const SHORTCUTS: Array<{ keys: string; does: string }> = [
   { keys: "Ctrl+K", does: "Open this command palette" },
-  { keys: "Ctrl+Alt+1 … 6", does: "Switch workspace: Command Center, Modern IDE, Minimalist Zen, Timeline, Board, Analytics" },
+  { keys: "Ctrl+Alt+1 … 6", does: `Switch workspace: ${modeOrder.map((id) => modeLabel[id]).join(", ")}` },
   { keys: "Ctrl+P", does: "Go to a file by name (in the editor)" },
   { keys: "Ctrl+Shift+F", does: "Search the text of the files (in the editor)" },
   { keys: "Ctrl+S", does: "Save the open file" },

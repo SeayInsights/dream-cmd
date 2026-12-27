@@ -235,8 +235,11 @@ describe("App shell", () => {
     if (!container.querySelector(".hero-strip h2")) fireEvent.click(await screen.findByRole("button", { name: "Overview" }));
     await waitFor(() => expect(container.querySelector(".hero-strip h2")).toBeTruthy());
   };
-  const openAudit = () => fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
-  const workspaceNames = { command: "Command Center", ide: "Modern IDE", analytics: "Analytics", zen: "Minimalist Zen", timeline: "Timeline", board: "Board" } as const;
+  const openAudit = () => {
+    if (!screen.queryByRole("group", { name: "More tools" })) fireEvent.click(screen.getByRole("button", { name: "More tools" }));
+    fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
+  };
+  const workspaceNames = { command: "Command Center", ide: "Code & files", analytics: "Analytics", zen: "Focus chat", timeline: "Timeline", board: "Board" } as const;
   const switchWorkspace = (mode: keyof typeof workspaceNames) => fireEvent.click(screen.getByRole("button", { name: `Open ${workspaceNames[mode]} workspace` }));
   const open = () => screen.queryByRole("tablist", { name: /workspace/i });
 
@@ -609,8 +612,8 @@ describe("App shell", () => {
     fireEvent.click(within(header).getByRole("button", { name: "Open Analytics workspace" }));
     expect(within(header).getByRole("heading", { level: 1, name: "Analytics" })).toBeTruthy();
     expect(within(header).queryByRole("button", { name: /default workspace/i })).toBeNull();
-    fireEvent.click(within(header).getByRole("button", { name: "Open Minimalist Zen workspace" }));
-    expect(within(header).getByRole("heading", { level: 1, name: "Minimalist Zen" })).toBeTruthy();
+    fireEvent.click(within(header).getByRole("button", { name: "Open Focus chat workspace" }));
+    expect(within(header).getByRole("heading", { level: 1, name: "Focus chat" })).toBeTruthy();
     expect(container.querySelectorAll(".workspace-modes")).toHaveLength(1);
   });
 
@@ -941,6 +944,7 @@ describe("App shell", () => {
     expect(audit.calls).toEqual([null]);
     expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
     expect(screen.getByText(/no audit records yet/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "More tools" }));
     expect(screen.getByRole("button", { name: "Audit log" }).getAttribute("aria-pressed")).toBe("true");
     openAudit();
     expect(screen.queryByRole("region", { name: /^audit log$/i })).toBeNull();
