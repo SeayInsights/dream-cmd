@@ -152,7 +152,7 @@ pub fn read_analytics_work_at(
     days: u32,
     now: i64,
 ) -> Result<AnalyticsWorkResponse, String> {
-    if !(1..=90).contains(&days) || project_id.is_empty() || project_id.len() > 128 {
+    if !(1..=365).contains(&days) || project_id.is_empty() || project_id.len() > 128 {
         return Err("Invalid Analytics work scope".into());
     }
     if [milestone_id, work_order_id, task_id]
@@ -321,8 +321,8 @@ pub fn read_analytics_at(
     days: u32,
     now: i64,
 ) -> Result<AnalyticsResponse, String> {
-    if !(1..=90).contains(&days) {
-        return Err("Analytics window must be from 1 to 90 days".into());
+    if !(1..=365).contains(&days) {
+        return Err("Analytics window must be from 1 to 365 days".into());
     }
     if let Some(id) = project_id {
         if id.is_empty() || id.len() > 128 {

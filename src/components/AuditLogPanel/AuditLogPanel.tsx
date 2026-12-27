@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import "./AuditLogPanel.css";
 import type { AuditLogClient, AuditLogView, RepairResult, Verification } from "./auditLog";
 import { tauriAuditLogClient } from "./tauriAuditLog";
+import { ExportButton } from "../../shell/ExportButton";
 
 export interface AuditLogPanelProps {
   /** Defaults to the Rust command. Tests pass a stand-in. */
@@ -229,6 +230,16 @@ export function AuditLogPanel({ client = tauriAuditLogClient }: AuditLogPanelPro
               <p className="al-summary" role="status" aria-label="Summary">
                 {summary(view, asked)}
               </p>
+              <div className="al-export">
+                <ExportButton
+                  filename={`audit-log-${new Date().toISOString().slice(0, 10)}.csv`}
+                  label="Export records"
+                  rows={() => [
+                    ["seq", "at", "who", "what", "scope", "decision", "detail", "verified"],
+                    ...view.records.map((r) => [r.seq, r.at, r.who, r.what, r.scope, r.decision ?? "", r.detail ?? "", r.verified ? "yes" : "no"])
+                  ]}
+                />
+              </div>
               <div className="al-scroll">
                 <table className="al-table" aria-label="Audit records">
                   <thead>

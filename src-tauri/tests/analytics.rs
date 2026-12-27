@@ -58,7 +58,7 @@ fn analytics_reports_empty_sources_and_rejects_bad_scope() {
     assert!(empty.usage.costs.is_empty());
     assert!(read_analytics_at(&db, Some("missing"), 7, now(&db)).is_err());
     assert!(read_analytics_at(&db, None, 0, now(&db)).is_err());
-    assert!(read_analytics_at(&db, None, 91, now(&db)).is_err());
+    assert!(read_analytics_at(&db, None, 366, now(&db)).is_err());
 }
 
 #[test]
@@ -188,7 +188,7 @@ fn analytics_work_rejects_cross_project_and_invalid_nested_selections() {
     assert!(read_analytics_work_at(&db, "p1", Some("m1"), Some("foreign"), None, 7, now(&db)).is_err());
     assert!(read_analytics_work_at(&db, "p1", Some("m1"), Some("w1"), Some("foreign-task"), 7, now(&db)).is_err());
     assert!(read_analytics_work_at(&db, "p1", None, Some("w1"), None, 7, now(&db)).is_err());
-    assert!(read_analytics_work_at(&db, "p1", None, None, None, 91, now(&db)).is_err());
+    assert!(read_analytics_work_at(&db, "p1", None, None, None, 366, now(&db)).is_err());
     let empty = read_analytics_work_at(&db, "p1", Some("m2"), None, None, 7, now(&db)).unwrap();
     assert!(empty.work_orders.is_empty());
     assert_eq!(empty.attribution.unwrap().usage_record_count, 0);

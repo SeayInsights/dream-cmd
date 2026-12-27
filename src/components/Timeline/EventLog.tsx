@@ -3,6 +3,7 @@ import type { TimelineQuery, TimelineRecord } from "../../api/types";
 import { timelineRecordKey } from "./record";
 import type { TimelineProjectLink } from "./RecordInspector";
 import { formatRecordTime } from "./time";
+import { ExportButton } from "../../shell/ExportButton";
 
 function searchable(record: TimelineRecord): string {
   return [
@@ -58,6 +59,15 @@ export function EventLog({
         <div className="timeline-log-heading">
           <h3>Event Log</h3>
           <p>Filters search loaded records. Load older pages to investigate further back.</p>
+          <ExportButton
+            filename={`timeline-${new Date().toISOString().slice(0, 10)}.csv`}
+            disabled={matches.length === 0}
+            label="Export records"
+            rows={() => [
+              ["when", "kind", "record type", "title", "project", "source id", "task id"],
+              ...matches.map((r) => [r.at, r.temporalKind, r.recordType, r.subjectTitle ?? "", projects.find((p) => p.id === r.projectId)?.name ?? r.projectId ?? "", r.sourceId, r.taskId ?? ""])
+            ]}
+          />
         </div>
         <div className="timeline-log-controls">
           <label htmlFor="timeline-search">Search loaded records</label>
@@ -76,7 +86,7 @@ export function EventLog({
           <label htmlFor="timeline-task">Task ID</label>
           <input id="timeline-task" value={task} onChange={(event) => { setTask(event.target.value); setVisibleCount(200); }} />
         </div>
-        <p className="timeline-filter-note">Project and time filters read from the source. Agent and file filters need sources that are not connected yet.</p>
+        <p className="timeline-filter-note">Project and time filters read from the source.</p>
         {records.length > 0 ? (
           <div className="timeline-table-scroll" role="region" aria-label="Event Log table; scroll horizontally and vertically" tabIndex={0}>
             <table>

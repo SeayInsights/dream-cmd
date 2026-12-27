@@ -167,3 +167,4 @@
 .al-unverified td {
   color: var(--ui-warning);
 }
+.al-export { margin: 4px 0; }
