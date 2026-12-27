@@ -620,3 +620,21 @@ describe("SessionsPanel approvals", () => {
     expect(answers(client, "a")).toEqual([{ type: "approval_answered", request_id: "r1", allow: true }]);
   });
 });
+
+describe("SessionsPanel providers", () => {
+  it("offers Retry when the providers could not be read and reads them again", async () => {
+    const client = new FakeSessionsClient();
+    let broken = true;
+    client.registeredBackends = async () => {
+      if (broken) throw new Error("the supervisor is not running");
+      return ["claude"];
+    };
+    render(<IndividualSessionsPanel client={client} folder="C:\\work" />);
+    await settle();
+    expect(screen.getAllByText(/Could not load providers/).length).toBeGreaterThan(0);
+    broken = false;
+    fireEvent.click(screen.getAllByRole("button", { name: "Retry" })[0]);
+    await settle();
+    expect(screen.queryByText(/Could not load providers/)).toBeNull();
+  });
+});

@@ -80,6 +80,7 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
   const [dispatchUncertain, setDispatchUncertain] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [backendTry, setBackendTry] = useState(0);
 
   useEffect(() => {
     if (prefill !== null) setDraft((current) => current.trim() ? `${current}\n\n${prefill.text}` : prefill.text);
@@ -97,7 +98,7 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
       (error) => { if (active) { setAvailableBackends(null); setBackendError(words(error)); } }
     );
     return () => { active = false; };
-  }, [client]);
+  }, [client, backendTry]);
 
   // What the live feed handler needs to read without being made again each time.
   const eventsRef = useRef(events);
@@ -370,7 +371,7 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
           {busy === "start" ? "Starting…" : "Start session"}
         </button>
       </div>
-      {backendError ? <p className="sp-error" role="alert">Could not load providers: {backendError}</p> : null}
+      {backendError ? <p className="sp-error" role="alert">Could not load providers: {backendError} <button type="button" onClick={() => setBackendTry((count) => count + 1)}>Retry</button></p> : null}
       <p id="sp-folder-note" className="sp-note">
         {folder === "" ? "Open a folder in Files first: a session starts in the folder that is open." : <>Starts {backendChoice || "the provider you choose"} in <code>{folder}</code></>}
       </p>
@@ -441,7 +442,7 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
               <option value="">Choose provider</option>
               {availableBackends?.map((backend) => <option key={backend} value={backend}>{backend}</option>)}
             </select>
-            {backendError ? <p className="sp-error" role="alert">Could not load providers: {backendError}</p> : null}
+            {backendError ? <p className="sp-error" role="alert">Could not load providers: {backendError} <button type="button" onClick={() => setBackendTry((count) => count + 1)}>Retry</button></p> : null}
             {availableBackends?.length === 0 ? <p className="sp-note">No session provider is available.</p> : null}
             {dispatchUncertain ? <p className="sp-note">A session may have started. Choose it from the session list before sending again.</p> : null}
             <div className="sp-compose-foot">

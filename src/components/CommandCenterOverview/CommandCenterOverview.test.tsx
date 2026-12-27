@@ -36,4 +36,26 @@ describe("CommandCenterOverview", () => {
     expect(screen.queryByText(/active agents/i)).toBeNull();
     expect(screen.getByRole("button", { name: "Open agents" }).hasAttribute("disabled")).toBe(true);
   });
+
+  it("a failed load offers retry and retry loads again", async () => {
+    const data = await loadDreamCommandDashboard(new FixtureDreamCommandClient());
+    data.errors = [{ route: "projects", message: "database is locked" }, { route: "work-orders", message: "database is locked" }];
+    const retry = vi.fn();
+    render(<CommandCenterOverview data={data} selectedProjectId={data.projects.projects[0].id} onSelectProject={vi.fn()} onRetry={retry} />);
+    // the cause is said where the failure is, not only in the warning list far below
+    expect(screen.getAllByText("database is locked").length).toBeGreaterThan(0);
+    const retries = screen.getAllByRole("button", { name: "Retry" });
+    expect(retries.length).toBeGreaterThan(0);
+    fireEvent.click(retries[0]);
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("with no projects it says where to start instead of stopping at \"none\"", async () => {
+    const data = await loadDreamCommandDashboard(new FixtureDreamCommandClient());
+    data.projects.projects = [];
+    const open = vi.fn();
+    render(<CommandCenterOverview data={data} selectedProjectId="" onSelectProject={vi.fn()} onOpenPanel={open} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open sessions to start" }));
+    expect(open).toHaveBeenCalledWith("sessions");
+  });
 });

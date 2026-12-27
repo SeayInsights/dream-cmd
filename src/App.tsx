@@ -400,6 +400,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       data={viewData}
       selectedId={selectedId}
       customFolder={customFolder}
+      onRetry={() => setAttempt((count) => count + 1)}
       onSelect={requestProject}
       onOpenPanel={toggle}
       commandDraft={commandDraft}
@@ -433,7 +434,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
             <div className="sessions-slot" hidden={mode !== "command" && mode !== "zen" && mode !== "ide" && panel !== "sessions"}>
               {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} onOpenFile={(path) => openSearchHit({ kind: "file", path })} folder={root} show={showSession} prefill={sessionPrefill} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "zen" ? "zen" : mode === "command" ? "command" : "workspace"} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} onBringIn={() => openPanel("templates")} requestedThread={threadFocus} agentsVersion={agentsVersion} /> : null}
             </div>
-            {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={viewData} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
+            {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={viewData} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} onRetry={() => setAttempt((count) => count + 1)} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>
               {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} shown={panel === "agents"} onAgentsChange={() => setAgentsVersion((v) => v + 1)} /> : null}
             </div>

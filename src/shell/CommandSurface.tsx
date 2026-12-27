@@ -18,12 +18,15 @@ export function CommandSurface({
   selectedProject,
   onSelectProject,
   onOpenPanel,
+  onRetry,
   embedded = false
 }: {
   data: DreamCommandDashboardData;
   selectedProject: DreamProject;
   onSelectProject: (id: string) => void;
   onOpenPanel?: (panel: PanelId) => void;
+  /** Reads the dashboard again. */
+  onRetry?: () => void;
   embedded?: boolean;
 }) {
   const queue = roomQueue(data.workOrders.workOrders, selectedProject.id);
@@ -32,7 +35,7 @@ export function CommandSurface({
   const Surface = embedded ? "section" : "main";
   return (
     <Surface className="command-surface" aria-label={embedded ? "Workspace overview" : undefined}>
-      <CommandCenterOverview data={data} selectedProjectId={selectedProject.id} onSelectProject={onSelectProject} onOpenPanel={onOpenPanel} />
+      <CommandCenterOverview data={data} selectedProjectId={selectedProject.id} onSelectProject={onSelectProject} onOpenPanel={onOpenPanel} onRetry={onRetry} />
       {data.errors.length > 0 && (
         <section className="load-errors" role="alert">
           <strong>Some Dream Studio data could not be loaded</strong>
@@ -43,6 +46,7 @@ export function CommandSurface({
               </li>
             ))}
           </ul>
+          {onRetry ? <button type="button" onClick={onRetry}>Retry</button> : null}
         </section>
       )}
 

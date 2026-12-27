@@ -1,6 +1,7 @@
 import { Activity, ArrowUpRight, Bot, Cable, ClipboardCheck, ScrollText } from "lucide-react";
 import { newestFirst } from "../../api/time";
 import type { DreamCommandDashboardData } from "../../api/types";
+import { EmptyState } from "../../shell/EmptyState";
 import type { PanelId } from "../TopBar";
 import "./CommandCenterOverview.css";
 
@@ -9,10 +10,14 @@ interface Props {
   selectedProjectId: string;
   onSelectProject: (id: string) => void;
   onOpenPanel?: (panel: PanelId) => void;
+  /** Reads the dashboard again; offered beside every failed source. */
+  onRetry?: () => void;
 }
 
-export function CommandCenterOverview({ data, selectedProjectId, onSelectProject, onOpenPanel }: Props) {
+export function CommandCenterOverview({ data, selectedProjectId, onSelectProject, onOpenPanel, onRetry }: Props) {
   const failed = (route: string) => data.errors.some((error) => error.route === route);
+  const cause = (...routes: string[]) => routes.map((route) => data.errors.find((error) => error.route === route)?.message).find(Boolean);
+  const retry = onRetry ? { label: "Retry", onClick: onRetry } : undefined;
   const openWork = data.workOrders.workOrders.filter((work) => work.state !== "approved_placeholder");
   const blocked = openWork.filter((work) => work.state === "blocked");
   const approvals = data.approvals.approvals.filter((approval) => approval.state === "pending" || approval.state === "held");
@@ -50,7 +55,7 @@ export function CommandCenterOverview({ data, selectedProjectId, onSelectProject
       <div className="command-overview-sections">
         <section className="command-overview-block" aria-labelledby="command-projects-title">
           <div className="command-overview-block-heading"><h3 id="command-projects-title">Project health</h3><span>{failed("projects") ? "Source unavailable" : `${projects.length} projects`}</span></div>
-          {failed("projects") ? <p className="command-overview-empty">Project status could not be loaded.</p> : projects.length === 0 ? <p className="command-overview-empty">No projects recorded.</p> : (
+          {failed("projects") ? <EmptyState kind="error" message="Project status could not be loaded." cause={cause("projects")} action={retry} /> : projects.length === 0 ? <EmptyState message="No projects recorded." action={onOpenPanel ? { label: "Open sessions to start", onClick: () => onOpenPanel("sessions") } : undefined} /> : (
             <div className="command-project-list">
               {projects.map((project) => (
                 <button type="button" className="command-project-row" aria-current={project.id === selectedProjectId ? "true" : undefined} key={project.id} onClick={() => onSelectProject(project.id)}>
@@ -65,7 +70,7 @@ export function CommandCenterOverview({ data, selectedProjectId, onSelectProject
 
         <section className="command-overview-block" aria-labelledby="command-attention-title">
           <div className="command-overview-block-heading"><h3 id="command-attention-title">Needs attention</h3><span>Across projects</span></div>
-          {failed("work-orders") || failed("approvals") ? <p className="command-overview-empty">Some attention sources could not be loaded. See the data warning below.</p> : blocked.length === 0 && approvals.length === 0 ? <p className="command-overview-empty">No blocked work orders or pending approvals recorded.</p> : (
+          {failed("work-orders") || failed("approvals") ? <EmptyState kind="error" message="Some attention sources could not be loaded. See the data warning below." cause={cause("work-orders", "approvals")} action={retry} /> : blocked.length === 0 && approvals.length === 0 ? <EmptyState message="No blocked work orders or pending approvals recorded." /> : (
             <div className="command-attention-list">
               {blocked.slice(0, 3).map((work) => <div key={work.id} className="command-attention-row"><span className="state state-blocked">Blocked</span><div><strong>{work.title}</strong><small>{work.nextAction}</small></div></div>)}
               {approvals.slice(0, 3).map((approval) => <div key={approval.id} className="command-attention-row"><span className="state state-watch">{approval.state}</span><div><strong>{approval.title}</strong><small>{approval.note || `Work order ${approval.workOrderId}`}</small></div></div>)}
@@ -76,7 +81,7 @@ export function CommandCenterOverview({ data, selectedProjectId, onSelectProject
 
         <section className="command-overview-block command-overview-recent" aria-labelledby="command-recent-title">
           <div className="command-overview-block-heading"><h3 id="command-recent-title">Recent work order updates</h3><span>Recorded state</span></div>
-          {failed("work-orders") ? <p className="command-overview-empty">Work order updates could not be loaded.</p> : recent.length === 0 ? <p className="command-overview-empty">No open work orders recorded.</p> : (
+          {failed("work-orders") ? <EmptyState kind="error" message="Work order updates could not be loaded." cause={cause("work-orders")} action={retry} /> : recent.length === 0 ? <EmptyState message="No open work orders recorded." /> : (
             <div className="command-recent-list">{recent.map((work) => <div className="command-recent-row" key={work.id}><strong>{work.title}</strong><span>{work.status} · {work.updatedAt}</span></div>)}</div>
           )}
         </section>

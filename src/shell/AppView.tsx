@@ -15,6 +15,7 @@ export function AppView({
   customFolder = null,
   onSelect,
   onOpenPanel,
+  onRetry,
   commandDraft = "",
   onCommandDraftChange,
   onCommandContinue,
@@ -36,6 +37,8 @@ export function AppView({
   customFolder?: string | null;
   onSelect: (id: string) => void;
   onOpenPanel?: (panel: PanelId) => void;
+  /** Reads the dashboard again, offered where a source failed to load. */
+  onRetry?: () => void;
   commandDraft?: string;
   onCommandDraftChange?: (draft: string) => void;
   onCommandContinue?: () => void;
@@ -137,7 +140,7 @@ export function AppView({
     <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}${conversationActive ? " has-conversation" : ""}${contextPanelOpen ? " has-context-panel" : ""}${zenContextOpen ? " has-zen-context" : ""}${!projectRailExpanded ? " project-rail-compact" : ""}`} style={shellWidthStyle}>
       {topBar}
       <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} customFolder={customFolder} onSelect={onSelect} expanded={projectRailExpanded} onToggleExpanded={toggleProjectRail} />
-      {mode === "timeline" || mode === "analytics" || mode === "board" || conversationActive ? null : mode === "ide" ? customFolder ? null : <IdeInspector data={data} selectedProject={selectedProject} /> : mode === "zen" ? <ZenSurface project={selectedProject} customFolder={customFolder} projects={data.projects.projects} onSelectProject={onSelect} errors={data.errors} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} />}
+      {mode === "timeline" || mode === "analytics" || mode === "board" || conversationActive ? null : mode === "ide" ? customFolder ? null : <IdeInspector data={data} selectedProject={selectedProject} /> : mode === "zen" ? <ZenSurface project={selectedProject} customFolder={customFolder} projects={data.projects.projects} onSelectProject={onSelect} errors={data.errors} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} onRetry={onRetry} />}
       {timeline ? <div className="timeline-slot" hidden={mode !== "timeline"}>{timeline}</div> : null}
       {analytics ? <div className="analytics-slot" hidden={mode !== "analytics"}>{analytics}</div> : null}
       {board ? <div className="board-slot" hidden={mode !== "board"}>{board}</div> : null}

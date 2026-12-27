@@ -21,6 +21,7 @@ export function WorkInvestigation({ reader, projectId, days, revision, active }:
   const [selection, setSelection] = useState<AnalyticsWorkSelection | null>(null);
   const [loaded, setLoaded] = useState<LoadedWork | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   const [loading, setLoading] = useState(false);
   const current: AnalyticsWorkSelection | null = projectId ? selection?.projectId === projectId
     ? { ...selection, days }
@@ -49,7 +50,7 @@ export function WorkInvestigation({ reader, projectId, days, revision, active }:
       if (live) setLoading(false);
     });
     return () => { live = false; };
-  }, [reader, active, current?.projectId, current?.days, current?.milestoneId, current?.workOrderId, current?.taskId, revision]);
+  }, [reader, active, current?.projectId, current?.days, current?.milestoneId, current?.workOrderId, current?.taskId, revision, tries]);
 
   const projectData = loaded?.data.projectId === projectId ? loaded.data : null;
   const milestones = projectData?.milestones ?? [];
@@ -72,6 +73,7 @@ export function WorkInvestigation({ reader, projectId, days, revision, active }:
       {active && projectId && !reader?.readWork ? <p className="analytics-empty">This source has no Dream Studio work reader.</p> : null}
       {loading ? <p role="status" className="analytics-work-status">Reading project work…</p> : null}
       {error ? <div role="alert" className="analytics-notice">Project work could not be read: {error}. Choose Show milestones, or pick the milestone again once the project is reachable.
+        <button type="button" onClick={() => setTries((count) => count + 1)}>Retry</button>
         {projectId && current?.milestoneId ? <button type="button" onClick={() => setSelection({ projectId, days, milestoneId: null, workOrderId: null, taskId: null })}>Show milestones</button> : null}
       </div> : null}
       {active && projectId && reader?.readWork ? (
