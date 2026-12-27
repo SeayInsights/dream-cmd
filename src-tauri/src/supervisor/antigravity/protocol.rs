@@ -1,7 +1,6 @@
 //! Agent Client Protocol (JSON-RPC 2.0 over stdio) framing, builders, MCP translation, and approval-gate tool mapping
 //! for `agy acp` (ADR 0009, ADR 0028).
 
-use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
@@ -40,48 +39,8 @@ pub fn session_set_model(id: u64, session_id: &str, model: &str) -> String {
 /// Converts Dream Command's `ToolAccess` (written for Claude's `--mcp-config` object shape with `${VAR}` placeholders) into
 /// ACP's `mcpServers` array shape. Only `access.env` is consulted when expanding `${VAR}`, never the host process env.
 pub fn acp_mcp_servers(access: &ToolAccess) -> Result<Vec<Value>, String> {
-    let config: Value = serde_json::from_str(&access.mcp_config).map_err(|e| format!("the MCP configuration is not valid JSON: {e}"))?;
-    let Some(servers) = config.get("mcpServers").and_then(Value::as_object) else {
-        return Ok(Vec::new());
-    };
-    let env: HashMap<&str, &str> = access.env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let mut out = Vec::new();
-    for (name, spec) in servers {
-        let server_type = spec.get("type").and_then(Value::as_str).unwrap_or("http");
-        if server_type != "http" {
-            return Err(format!("MCP server {name:?} has unsupported transport {server_type:?} for Antigravity ACP"));
-        }
-        let url = spec.get("url").and_then(Value::as_str).ok_or_else(|| format!("MCP server {name:?} is missing its url"))?;
-        let mut headers = Vec::new();
-        if let Some(map) = spec.get("headers").and_then(Value::as_object) {
-            for (h_name, h_val) in map {
-                let raw = h_val.as_str().ok_or_else(|| format!("header {h_name:?} for MCP server {name:?} is not a string"))?;
-                let expanded = expand_vars(raw, &env)?;
-                headers.push(json!({"name": h_name, "value": expanded}));
-            }
-        }
-        out.push(json!({"name": name, "type": "http", "url": url, "headers": headers}));
-    }
-    Ok(out)
+    crate::supervisor::acp::mcp_servers(access, "Antigravity", &["http"])
 }
-
-fn expand_vars(input: &str, env: &HashMap<&str, &str>) -> Result<String, String> {
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(start) = rest.find("${") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        let end = after.find('}').ok_or_else(|| "unclosed ${...} placeholder in MCP header".to_string())?;
-        let key = &after[..end];
-        let value = env.get(key).ok_or_else(|| format!("missing variable {key:?} for MCP header"))?;
-        out.push_str(value);
-        rest = &after[end + 1..];
-    }
-    out.push_str(rest);
-    Ok(out)
-}
-
-// ---- permission mapping -----------------------------------------------------------------------------------------------
 
 pub fn parse_permission(params: &Value) -> PermissionInfo {
     let options = params.get("options").and_then(Value::as_array);

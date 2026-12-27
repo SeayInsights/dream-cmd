@@ -1,7 +1,6 @@
 //! Agent Client Protocol (JSON-RPC 2.0 over stdio) framing, builders, MCP translation, and approval-gate tool mapping
 //! for `grok agent stdio` (ADR 0009, ADR 0027). Measured against Grok 1.0.116 on Windows.
 
-use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
@@ -39,44 +38,7 @@ pub fn session_set_model(id: u64, session_id: &str, model: &str) -> String {
 
 /// Converts Dream Command's `ToolAccess` into ACP's `mcpServers` array. Only `access.env` expands `${VAR}`.
 pub fn acp_mcp_servers(access: &ToolAccess) -> Result<Vec<Value>, String> {
-    let config: Value = serde_json::from_str(&access.mcp_config).map_err(|e| format!("the MCP configuration is not valid JSON: {e}"))?;
-    let Some(servers) = config.get("mcpServers").and_then(Value::as_object) else {
-        return Ok(Vec::new());
-    };
-    let env: HashMap<&str, &str> = access.env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let mut out = Vec::new();
-    for (name, spec) in servers {
-        let server_type = spec.get("type").and_then(Value::as_str).unwrap_or("http");
-        if server_type != "http" && server_type != "sse" {
-            return Err(format!("MCP server {name:?} has unsupported transport {server_type:?} for Grok ACP"));
-        }
-        let url = spec.get("url").and_then(Value::as_str).ok_or_else(|| format!("MCP server {name:?} is missing its url"))?;
-        let mut headers = Vec::new();
-        if let Some(map) = spec.get("headers").and_then(Value::as_object) {
-            for (h_name, h_val) in map {
-                let raw = h_val.as_str().ok_or_else(|| format!("header {h_name:?} for MCP server {name:?} is not a string"))?;
-                headers.push(json!({"name": h_name, "value": expand_vars(raw, &env)?}));
-            }
-        }
-        out.push(json!({"name": name, "type": server_type, "url": url, "headers": headers}));
-    }
-    Ok(out)
-}
-
-fn expand_vars(input: &str, env: &HashMap<&str, &str>) -> Result<String, String> {
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(start) = rest.find("${") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        let end = after.find('}').ok_or_else(|| "unclosed ${...} placeholder in MCP header".to_string())?;
-        let key = &after[..end];
-        let value = env.get(key).ok_or_else(|| format!("missing variable {key:?} for MCP header"))?;
-        out.push_str(value);
-        rest = &after[end + 1..];
-    }
-    out.push_str(rest);
-    Ok(out)
+    crate::supervisor::acp::mcp_servers(access, "Grok", &["http", "sse"])
 }
 
 pub fn parse_permission(params: &Value) -> PermissionInfo {

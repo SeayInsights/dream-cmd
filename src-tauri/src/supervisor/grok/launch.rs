@@ -1,7 +1,6 @@
 //! What a Grok (`grok agent stdio`) start is made of: the program, its arguments, the environment allow-list,
 //! and the record mapping Dream Command session ids to Grok ACP session ids (ADR 0009, ADR 0027).
 
-use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -311,37 +310,19 @@ pub fn capture(program: &Path, args: &[&str], kept: &[(OsString, OsString)], tim
 // ---- session id record ------------------------------------------------------------------------------------------------
 
 /// Maps each Dream Command `session_id` to the id `session/new` returned, in `grok-sessions.json`.
-pub struct SessionRecord {
-    file: PathBuf,
-}
+pub struct SessionRecord(crate::supervisor::acp::SessionFile);
 
 impl SessionRecord {
     pub fn new(dir: &Path) -> SessionRecord {
-        SessionRecord { file: dir.join("grok-sessions.json") }
+        SessionRecord(crate::supervisor::acp::SessionFile::new(dir, "grok-sessions.json", "Grok"))
     }
 
     pub fn get(&self, session_id: &str) -> Result<Option<String>, String> {
-        Ok(self.read()?.get(session_id).cloned())
+        self.0.get(session_id)
     }
 
     pub fn put(&self, session_id: &str, acp_session_id: &str) -> Result<(), String> {
-        let mut all = self.read()?;
-        all.insert(session_id.to_string(), acp_session_id.to_string());
-        if let Some(parent) = self.file.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("could not make the folder of the Grok session record: {e}"))?;
-        }
-        let temp = self.file.with_extension("json.part");
-        let text = serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?;
-        std::fs::write(&temp, text).map_err(|e| format!("could not write the Grok session record: {e}"))?;
-        std::fs::rename(&temp, &self.file).map_err(|e| format!("could not replace the Grok session record: {e}"))
-    }
-
-    fn read(&self) -> Result<BTreeMap<String, String>, String> {
-        match std::fs::read_to_string(&self.file) {
-            Ok(text) => serde_json::from_str(&text).map_err(|e| format!("the Grok session record {} is not readable ({e}); it was left as it is", self.file.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
-            Err(e) => Err(format!("the Grok session record {} could not be read: {e}", self.file.display())),
-        }
+        self.0.put(session_id, acp_session_id)
     }
 }
 
