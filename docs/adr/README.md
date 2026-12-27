@@ -41,5 +41,6 @@ Each ADR records one decision: the context, what we chose, what we rejected and 
 | [0028](0028-antigravity-backend-over-acp.md) | The Antigravity backend: one long-lived `agy acp` process per session, over ACP JSON-RPC on stdio | proposed |
 | [0029](0029-architecture-map-amendments.md) | Architecture map amendments for ADRs 0006, 0007, 0009, 0010, and 0012 | proposed |
 | [0030](0030-studio-verified-run-mode.md) | Studio-managed verified run mode over `ds verified-run` interface v2 | proposed |
+| [0031](0031-signed-installer-and-in-app-update.md) | Signed installer and in-app update | proposed |
 
 Decided 2026-10-19. Source plan: Dream Studio docstore `workstreams/ide-direction/plan.md`.
