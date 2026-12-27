@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getConfiguredDataMode } from "../api/client";
 import type { PanelId } from "../components/TopBar";
 import type { AvailableWorkspaceMode } from "../components/WorkspaceModes";
-import type { SessionsClient } from "../components/SessionsPanel/sessions";
+import type { SessionState, SessionsClient } from "../components/SessionsPanel/sessions";
+import { notifyOwner } from "../api/notifyOwner";
+import { attentionOf, noticesSince, titleFor, type Attention } from "./attention";
 import { tauriSessionsClient } from "../components/SessionsPanel/tauriSessions";
 import { PLACE_KEY, THEME_KEY } from "./storage";
 
@@ -42,18 +44,27 @@ export function useTheme(theme: "dark" | "light"): void {
   }, [theme]);
 }
 
-/** How many sessions are running or waiting, refreshed every five seconds; undefined until the first answer. */
-export function useLiveSessionCount(sessions?: SessionsClient): number | undefined {
-  const [count, setCount] = useState<number | undefined>(undefined);
+/**
+ * What the sessions need from the owner, read every five seconds: how many are working, which wait for an answer.
+ * It also puts the waiting count in the window title and, when something newly waits or finishes, asks for a notification
+ * (the Rust side shows one only while the window is not in front). Undefined until the first answer.
+ */
+export function useSessionAttention(sessions?: SessionsClient, notify: (title: string, body: string) => void = notifyOwner): Attention | undefined {
+  const [attention, setAttention] = useState<Attention | undefined>(undefined);
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
   useEffect(() => {
     if (getConfiguredDataMode() !== "tauri") return;
     const sessionsClient = sessions ?? tauriSessionsClient;
     let alive = true;
+    let before: Map<string, SessionState> | null = null;
     const refresh = () => {
       sessionsClient.list().then(
         (list) => {
           if (!alive) return;
-          setCount(list.filter((item) => item.state !== "ended" && item.state !== "suspended").length);
+          for (const notice of noticesSince(before, list)) notifyRef.current(notice.title, notice.body);
+          before = new Map(list.map((item) => [item.session_id, item.state]));
+          setAttention(attentionOf(list));
         },
         () => {}
       );
@@ -65,5 +76,8 @@ export function useLiveSessionCount(sessions?: SessionsClient): number | undefin
       window.clearInterval(timer);
     };
   }, [sessions]);
-  return count;
+  useEffect(() => {
+    document.title = titleFor(attention?.needsYou.length ?? 0);
+  }, [attention?.needsYou.length]);
+  return attention;
 }

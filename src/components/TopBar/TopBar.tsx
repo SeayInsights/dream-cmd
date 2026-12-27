@@ -43,6 +43,10 @@ export interface TopBarProps {
   onOpenSearch?: (hit: SearchHit) => void;
   /** Number of live local agent sessions (running, idle, or waiting_approval). */
   liveSessionCount?: number;
+  /** Sessions waiting for the owner's answer, which `liveSessionCount` leaves out. */
+  needsYou?: Array<{ id: string; label: string }>;
+  /** Show one of those sessions. */
+  onOpenSession?: (sessionId: string) => void;
 }
 
 const modeLabel: Record<AvailableWorkspaceMode, string> = {
@@ -65,7 +69,7 @@ const tabIcon: Record<AvailableWorkspaceMode, LucideIcon> = {
 };
 
 /** Where the owner is. Files, conversations, and work orders are the workspace modes, not a second toolbar. */
-export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, openTabs, onCloseTab, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount }: TopBarProps) {
+export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, openTabs, onCloseTab, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount, needsYou, onOpenSession }: TopBarProps) {
   const tabs = (openTabs && openTabs.length > 0 ? openTabs : mode ? [mode] : []).slice().sort((a, b) => tabModes.indexOf(a) - tabModes.indexOf(b));
   const [addOpen, setAddOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -106,6 +110,16 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
         <span className="tb-live-sessions" aria-label={`${liveSessionCount} live local sessions`} title="Live local sessions">
           {liveSessionCount} live
         </span>
+      ) : null}
+      {needsYou && needsYou.length > 0 ? (
+        <details className="tb-needs-you">
+          <summary aria-label={`${needsYou.length} waiting for you`} title="Sessions waiting for your answer">{needsYou.length} need{needsYou.length === 1 ? "s" : ""} you</summary>
+          <ul aria-label="Sessions waiting for you">
+            {needsYou.map((item) => (
+              <li key={item.id}><button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onOpenSession?.(item.id); }}>{item.label}</button></li>
+            ))}
+          </ul>
+        </details>
       ) : null}
       <nav className="tb-buttons" aria-label="Workspace tools">
         <div className="tb-mode-owned">

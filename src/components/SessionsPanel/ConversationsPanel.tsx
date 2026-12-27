@@ -99,7 +99,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const recipientSession = recipientAgent ? [...sessions].reverse().find((session) => session.agent_id === recipientAgent.id && memberIds.has(session.session_id) && session.state !== "ended") ?? null : null;
   const sendBlock = target.block
     ?? (recipientSession?.state === "running" ? "This agent is working. Write your reply, then interrupt its turn or wait until it finishes."
-      : recipientSession?.state === "waiting_approval" ? "This agent needs an approval in Individual sessions."
+      : recipientSession?.state === "waiting_approval" ? "This agent is waiting for your answer to an approval request. Allow or deny it in the thread first."
         : recipientAgent && !backends.includes(recipientAgent.backend) ? `${recipientAgent.backend} is unavailable on this machine.` : null);
   const mentionChoices = mention?.kind === "pick" ? mentionMatches(listedAgents, mention.query) : [];
 

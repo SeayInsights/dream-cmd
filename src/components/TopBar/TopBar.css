@@ -375,3 +375,30 @@
 .tb-search-results button span { color: var(--ui-foreground-muted); font-size: 10px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
 .tb-search-results button strong { font-weight: 550; overflow-wrap: anywhere; }
 .tb-search-results button:hover { background: var(--ui-hover); }
+
+.tb-needs-you { position: relative; flex: 0 0 auto; }
+.tb-needs-you > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-warning-border);
+  background: var(--ui-warning-surface);
+  color: var(--ui-warning);
+}
+.tb-needs-you > summary::-webkit-details-marker { display: none; }
+.tb-needs-you ul {
+  position: absolute;
+  z-index: 30;
+  right: 0;
+  top: calc(100% + 4px);
+  min-width: 220px;
+  margin: 0;
+  padding: var(--ui-space-2);
+  list-style: none;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+  box-shadow: 0 8px 28px var(--ui-shadow);
+}
+.tb-needs-you li button { width: 100%; text-align: left; background: none; border: 0; color: inherit; cursor: pointer; padding: var(--ui-space-2); }

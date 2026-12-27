@@ -363,6 +363,10 @@
   ],
   "excluded": [
     {
+      "target": "command:notify_owner",
+      "reason": "Shows an operating system notification only while the window is not in front, so it needs a person away from the window; it is checked by running the app."
+    },
+    {
       "target": "command:pick_folder",
       "reason": "Opens the operating system folder dialog, which needs a person at the window; it is checked by running the app, and the path it returns goes through fs_list like any typed path."
     },

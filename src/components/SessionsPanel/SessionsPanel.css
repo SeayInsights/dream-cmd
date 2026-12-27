@@ -409,3 +409,9 @@
 .sessions-slot[hidden] {
   display: none;
 }
+
+.sp-restart-banner { display: grid; gap: var(--ui-space-2); padding: var(--ui-space-3); border: 1px solid var(--ui-info-border); border-radius: var(--ui-radius-lg); background: var(--ui-info-surface); }
+.sp-restart-banner ul { display: grid; gap: var(--ui-space-2); margin: 0; padding: 0; list-style: none; }
+.sp-restart-banner li { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-3); }
+.sp-restart-banner li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-error-row { display: flex; align-items: center; gap: var(--ui-space-3); }
