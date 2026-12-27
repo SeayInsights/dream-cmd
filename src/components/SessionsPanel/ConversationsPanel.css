@@ -164,7 +164,7 @@
   background: transparent;
 }
 .wc-pr-list button[aria-pressed="true"] { background: var(--ui-accent-surface); color: var(--ui-accent-strong); }
-.wc-pr-list button { transition: opacity 160ms ease; }
+.wc-pr-list button { transition: opacity var(--ui-duration-base) var(--ui-ease-standard); }
 .wc-pr-list:has(button[aria-pressed="true"]) button:not([aria-pressed="true"]) { opacity: 0.5; }
 .wc-layout-command .wc-thread-list:has(button[aria-current="page"]) button:not([aria-current="page"]) { opacity: 0.5; }
 @keyframes ui-pulse {
@@ -175,8 +175,8 @@
   from { clip-path: inset(0 0 100% 0); }
   to { clip-path: inset(0 0 0 0); }
 }
-.wc-pr-list button.is-pulse { animation: ui-pulse 400ms ease-out; }
-.wc-pr-detail { animation: ui-reveal 220ms ease; }
+.wc-pr-list button.is-pulse { animation: ui-pulse var(--ui-duration-pulse) var(--ui-ease-standard); }
+.wc-pr-detail { animation: ui-reveal var(--ui-duration-slow) var(--ui-ease-standard); }
 .wc-panel .wc-next {
   display: flex;
   align-items: center;
@@ -188,11 +188,6 @@
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-md);
   background: transparent;
-}
-@media (prefers-reduced-motion: reduce) {
-  .wc-pr-list button,
-  .wc-pr-list button.is-pulse,
-  .wc-pr-detail { animation: none; transition: none; }
 }
 .wc-pr-list strong, .wc-pr-detail h3 { overflow: hidden; color: var(--ui-foreground); font-size: var(--ui-type-small); font-weight: 650; text-overflow: ellipsis; }
 .wc-pr-list strong { white-space: nowrap; max-width: 100%; }

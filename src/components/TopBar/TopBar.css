@@ -301,13 +301,10 @@
 }
 
 .tb-icon-swap { display: grid; place-items: center; }
-.tb-icon-swap svg { grid-area: 1 / 1; transition: opacity 180ms ease, filter 180ms ease; }
+.tb-icon-swap svg { grid-area: 1 / 1; transition: opacity var(--ui-duration-base) var(--ui-ease-standard), filter var(--ui-duration-base) var(--ui-ease-standard); }
 .tb-icon-swap.is-sun svg:last-child,
 .tb-icon-swap.is-moon svg:first-child { opacity: 0; filter: blur(3px); }
 .tb-theme:hover { background: var(--ui-hover); color: var(--ui-foreground); }
-@media (prefers-reduced-motion: reduce) {
-  .tb-icon-swap svg { transition: none; }
-}
 .tb-theme:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 
 @media (max-width: 700px) {

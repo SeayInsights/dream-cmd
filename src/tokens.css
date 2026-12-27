@@ -64,6 +64,12 @@
   --ui-type-title: 18px;
   --ui-type-display-small: 28px;
   --ui-type-display: 34px;
+  --ui-duration-fast: 120ms;
+  --ui-duration-base: 180ms;
+  --ui-duration-slow: 240ms;
+  --ui-duration-pulse: 400ms;
+  --ui-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ui-ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --ui-radius-xs: 3px;
   --ui-radius-xs-plus: 3.5px;
   --ui-radius-sm: 4px;
