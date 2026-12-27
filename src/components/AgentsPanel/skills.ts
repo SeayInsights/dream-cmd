@@ -41,6 +41,14 @@ export interface FolderLibrary {
   equipped: Record<string, string[]>;
 }
 
+export const blankSkill = (): SkillRecord => ({ id: newId("skill", "new skill"), name: "", description: "", body: "" });
+export const blankTemplate = (): AgentTemplate => ({ id: newId("agent", "new agent"), name: "", backend: "", model: null, role: "", profile: null });
+
+/** The agents and skills in this folder's library as one JSON file the owner can keep or bring into another project. Which skills are equipped on which agent stays behind: those ids belong to this project. */
+export function exportLibrary(library: FolderLibrary): string {
+  return JSON.stringify({ agents: library.templates.map(({ id: _id, ...rest }) => rest), skills: library.skills.map(({ id: _id, ...rest }) => rest) }, null, 2);
+}
+
 export const emptyLibrary = (): FolderLibrary => ({ skills: [], templates: [], packages: [], equipped: {} });
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");

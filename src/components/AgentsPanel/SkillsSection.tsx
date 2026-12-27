@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
-import { classifyImport, filesFromDirectory, instructionBytes, MAX_ROLE_BYTES, type AgentTemplate, type ClassifiedImport, type FolderLibrary, type ImportDirectory, type ImportKind, type ImportSource, type SkillRecord } from "./skills";
+import { blankSkill, blankTemplate, classifyImport, exportLibrary, filesFromDirectory, instructionBytes, MAX_ROLE_BYTES, type AgentTemplate, type ClassifiedImport, type FolderLibrary, type ImportDirectory, type ImportKind, type ImportSource, type SkillRecord } from "./skills";
 
 export function SkillsSection({
   folder,
@@ -105,9 +105,10 @@ export function SkillsSection({
   const saveSkill = (event: FormEvent) => {
     event.preventDefault();
     if (!editing || editing.name.trim() === "" || editing.body.trim() === "") return;
+    const saved = { ...editing, name: editing.name.trim(), description: editing.description.trim(), body: editing.body };
     onLibrary({
       ...library,
-      skills: skills.map((skill) => skill.id === editing.id ? { ...editing, name: editing.name.trim(), description: editing.description.trim(), body: editing.body } : skill)
+      skills: skills.some((skill) => skill.id === editing.id) ? skills.map((skill) => skill.id === editing.id ? saved : skill) : [...skills, saved].slice(0, 80)
     });
     setEditing(null);
   };
@@ -127,9 +128,20 @@ export function SkillsSection({
       model: model === "" ? null : model.slice(0, 120),
       role: editingTemplate.role
     };
-    onLibrary({ ...library, templates: templates.map((item) => item.id === next.id ? next : item) });
+    onLibrary({ ...library, templates: templates.some((item) => item.id === next.id) ? templates.map((item) => item.id === next.id ? next : item) : [...templates, next].slice(0, 80) });
     setEditingTemplate(null);
     setError(null);
+  };
+
+  const exportFile = () => {
+    const url = URL.createObjectURL(new Blob([exportLibrary(library)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "dream-command-agents-and-skills.json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   const removeSkill = (skill: SkillRecord) => {
@@ -201,6 +213,22 @@ export function SkillsSection({
       {view === "agents" ? (
       <section className="ap-library" aria-label="Agent templates">
         <h3>Agent templates</h3>
+        <span className="ap-actions">
+          <button type="button" onClick={() => { const fresh = blankTemplate(); setEditingTemplate(fresh); setOpenTemplate(fresh.id); }} disabled={busy}>New agent template</button>
+          <button type="button" onClick={exportFile} disabled={busy || (templates.length === 0 && skills.length === 0)}>Export agents and skills</button>
+        </span>
+        {editingTemplate && !templates.some((item) => item.id === editingTemplate.id) ? (
+          <form className="ap-form" onSubmit={saveTemplate} aria-label="New agent template">
+            <label htmlFor="new-template-name">Name</label>
+            <input id="new-template-name" value={editingTemplate.name} onChange={(event) => setEditingTemplate({ ...editingTemplate, name: event.target.value })} />
+            <label htmlFor="new-template-role">Instructions</label>
+            <textarea id="new-template-role" rows={8} value={editingTemplate.role} onChange={(event) => setEditingTemplate({ ...editingTemplate, role: event.target.value })} />
+            <div className="ap-form-foot">
+              <button type="button" onClick={() => setEditingTemplate(null)}>Cancel</button>
+              <button type="submit" disabled={editingTemplate.name.trim() === ""}>Save template</button>
+            </div>
+          </form>
+        ) : null}
         {packages.length > 0 ? (
           <ul className="ap-list" aria-label="Imported packages">
             {packages.map((item) => (
@@ -255,6 +283,24 @@ export function SkillsSection({
       ) : (
       <section className="ap-library" aria-label="Skill templates">
         <h3>Skill templates</h3>
+        <span className="ap-actions">
+          <button type="button" onClick={() => { const fresh = blankSkill(); setEditing(fresh); }} disabled={busy}>New skill</button>
+          <button type="button" onClick={exportFile} disabled={busy || (templates.length === 0 && skills.length === 0)}>Export agents and skills</button>
+        </span>
+        {editing && !skills.some((item) => item.id === editing.id) ? (
+          <form className="ap-form" onSubmit={saveSkill} aria-label="New skill">
+            <label htmlFor="new-skill-name">Skill name</label>
+            <input id="new-skill-name" value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} />
+            <label htmlFor="new-skill-description">Description</label>
+            <input id="new-skill-description" value={editing.description} onChange={(event) => setEditing({ ...editing, description: event.target.value })} />
+            <label htmlFor="new-skill-body">Skill text</label>
+            <textarea id="new-skill-body" rows={8} value={editing.body} onChange={(event) => setEditing({ ...editing, body: event.target.value })} />
+            <div className="ap-form-foot">
+              <button type="button" onClick={() => setEditing(null)}>Cancel</button>
+              <button type="submit" disabled={editing.name.trim() === "" || editing.body.trim() === ""}>Save skill</button>
+            </div>
+          </form>
+        ) : null}
         {skills.length === 0 ? <p className="ap-note">No skills yet.</p> : (
           <ul className="ap-list" aria-label="Imported skills">
             {(showSkills || skills.length <= 8 ? skills : skills.slice(0, 8).concat(skills.slice(8).filter((item) => item.id === openSkill || item.id === editing?.id))).map((skill) => {

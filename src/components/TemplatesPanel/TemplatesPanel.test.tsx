@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { MemorySkillStore } from "../AgentsPanel/skillStore";
 import type { FolderLibrary } from "../AgentsPanel/skills";
+import { exportLibrary } from "../AgentsPanel/skills";
+import { toolRuleProblem } from "../AgentsPanel/ToolRulesEditor";
 import { TemplatesPanel } from "./TemplatesPanel";
 
 afterEach(() => cleanup());
@@ -49,6 +51,37 @@ describe("TemplatesPanel", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Skill text" }), { target: { value: "Name the new risk." } });
     fireEvent.click(screen.getByRole("button", { name: "Save skill" }));
     expect(store.library.skills[0]?.body).toBe("Name the new risk.");
+  });
+
+  it("makes a new skill and a new agent template from nothing, and exports them without this project's ids", async () => {
+    const store = new MemorySkillStore();
+    store.library = library;
+    render(<TemplatesPanel folder="C:\\work" skills={store} />);
+    await screen.findByRole("region", { name: "Templates" });
+    fireEvent.click(screen.getByRole("button", { name: "New agent template" }));
+    expect((screen.getByRole("button", { name: "Save template" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Writer" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Instructions" }), { target: { value: "Writes." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    expect(store.library.templates.map((item) => item.name)).toEqual(["Reader", "Writer"]);
+    fireEvent.click(screen.getByRole("tab", { name: "Skill templates" }));
+    fireEvent.click(screen.getByRole("button", { name: "New skill" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Skill name" }), { target: { value: "Plan" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Skill text" }), { target: { value: "Plan first." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save skill" }));
+    expect(store.library.skills.map((item) => item.name)).toEqual(["Review", "Plan"]);
+    const exported = JSON.parse(exportLibrary(store.library));
+    expect(exported.agents.map((item: { name: string }) => item.name)).toEqual(["Reader", "Writer"]);
+    expect(JSON.stringify(exported)).not.toContain("\"id\"");
+  });
+
+  it("calls out a blank, duplicate or unfamiliar tool name in a rule", () => {
+    const rules = [{ tool: "Bash", decision: "deny" as const }, { tool: "bash", decision: "allow" as const }, { tool: "", decision: "ask" as const }, { tool: "Wrte", decision: "deny" as const }, { tool: "mcp__github__create_issue", decision: "ask" as const }];
+    expect(toolRuleProblem(rules, 0)).toMatch(/Another rule/);
+    expect(toolRuleProblem(rules, 2)).toMatch(/dropped/);
+    expect(toolRuleProblem(rules, 3)).toMatch(/misspelled/);
+    expect(toolRuleProblem(rules, 4)).toBeNull();
+    expect(toolRuleProblem([{ tool: "Read", decision: "allow" }], 0)).toBeNull();
   });
 
   it("shows templates saved before packages existed", async () => {
