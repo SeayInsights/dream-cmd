@@ -60,6 +60,20 @@ export interface CommitLine {
   subject: string;
 }
 
+/** One worktree of the repository and how many files have uncommitted changes in it. */
+export interface WorktreeRow {
+  path: string;
+  branch: string | null;
+  detached: boolean;
+  main: boolean;
+  locked: boolean;
+  /** Git says its folder is missing. */
+  prunable: boolean;
+  changed: number;
+  /** Its status could not be read. */
+  unreadable: boolean;
+}
+
 /** What the panel can change. Absent on a client that cannot (the panel then shows no button for it). Each rejects with git's words. */
 export interface GitWrites {
   stage(repo: string, paths: string[]): Promise<void>;
@@ -74,6 +88,14 @@ export interface GitWrites {
   push(repo: string, branch: string, allowDefault: boolean): Promise<string>;
   /** Opens a pull request for the checked-out branch with the GitHub CLI. Resolves its address. */
   createPullRequest(repo: string, title: string, body: string, base?: string): Promise<string>;
+  /** The repository's worktrees with their changed-file counts. */
+  worktrees(repo: string): Promise<WorktreeRow[]>;
+  /** Makes a worktree beside the repository for `branch` (new, from `base` or the current commit, or an existing one). Resolves its path. */
+  addWorktree(repo: string, branch: string, base?: string): Promise<string>;
+  /** Removes a worktree; git refuses one with changes. */
+  removeWorktree(repo: string, path: string): Promise<void>;
+  /** Forgets worktrees whose folder is gone. Resolves how many. */
+  pruneWorktrees(repo: string): Promise<number>;
 }
 
 export interface GitClient extends Partial<GitWrites> {

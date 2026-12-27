@@ -239,7 +239,7 @@ describe("Tauri hardening", () => {
     expect(dashboard.length).toBe(10);
     expect(analytics).toEqual(["get_analytics", "get_analytics_work"]);
     expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
-    expect(git).toEqual(["git_branch_create", "git_commit", "git_diff", "git_discard", "git_history", "git_push", "git_review_changes", "git_review_diff", "git_stage", "git_status", "git_unstage", "git_unwatch", "git_watch", "git_worktrees"]);
+    expect(git).toEqual(["git_branch_create", "git_commit", "git_diff", "git_discard", "git_history", "git_push", "git_review_changes", "git_review_diff", "git_stage", "git_status", "git_unstage", "git_unwatch", "git_watch", "git_worktree_add", "git_worktree_prune", "git_worktree_remove", "git_worktree_states", "git_worktrees"]);
     expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);
     // the folder dialog is opened by the Rust side; the window needs no permission for it and gets back only the chosen path
     expect(dialog).toEqual(["notify_owner", "pick_folder"]);

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use dream_command_lib::commands::git::{branch_create, commit, discard, history, push, stage, status, unstage, GitError};
+use dream_command_lib::commands::git::{branch_create, commit, discard, history, push, stage, status, unstage, worktree_add, worktree_prune, worktree_remove, worktree_states, worktrees, GitError};
 
 fn git_in(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -179,4 +179,48 @@ fn the_default_branch_needs_a_second_yes_and_a_detached_head_cannot_be_pushed() 
     assert_eq!(git_in(&r.remote, &["rev-parse", "refs/heads/main"]), git_in(&r.dir, &["rev-parse", "HEAD"]));
     git_in(&r.dir, &["checkout", "--detach"]);
     assert!(push(&r.dir, "main", true).is_err(), "no branch is checked out");
+}
+
+// ---- worktrees (work order df4eec16) ----
+
+#[test]
+fn a_worktree_is_made_beside_the_repository_on_its_own_branch_from_the_base_chosen_and_is_listed() {
+    let repo = Repo::new("wt-add");
+    git_in(&repo.dir, &["branch", "feature-base"]);
+    let path = worktree_add(&repo.dir, "task/one", Some("feature-base")).unwrap();
+    assert!(Path::new(&path).join("a.txt").exists(), "the files of the branch are checked out there");
+    assert!(path.replace('\\', "/").ends_with("work.worktrees/task-one"), "{path}");
+    let listed = worktrees(&repo.dir).unwrap();
+    assert!(listed.worktrees.iter().any(|w| !w.main && w.branch.as_deref() == Some("task/one")));
+    // the same branch is not checked out twice, and a base that is not a branch is refused with nothing made
+    assert!(worktree_add(&repo.dir, "task/one", None).is_err());
+    let err = worktree_add(&repo.dir, "task-two", Some("--upload-pack=evil")).unwrap_err();
+    assert!(matches!(err, GitError::Said(_)), "{err:?}");
+    assert!(worktree_add(&repo.dir, "--bad", None).is_err());
+    assert!(!repo.dir.parent().unwrap().join("work.worktrees").join("task-two").exists());
+}
+
+#[test]
+fn a_worktree_with_changes_is_not_removed_and_a_clean_one_is_and_the_repository_itself_never_is() {
+    let repo = Repo::new("wt-remove");
+    let path = worktree_add(&repo.dir, "task-three", None).unwrap();
+    std::fs::write(Path::new(&path).join("new.txt"), "work\n").unwrap();
+    let states = worktree_states(&repo.dir).unwrap();
+    assert_eq!(states.iter().find(|s| s.path.replace('\\', "/") == path.replace('\\', "/")).map(|s| s.changed), Some(1), "{states:?}");
+    let err = worktree_remove(&repo.dir, &path).unwrap_err();
+    assert!(Path::new(&path).join("new.txt").exists(), "git refused and the work is still there: {err:?}");
+    std::fs::remove_file(Path::new(&path).join("new.txt")).unwrap();
+    worktree_remove(&repo.dir, &path).unwrap();
+    assert!(!Path::new(&path).exists());
+    assert!(worktree_remove(&repo.dir, repo.dir.to_str().unwrap()).is_err(), "the repository itself");
+    assert!(worktree_remove(&repo.dir, repo.dir.parent().unwrap().to_str().unwrap()).is_err(), "a folder git does not list");
+}
+
+#[test]
+fn prune_forgets_a_worktree_whose_folder_is_gone() {
+    let repo = Repo::new("wt-prune");
+    let path = worktree_add(&repo.dir, "task-four", None).unwrap();
+    force_remove(Path::new(&path));
+    assert_eq!(worktree_prune(&repo.dir).unwrap(), 1);
+    assert!(!worktrees(&repo.dir).unwrap().worktrees.iter().any(|w| w.branch.as_deref() == Some("task-four")));
 }

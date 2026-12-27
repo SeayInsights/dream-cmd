@@ -27,7 +27,7 @@ use commands::connections::{
 use commands::dialog::{notify_owner, pick_folder};
 use commands::gate::{approval_why, gate_overview, gate_rule_remove};
 use commands::fs::{fs_list, fs_read, fs_write};
-use commands::git::{git_branch_create, git_commit, git_discard, git_history, git_push, git_stage, git_unstage, git_diff, git_review_changes, git_review_diff, git_status, git_worktrees};
+use commands::git::{git_branch_create, git_commit, git_discard, git_history, git_push, git_stage, git_worktree_add, git_worktree_prune, git_worktree_remove, git_worktree_states, git_unstage, git_diff, git_review_changes, git_review_diff, git_status, git_worktrees};
 use commands::git_watch::{git_unwatch, git_watch, GitWatchState, Watchers};
 use commands::intelligence::{get_capabilities, get_contract_atlas, get_evidence, get_freshness};
 use commands::projects::{get_approvals, get_projects, get_work_orders};
@@ -129,6 +129,10 @@ pub fn run() {
             git_branch_create,
             git_history,
             git_push,
+            git_worktree_add,
+            git_worktree_remove,
+            git_worktree_prune,
+            git_worktree_states,
             git_worktrees,
             git_review_changes,
             git_review_diff,

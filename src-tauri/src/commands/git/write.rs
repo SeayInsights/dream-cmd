@@ -178,6 +178,106 @@ pub fn push(repo: &Path, branch: &str, allow_default: bool) -> Result<String, Gi
     Ok(words)
 }
 
+// ---- worktrees (work order df4eec16): one directory per task, so parallel agents do not share a working directory ----
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    norm(a) == norm(b)
+}
+
+/// The folder name a branch gets: path separators and anything git would not like in a folder name become dashes.
+fn folder_for(branch: &str) -> String {
+    branch.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '-' }).collect::<String>().trim_matches(|c| c == '-' || c == '.').to_string()
+}
+
+/// Adds a worktree for `branch` beside the repository, in `<repo>.worktrees/<branch>`, and returns its path. A branch that exists is
+/// checked out there; a new one is made from `base` (a branch of this repository) or from the current commit. A branch that is
+/// already checked out somewhere is refused by git itself.
+pub fn worktree_add(repo: &Path, branch: &str, base: Option<&str>) -> Result<String, GitError> {
+    let branch = branch.trim();
+    let root = toplevel(repo)?;
+    if branch.is_empty() || branch.starts_with('-') || run(&root, &["check-ref-format", "--branch", branch], 1024)?.code != Some(0) {
+        return Err(said(format!("{branch:?} is not a branch name git accepts")));
+    }
+    let folder = folder_for(branch);
+    if folder.is_empty() {
+        return Err(said("that branch name makes no folder name"));
+    }
+    let name = root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "repo".into());
+    let parent = root.parent().ok_or_else(|| said("the repository has no folder above it to put a worktree in"))?;
+    let path = parent.join(format!("{name}.worktrees")).join(&folder);
+    if path.exists() {
+        return Err(said(format!("{} already exists: nothing was made", path.display())));
+    }
+    let exists = run(&root, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")], 1024)?.code == Some(0);
+    let path_text = path.to_string_lossy().to_string();
+    let mut args: Vec<&str> = vec!["worktree", "add"];
+    let base_ref;
+    if exists {
+        args.extend(["--", &path_text, branch]);
+    } else {
+        args.extend(["-b", branch, "--", &path_text]);
+        if let Some(base) = base.map(str::trim).filter(|b| !b.is_empty()) {
+            let is_branch = |full: String| -> Result<bool, GitError> { Ok(run(&root, &["show-ref", "--verify", "--quiet", &full], 1024)?.code == Some(0)) };
+            if base.starts_with('-') || !(is_branch(format!("refs/heads/{base}"))? || is_branch(format!("refs/remotes/{base}"))?) {
+                return Err(said(format!("{base:?} is not a branch of this repository")));
+            }
+            base_ref = base.to_string();
+            args.push(&base_ref);
+        }
+    }
+    must(&root, &args)?;
+    Ok(path_text)
+}
+
+/// Removes a worktree that git lists for this repository. Never the repository's own, and it is never forced: git refuses a worktree
+/// with changes in it, and that refusal is the answer.
+pub fn worktree_remove(repo: &Path, path: &str) -> Result<(), GitError> {
+    let root = toplevel(repo)?;
+    let listed = super::worktrees(&root)?;
+    let target = listed.worktrees.iter().find(|w| same_dir(Path::new(&w.path), Path::new(path))).ok_or_else(|| said("that is not a worktree of this repository"))?;
+    if target.main {
+        return Err(said("that is the repository itself, not a worktree added to it"));
+    }
+    if target.locked {
+        return Err(said("that worktree is locked: unlock it with git first"));
+    }
+    must(&root, &["worktree", "remove", "--", &target.path]).map(|_| ())
+}
+
+/// Forgets worktrees whose folder is gone. Returns how many there were to forget.
+pub fn worktree_prune(repo: &Path) -> Result<usize, GitError> {
+    let root = toplevel(repo)?;
+    let before = super::worktrees(&root)?.worktrees.iter().filter(|w| w.prunable).count();
+    must(&root, &["worktree", "prune"])?;
+    Ok(before)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeState {
+    pub path: String,
+    /// Files with changes not yet committed; the reason a remove would be refused.
+    pub changed: usize,
+    /// Git could not read this worktree's status (a folder it cannot open).
+    pub unreadable: bool,
+}
+
+/// How many files have uncommitted changes in each worktree, so the list can say which are safe to remove.
+pub fn worktree_states(repo: &Path) -> Result<Vec<WorktreeState>, GitError> {
+    let root = toplevel(repo)?;
+    let listed = super::worktrees(&root)?;
+    Ok(listed
+        .worktrees
+        .iter()
+        .filter(|w| !w.bare && !w.prunable)
+        .map(|w| match run(Path::new(&w.path), &["status", "--porcelain", "-z", "--untracked-files=normal"], WRITE_LIMIT) {
+            Ok(out) if out.code == Some(0) => WorktreeState { path: w.path.clone(), changed: out.stdout.split(|b| *b == 0).filter(|e| !e.is_empty()).count(), unreadable: false },
+            _ => WorktreeState { path: w.path.clone(), changed: 0, unreadable: true },
+        })
+        .collect())
+}
+
 // ---- the commands the webview calls ------------------------------------------------------------------
 
 macro_rules! blocking {
@@ -224,4 +324,25 @@ pub async fn git_history(repo: String, limit: usize) -> Result<Vec<CommitLine>, 
 #[tauri::command]
 pub async fn git_push(repo: String, branch: String, allow_default: bool) -> Result<String, String> {
     blocking!("git push", move || push(Path::new(&repo), &branch, allow_default))
+}
+
+#[tauri::command]
+pub async fn git_worktree_add(repo: String, branch: String, base: Option<String>) -> Result<String, String> {
+    blocking!("git worktree add", move || worktree_add(Path::new(&repo), &branch, base.as_deref()))
+}
+
+/// Removes a worktree. Git refuses one with changes; nothing here forces it.
+#[tauri::command]
+pub async fn git_worktree_remove(repo: String, path: String) -> Result<(), String> {
+    blocking!("git worktree remove", move || worktree_remove(Path::new(&repo), &path))
+}
+
+#[tauri::command]
+pub async fn git_worktree_prune(repo: String) -> Result<usize, String> {
+    blocking!("git worktree prune", move || worktree_prune(Path::new(&repo)))
+}
+
+#[tauri::command]
+pub async fn git_worktree_states(repo: String) -> Result<Vec<WorktreeState>, String> {
+    blocking!("git worktree status", move || worktree_states(Path::new(&repo)))
 }

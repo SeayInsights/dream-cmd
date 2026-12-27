@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CommitLine, GitClient, GitStatus } from "./gitClient";
+import { WorktreeList } from "./WorktreeList";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const DEFAULT_BRANCHES = ["main", "master"];
@@ -23,6 +24,7 @@ export function GitActions({ repo, client, status, onChanged }: { repo: string; 
   const [logOpen, setLogOpen] = useState(false);
   const staged = status.files.filter((f) => f.kind !== "untracked" && f.index !== null).length;
   const head = status.branch.detached ? null : status.branch.head;
+  const localBranches = head ? [head] : [];
 
   useEffect(() => { setAsk(null); setSaid(null); setLog(null); }, [repo]);
   useEffect(() => {
@@ -107,6 +109,7 @@ export function GitActions({ repo, client, status, onChanged }: { repo: string; 
           )}
         </details>
       ) : null}
+      <WorktreeList repo={repo} client={client} branches={localBranches} />
     </section>
   );
 }

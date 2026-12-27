@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { GitClient } from "./gitClient";
+import type { GitClient, WorktreeRow } from "./gitClient";
 
 // Rust sends one JSON message, {"changed": true}, over a channel passed to git_watch whenever the files
 // change. A channel needs no webview permission, unlike listening for events.
@@ -25,6 +25,21 @@ export const tauriGitClient: GitClient = {
   history: (repo, limit) => rethrow(invoke("git_history", { repo, limit })),
   push: (repo, branch, allowDefault) => rethrow(invoke("git_push", { repo, branch, allowDefault })),
   createPullRequest: (repo, title, body, base) => rethrow(invoke("repo_pull_request_create", { repo, title, body, base: base ?? null })),
+  async worktrees(repo) {
+    const [listed, states] = await Promise.all([
+      rethrow(invoke<{ worktrees: { path: string; branch: string | null; detached: boolean; main: boolean; locked: boolean; prunable: boolean; bare: boolean }[]; branches: string[] }>("git_worktrees", { repo })),
+      rethrow(invoke<{ path: string; changed: number; unreadable: boolean }[]>("git_worktree_states", { repo }))
+    ]);
+    return listed.worktrees
+      .filter((w) => !w.bare)
+      .map((w): WorktreeRow => {
+        const state = states.find((s) => s.path === w.path);
+        return { path: w.path, branch: w.branch, detached: w.detached, main: w.main, locked: w.locked, prunable: w.prunable, changed: state?.changed ?? 0, unreadable: state?.unreadable ?? false };
+      });
+  },
+  addWorktree: (repo, branch, base) => rethrow(invoke("git_worktree_add", { repo, branch, base: base ?? null })),
+  removeWorktree: (repo, path) => rethrow(invoke("git_worktree_remove", { repo, path })),
+  pruneWorktrees: (repo) => rethrow(invoke("git_worktree_prune", { repo })),
   async watch(repo, onChange) {
     const channel = new Channel<ChangeMessage>();
     channel.onmessage = () => onChange();
