@@ -17,6 +17,10 @@ export const sameFolder = (cwd: string, folder: string) => {
 
 export const errorWords = (error: unknown) => error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error);
 export const draftKey = (folder: string, threadId: string) => `${folder}\u0000${threadId}`;
+export const elapsedWords = (ms: number) => {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
+};
 export const timeOf = (at: number) => {
   const date = new Date(at);
   return Number.isNaN(date.valueOf()) ? null : date;

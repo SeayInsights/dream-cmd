@@ -354,3 +354,8 @@
 }
 .wc-panel .wc-create-row button svg,
 .wc-panel .wc-compose-foot button[type="submit"] svg { display: block; width: 16px; height: 16px; }
+
+.wc-find { max-width: 160px; margin-left: auto; }
+.wc-queued { display: grid; gap: var(--ui-space-1); margin: 0; padding: 0; list-style: none; }
+.wc-queued li { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-3); color: var(--ui-foreground-secondary); }
+.wc-attach-note { margin: 0; color: var(--ui-warning); }
