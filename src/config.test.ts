@@ -28,6 +28,7 @@ import fsRaw from "../src-tauri/src/commands/fs.rs?raw";
 import tauriFsRaw from "./fs/tauriFs.ts?raw";
 import dialogRaw from "../src-tauri/src/commands/dialog.rs?raw";
 import pickFolderRaw from "./api/pickFolder.ts?raw";
+import notifyOwnerRaw from "./api/notifyOwner.ts?raw";
 import gitRaw from "../src-tauri/src/commands/git.rs?raw";
 import gitWatchRaw from "../src-tauri/src/commands/git_watch.rs?raw";
 import reviewRaw from "../src-tauri/src/commands/git/review.rs?raw";
@@ -237,7 +238,7 @@ describe("Tauri hardening", () => {
     expect(git).toEqual(["git_diff", "git_review_changes", "git_review_diff", "git_status", "git_unwatch", "git_watch", "git_worktrees"]);
     expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);
     // the folder dialog is opened by the Rust side; the window needs no permission for it and gets back only the chosen path
-    expect(dialog).toEqual(["pick_folder"]);
+    expect(dialog).toEqual(["notify_owner", "pick_folder"]);
     expect(workOrders).toEqual(["get_work_order_graph"]);
     expect(board).toEqual(["board_capabilities", "board_change", "board_pending", "board_recover", "board_transition"]);
     expect(projectWrites).toEqual(["project_add"]);
@@ -262,7 +263,7 @@ describe("Tauri hardening", () => {
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
     expect([...new Set(calledGit)].sort()).toEqual(git);
     expect([...new Set(calledFiles)].sort()).toEqual(files);
-    expect([...pickFolderRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1])).toEqual(dialog);
+    expect([...pickFolderRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g), ...notifyOwnerRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]).sort()).toEqual(dialog);
     expect([...new Set(calledWorkOrders)].sort()).toEqual(workOrders);
     expect([...new Set(calledBoard)].sort()).toEqual(board);
     expect([...new Set(calledProjectWrites)].sort()).toEqual(projectWrites);

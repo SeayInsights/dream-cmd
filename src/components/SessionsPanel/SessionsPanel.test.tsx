@@ -393,6 +393,18 @@ describe("SessionsPanel actions", () => {
     expect(chat().getByText("Interrupted.")).toBeTruthy();
   });
 
+  it("offers every suspended session for resuming at the top, and resumes the one chosen", async () => {
+    await open((c) => {
+      c.seed("a", "idle", [], { cwd: "C:\\one" });
+      c.seed("c", "suspended", [], { cwd: "C:\\three", backend: "codex" });
+    });
+    const banner = screen.getByRole("status", { name: "Sessions to resume" });
+    expect(banner.textContent).toContain("1 session was stopped when the app last closed.");
+    fireEvent.click(within(banner).getByRole("button", { name: /Resume codex in C:\\three/ }));
+    await settle();
+    expect(screen.queryByRole("status", { name: "Sessions to resume" })).toBeNull();
+  });
+
   it("resumes a suspended session, which is then idle", async () => {
     await pick("suspended");
     press("Resume");

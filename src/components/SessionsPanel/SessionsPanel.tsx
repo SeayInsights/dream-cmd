@@ -325,6 +325,9 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
     );
   };
 
+  const resumeSession = (id: string) => run("resume", () => client.resume(id), (result) => take(id, result));
+  const suspended = sessions?.filter((session) => session.state === "suspended") ?? [];
+
   // one answer for one press: the buttons are off while any call is in flight, and a second answer is refused by the supervisor as well
   const answer = (allow: boolean) => {
     if (selected === null || request === null) return;
@@ -376,9 +379,25 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
         </p>
       ) : null}
       {listError !== null ? (
-        <p className="sp-error" role="alert">
-          {listError}
-        </p>
+        <div className="sp-error-row">
+          <p className="sp-error" role="alert">
+            {listError}
+          </p>
+          <button type="button" onClick={refresh}>Retry</button>
+        </div>
+      ) : null}
+      {suspended.length > 0 ? (
+        <div className="sp-restart-banner" role="status" aria-label="Sessions to resume">
+          <strong>{suspended.length === 1 ? "1 session was stopped when the app last closed." : `${suspended.length} sessions were stopped when the app last closed.`}</strong>
+          <ul>
+            {suspended.map((session) => (
+              <li key={session.session_id}>
+                <span title={session.cwd}>{session.backend} in {session.cwd}</span>
+                <button type="button" onClick={() => resumeSession(session.session_id)} disabled={busy !== null} aria-label={`Resume ${session.backend} in ${session.cwd}`}>Resume</button>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
 
       {sessions === null ? (
@@ -404,6 +423,7 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
       {actionError !== null ? (
         <p className="sp-error" role="alert">
           {actionError}
+          {/not signed in|sign in with/i.test(actionError) ? <span className="sp-error-hint"> Sign in, then start the session again.</span> : null}
         </p>
       ) : null}
 

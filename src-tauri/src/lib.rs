@@ -24,7 +24,7 @@ use commands::connections::{
     connection_add, connection_allow, connection_disallow, connection_list, connection_refresh, connection_remove, connection_secret_exists, connection_secret_remove, connection_secret_set, connection_secret_unlock,
     connection_set_strict, connection_strict, connection_tools, ConnectionsState,
 };
-use commands::dialog::pick_folder;
+use commands::dialog::{notify_owner, pick_folder};
 use commands::fs::{fs_list, fs_read, fs_write};
 use commands::git::{git_diff, git_review_changes, git_review_diff, git_status, git_worktrees};
 use commands::git_watch::{git_unwatch, git_watch, GitWatchState, Watchers};
@@ -71,6 +71,7 @@ pub fn run() {
                 webview.state::<SessionsState>().stop_watch();
             }
         })
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -126,6 +127,7 @@ pub fn run() {
             git_watch,
             git_unwatch,
             pick_folder,
+            notify_owner,
             fs_list,
             fs_read,
             fs_write,

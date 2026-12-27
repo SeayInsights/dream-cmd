@@ -66,6 +66,15 @@ describe("TopBar", () => {
     expect(screen.getByRole("button", { name: "Connections" })).toBeTruthy();
   });
 
+  it("lists the sessions that wait for the owner and opens the one chosen", () => {
+    const open = vi.fn();
+    render(<TopBar panel={null} onToggle={() => {}} liveSessionCount={1} needsYou={[{ id: "s1", label: "claude in app" }, { id: "s2", label: "codex in api" }]} onOpenSession={open} />);
+    expect(screen.getByLabelText("1 live local sessions").textContent).toBe("1 live");
+    fireEvent.click(screen.getByLabelText("2 waiting for you"));
+    fireEvent.click(within(screen.getByRole("list", { name: "Sessions waiting for you" })).getByRole("button", { name: "codex in api" }));
+    expect(open).toHaveBeenCalledWith("s2");
+  });
+
   it("shows live local session count when provided", () => {
     render(<TopBar panel={null} onToggle={() => {}} liveSessionCount={3} />);
     expect(screen.getByLabelText("3 live local sessions").textContent).toBe("3 live");
