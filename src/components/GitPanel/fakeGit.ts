@@ -1,4 +1,4 @@
-import type { CommitLine, DiffArea, GitClient, GitDiff, GitStatus, GitWrites } from "./gitClient";
+import type { CommitLine, DiffArea, GitClient, GitDiff, GitStatus, GitWrites, WorktreeRow } from "./gitClient";
 
 // A stand-in for the Rust git commands, used by the panel's tests. It hands back what a test gave it, records
 // what the panel asked for, and lets a test hold a request open and announce a file change.
@@ -11,6 +11,10 @@ export class FakeGitClient implements GitClient {
   history?: GitWrites["history"];
   push?: GitWrites["push"];
   createPullRequest?: GitWrites["createPullRequest"];
+  worktrees?: GitWrites["worktrees"];
+  addWorktree?: GitWrites["addWorktree"];
+  removeWorktree?: GitWrites["removeWorktree"];
+  pruneWorktrees?: GitWrites["pruneWorktrees"];
   readonly statusCalls: string[] = [];
   readonly diffCalls: Array<{ repo: string; path: string; area: DiffArea }> = [];
   readonly watchCalls: string[] = [];
@@ -61,6 +65,7 @@ export class FakeGitClient implements GitClient {
   /** What the write methods were asked, in order, as short strings a test can compare. Only a client made with `withWrites` has the methods. */
   readonly writes: string[] = [];
   commits: CommitLine[] = [];
+  worktreeRows: WorktreeRow[] = [];
   writeError: Error | null = null;
   withWrites(): this {
     const record = async (what: string) => {
@@ -75,6 +80,10 @@ export class FakeGitClient implements GitClient {
     this.history = async () => this.commits;
     this.push = async (_repo, branch, allowDefault) => { await record(`push ${branch} ${allowDefault}`); return `pushed ${branch}`; };
     this.createPullRequest = async (_repo, title) => { await record(`pr ${title}`); return "https://github.com/o/r/pull/1"; };
+    this.worktrees = async () => this.worktreeRows;
+    this.addWorktree = async (_repo, branch, base) => { await record(`worktree-add ${branch} ${base ?? ""}`.trim()); return `C:/work.worktrees/${branch}`; };
+    this.removeWorktree = async (_repo, path) => { await record(`worktree-remove ${path}`); this.worktreeRows = this.worktreeRows.filter((row) => row.path !== path); };
+    this.pruneWorktrees = async () => { await record("worktree-prune"); const n = this.worktreeRows.filter((row) => row.prunable).length; this.worktreeRows = this.worktreeRows.filter((row) => !row.prunable); return n; };
     return this;
   }
 

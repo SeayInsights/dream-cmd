@@ -365,6 +365,22 @@
   ],
   "excluded": [
     {
+      "target": "command:git_worktree_add",
+      "reason": "Makes a folder and a branch in a real repository; covered by src-tauri/tests/git_write.rs."
+    },
+    {
+      "target": "command:git_worktree_remove",
+      "reason": "Deletes a worktree folder of a real repository; covered by src-tauri/tests/git_write.rs, never run against a live one."
+    },
+    {
+      "target": "command:git_worktree_prune",
+      "reason": "Changes a real repository's worktree list; covered by src-tauri/tests/git_write.rs."
+    },
+    {
+      "target": "command:git_worktree_states",
+      "reason": "Reads the status of each worktree of a real repository; covered by src-tauri/tests/git_write.rs."
+    },
+    {
       "target": "command:git_stage",
       "reason": "Changes the index of a real repository; covered by src-tauri/tests/git_write.rs, and the buttons by running the app."
     },
