@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::acp::{self, classify, id_key, Message, PermissionInfo};
-use super::backend::{BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec, ToolAccess, ToolAccessProvider};
+use super::backend::{put_forward, BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec, ToolAccess, ToolAccessProvider};
 use super::claude::batch::TextBatcher;
 use super::claude::stream::{clip, clip_end, drop_partial_start, plain, Frame, LineFramer, MAX_LINE_BYTES};
 use super::claude::InstructionsOf;
@@ -630,11 +630,8 @@ impl Pump {
     fn promote(&mut self) {
         let next = {
             let mut state = lock(&self.shared.state);
-            if state.announced.is_some() {
-                None
-            } else {
-                state.queued.pop_front().inspect(|(id, _, _)| approvals_mark(&mut state.announced, id))
-            }
+            let state = &mut *state;
+            put_forward(&mut state.announced, &mut state.queued, None)
         };
         if let Some((request_id, tool, detail)) = next {
             self.flush_text();
@@ -678,17 +675,12 @@ impl Pump {
         let announce = {
             let mut state = lock(&self.shared.state);
             state.pending.insert(key.clone(), Pending { rpc_id, info });
-            if state.announced.is_none() {
-                state.announced = Some(key.clone());
-                true
-            } else {
-                state.queued.push_back((key.clone(), tool.clone(), detail.clone()));
-                false
-            }
+            let state = &mut *state;
+            put_forward(&mut state.announced, &mut state.queued, Some((key, tool, detail)))
         };
-        if announce {
+        if let Some((request_id, tool, detail)) = announce {
             self.flush_text();
-            self.say(BackendEvent::ApprovalRequested { request_id: key, tool, detail });
+            self.say(BackendEvent::ApprovalRequested { request_id, tool, detail });
         }
     }
 
@@ -734,10 +726,6 @@ impl Pump {
             reason: Some(format!("the {} server failed the turn ({code}): {}", self.shared.provider.title, clip(&plain(message), 500))),
         });
     }
-}
-
-fn approvals_mark(slot: &mut Option<String>, id: &str) {
-    *slot = Some(id.to_string());
 }
 
 fn pump(from_reader: mpsc::Receiver<Msg>, mut framer: LineFramer, held: Vec<Message>, shared: Arc<Shared>, sink: BackendSink, tail: Arc<Mutex<Vec<u8>>>, tail_done: Arc<AtomicBool>) {

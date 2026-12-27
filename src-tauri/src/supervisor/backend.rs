@@ -160,3 +160,58 @@ pub trait BackendFactory: Send + Sync {
         vec![GateLimit { what: "anything", why: "this backend has not said what the approval gate cannot hold on it" }]
     }
 }
+
+/// A request that waits for the owner: its id, the tool, and the preview.
+pub(crate) type Waiting = (String, String, Option<String>);
+
+/// One approval is put to the owner at a time, in the order the server made them (ADR 0020 decision 8). A request that has just arrived
+/// joins the back of the queue; when nothing is out, the front of the queue is what is put forward, which is the arrival only if nothing
+/// was waiting. An answer clears `announced` before the promotion that follows it is handled, so a request can arrive inside that gap:
+/// it must not be put forward ahead of one that was already waiting. Returns the request to say to the owner, if any.
+pub(crate) fn put_forward(announced: &mut Option<String>, queued: &mut std::collections::VecDeque<Waiting>, arrived: Option<Waiting>) -> Option<Waiting> {
+    queued.extend(arrived);
+    if announced.is_some() {
+        return None;
+    }
+    let next = queued.pop_front()?;
+    *announced = Some(next.0.clone());
+    Some(next)
+}
+
+#[cfg(test)]
+mod put_forward_tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    fn waiting(id: &str) -> Waiting {
+        (id.to_string(), "Bash".to_string(), None)
+    }
+
+    #[test]
+    fn a_request_that_arrives_when_one_is_already_waiting_is_put_forward_after_it_not_before() {
+        let (mut announced, mut queued) = (None, VecDeque::from([waiting("b")]));
+        let out = put_forward(&mut announced, &mut queued, Some(waiting("c")));
+        assert_eq!(out.map(|w| w.0), Some("b".to_string()), "b was made first");
+        assert_eq!(announced.as_deref(), Some("b"));
+        assert_eq!(queued.iter().map(|w| w.0.as_str()).collect::<Vec<_>>(), vec!["c"]);
+    }
+
+    #[test]
+    fn only_one_is_out_at_a_time_and_a_promotion_with_one_out_puts_nothing_more() {
+        let (mut announced, mut queued) = (Some("a".to_string()), VecDeque::new());
+        assert!(put_forward(&mut announced, &mut queued, Some(waiting("b"))).is_none());
+        assert!(put_forward(&mut announced, &mut queued, None).is_none());
+        assert_eq!(announced.as_deref(), Some("a"));
+        assert_eq!(queued.len(), 1);
+        announced = None;
+        assert_eq!(put_forward(&mut announced, &mut queued, None).map(|w| w.0), Some("b".to_string()));
+    }
+
+    #[test]
+    fn a_request_that_arrives_when_nothing_is_out_and_nothing_waits_is_put_forward_at_once() {
+        let (mut announced, mut queued) = (None, VecDeque::new());
+        assert_eq!(put_forward(&mut announced, &mut queued, Some(waiting("a"))).map(|w| w.0), Some("a".to_string()));
+        assert!(queued.is_empty());
+    }
+}
+
