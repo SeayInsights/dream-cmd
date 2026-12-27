@@ -365,6 +365,38 @@
   ],
   "excluded": [
     {
+      "target": "command:git_stage",
+      "reason": "Changes the index of a real repository; covered by src-tauri/tests/git_write.rs, and the buttons by running the app."
+    },
+    {
+      "target": "command:git_unstage",
+      "reason": "Changes the index of a real repository; covered by src-tauri/tests/git_write.rs."
+    },
+    {
+      "target": "command:git_discard",
+      "reason": "Deletes work in a real repository; covered by src-tauri/tests/git_write.rs, never run against a live one."
+    },
+    {
+      "target": "command:git_commit",
+      "reason": "Writes a commit to a real repository; covered by src-tauri/tests/git_write.rs."
+    },
+    {
+      "target": "command:git_branch_create",
+      "reason": "Creates a branch in a real repository; covered by src-tauri/tests/git_write.rs."
+    },
+    {
+      "target": "command:git_history",
+      "reason": "Reads the log of a real repository; covered by src-tauri/tests/git_write.rs."
+    },
+    {
+      "target": "command:git_push",
+      "reason": "Sends commits off the computer; covered by src-tauri/tests/git_write.rs against a local bare repository, never run against a live remote."
+    },
+    {
+      "target": "command:repo_pull_request_create",
+      "reason": "Opens a pull request on GitHub; its arguments are tested in pull_requests.rs, and it is not run against a live repository."
+    },
+    {
       "target": "component:GatePanel",
       "reason": "A read-only page over the gate rules file; the decision logic behind it is tested in src-tauri/tests/gate_overview.rs and the page is checked by running the app."
     },

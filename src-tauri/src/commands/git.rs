@@ -809,6 +809,8 @@ pub async fn git_diff(repo: String, path: String, area: DiffArea, trust_filters:
 
 mod review;
 pub use review::*;
+mod write;
+pub use write::*;
 
 #[cfg(test)]
 mod tests;

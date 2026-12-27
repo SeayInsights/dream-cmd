@@ -282,3 +282,9 @@
   font: inherit;
   cursor: pointer;
 }
+
+.git-file-actions { display: inline-flex; gap: var(--ui-space-1); margin-left: var(--ui-space-2); }
+.git-actions { display: grid; gap: var(--ui-space-2); padding: var(--ui-space-2) 0; }
+.git-commit, .git-branch-form { display: grid; gap: var(--ui-space-1); }
+.git-share { display: flex; gap: var(--ui-space-2); }
+.git-history ul { margin: 0; padding-left: var(--ui-space-4); }

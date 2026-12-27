@@ -1,8 +1,16 @@
-import type { DiffArea, GitClient, GitDiff, GitStatus } from "./gitClient";
+import type { CommitLine, DiffArea, GitClient, GitDiff, GitStatus, GitWrites } from "./gitClient";
 
 // A stand-in for the Rust git commands, used by the panel's tests. It hands back what a test gave it, records
 // what the panel asked for, and lets a test hold a request open and announce a file change.
 export class FakeGitClient implements GitClient {
+  stage?: GitWrites["stage"];
+  unstage?: GitWrites["unstage"];
+  discard?: GitWrites["discard"];
+  commit?: GitWrites["commit"];
+  createBranch?: GitWrites["createBranch"];
+  history?: GitWrites["history"];
+  push?: GitWrites["push"];
+  createPullRequest?: GitWrites["createPullRequest"];
   readonly statusCalls: string[] = [];
   readonly diffCalls: Array<{ repo: string; path: string; area: DiffArea }> = [];
   readonly watchCalls: string[] = [];
@@ -48,6 +56,26 @@ export class FakeGitClient implements GitClient {
       this.watchGate = null;
       release();
     };
+  }
+
+  /** What the write methods were asked, in order, as short strings a test can compare. Only a client made with `withWrites` has the methods. */
+  readonly writes: string[] = [];
+  commits: CommitLine[] = [];
+  writeError: Error | null = null;
+  withWrites(): this {
+    const record = async (what: string) => {
+      this.writes.push(what);
+      if (this.writeError) throw this.writeError;
+    };
+    this.stage = async (_repo, paths) => record(`stage ${paths.join(",")}`);
+    this.unstage = async (_repo, paths) => record(`unstage ${paths.join(",")}`);
+    this.discard = async (_repo, path) => record(`discard ${path}`);
+    this.commit = async (_repo, message) => { await record(`commit ${message}`); return "abc1234"; };
+    this.createBranch = async (_repo, name) => record(`branch ${name}`);
+    this.history = async () => this.commits;
+    this.push = async (_repo, branch, allowDefault) => { await record(`push ${branch} ${allowDefault}`); return `pushed ${branch}`; };
+    this.createPullRequest = async (_repo, title) => { await record(`pr ${title}`); return "https://github.com/o/r/pull/1"; };
+    return this;
   }
 
   async status(repo: string, trustFilters = false): Promise<GitStatus> {

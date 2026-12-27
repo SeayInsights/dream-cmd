@@ -34,6 +34,7 @@ import notifyOwnerRaw from "./api/notifyOwner.ts?raw";
 import gitRaw from "../src-tauri/src/commands/git.rs?raw";
 import gitWatchRaw from "../src-tauri/src/commands/git_watch.rs?raw";
 import reviewRaw from "../src-tauri/src/commands/git/review.rs?raw";
+import gitWriteRaw from "../src-tauri/src/commands/git/write.rs?raw";
 import tauriGitRaw from "./components/GitPanel/tauriGit.ts?raw";
 import tauriReviewRaw from "./components/ReviewPanel/tauriReview.ts?raw";
 import pullRequestsRaw from "../src-tauri/src/commands/pull_requests.rs?raw";
@@ -72,7 +73,7 @@ function otherProgramsOrFiles(source: string): string[] {
   let rest = fold(source);
   for (const span of GIT_ONLY_SPANS) rest = rest.split(fold(span)).join(" ");
   const found = [...rest.matchAll(/\bCommand\b|process::|::process\b|\binclude!|\binclude_str!|\binclude_bytes!|#\[path|\bextern crate\b/g)].map((m) => m[0]);
-  const modules = [...rest.matchAll(/\bmod\s+(\w+)/g)].map((m) => m[1]).filter((name) => name !== "tests" && name !== "review");
+  const modules = [...rest.matchAll(/\bmod\s+(\w+)/g)].map((m) => m[1]).filter((name) => name !== "tests" && name !== "review" && name !== "write");
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
@@ -207,7 +208,7 @@ describe("Tauri hardening", () => {
     const dashboard = Object.values(databaseSources).flatMap(names).sort();
     const analytics = names(analyticsRaw);
     const terminal = names(ptyCommandsRaw);
-    const git = [...names(gitRaw), ...names(gitWatchRaw), ...names(reviewRaw)].sort();
+    const git = [...names(gitRaw), ...names(gitWatchRaw), ...names(reviewRaw), ...names(gitWriteRaw)].sort();
     const files = names(fsRaw);
     const dialog = names(dialogRaw);
     const workOrders = names(workOrdersRaw);
@@ -229,7 +230,7 @@ describe("Tauri hardening", () => {
     const calledDashboard = [...clientRaw.matchAll(/this\.call\("([a-z_]+)"/g)].map((m) => m[1]).sort();
     const calledAnalytics = [...analyticsClientRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]).sort();
     const calledTerminal = [...tauriPtyRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
-    const calledGit = [...tauriGitRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g), ...tauriReviewRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    const calledGit = [...tauriGitRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g), ...tauriReviewRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]).filter((name) => name !== "repo_pull_request_create");
     const calledFiles = [...tauriFsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledWorkOrders = [...tauriWorkOrdersRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     const calledBoard = [...boardClientRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]).sort();
@@ -238,7 +239,7 @@ describe("Tauri hardening", () => {
     expect(dashboard.length).toBe(10);
     expect(analytics).toEqual(["get_analytics", "get_analytics_work"]);
     expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
-    expect(git).toEqual(["git_diff", "git_review_changes", "git_review_diff", "git_status", "git_unwatch", "git_watch", "git_worktrees"]);
+    expect(git).toEqual(["git_branch_create", "git_commit", "git_diff", "git_discard", "git_history", "git_push", "git_review_changes", "git_review_diff", "git_stage", "git_status", "git_unstage", "git_unwatch", "git_watch", "git_worktrees"]);
     expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);
     // the folder dialog is opened by the Rust side; the window needs no permission for it and gets back only the chosen path
     expect(dialog).toEqual(["notify_owner", "pick_folder"]);
@@ -260,7 +261,7 @@ describe("Tauri hardening", () => {
     expect(connections).toEqual(["connection_add", "connection_allow", "connection_disallow", "connection_list", "connection_refresh", "connection_remove", "connection_secret_exists", "connection_secret_remove", "connection_secret_set", "connection_secret_unlock", "connection_set_strict", "connection_strict", "connection_tools"]);
     expect(accountProfiles).toEqual(["profile_create", "profile_github_status", "profile_list", "profile_select", "profile_sign_in", "profile_sign_in_read", "profile_tool_status"]);
     expect(skills).toEqual(["skill_list", "skill_save"]);
-    expect(pullRequests).toEqual(["repo_pull_request", "repo_pull_requests"]);
+    expect(pullRequests).toEqual(["repo_pull_request", "repo_pull_request_create", "repo_pull_requests"]);
     expect(verifiedRun).toEqual(["verified_run_approve", "verified_run_capabilities", "verified_run_list", "verified_run_marker", "verified_run_promote", "verified_run_show", "verified_run_start"]);
     expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...dialog, ...workOrders, ...board, ...projectWrites, ...audit, ...gate, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests, ...verifiedRun].sort());
     expect(calledDashboard).toEqual(dashboard);
@@ -294,7 +295,7 @@ describe("Tauri hardening", () => {
     expect([...new Set(calledSkills)].sort()).toEqual(skills);
     const calledProfiles = [...tauriProfilesRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect([...new Set(calledProfiles)].sort()).toEqual([...accountProfiles, "connection_secret_set"].sort());
-    const calledPullRequests = [...tauriPullRequestsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    const calledPullRequests = [...tauriPullRequestsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g), ...tauriGitRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"(repo_pull_request_create)"/g)].map((m) => m[1]);
     expect([...new Set(calledPullRequests)].sort()).toEqual(pullRequests);
     expect(tauriConnectionsRaw).not.toMatch(/api\/event/);
     // the parameter of the feed command: a rename on one side (Rust `on_event`, the page's `onEvent`) leaves the feed with no channel
@@ -492,11 +493,25 @@ describe("Tauri hardening", () => {
     expect(gitRaw).toContain('Command::new("git")');
     // and the only files under commands/git/ are the tests module and the review module, which runs no program of its
     // own: it starts git only through the functions in git.rs, so the same flags and limits apply to it
-    expect(gitModuleFiles.map((file) => file.split("/").pop())).toEqual(["review.rs", "tests.rs"]);
+    expect(gitModuleFiles.map((file) => file.split("/").pop())).toEqual(["review.rs", "tests.rs", "write.rs"]);
     expect(gitRaw).toMatch(/\r?\nmod review;\r?\npub use review::\*;\r?\n/);
     expect(otherProgramsOrFiles(reviewRaw)).toEqual([]);
     expect(reviewRaw).not.toContain("Command::new");
     expect(reviewRaw).not.toMatch(/#\[cfg\(test\)\]/);
+    // The write module (work order 32f45a11) starts git only through base_command, so it has every protection the reads have, and the one
+    // thing it changes is in push: the transport allow-list is lifted there and nowhere else, because a push is the one command that needs one.
+    expect(gitRaw).toMatch(/\r?\nmod write;\r?\npub use write::\*;\r?\n/);
+    expect(otherProgramsOrFiles(gitWriteRaw)).toEqual([]);
+    expect(gitWriteRaw).not.toContain("Command::new");
+    expect(gitWriteRaw).not.toMatch(/#\[cfg\(test\)\]/);
+    expect(gitWriteRaw.match(/env_remove\("GIT_ALLOW_PROTOCOL"\)/g)?.length, "only push lifts the transport allow-list").toBe(1);
+    expect(gitWriteRaw.slice(gitWriteRaw.indexOf("pub fn push("), gitWriteRaw.indexOf("// ---- the commands")), "and it is inside push").toContain("env_remove(\"GIT_ALLOW_PROTOCOL\")");
+    // nothing in it forces, and every path from the window goes after a `--`
+    expect(gitWriteRaw).not.toMatch(/--force|--force-with-lease|"-f"\s*,\s*"-d"[^\n]*push/);
+    for (const command of ["git_stage", "git_unstage", "git_discard", "git_commit", "git_branch_create", "git_history", "git_push"]) {
+      expect(gitWriteRaw, command).toMatch(new RegExp(`#\\[tauri::command\\]\\s*pub async fn ${command}\\(`));
+    }
+    expect(gitWriteRaw).toMatch(/spawn_blocking/);
     // GIT_ALLOW_PROTOCOL=none leaves git no transport to fetch with, whatever the repository's configuration says
     for (const flag of ["--no-optional-locks", "--literal-pathspecs", "core.fsmonitor=false", "core.hooksPath=/dev/null", "--no-ext-diff", "--no-textconv", "GIT_ALLOW_PROTOCOL"]) {
       expect(gitRaw, flag).toContain(flag);

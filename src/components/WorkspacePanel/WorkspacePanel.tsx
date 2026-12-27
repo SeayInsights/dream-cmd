@@ -74,7 +74,20 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
 
   useEffect(() => {
     if (requestedFile) setActive("files");
+    setPreferLocal(false);
   }, [requestedFile?.nonce]);
+
+  // A file the Changes tab asks to open: its path is relative to the repository, so it is joined to the open folder. The one asked for last wins.
+  const [localFile, setLocalFile] = useState<{ path: string; nonce: number } | null>(null);
+  const [preferLocal, setPreferLocal] = useState(false);
+  const localNonce = useRef(0);
+  const openInEditor = (path: string) => {
+    localNonce.current += 1;
+    setLocalFile({ path: `${root.replace(/[\\/]+$/, "")}/${path}`, nonce: -localNonce.current });
+    setPreferLocal(true);
+    setActive("files");
+  };
+  const fileToShow = preferLocal && localFile ? localFile : requestedFile;
 
   const show = (id: TabId) => {
     setActive(id);
@@ -149,7 +162,7 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
             client={fs}
             initialRoot={initialRoot}
             requestedRoot={requestedRoot}
-            requestedFile={requestedFile}
+            requestedFile={fileToShow}
             onRootRequestResult={onRootRequestResult}
             onDirtyChange={onDirtyChange}
             onRootChange={(next) => {
@@ -163,7 +176,7 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
           {active !== "changes" || !shown ? null : root === "" ? (
             <div className="wp-empty">Open a folder in Files first.</div>
           ) : (
-            <GitPanel repo={root} client={git} />
+            <GitPanel repo={root} client={git} onOpenFile={openInEditor} />
           )}
         </div>
 
