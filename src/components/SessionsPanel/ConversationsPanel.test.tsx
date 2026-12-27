@@ -276,7 +276,7 @@ it("interrupts a working agent explicitly and keeps the reply unsent until its t
   render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
   await settle();
   fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Please check the edge case" } });
-  expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Interrupt to reply" }));
   await settle();
   expect(sessions.calls).toContain("interrupt");
@@ -290,6 +290,41 @@ it("interrupts a working agent explicitly and keeps the reply unsent until its t
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await settle();
   expect(threads.calls).toEqual([`${alpha.id}:Please check the edge case`]);
+});
+
+it("queues a message written while the agent works, and sends it when the turn ends", async () => {
+  const { agents, sessions, threads, handoffs, alpha } = fixture();
+  threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:\\work", created_ms: 1 });
+  threads.memberRows.push({ session_id: "s-alpha", attached_after_event_id: 0 });
+  sessions.push("s-alpha", { type: "agent_text", text: "Working on it" }, "running", false);
+  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  await settle();
+  fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Then run the checks" } });
+  fireEvent.click(screen.getByRole("button", { name: "Queue" }));
+  await settle();
+  expect(threads.calls).toEqual([]);
+  expect(within(screen.getByRole("list", { name: "Queued messages" })).getByText(/Then run the checks/)).toBeTruthy();
+  expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("");
+
+  act(() => { sessions.push("s-alpha", { type: "turn_ended", ok: true, reason: null }, "idle"); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 180)); });
+  await settle();
+  expect(threads.calls).toEqual([`${alpha.id}:Then run the checks`]);
+  expect(screen.queryByRole("list", { name: "Queued messages" })).toBeNull();
+});
+
+it("stops a working agent with no reply written, and shows a failed turn in the thread", async () => {
+  const { agents, sessions, threads, handoffs } = fixture();
+  threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:\\work", created_ms: 1 });
+  threads.memberRows.push({ session_id: "s-alpha", attached_after_event_id: 0 });
+  threads.rows.push({ id: 1, event: { v: 1, session_id: "s-alpha", seq: 3, at_ms: 1, kind: { type: "turn_ended", ok: false, reason: "out of credit" } } });
+  sessions.push("s-alpha", { type: "agent_text", text: "Working on it" }, "running", false);
+  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  await settle();
+  expect(within(screen.getByRole("log", { name: "Workspace conversation" })).getByText("Alpha\u0027s turn failed: out of credit")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Stop this agent\u0027s turn" }));
+  await settle();
+  expect(sessions.calls).toContain("interrupt");
 });
 
 it("keeps the draft and reports a refused interrupt", async () => {

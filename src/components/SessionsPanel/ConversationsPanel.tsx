@@ -14,7 +14,7 @@ import type { PullRequestClient } from "./pullRequests";
 import type { WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
 import "./ConversationsPanel.css";
 
-import { errorWords, draftKey, timeOf, relativeTime, PullRequests, OpenWork, CommandContext } from "./ConversationParts";
+import { errorWords, draftKey, timeOf, elapsedWords, relativeTime, PullRequests, OpenWork, CommandContext } from "./ConversationParts";
 
 export interface ConversationsPanelProps {
   folder: string;
@@ -56,9 +56,13 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const [backends, setBackends] = useState<string[]>([]);
   const [members, setMembers] = useState<ThreadMember[]>([]);
   const [rows, setRows] = useState<ThreadEvent[]>([]);
+  const [queue, setQueue] = useState<Record<string, Array<{ agentId: string; text: string }>>>({});
+  const [find, setFind] = useState("");
+  const [attachNote, setAttachNote] = useState<string | null>(null);
+  const [, setTick] = useState(0);
   const [title, setTitle] = useState("");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<"create" | "send" | "interrupt" | "older" | "newer" | "delete" | null>(null);
+  const [busy, setBusy] = useState<"create" | "send" | "interrupt" | "resume" | "older" | "newer" | "delete" | null>(null);
   const [menuThread, setMenuThread] = useState<string | null>(null);
   const [interruptRequestedId, setInterruptRequestedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -98,10 +102,52 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const recipientAgent = target.agent;
   const recipientSession = recipientAgent ? [...sessions].reverse().find((session) => session.agent_id === recipientAgent.id && memberIds.has(session.session_id) && session.state !== "ended") ?? null : null;
   const sendBlock = target.block
-    ?? (recipientSession?.state === "running" ? "This agent is working. Write your reply, then interrupt its turn or wait until it finishes."
-      : recipientSession?.state === "waiting_approval" ? "This agent is waiting for your answer to an approval request. Allow or deny it in the thread first."
+    ?? (recipientSession?.state === "waiting_approval" ? "This agent is waiting for your answer to an approval request. Allow or deny it in the thread first."
         : recipientAgent && !backends.includes(recipientAgent.backend) ? `${recipientAgent.backend} is unavailable on this machine.` : null);
   const mentionChoices = mention?.kind === "pick" ? mentionMatches(listedAgents, mention.query) : [];
+  const rowText = (row: ThreadEvent): string | null => {
+    const kind = row.event.kind;
+    const agent = agentOfSession(row.event.session_id);
+    return kind.type === "message_sent" ? kind.text : kind.type === "agent_text" ? kind.text
+      : kind.type === "approval_requested" ? `${agent} asks to use ${kind.tool}.${kind.detail ? ` ${kind.detail}` : ""}`
+        : kind.type === "backend_failed" ? `${agent} stopped: ${kind.reason}`
+          : kind.type === "turn_ended" && !kind.ok ? `${agent}'s turn failed${kind.reason ? `: ${kind.reason}` : "."}`
+            : kind.type === "check_ran" ? `${agent} ran a check: ${kind.timed_out ? "it timed out" : kind.exit_code === 0 ? "it passed" : `it failed (exit ${kind.exit_code ?? "unknown"})`}.`
+              : kind.type === "suspended" ? `${agent}'s session was suspended: ${kind.reason}`
+                : kind.type === "interrupted" ? `${agent} was interrupted.`
+                  : kind.type === "session_ended" ? `${agent}'s session ended: ${kind.reason}` : null;
+  };
+  const whoOf = (row: ThreadEvent) => {
+    const kind = row.event.kind;
+    const agent = agentOfSession(row.event.session_id);
+    return kind.type === "message_sent" ? (kind.from === "owner" ? `You → ${agent}` : `${kind.from} → ${agent}`) : agent;
+  };
+  const shownRows = find.trim() === "" ? rows : rows.filter((row) => `${whoOf(row)} ${rowText(row) ?? ""}`.toLowerCase().includes(find.trim().toLowerCase()));
+  const attachFile = (file: File) => {
+    if (file.size > 100_000) { setError("That file is too large to attach to the message."); return; }
+    void file.text().then((body) => {
+      if (body.includes("\u0000")) { setError("That file is not text."); return; }
+      const block = `\n\n[file: ${file.name}]\n${body.slice(0, 2_000)}`;
+      setDrafts((held) => ({ ...held, [key]: `${held[key] ?? ""}${block}` }));
+      setError(null);
+      setAttachNote(body.length > 2_000 ? `Only the first 2,000 of ${body.length.toLocaleString()} characters of ${file.name} were attached.` : null);
+    });
+  };
+  const exportThread = () => {
+    if (!thread) return;
+    const lines = rows.flatMap((row) => {
+      const text = rowText(row);
+      if (text === null) return [];
+      const time = timeOf(row.event.at_ms);
+      return [`[${time ? time.toLocaleString() : ""}] ${whoOf(row)}: ${text}`];
+    });
+    const url = URL.createObjectURL(new Blob([`# ${thread.title}\n\n${lines.join("\n\n")}\n`], { type: "text/markdown" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${thread.title.replace(/[^\w.-]+/g, "-").slice(0, 60) || "conversation"}.md`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   const putMention = (name: string) => {
     if (!key) return;
@@ -269,6 +315,12 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     const cwd = folder;
     const scope = scopeRef.current;
     const text = draft.trim();
+    if (recipientSession?.state === "running") {
+      // the agent is mid-turn: keep the message and send it when the turn ends, in the order it was written
+      setQueue((held) => ({ ...held, [draftKey(cwd, id)]: [...(held[draftKey(cwd, id)] ?? []), { agentId: recipientAgent.id, text }] }));
+      setDrafts((held) => ({ ...held, [draftKey(cwd, id)]: "" }));
+      return;
+    }
     setBusy("send");
     setError(null);
     try {
@@ -279,8 +331,8 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     finally { if (scopeRef.current === scope && folderRef.current === cwd) setBusy(null); }
   };
 
-  const interruptForReply = async () => {
-    if (!thread || !recipientSession || recipientSession.state !== "running" || !draft.trim() || busy) return;
+  const interruptForReply = async (stopOnly = false) => {
+    if (!thread || !recipientSession || (recipientSession.state !== "running" && !(stopOnly && recipientSession.state === "waiting_approval")) || (!stopOnly && !draft.trim()) || busy) return;
     const cwd = folder;
     const threadId = thread.thread_id;
     const sessionId = recipientSession.session_id;
@@ -302,6 +354,40 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
       if (scopeRef.current === scope && folderRef.current === cwd && selectedRef.current === threadId) setBusy(null);
     }
   };
+
+  const resumeRecipient = async () => {
+    if (!recipientSession || recipientSession.state !== "suspended" || busy) return;
+    setBusy("resume");
+    setError(null);
+    try {
+      await sessionsClient.resume(recipientSession.session_id);
+      setSessions(await sessionsClient.list());
+    } catch (reason) { setError(errorWords(reason)); }
+    finally { setBusy(null); }
+  };
+
+  useEffect(() => {
+    if (recipientSession?.state !== "running") return;
+    const timer = window.setInterval(() => setTick((n) => n + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [recipientSession?.state, recipientSession?.session_id]);
+  const workingSince = recipientSession?.state === "running" ? [...rows].reverse().find((row) => row.event.session_id === recipientSession.session_id && row.event.kind.type === "message_sent")?.event.at_ms : undefined;
+  const queuedHere = queue[key] ?? [];
+  const nextQueued = queuedHere[0];
+  const queuedSession = nextQueued ? [...sessions].reverse().find((session) => session.agent_id === nextQueued.agentId && memberIds.has(session.session_id) && session.state !== "ended") : undefined;
+  const queueReady = !!thread && !!nextQueued && busy === null && queuedSession?.state !== "running" && queuedSession?.state !== "waiting_approval";
+  useEffect(() => {
+    if (!queueReady || !thread || !nextQueued) return;
+    const id = thread.thread_id;
+    const cwd = folder;
+    const scope = scopeRef.current;
+    setQueue((held) => ({ ...held, [draftKey(cwd, id)]: (held[draftKey(cwd, id)] ?? []).slice(1) }));
+    setBusy("send");
+    void client.send(id, cwd, nextQueued.agentId, nextQueued.text)
+      .then(() => refreshAfterAction(id, cwd, scope))
+      .catch((reason) => { if (scopeRef.current === scope && folderRef.current === cwd) setError(`A queued message was not sent: ${errorWords(reason)}`); })
+      .finally(() => { if (scopeRef.current === scope && folderRef.current === cwd) setBusy(null); });
+  }, [queueReady, queuedHere.length, sessions]);
 
   const removeThread = async (item: WorkspaceThread) => {
     if (busy) return;
@@ -384,24 +470,21 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
       </aside>
       <div className={`wc-main${showStart ? " is-start" : ""}`}>
         {thread && !creating ? <>
-          <div className="wc-thread-head"><h3>{thread.title}</h3><span>{members.length} {members.length === 1 ? "session" : "sessions"}</span>{layout === "command" ? null : <button type="button" className="icon-button" aria-label="Work & agents" title="Work & agents" aria-expanded={inspectorOpen} onClick={() => setInspectorOpen((open) => !open)}><PanelRight size={15} aria-hidden="true" /></button>}</div>
+          <div className="wc-thread-head"><h3>{thread.title}</h3><span>{members.length} {members.length === 1 ? "session" : "sessions"}</span><input type="search" className="wc-find" aria-label="Search this conversation" placeholder="Search" value={find} onChange={(event) => setFind(event.target.value)} /><button type="button" aria-label="Export this conversation" title="Save this conversation as a Markdown file" onClick={exportThread} disabled={rows.length === 0}>Export</button>{layout === "command" ? null : <button type="button" className="icon-button" aria-label="Work & agents" title="Work & agents" aria-expanded={inspectorOpen} onClick={() => setInspectorOpen((open) => !open)}><PanelRight size={15} aria-hidden="true" /></button>}</div>
           <div className={`wc-thread-content${layout !== "command" && inspectorOpen ? " has-inspector" : ""}`}><div className="wc-thread-primary">
           {hasOlder || historical ? <div className="wc-pager">
             <button type="button" className="icon-button" aria-label="Earlier messages" title="Earlier messages" onClick={older} disabled={!hasOlder || busy !== null}><ChevronUp size={15} aria-hidden="true" /></button>
             {historical ? <button type="button" onClick={newer} disabled={busy !== null}>{newerAvailable ? "New messages · Next" : "Newer messages"}</button> : null}
           </div> : null}
           <div className="wc-log" role="log" aria-label="Workspace conversation" aria-live={historical ? "off" : "polite"} tabIndex={0}>
-            {rows.length === 0 ? <p className="wc-empty">No messages in this conversation yet.</p> : null}
-            {rows.map((row) => {
+            {rows.length === 0 ? <p className="wc-empty">No messages in this conversation yet.</p> : shownRows.length === 0 ? <p className="wc-empty" role="status">Nothing here matches that search.</p> : null}
+            {shownRows.map((row) => {
               const kind = row.event.kind;
-              const agent = agentOfSession(row.event.session_id);
               const replyAgent = kind.type === "agent_text" ? agentForSession(row.event.session_id) : null;
               const answered = kind.type === "approval_requested" && rows.some((other) => (other.event.kind.type === "approval_answered" || other.event.kind.type === "approval_decided") && other.event.kind.request_id === kind.request_id);
-              const text = kind.type === "message_sent" ? kind.text : kind.type === "agent_text" ? kind.text
-                : kind.type === "approval_requested" ? `${agent} asks to use ${kind.tool}.${kind.detail ? ` ${kind.detail}` : ""}`
-                  : kind.type === "backend_failed" ? `${agent} stopped: ${kind.reason}` : null;
+              const text = rowText(row);
               if (text === null) return null;
-              const who = kind.type === "message_sent" ? (kind.from === "owner" ? `You → ${agent}` : `${kind.from} → ${agent}`) : agent;
+              const who = whoOf(row);
               const time = timeOf(row.event.at_ms);
               return <article key={row.id} className={`wc-message ${kind.type === "message_sent" && kind.from === "owner" ? "wc-message-owner" : ""}`}>
                 <div className="wc-message-meta"><strong>{who}</strong><span className="wc-message-actions">{time ? <time dateTime={time.toISOString()}>{time.toLocaleTimeString()}</time> : null}{replyAgent && backends.includes(replyAgent.backend) ? <button type="button" disabled={busy !== null} onClick={() => chooseAgent(replyAgent.id)}>Reply to {replyAgent.name}</button> : null}</span></div>
@@ -413,7 +496,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
               </article>;
             })}
           </div>
-          <form className="wc-compose" onSubmit={send}>
+          <form className="wc-compose" onSubmit={send} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file) attachFile(file); }}>
             <label htmlFor="wc-message">Message</label>
             <textarea id="wc-message" ref={composerRef} value={draft} rows={2} placeholder={prompt} onChange={(event) => setDrafts((held) => ({ ...held, [key]: event.target.value }))} onKeyDown={(event) => {
               if (event.key !== "Enter" || event.shiftKey) return;
@@ -426,21 +509,18 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
               <input type="file" aria-label="Attach a file to the message" onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = "";
-                if (!file) return;
-                if (file.size > 100_000) { setError("That file is too large to attach to the message."); return; }
-                void file.text().then((body) => {
-                  if (body.includes("\u0000")) { setError("That file is not text."); return; }
-                  const block = `\n\n[file: ${file.name}]\n${body.slice(0, 2_000)}`;
-                  setDrafts((held) => ({ ...held, [key]: `${held[key] ?? ""}${block}` }));
-                  setError(null);
-                });
+                if (file) attachFile(file);
               }} />
             </label>
+            {attachNote ? <p className="wc-attach-note" role="status">{attachNote}</p> : null}
+            {queuedHere.length > 0 ? <ul className="wc-queued" aria-label="Queued messages">{queuedHere.map((item, index) => <li key={`${index}-${item.text}`}><span>Queued: {item.text.length > 80 ? `${item.text.slice(0, 80)}…` : item.text}</span><button type="button" onClick={() => setQueue((held) => ({ ...held, [key]: (held[key] ?? []).filter((_, at) => at !== index) }))}>Remove</button></li>)}</ul> : null}
             <div className="wc-compose-foot"><span>{recipientSession?.state === "running" && interruptRequestedId === recipientSession.session_id
               ? "Interrupt requested. Your reply is still a draft; send it when this turn ends."
-              : sendBlock ?? (recipientSession?.state === "suspended" ? `Sending to ${recipientAgent?.name ?? "this agent"}. Its session will resume when you send.` : recipientAgent ? (mention?.kind === "agent" ? `Sending to ${recipientAgent.name}.` : `Sending to ${recipientAgent.name}. Type @ to reach another agent.`) : "")}</span>
-              {recipientSession?.state === "running" && interruptRequestedId !== recipientSession.session_id ? <button type="button" className="icon-button" aria-label="Interrupt to reply" title={busy === "interrupt" ? "Interrupting…" : "Stops this agent's current turn. The reply remains a draft."} disabled={!draft.trim() || busy !== null} onClick={interruptForReply}><Square size={14} aria-hidden="true" /></button> : null}
-              <button type="submit" disabled={!draft.trim() || !recipientAgent || busy !== null || !!sendBlock}><span className="wc-send-label">{busy === "send" ? "Sending…" : "Send"}</span><Send size={16} aria-hidden="true" /></button></div>
+              : sendBlock ?? (recipientSession?.state === "running" ? `Working${workingSince ? ` for ${elapsedWords(Date.now() - workingSince)}` : ""}${recipientSession.model ? ` on ${recipientSession.model}` : ""}. A message you send now is queued until it finishes.` : recipientSession?.state === "suspended" ? `Sending to ${recipientAgent?.name ?? "this agent"}. Its session will resume when you send.` : recipientAgent ? (mention?.kind === "agent" ? `Sending to ${recipientAgent.name}.` : `Sending to ${recipientAgent.name}. Type @ to reach another agent.`) : "")}</span>
+              {recipientSession?.state === "running" && interruptRequestedId !== recipientSession.session_id ? <button type="button" className="icon-button" aria-label="Interrupt to reply" title={busy === "interrupt" ? "Interrupting…" : "Stops this agent's current turn. The reply remains a draft."} disabled={!draft.trim() || busy !== null} onClick={() => void interruptForReply()}><Square size={14} aria-hidden="true" /></button> : null}
+              {recipientSession && (recipientSession.state === "running" || recipientSession.state === "waiting_approval") ? <button type="button" aria-label="Stop this agent's turn" title="Stops this agent's current turn" disabled={busy !== null} onClick={() => void interruptForReply(true)}>Stop</button> : null}
+              {recipientSession?.state === "suspended" ? <button type="button" aria-label="Resume this agent's session" disabled={busy !== null} onClick={() => void resumeRecipient()}>Resume</button> : null}
+              <button type="submit" disabled={!draft.trim() || !recipientAgent || busy !== null || !!sendBlock}><span className="wc-send-label">{busy === "send" ? "Sending…" : recipientSession?.state === "running" ? "Queue" : "Send"}</span><Send size={16} aria-hidden="true" /></button></div>
           </form>
           </div>{layout !== "command" && inspectorOpen ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={listedAgents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /> : null}</div>
         </> : showStart ? <div className="wc-start">
