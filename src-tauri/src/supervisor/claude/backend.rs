@@ -26,7 +26,7 @@ use super::batch::TextBatcher;
 use super::launch::{arguments, is_trusted, scrub_environment, session_uuid, ClaudeOptions, Mode, Settings};
 use super::stream::{classify, clip, clip_end, drop_partial_start, plain, Frame, Incoming, LineFramer, MAX_LINE_BYTES};
 use crate::process_tree::ProcessTree;
-use crate::supervisor::backend::{summarize_tool_input, BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec, ToolAccess, ToolAccessProvider};
+use crate::supervisor::backend::{put_forward, summarize_tool_input, BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec, ToolAccess, ToolAccessProvider};
 
 /// The name a session gives to ask for this backend.
 pub const BACKEND_NAME: &str = "claude";
@@ -616,11 +616,8 @@ impl Pump {
     fn promote(&mut self) {
         let next = {
             let mut approvals = lock(&self.shared.approvals);
-            if approvals.announced.is_some() {
-                None
-            } else {
-                approvals.queued.pop_front().inspect(|(id, _, _)| approvals.announced = Some(id.clone()))
-            }
+            let approvals = &mut *approvals;
+            put_forward(&mut approvals.announced, &mut approvals.queued, None)
         };
         if let Some((request_id, tool, detail)) = next {
             self.flush_text();
@@ -671,15 +668,10 @@ impl Pump {
                 let announce = {
                     let mut approvals = lock(&self.shared.approvals);
                     approvals.inputs.insert(request_id.clone(), input);
-                    if approvals.announced.is_none() {
-                        approvals.announced = Some(request_id.clone());
-                        true
-                    } else {
-                        approvals.queued.push_back((request_id.clone(), tool.clone(), detail.clone()));
-                        false
-                    }
+                    let approvals = &mut *approvals;
+                    put_forward(&mut approvals.announced, &mut approvals.queued, Some((request_id, tool, detail)))
                 };
-                if announce {
+                if let Some((request_id, tool, detail)) = announce {
                     self.flush_text();
                     self.say(BackendEvent::ApprovalRequested { request_id, tool, detail });
                 }

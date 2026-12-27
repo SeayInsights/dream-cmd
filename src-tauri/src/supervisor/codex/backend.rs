@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use super::launch::{arguments, codex_home, environment, mcp_server_names, mcp_server_overrides, CodexOptions, McpServers, Sandbox, ThreadRecord};
 use super::protocol::{self, classify, Asked, Message};
 use crate::process_tree::ProcessTree;
-use crate::supervisor::backend::{summarize_tool_input, AgentInstructions, BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec, ToolAccessProvider};
+use crate::supervisor::backend::{put_forward, summarize_tool_input, AgentInstructions, BackendEvent, BackendFactory, BackendSink, GateLimit, SessionBackend, StartSpec, ToolAccessProvider};
 use crate::supervisor::claude::batch::TextBatcher;
 use crate::supervisor::claude::stream::{clip, clip_end, drop_partial_start, plain, Frame, LineFramer, MAX_LINE_BYTES};
 
@@ -627,11 +627,8 @@ impl Pump {
     fn promote(&mut self) {
         let next = {
             let mut state = lock(&self.shared.state);
-            if state.announced.is_some() {
-                None
-            } else {
-                state.queued.pop_front().inspect(|(id, _, _)| state.announced = Some(id.clone()))
-            }
+            let state = &mut *state;
+            put_forward(&mut state.announced, &mut state.queued, None)
         };
         if let Some((request_id, tool, detail)) = next {
             self.flush_text();
@@ -763,17 +760,12 @@ impl Pump {
                     let mut state = lock(&self.shared.state);
                     let item_id = params.get("itemId").and_then(Value::as_str).map(str::to_string);
                     state.pending.insert(key.clone(), Pending { rpc_id, method: method.to_string(), item_id });
-                    if state.announced.is_none() {
-                        state.announced = Some(key.clone());
-                        true
-                    } else {
-                        state.queued.push_back((key.clone(), tool.clone(), detail.clone()));
-                        false
-                    }
+                    let state = &mut *state;
+                    put_forward(&mut state.announced, &mut state.queued, Some((key, tool, detail)))
                 };
-                if announce {
+                if let Some((request_id, tool, detail)) = announce {
                     self.flush_text();
-                    self.say(BackendEvent::ApprovalRequested { request_id: key, tool, detail });
+                    self.say(BackendEvent::ApprovalRequested { request_id, tool, detail });
                 }
             }
         }
@@ -945,8 +937,8 @@ mod tests {
     }
 
     /// `answer_approval` clears the announced request, waits for the answer to be written, and only then asks for the next to be put
-    /// forward. A request the server makes inside that gap is announced at once (nothing is out), so when the promotion is then handled
-    /// the one still waiting must not be announced as well: two would be out, and the first could never be answered.
+    /// forward. A request the server makes inside that gap joins the queue behind the one waiting, and the one waiting is put forward;
+    /// when the promotion is then handled nothing more is announced: two would be out, and the first could never be answered.
     #[test]
     fn a_request_that_arrives_between_an_answer_and_the_promotion_it_sends_is_not_followed_by_a_second_announcement() {
         let seen: Arc<Mutex<Vec<BackendEvent>>> = Arc::new(Mutex::new(Vec::new()));
@@ -980,8 +972,49 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(asked, vec!["codex-30".to_string()], "only the one that arrived is out; the one waiting stays behind it");
-        assert_eq!(lock(&shared.state).announced.as_deref(), Some("codex-30"));
+        assert_eq!(asked, vec!["codex-20".to_string()], "only one is out, and it is the one that was waiting; the one that arrived stays behind it");
+        assert_eq!(lock(&shared.state).announced.as_deref(), Some("codex-20"));
+    }
+
+    /// The same gap, seen from the order: B waited behind A, A was answered, and C arrives before the promotion is handled. B was made
+    /// first, so B is the one put to the owner (ADR 0020 decision 8: the next, not the newest). Found when main's CI showed the second
+    /// request of three as the third.
+    #[test]
+    fn a_request_that_arrives_after_an_answer_waits_behind_one_already_queued() {
+        let seen: Arc<Mutex<Vec<BackendEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        let kept = seen.clone();
+        let sink: BackendSink = Arc::new(move |event| kept.lock().unwrap().push(event));
+        let (to_pump, _held) = mpsc::channel();
+        let shared = Arc::new(Shared {
+            stopping: AtomicBool::new(false),
+            proc: Mutex::new(None),
+            writer: Mutex::new(None),
+            state: Mutex::new(State::default()),
+            next_id: AtomicU64::new(1),
+            to_pump: Mutex::new(to_pump),
+            release: Mutex::new(None),
+        });
+        {
+            let mut state = lock(&shared.state);
+            state.queued.push_back(("codex-20".to_string(), "Edit".to_string(), None));
+            state.pending.insert("codex-20".to_string(), Pending { rpc_id: json!(20), method: "item/fileChange/requestApproval".to_string(), item_id: None });
+        }
+        let mut pump = Pump { shared: shared.clone(), sink, batcher: TextBatcher::new(), reported: false };
+        pump.request(json!(30), "item/commandExecution/requestApproval", &json!({}));
+        pump.promote();
+        let asked: Vec<String> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|event| match event {
+                BackendEvent::ApprovalRequested { request_id, .. } => Some(request_id.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(asked, vec!["codex-20".to_string()], "the one made first is out; the one that arrived waits behind it");
+        let state = lock(&shared.state);
+        assert_eq!(state.announced.as_deref(), Some("codex-20"));
+        assert_eq!(state.queued.iter().map(|(id, _, _)| id.as_str()).collect::<Vec<_>>(), vec!["codex-30"]);
     }
 }
 
