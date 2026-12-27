@@ -1,7 +1,6 @@
 //! What an Antigravity (`agy acp`) start is made of: the program, its arguments, the environment allow-list, the sandbox
 //! choice, and the record mapping Dream Command session ids to Antigravity ACP session ids (ADR 0009, ADR 0028).
 
-use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -158,36 +157,18 @@ pub fn arguments(options: &AntigravityOptions) -> Vec<String> {
 
 /// Maps each Dream Command `session_id` to the UUID returned by `agy acp`'s `session/new`, stored in `acp-sessions.json`.
 /// Written atomically via a temp file + rename. An existing unreadable file is an error and is never overwritten.
-pub struct SessionRecord {
-    file: PathBuf,
-}
+pub struct SessionRecord(crate::supervisor::acp::SessionFile);
 
 impl SessionRecord {
     pub fn new(dir: &Path) -> SessionRecord {
-        SessionRecord { file: dir.join("acp-sessions.json") }
+        SessionRecord(crate::supervisor::acp::SessionFile::new(dir, "acp-sessions.json", "Antigravity"))
     }
 
     pub fn get(&self, session_id: &str) -> Result<Option<String>, String> {
-        Ok(self.read()?.get(session_id).cloned())
+        self.0.get(session_id)
     }
 
     pub fn put(&self, session_id: &str, acp_session_id: &str) -> Result<(), String> {
-        let mut all = self.read()?;
-        all.insert(session_id.to_string(), acp_session_id.to_string());
-        if let Some(parent) = self.file.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("could not make the folder of the Antigravity session record: {e}"))?;
-        }
-        let temp = self.file.with_extension("json.part");
-        let text = serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?;
-        std::fs::write(&temp, text).map_err(|e| format!("could not write the Antigravity session record: {e}"))?;
-        std::fs::rename(&temp, &self.file).map_err(|e| format!("could not replace the Antigravity session record: {e}"))
-    }
-
-    fn read(&self) -> Result<BTreeMap<String, String>, String> {
-        match std::fs::read_to_string(&self.file) {
-            Ok(text) => serde_json::from_str(&text).map_err(|e| format!("the Antigravity session record {} is not readable ({e}); it was left as it is", self.file.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
-            Err(e) => Err(format!("the Antigravity session record {} could not be read: {e}", self.file.display())),
-        }
+        self.0.put(session_id, acp_session_id)
     }
 }
