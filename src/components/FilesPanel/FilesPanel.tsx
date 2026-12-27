@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { FolderInput, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { FolderInput, FolderSearch, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import "./FilesPanel.css";
 import { Editor } from "../Editor";
 import { FileTree } from "../FileTree";
 import { ResizeHandle } from "../ResizeHandle/ResizeHandle";
 import type { FsClient } from "../../fs/fsClient";
 import { tauriFsClient } from "../../fs/tauriFs";
+import { getConfiguredDataMode } from "../../api/client";
+import { pickFolder as systemPickFolder } from "../../api/pickFolder";
+import { readRecentFolders, rememberFolder } from "../../shell/recentFolders";
 
 export interface FilesPanelProps {
   /** Defaults to the Rust commands. Tests pass a stand-in. */
@@ -21,6 +24,8 @@ export interface FilesPanelProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** A file to open in the editor. The same path can be asked for again. */
   requestedFile?: { path: string; nonce: number } | null;
+  /** Opens a folder dialog starting at the given path. Defaults to the system dialog in the desktop app; without one there is no Browse button. */
+  pickFolder?: (start: string) => Promise<string | null>;
 }
 
 const FILE_NAVIGATION_KEY = "dream-command.ide.file-navigation";
@@ -41,7 +46,7 @@ function savedNavigation(): FileNavigationLayout {
  * A folder's files: the tree on the left, the open files in tabs on the right. The folder is named by a path
  * typed in, which is all the app has until it has a window to choose one from.
  */
-export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootChange, requestedRoot = null, onRootRequestResult, onDirtyChange, requestedFile = null }: FilesPanelProps) {
+export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootChange, requestedRoot = null, onRootRequestResult, onDirtyChange, requestedFile = null, pickFolder = getConfiguredDataMode() === "tauri" ? systemPickFolder : undefined }: FilesPanelProps) {
   const [navigation, setNavigation] = useState(savedNavigation);
   const [layoutSaveError, setLayoutSaveError] = useState(false);
   const changeNavigation = (next: FileNavigationLayout) => {
@@ -60,8 +65,12 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
   reportRequest.current = onRootRequestResult;
   const reportDirty = useRef(onDirtyChange);
   reportDirty.current = onDirtyChange;
+  const [recent, setRecent] = useState(readRecentFolders);
   useEffect(() => {
-    if (root !== "") report.current?.(root);
+    if (root !== "") {
+      report.current?.(root);
+      setRecent(rememberFolder(root));
+    }
   }, [root]);
   const [typed, setTyped] = useState(initialRoot);
   const [openRequest, setOpenRequest] = useState<{ path: string; nonce: number } | null>(null);
@@ -118,12 +127,23 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
     setNavigation((current) => current.collapsed ? { ...current, collapsed: false } : current);
   }, [requestedFile?.path, requestedFile?.nonce]);
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const next = typed.trim();
+  const open = (path: string) => {
+    const next = path.trim();
     if (next === "" || next === root) return;
     if (dirty) setPending({ path: next });
     else setRoot(next);
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    open(typed);
+  };
+  const browse = () => {
+    if (!pickFolder) return;
+    void pickFolder(typed.trim() || root).then((chosen) => {
+      if (chosen === null) return;
+      setTyped(chosen);
+      open(chosen);
+    }, () => {});
   };
 
   return (
@@ -138,6 +158,7 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
         />
+        {pickFolder ? <button type="button" className="icon-button" aria-label="Browse" title="Choose a folder" onClick={browse}><FolderSearch size={15} aria-hidden="true" /></button> : null}
         <button type="submit" className="icon-button" aria-label="Open" title="Open this folder"><FolderInput size={15} aria-hidden="true" /></button>
       </form>
 
@@ -170,7 +191,14 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
       ) : null}
 
       {root === "" ? (
-        <div className="fp-empty">Enter the path of a folder to see its files.</div>
+        <div className="fp-empty">
+          <p>Enter the path of a folder to see its files{pickFolder ? ", or use Browse" : ""}.</p>
+          {recent.length > 0 ? (
+            <ul className="fp-recent" aria-label="Recent folders">
+              {recent.map((path) => <li key={path}><button type="button" onClick={() => { setTyped(path); open(path); }}>{path}</button></li>)}
+            </ul>
+          ) : null}
+        </div>
       ) : (
         <div className="fp-body">
           <div className="fp-tree" id="file-navigation" hidden={navigation.collapsed} style={{ width: navigation.width }}>

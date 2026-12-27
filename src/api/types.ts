@@ -160,6 +160,8 @@ export interface DreamCommandDashboardData {
   contractAtlas: DreamCommandContractAtlasResponse;
   adapters: AdapterStatus[];
   errors: DashboardRouteError[];
+  /** Set when no Dream Studio database was found. Everything else here is then empty: the app still works for folders and chats. */
+  dreamStudio?: { connected: false; detail: string };
 }
 
 /** Version 1 is a read model. A record points back to its source; it does not own project state. */

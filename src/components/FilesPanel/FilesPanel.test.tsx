@@ -34,6 +34,33 @@ const openFolder = (path: string) => {
 const files = () => new FakeFsClient({ "README.md": "# one\n", "src/main.ts": "let a = 1;\n" });
 
 describe("FilesPanel", () => {
+  it("opens the folder chosen in the Browse dialog, and offers a folder opened before as a recent one", async () => {
+    stubLayoutStorage();
+    const pick = vi.fn().mockResolvedValue("C:/picked");
+    const first = render(<FilesPanel client={files()} pickFolder={pick} />);
+    fireEvent.click(screen.getByRole("button", { name: "Browse" }));
+    await settle();
+    expect(pick).toHaveBeenCalled();
+    expect(folderInput().value).toBe("C:/picked");
+    expect(treeItem("README.md")).toBeTruthy();
+    first.unmount();
+    render(<FilesPanel client={files()} />);
+    fireEvent.click(within(screen.getByRole("list", { name: "Recent folders" })).getByRole("button", { name: "C:/picked" }));
+    await settle();
+    expect(treeItem("README.md")).toBeTruthy();
+  });
+
+  it("has no Browse button where there is no dialog, and a closed dialog changes nothing", async () => {
+    stubLayoutStorage();
+    const { unmount } = render(<FilesPanel client={files()} />);
+    expect(screen.queryByRole("button", { name: "Browse" })).toBeNull();
+    unmount();
+    render(<FilesPanel client={files()} initialRoot="C:/work" pickFolder={() => Promise.resolve(null)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Browse" }));
+    await settle();
+    expect(folderInput().value).toBe("C:/work");
+  });
+
   it("keeps unsaved editor text when file navigation is hidden and restored", async () => {
     stubLayoutStorage();
     render(<FilesPanel client={files()} initialRoot="C:/work" />);

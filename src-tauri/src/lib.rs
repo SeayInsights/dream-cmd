@@ -24,6 +24,7 @@ use commands::connections::{
     connection_add, connection_allow, connection_disallow, connection_list, connection_refresh, connection_remove, connection_secret_exists, connection_secret_remove, connection_secret_set, connection_secret_unlock,
     connection_set_strict, connection_strict, connection_tools, ConnectionsState,
 };
+use commands::dialog::pick_folder;
 use commands::fs::{fs_list, fs_read, fs_write};
 use commands::git::{git_diff, git_review_changes, git_review_diff, git_status, git_worktrees};
 use commands::git_watch::{git_unwatch, git_watch, GitWatchState, Watchers};
@@ -124,6 +125,7 @@ pub fn run() {
             git_review_diff,
             git_watch,
             git_unwatch,
+            pick_folder,
             fs_list,
             fs_read,
             fs_write,

@@ -36,10 +36,23 @@ describe("loadDreamCommandDashboard", () => {
   it("still rejects when the status route itself fails, because nothing can render without it", async () => {
     const base = new FixtureDreamCommandClient();
     const client = Object.assign(Object.create(base), {
+      getStatus: () => Promise.reject(new Error("Failed to open Dream Studio database: disk I/O error"))
+    }) as DreamCommandClient;
+
+    await expect(loadDreamCommandDashboard(client)).rejects.toThrow("disk I/O error");
+  });
+
+  it("treats a missing Dream Studio database as a state, not a failure: everything is empty and says why", async () => {
+    const base = new FixtureDreamCommandClient();
+    const client = Object.assign(Object.create(base), {
       getStatus: () => Promise.reject(new Error("Dream Studio database not found at X"))
     }) as DreamCommandClient;
 
-    await expect(loadDreamCommandDashboard(client)).rejects.toThrow("Dream Studio database not found at X");
+    const data = await loadDreamCommandDashboard(client);
+
+    expect(data.dreamStudio).toEqual({ connected: false, detail: "Dream Studio database not found at X" });
+    expect(data.projects.projects).toEqual([]);
+    expect(data.errors).toEqual([]);
   });
 });
 

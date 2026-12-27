@@ -1,4 +1,4 @@
-import { Activity, Archive, Bot, CheckCircle2, CircleDashed, ClipboardCheck, FileSearch, Gauge, GitBranch, Lock, Radar, Route, ShieldCheck, Sparkles, TerminalSquare } from "lucide-react";
+import { Activity, Archive, Bot, CheckCircle2, CircleDashed, ClipboardCheck, FileSearch, Gauge, GitBranch, Lock, Radar, Route, ShieldCheck, Sparkles } from "lucide-react";
 import type { Capability, DreamCommandDashboardData, DreamProject } from "../api/types";
 import { latestOpenWork } from "../api/nextAction";
 import { roomQueue } from "../api/roomQueue";
@@ -46,6 +46,14 @@ export function CommandSurface({
         </section>
       )}
 
+      {onOpenPanel ? (
+        <section className="start-strip" aria-label="Get started">
+          <span>Start here</span>
+          <button type="button" onClick={() => onOpenPanel("sessions")}>Chat</button>
+          <button type="button" onClick={() => onOpenPanel("agents")}>Create an agent</button>
+        </section>
+      ) : null}
+
       <section className="hero-strip">
         <div>
           <span className="eyebrow">{data.status.authority.mode}</span>
@@ -77,6 +85,9 @@ export function CommandSurface({
           </div>
         </div>
 
+        <details className="advanced-details">
+          <summary>Advanced</summary>
+          <div className="surface-grid">
         <div className="panel">
           <div className="panel-heading">
             <span className="section-label">Telemetry</span>
@@ -101,6 +112,8 @@ export function CommandSurface({
         </div>
 
         <ContractAtlas data={data} />
+          </div>
+        </details>
 
         <div className="panel">
           <div className="panel-heading">
@@ -153,8 +166,8 @@ function ContractAtlas({ data }: { data: DreamCommandDashboardData }) {
     <div className="panel wide atlas-panel">
       <div className="panel-heading">
         <div>
-          <span className="section-label">Contract Atlas</span>
-          <h3>Authority projection map</h3>
+          <span className="section-label">Data sources</span>
+          <h3>What Dream Command reads from Dream Studio</h3>
         </div>
         <GitBranch size={18} aria-hidden="true" />
       </div>
@@ -245,10 +258,7 @@ export function CommandBar({ data, draft, onDraftChange, onContinue, onOpenConve
       <span className="command-meta">mode: {data.status.operator.dataMode}</span>
       <span className="command-meta">generated: {new Date(data.status.generatedAt).toLocaleString()}</span>
       {onOpenConversation ? <button type="button" onClick={onOpenConversation}>Open agent conversation</button> : null}
-      {onDraftChange && onContinue ? <CommandInput draft={draft ?? ""} onDraftChange={onDraftChange} onContinue={onContinue} /> : <button type="button" disabled>
-        <TerminalSquare size={16} aria-hidden="true" />
-        Command disabled
-      </button>}
+      {onDraftChange && onContinue ? <CommandInput draft={draft ?? ""} onDraftChange={onDraftChange} onContinue={onContinue} /> : null}
     </footer>
   );
 }
