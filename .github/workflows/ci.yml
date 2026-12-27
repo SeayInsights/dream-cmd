@@ -35,6 +35,27 @@ jobs:
       - if: ${{ !cancelled() }}
         run: cargo test --no-fail-fast --manifest-path src-tauri/Cargo.toml
 
+  # macOS is not shipped yet (ADR 0031 and the release job are Windows only). This job only reports whether the code builds and
+  # passes its tests there, so a failure is information and does not block a merge.
+  macos-checks:
+    runs-on: macos-latest
+    continue-on-error: true
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - if: ${{ !cancelled() }}
+        run: cargo test --no-fail-fast --manifest-path src-tauri/Cargo.toml
+
   release:
     needs: checks
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
