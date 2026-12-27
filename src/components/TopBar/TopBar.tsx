@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Files, Library, ListChecks, MessageSquare, Moon, Scan, ScrollText, ShieldCheck, Sun, Workflow, type LucideIcon } from "lucide-react";
+import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Files, Library, ListChecks, Lock, MessageSquare, Moon, Scan, ScrollText, ShieldCheck, Sun, Workflow, type LucideIcon } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import { WorkspaceModes, type AvailableWorkspaceMode } from "../WorkspaceModes";
@@ -8,7 +8,7 @@ import type { HiddenProject } from "./hiddenProjects";
 import { ProjectMenu } from "./ProjectMenu";
 import "./TopBar.css";
 
-export type PanelId = "overview" | "files" | "sessions" | "agents" | "templates" | "connections" | "workflows" | "studio-runs" | "tasks" | "audit";
+export type PanelId = "overview" | "files" | "sessions" | "agents" | "templates" | "connections" | "workflows" | "studio-runs" | "tasks" | "audit" | "gate";
 
 export interface TopBarProps {
   /** The panel that is open on the right, if any. */
@@ -152,6 +152,9 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
           <span className="tb-group-label">Tools</span>
           <button type="button" aria-label="Connections" aria-pressed={panel === "connections"} title="Tool connections and agent access" onClick={() => onToggle("connections")}>
             <Cable size={17} aria-hidden="true" />
+          </button>
+          <button type="button" aria-label="Approval gate" aria-pressed={panel === "gate"} title="Approval gate: the rules that decide what agents may do" onClick={() => onToggle("gate")}>
+            <Lock size={17} aria-hidden="true" />
           </button>
           <button type="button" aria-label="Audit log" aria-pressed={panel === "audit"} title="Audit log" onClick={() => onToggle("audit")}>
             <ScrollText size={17} aria-hidden="true" />

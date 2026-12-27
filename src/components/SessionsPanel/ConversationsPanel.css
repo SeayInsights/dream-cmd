@@ -359,3 +359,5 @@
 .wc-queued { display: grid; gap: var(--ui-space-1); margin: 0; padding: 0; list-style: none; }
 .wc-queued li { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-3); color: var(--ui-foreground-secondary); }
 .wc-attach-note { margin: 0; color: var(--ui-warning); }
+
+.wc-approval-why { margin: 2px 0 4px; font-size: var(--ui-type-small); opacity: 0.85; }

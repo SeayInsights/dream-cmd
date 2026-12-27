@@ -282,6 +282,17 @@ pub struct Rule {
 }
 
 /// What a request is, as far as the gate knows.
+impl Rule {
+    /// What the rule is about, in words for the audit log and the page.
+    pub fn target_text(&self) -> String {
+        match &self.target {
+            Target::Tool(name) => format!("tool {name}"),
+            Target::Capability(c) => format!("capability {}", c.word()),
+            Target::Connection(name) => format!("connection {name}"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request<'a> {
     pub session_id: &'a str,

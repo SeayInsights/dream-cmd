@@ -25,6 +25,7 @@ use commands::connections::{
     connection_set_strict, connection_strict, connection_tools, ConnectionsState,
 };
 use commands::dialog::{notify_owner, pick_folder};
+use commands::gate::{approval_why, gate_overview, gate_rule_remove};
 use commands::fs::{fs_list, fs_read, fs_write};
 use commands::git::{git_diff, git_review_changes, git_review_diff, git_status, git_worktrees};
 use commands::git_watch::{git_unwatch, git_watch, GitWatchState, Watchers};
@@ -127,6 +128,9 @@ pub fn run() {
             git_watch,
             git_unwatch,
             pick_folder,
+            gate_overview,
+            gate_rule_remove,
+            approval_why,
             notify_owner,
             fs_list,
             fs_read,

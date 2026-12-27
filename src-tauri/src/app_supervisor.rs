@@ -758,6 +758,23 @@ impl AppSupervisor {
         self.events(Command::Interrupt { session_id: session_id.to_string() })
     }
 
+    /// Why the gate asks about the approval a session waits on. Reads only.
+    pub fn approval_why(&self, session_id: &str, request_id: &str) -> Result<String, SessionError> {
+        let request = self.supervisor.pending_approval(session_id, request_id)
+            .ok_or_else(|| SessionError::new("wrong_state", format!("no approval is waiting with the id {request_id}")))?;
+        self.gate.explain(&request).ok_or_else(|| SessionError::new("wrong_state", "there is no approval gate to ask"))
+    }
+
+    /// The rules in force and whether the gate can record. Reads only.
+    pub fn gate_overview(&self) -> Result<serde_json::Value, SessionError> {
+        self.gate.overview().ok_or_else(|| SessionError::new("wrong_state", "there is no approval gate"))
+    }
+
+    /// Takes an allow rule away (recorded first). A deny or ask rule is refused: that would loosen the gate.
+    pub fn gate_remove_allow_rule(&self, id: &str) -> Result<(), SessionError> {
+        self.gate.remove_allow_rule(id).map_err(|why| SessionError::new("refused", why))
+    }
+
     /// The owner's answer to the approval a session waits on: this one request, and nothing that outlives it.
     pub fn answer(&self, session_id: &str, request_id: &str, allow: bool) -> Result<Vec<Event>, SessionError> {
         self.events(Command::AnswerApproval { session_id: session_id.to_string(), request_id: request_id.to_string(), allow })

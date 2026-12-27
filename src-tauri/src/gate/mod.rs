@@ -74,9 +74,8 @@ impl Gate {
         }
     }
 
-    /// Why the audit log is unavailable, or None when the last write worked. Nothing reads it yet: no screen shows the gate's
-    /// state, although the shipped app creates the gate (`app_supervisor`). An interface that says the audit log is unavailable would say it from this, or
-    /// from the `audit_unavailable` field of the supervisor's `approval_decided` event.
+    /// Why the audit log is unavailable, or None when the last write worked. The Gate page shows it (`overview`), and the supervisor's
+    /// `approval_decided` event carries the `audit_unavailable` field.
     pub fn status(&self) -> Option<String> {
         self.audit_problem.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -334,6 +333,61 @@ impl ApprovalGate for Gate {
             Decision::Allow => Preview::Allow,
             Decision::Ask => Preview::Ask,
             Decision::Deny => Preview::Deny,
+        }
+    }
+
+    fn explain(&self, request: &ApprovalRequest) -> Option<String> {
+        Some(self.verdict(request).why.text())
+    }
+
+    fn overview(&self) -> Option<serde_json::Value> {
+        let loaded = load(&self.rules_file);
+        let (profile, capabilities, unknown, mut rules, rules_problem) = match &loaded {
+            Loaded::Unusable(why) => (None, Vec::new(), None, Vec::new(), Some(why.clone())),
+            other => {
+                let file = other.rules().expect("a usable file has rules");
+                let spec = named_spec(file.profile, &file.custom);
+                let rows: Vec<_> = spec.capabilities.iter().map(|(capability, decision)| serde_json::json!({ "capability": capability.word(), "decision": decision.word() })).collect();
+                (Some(file.profile.word()), rows, Some(spec.unknown_tools.word()), file.rules.clone(), None)
+            }
+        };
+        rules.extend(self.session_rules.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|r| r.set_by == "owner").cloned());
+        let target = |t: &Target| match t {
+            Target::Tool(name) => format!("tool {name}"),
+            Target::Capability(c) => format!("capability {}", c.word()),
+            Target::Connection(name) => format!("connection {name}"),
+        };
+        let rows: Vec<_> = rules.iter().map(|r| serde_json::json!({ "id": r.id, "target": target(&r.target), "decision": r.decision.word(), "scope": r.scope.word(), "set_at": r.set_at, "set_by": r.set_by })).collect();
+        Some(serde_json::json!({ "profile": profile, "capabilities": capabilities, "unknown_tools": unknown, "rules": rows, "rules_problem": rules_problem, "audit_problem": self.status() }))
+    }
+
+    fn remove_allow_rule(&self, id: &str) -> Result<(), String> {
+        let mut file = match load(&self.rules_file) {
+            Loaded::Unusable(why) => return Err(format!("the rules file is unusable ({why}), so nothing was changed")),
+            loaded => loaded.rules().expect("a usable file has rules").clone(),
+        };
+        let in_file = file.rules.iter().position(|r| r.id == id);
+        let in_session = self.session_rules.lock().unwrap_or_else(|e| e.into_inner()).iter().position(|r| r.id == id && r.set_by == "owner");
+        let rule = match (in_file, in_session) {
+            (Some(at), _) => file.rules[at].clone(),
+            (None, Some(at)) => self.session_rules.lock().unwrap_or_else(|e| e.into_inner())[at].clone(),
+            (None, None) => return Err(format!("there is no rule {id}")),
+        };
+        if rule.decision != Decision::Allow {
+            return Err(format!("rule {id} is a {} rule: only an allow rule can be removed here, because removing a {} rule would loosen the gate", rule.decision.word(), rule.decision.word()));
+        }
+        // recorded first: a removal that cannot be recorded is not made
+        self.write(self.entry("owner", "policy.change", rule.scope.word(), None, format!("remove allow rule {}: {}", rule.id, rule.target_text())))
+            .map_err(|why| format!("the audit log is unavailable ({why}), so nothing was changed"))?;
+        match in_file {
+            Some(at) => {
+                file.rules.remove(at);
+                save(&self.rules_file, &file)
+            }
+            None => {
+                self.session_rules.lock().unwrap_or_else(|e| e.into_inner()).retain(|r| r.id != id);
+                Ok(())
+            }
         }
     }
 
