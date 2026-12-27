@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeAgentsClient } from "../AgentsPanel/fakeAgents";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { FakeConnectionsClient } from "./fakeConnections";
+import { FakeFsClient } from "../../fs/fakeFs";
 
 afterEach(() => cleanup());
 
@@ -367,5 +368,50 @@ describe("ConnectionsPanel", () => {
     press("Save");
     await settle();
     expect(client.connections.map((connection) => connection.secrets[0]?.reference)).toContain("op:Work/Database/password");
+  });
+
+  describe("setting up a connection", () => {
+    it("says up front that connection tools reach Claude agents only", async () => {
+      await open();
+      expect(screen.getByRole("note", { name: "" }).textContent).toContain("reach Claude agents only");
+    });
+
+    it("fills the form from a well-known server and shows what to change before adding", async () => {
+      await open();
+      press("Add a custom server");
+      field("Start from", "filesystem");
+      expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("files");
+      expect((screen.getByLabelText("Command") as HTMLInputElement).value).toBe("npx");
+      expect((screen.getByLabelText(/Arguments/) as HTMLTextAreaElement).value).toBe("-y\n@modelcontextprotocol/server-filesystem\nC:/path/to/folder");
+      expect(screen.getByText(/Replace the last argument/)).toBeTruthy();
+    });
+
+    it("imports the servers of the open folder's .mcp.json, offers each, and copies no secret value", async () => {
+      const client = new FakeConnectionsClient();
+      const fs = new FakeFsClient({ ".mcp.json": JSON.stringify({ mcpServers: { notion: { command: "npx", args: ["-y", "notion-mcp"], env: { NOTION_TOKEN: "secret_VALUE" } } } }) });
+      render(<ConnectionsPanel client={client} agents={new FakeAgentsClient()} folder={"C:\\work"} fs={fs} />);
+      await settle();
+      press("Import from .mcp.json");
+      await settle();
+      expect(screen.getByRole("group", { name: "Servers in .mcp.json" }).textContent).not.toContain("secret_VALUE");
+      press("Use notion");
+      expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("notion");
+      expect((screen.getByLabelText("Command") as HTMLInputElement).value).toBe("npx");
+      expect((screen.getByLabelText("Secret place name") as HTMLInputElement).value).toBe("NOTION_TOKEN");
+      expect(document.body.innerHTML).not.toContain("secret_VALUE");
+    });
+
+    it("says what to try when reading a connection's tools fails, and still shows what the server said", async () => {
+      const client = new FakeConnectionsClient();
+      client.seed({ name: "notion" }, []);
+      client.failNext("refresh", "connection_failed", "program not found: npx");
+      render(<ConnectionsPanel client={client} agents={new FakeAgentsClient()} folder={"C:\\work"} />);
+      await settle();
+      fireEvent.click(screen.getByRole("button", { name: "Read tools of notion" }));
+      await settle();
+      const said = screen.getByRole("alert").textContent ?? "";
+      expect(said).toContain("npx needs Node.js");
+      expect(said).toContain("program not found: npx");
+    });
   });
 });

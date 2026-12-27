@@ -7,6 +7,9 @@ import { useSignIn } from "../AgentsPanel/useSignIn";
 import { SessionCallError } from "../SessionsPanel/sessions";
 import type { AddKind, Connection, ConnectionsClient, ToolState } from "./connections";
 import { tauriConnectionsClient } from "./tauriConnections";
+import type { FsClient } from "../../fs/fsClient";
+import { tauriFsClient } from "../../fs/tauriFs";
+import { classifyConnectionError, parseMcpJson, PRESETS, type Imported } from "./setup";
 
 export interface AgentToolTarget { id: string; folder: string; sequence: number }
 
@@ -24,6 +27,8 @@ export interface ConnectionsPanelProps {
   agentsVersion?: number;
   /** Account sign-in. Tests pass a stand-in. The desktop app is used when this is omitted. */
   profiles?: ProfilesClient;
+  /** Reads the open folder's `.mcp.json` for the import. Tests pass a stand-in. */
+  fs?: FsClient;
 }
 
 const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
@@ -81,7 +86,9 @@ const addressOf = (c: Connection) => c.address.join(" ");
  * on, that agent sees no MCP server but the gateway. Everything on screen is what the store holds, read back after each change, and a
  * refusal is shown in the store's own words.
  */
-export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agentsClient = tauriAgentsClient, folder, requestedAgent = null, onOpenAgents, agentsVersion = 0, profiles }: ConnectionsPanelProps) {
+export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agentsClient = tauriAgentsClient, folder, requestedAgent = null, onOpenAgents, agentsVersion = 0, profiles, fs = tauriFsClient }: ConnectionsPanelProps) {
+  const [presetNote, setPresetNote] = useState("");
+  const [imported, setImported] = useState<{ servers: Imported[]; skipped: number } | { error: string } | null>(null);
   const [connections, setConnections] = useState<Connection[] | null>(null);
   const [found, setFound] = useState<Record<string, boolean | null>>({});
   const [secretsUnlocked, setSecretsUnlocked] = useState(false);
@@ -198,11 +205,24 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
     try {
       await work();
     } catch (error) {
-      if (alive.current) setActionError(words(error));
+      if (alive.current) {
+        const hint = what === "refresh" ? classifyConnectionError(words(error)).hint : "";
+        setActionError(hint === "" ? words(error) : `${hint} The server said: ${words(error)}`);
+      }
     }
     if (!alive.current) return;
     setBusy(null);
     await read();
+  };
+
+  const fillFrom = (found: { name: string; kind: AddKind; command: string; args: string[]; url: string; secretNames?: string[] }) =>
+    setDraft({ name: found.name, kind: found.kind, command: found.command, args: found.args.join("\n"), url: found.url, places: (found.secretNames ?? []).map((name) => ({ name, reference: "", value: "" })) });
+  const importFromFolder = () => {
+    setImported(null);
+    fs.read(folder, ".mcp.json").then(
+      (file) => setImported(parseMcpJson(file.text)),
+      () => setImported({ error: "There is no .mcp.json in the open folder." })
+    );
   };
 
   const choose = (id: string) => {
@@ -309,8 +329,11 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
     <section className="connections-panel" aria-label="Connections">
       <div className="cp-head">
         <h2>Connections</h2>
-        <button type="button" onClick={() => setDraft(blank())} disabled={busy !== null || draft !== null}>
+        <button type="button" onClick={() => { setPresetNote(""); setDraft(blank()); }} disabled={busy !== null || draft !== null}>
           Add a custom server
+        </button>
+        <button type="button" onClick={importFromFolder} disabled={busy !== null || folder === ""} title="Read the servers listed in .mcp.json in the open folder">
+          Import from .mcp.json
         </button>
         <button
           type="button"
@@ -325,6 +348,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
           {secretsUnlocked ? "Secrets unlocked" : "Unlock secrets"}
         </button>
       </div>
+      <p className="cp-note" role="note">Connection tools reach Claude agents only for now: an agent on another provider can chat but is not given them.</p>
       <p className="cp-note">Sign in to the apps you already use. A custom server is only for a tool that is not in that list. Keychain reads stay closed until you unlock them for this session. Another program running as you can still read Windows Credential Manager after that. Bitwarden and 1Password tokens are held in memory for this session and are not written to the keychain.</p>
       <section className="cp-apps" aria-label="Sign in to an app">
         <span className="cp-step">Sign in</span>
@@ -384,8 +408,35 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
         </div>
       ) : null}
 
+      {imported !== null ? (
+        <div className="cp-import" role="group" aria-label="Servers in .mcp.json">
+          {"error" in imported ? <p className="cp-note" role="alert">{imported.error}</p> : imported.servers.length === 0 ? <p className="cp-note">No usable server was found in .mcp.json.</p> : (
+            <>
+              <p className="cp-note">Found in .mcp.json. Values of secrets are not copied: choose where each one is kept after you pick a server.{imported.skipped > 0 ? ` ${imported.skipped} entr${imported.skipped === 1 ? "y was" : "ies were"} skipped (neither a command nor an address).` : ""}</p>
+              <ul>
+                {imported.servers.map((server) => (
+                  <li key={server.name}>
+                    <strong>{server.name}</strong> <code>{server.kind === "mcp-stdio" ? [server.command, ...server.args].join(" ") : server.url}</code>
+                    <button type="button" disabled={draft !== null} onClick={() => { setPresetNote(""); fillFrom(server); setImported(null); }}>Use {server.name}</button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <button type="button" onClick={() => setImported(null)}>Close</button>
+        </div>
+      ) : null}
+
       {draft !== null ? (
         <form className="cp-form" onSubmit={save} aria-label="New connection">
+          <label>
+            Start from
+            <select value="" onChange={(e) => { const preset = PRESETS.find((p) => p.id === e.target.value); if (preset) { fillFrom({ ...preset, url: "" }); setPresetNote(preset.note); } }}>
+              <option value="">Choose a well-known server (optional)</option>
+              {PRESETS.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
+            </select>
+          </label>
+          {presetNote !== "" ? <p className="cp-note" role="note">{presetNote}</p> : null}
           <p className="cp-note">Use this when the tool is a program on this computer or a web address, rather than one of the apps above.</p>
           <label>
             Name
