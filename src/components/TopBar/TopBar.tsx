@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Compass, Files, Library, ListChecks, Lock, MessageSquare, Moon, Scan, ScrollText, ShieldCheck, Sun, Workflow, type LucideIcon } from "lucide-react";
+import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Compass, Files, Library, ListChecks, Lock, MessageSquare, Monitor, Moon, Scan, ScrollText, ShieldCheck, Sun, Workflow, type LucideIcon } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
+import type { ThemeSetting } from "../../shell/storage";
 import { WorkspaceModes, type AvailableWorkspaceMode } from "../WorkspaceModes";
 import { FolderSearch, type SearchHit } from "./FolderSearch";
 import type { HiddenProject } from "./hiddenProjects";
@@ -15,13 +16,10 @@ export interface TopBarProps {
   panel: PanelId | null;
   /** The owner pressed the button of this panel. Whether that opens or closes it is the caller's to say. */
   onToggle: (panel: PanelId) => void;
-  theme?: "dark" | "light";
+  theme?: ThemeSetting;
   onThemeChange?: () => void;
   mode?: AvailableWorkspaceMode;
-  defaultMode?: AvailableWorkspaceMode;
   onModeChange?: (mode: AvailableWorkspaceMode) => void;
-  onSetDefaultMode?: (mode: AvailableWorkspaceMode) => void;
-  defaultSaveError?: string | null;
   /** Workspaces the owner has opened. Absent keeps the single title, for callers that do not host tabs. */
   openTabs?: AvailableWorkspaceMode[];
   onCloseTab?: (mode: AvailableWorkspaceMode) => void;
@@ -71,7 +69,7 @@ const tabIcon: Record<AvailableWorkspaceMode, LucideIcon> = {
 };
 
 /** Where the owner is. Files, conversations, and work orders are the workspace modes, not a second toolbar. */
-export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMode, onModeChange, onSetDefaultMode, defaultSaveError, openTabs, onCloseTab, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount, needsYou, onOpenSession, onOpenSetup }: TopBarProps) {
+export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChange, openTabs, onCloseTab, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount, needsYou, onOpenSession, onOpenSetup }: TopBarProps) {
   const tabs = (openTabs && openTabs.length > 0 ? openTabs : mode ? [mode] : []).slice().sort((a, b) => tabModes.indexOf(a) - tabModes.indexOf(b));
   const [addOpen, setAddOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -104,8 +102,8 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
           </div>
         </div>
       ) : null}
-      {mode && defaultMode && onModeChange && onSetDefaultMode ? (
-        <WorkspaceModes mode={mode} defaultMode={defaultMode} saveError={defaultSaveError} onChange={onModeChange} onSetDefault={onSetDefaultMode} />
+      {mode && onModeChange ? (
+        <WorkspaceModes mode={mode} onChange={onModeChange} />
       ) : null}
       {folder && onOpenSearch ? <FolderSearch folder={folder} projectId={projectId} onOpen={onOpenSearch} /> : null}
       {typeof liveSessionCount === "number" ? (
@@ -176,11 +174,13 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, defaultMod
       </nav>
       {accountOpen ? <AccountDialog profiles={profiles} onClose={() => setAccountOpen(false)} /> : null}
       {onThemeChange ? (
-        <button type="button" className="tb-theme" onClick={onThemeChange} aria-label={`Use ${theme === "light" ? "dark" : "light"} theme`} title={`Use ${theme === "light" ? "dark" : "light"} theme`}>
-          <span className={theme === "light" ? "tb-icon-swap is-moon" : "tb-icon-swap is-sun"}>
-            <Sun size={17} aria-hidden="true" />
-            <Moon size={17} aria-hidden="true" />
-          </span>
+        <button type="button" className="tb-theme" onClick={onThemeChange} aria-label={`Use ${theme === "light" ? "system" : theme === "system" ? "dark" : "light"} theme`} title={`Theme: ${theme ?? "dark"}. Press for ${theme === "light" ? "system" : theme === "system" ? "dark" : "light"}. Ctrl+= and Ctrl+- change the text size, Ctrl+0 resets it.`}>
+          {theme === "system" ? <Monitor size={17} aria-hidden="true" /> : (
+            <span className={theme === "light" ? "tb-icon-swap is-moon" : "tb-icon-swap is-sun"}>
+              <Sun size={17} aria-hidden="true" />
+              <Moon size={17} aria-hidden="true" />
+            </span>
+          )}
         </button>
       ) : null}
     </header>

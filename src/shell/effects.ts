@@ -7,7 +7,7 @@ import { notifyOwner } from "../api/notifyOwner";
 import { setUnsavedWork } from "../api/unsavedWork";
 import { attentionOf, noticesSince, titleFor, type Attention } from "./attention";
 import { tauriSessionsClient } from "../components/SessionsPanel/tauriSessions";
-import { PLACE_KEY, THEME_KEY } from "./storage";
+import { PLACE_KEY, readTextSize, stepTextSize, TEXT_SIZE_KEY, THEME_KEY, type ThemeSetting } from "./storage";
 
 /** Ask the window to confirm closing while a file in the workspace has unsaved text. In the desktop app the Rust side asks, because a page's own question does not stop a window from closing. */
 export function useUnsavedWorkGuard(dirty: boolean): void {
@@ -38,16 +38,51 @@ export function usePersistedPlace(mode: AvailableWorkspaceMode, openTabs: Availa
   }, [mode, openTabs, modePanels]);
 }
 
-/** Apply the theme to the page and remember it. */
-export function useTheme(theme: "dark" | "light"): void {
+/** The theme the page shows for a setting. "system" follows the operating system and is dark where the window cannot tell. */
+export function resolveTheme(setting: ThemeSetting): "dark" | "light" {
+  if (setting !== "system") return setting;
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+}
+
+/** Apply the theme to the page and remember the setting. "system" is followed while the window is open. */
+export function useTheme(theme: ThemeSetting): void {
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.theme = resolveTheme(theme);
     try {
       window.localStorage.setItem(THEME_KEY, theme);
     } catch {
       // the choice lasts for this window when storage is unavailable
     }
+    if (theme !== "system" || typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(prefers-color-scheme: light)");
+    const follow = () => { document.documentElement.dataset.theme = resolveTheme("system"); };
+    query.addEventListener?.("change", follow);
+    return () => query.removeEventListener?.("change", follow);
   }, [theme]);
+}
+
+/** Ctrl+= and Ctrl+- make the whole window's text larger or smaller, Ctrl+0 puts it back. The size is saved when the owner changes it, not when the window opens. */
+export function useTextSize(): void {
+  useLayoutEffect(() => {
+    let size = readTextSize();
+    const apply = () => { document.documentElement.style.zoom = size === 100 ? "" : String(size / 100); };
+    apply();
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) return;
+      const direction = event.key === "=" || event.key === "+" ? 1 : event.key === "-" ? -1 : event.key === "0" ? 0 : null;
+      if (direction === null) return;
+      event.preventDefault();
+      size = stepTextSize(size, direction);
+      apply();
+      try {
+        window.localStorage.setItem(TEXT_SIZE_KEY, String(size));
+      } catch {
+        // the size lasts for this window when storage is unavailable
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 }
 
 /**

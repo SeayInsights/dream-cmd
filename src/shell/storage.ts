@@ -65,12 +65,36 @@ export function readDefaultMode(): AvailableWorkspaceMode {
   }
 }
 
-export function readTheme(): "dark" | "light" {
+export type ThemeSetting = "dark" | "light" | "system";
+
+export function readTheme(): ThemeSetting {
   try {
-    return window.localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+    const saved = window.localStorage.getItem(THEME_KEY);
+    return saved === "light" || saved === "system" ? saved : "dark";
   } catch {
     return "dark";
   }
+}
+
+export const TEXT_SIZE_KEY = "dream-command.text-size";
+/** Percent steps the window text can be at. 100 is the size the app was drawn for. */
+export const TEXT_SIZES = [85, 100, 115, 130, 150] as const;
+
+export function readTextSize(): number {
+  try {
+    const saved = Number(window.localStorage.getItem(TEXT_SIZE_KEY));
+    return (TEXT_SIZES as readonly number[]).includes(saved) ? saved : 100;
+  } catch {
+    return 100;
+  }
+}
+
+/** The next size up (1) or down (-1), or back to 100 (0). It stops at the ends. */
+export function stepTextSize(current: number, direction: -1 | 0 | 1): number {
+  if (direction === 0) return 100;
+  const index = (TEXT_SIZES as readonly number[]).indexOf(current);
+  const at = index === -1 ? (TEXT_SIZES as readonly number[]).indexOf(100) : index;
+  return TEXT_SIZES[Math.min(TEXT_SIZES.length - 1, Math.max(0, at + direction))];
 }
 
 export function readRoot(): string {

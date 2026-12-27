@@ -523,15 +523,30 @@ describe("App shell", () => {
     expect(storage.getItem("dream-command.theme")).toBe("light");
     expect(container.querySelector(".workspace-slot")).toBe(workspace);
     expect(container.querySelector(".room-button.is-active .room-copy strong")?.textContent).toBe(project);
+    press(/use system theme/i);
+    expect(storage.getItem("dream-command.theme")).toBe("system");
+    expect(document.documentElement.dataset.theme).toBe("dark");
     press(/use dark theme/i);
     expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(storage.getItem("dream-command.theme")).toBe("dark");
+  });
+
+  it("makes the text larger and smaller from the keyboard and keeps the size", async () => {
+    await loaded();
+    expect(storage.getItem("dream-command.text-size")).toBeNull();
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    expect(document.documentElement.style.zoom).toBe("1.15");
+    expect(storage.getItem("dream-command.text-size")).toBe("115");
+    fireEvent.keyDown(window, { key: "0", ctrlKey: true });
+    expect(document.documentElement.style.zoom).toBe("");
+    expect(storage.getItem("dream-command.text-size")).toBe("100");
   });
 
   it("restores the selected theme when the window opens again", async () => {
     storage.setItem("dream-command.theme", "light");
     await loaded();
     expect(document.documentElement.dataset.theme).toBe("light");
-    expect(screen.getByRole("button", { name: /use dark theme/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /use system theme/i })).toBeTruthy();
   });
 
   it("opens in Command Center by default and restores a chosen default workspace", async () => {

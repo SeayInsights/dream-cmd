@@ -13,17 +13,7 @@ const modes: { id: WorkspaceMode; label: string; icon: LucideIcon }[] = [
   { id: "analytics", label: "Analytics", icon: ChartNoAxesCombined }
 ];
 
-export function WorkspaceModes({
-  mode,
-  saveError,
-  onChange
-}: {
-  mode: AvailableWorkspaceMode;
-  defaultMode: AvailableWorkspaceMode;
-  saveError?: string | null;
-  onChange: (mode: AvailableWorkspaceMode) => void;
-  onSetDefault: (mode: AvailableWorkspaceMode) => void;
-}) {
+export function WorkspaceModes({ mode, onChange }: { mode: AvailableWorkspaceMode; onChange: (mode: AvailableWorkspaceMode) => void }) {
   const current = modes.find((item) => item.id === mode)!;
   return (
     <div className="workspace-modes">
@@ -31,20 +21,19 @@ export function WorkspaceModes({
         <div><span>Workspace</span><h1>{current.label}</h1></div>
       </div>
       <div className="workspace-mode-buttons" role="group" aria-label="Workspace modes" aria-describedby="workspace-mode-help">
-        {modes.map(({ id, label, icon: Icon }) => (
+        {modes.map(({ id, label, icon: Icon }, index) => (
           <button
             key={id}
             type="button"
             aria-label={`Open ${label} workspace`}
             aria-pressed={id === mode}
-            title={label}
+            title={`${label} (Ctrl+Alt+${index + 1})`}
             onClick={() => onChange(id)}
           >
             <Icon size={17} aria-hidden="true" />
           </button>
         ))}
       </div>
-      {saveError ? <span className="workspace-modes-error" role="alert">{saveError}</span> : null}
       <span id="workspace-mode-help" className="sr-only">
         Control Alt 1 opens Command Center. Control Alt 2 opens Modern IDE. Control Alt 3 opens Minimalist Zen. Control Alt 4 opens Timeline. Control Alt 5 opens Board. Control Alt 6 opens Analytics.
       </span>

@@ -35,8 +35,8 @@ import { AppView } from "./shell/AppView";
 import { FirstRunNotice } from "./shell/FirstRunNotice";
 import { ProjectSelector } from "./shell/ProjectSelector";
 import { CommandSurface } from "./shell/CommandSurface";
-import { DEFAULT_MODE_KEY, readDefaultMode, readPlace, readRoot, readTheme, writeRoot } from "./shell/storage";
-import { useSessionAttention, usePersistedPlace, useTheme, useUnsavedWorkGuard } from "./shell/effects";
+import { readDefaultMode, readPlace, readRoot, readTheme, writeRoot } from "./shell/storage";
+import { useSessionAttention, usePersistedPlace, useTextSize, useTheme, useUnsavedWorkGuard } from "./shell/effects";
 
 const client = createDreamCommandClient();
 
@@ -67,8 +67,6 @@ export interface AppProps {
 export function App({ workspace, tasks, audit, gate, sessions, agents, connections, timeline, analytics }: AppProps = {}) {
   const [restored] = useState(readPlace);
   const startingMode = restored?.mode ?? readDefaultMode();
-  const [defaultMode, setDefaultMode] = useState(readDefaultMode);
-  const [defaultSaveError, setDefaultSaveError] = useState<string | null>(null);
   const [mode, setMode] = useState(startingMode);
   const [openTabs, setOpenTabs] = useState<AvailableWorkspaceMode[]>(() => restored && restored.tabs.length > 0 ? restored.tabs : [startingMode]);
   const changeModeRef = useRef<(next: AvailableWorkspaceMode) => void>(() => {});
@@ -126,6 +124,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   useUnsavedWorkGuard(workspaceDirty);
   usePersistedPlace(mode, openTabs, modePanels);
   useTheme(theme);
+  useTextSize();
 
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
@@ -357,15 +356,6 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     if (next === "board") setBoardBuilt(true);
     setMode(next);
   };
-  const setDefaultWorkspace = (next: AvailableWorkspaceMode) => {
-    try {
-      window.localStorage.setItem(DEFAULT_MODE_KEY, next);
-      setDefaultMode(next);
-      setDefaultSaveError(null);
-    } catch {
-      setDefaultSaveError("Could not save the default workspace. Try again.");
-    }
-  };
   const openTimelineTasks = (projectId: string) => {
     requestProject(projectId, "tasks");
   };
@@ -412,7 +402,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       ) : undefined}
       analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} /> : undefined}
       board={boardBuilt ? <BoardWorkspace projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} client={tasks} folder={root} sessionsClient={sessions} agentsClient={agents} onOpenChat={() => openPanel("sessions")} focusWork={workFocus} /> : undefined}
-      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} openTabs={openTabs} onCloseTab={closeTab} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} onAddProject={getConfiguredDataMode() === "tauri" ? addProject : undefined} onRemoveProject={removeProject} hiddenProjects={hiddenProjects} onRestoreProject={restoreProject} folder={root} projectId={scopedProject?.id ?? null} onOpenSearch={root ? openSearchHit : undefined} liveSessionCount={attention?.running} needsYou={attention?.needsYou} onOpenSession={openChat} onOpenSetup={() => setOnboardingOpen(true)} />}
+      topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : current === "light" ? "system" : "dark")} mode={mode} onModeChange={changeMode} openTabs={openTabs} onCloseTab={closeTab} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} onAddProject={getConfiguredDataMode() === "tauri" ? addProject : undefined} onRemoveProject={removeProject} hiddenProjects={hiddenProjects} onRestoreProject={restoreProject} folder={root} projectId={scopedProject?.id ?? null} onOpenSearch={root ? openSearchHit : undefined} liveSessionCount={attention?.running} needsYou={attention?.needsYou} onOpenSession={openChat} onOpenSetup={() => setOnboardingOpen(true)} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || templatesBuilt || connectionsBuilt || panel === "workflows" || panel === "studio-runs" || panel === "tasks" || panel === "audit" || panel === "gate" ? (
           <>

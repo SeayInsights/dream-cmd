@@ -8,8 +8,7 @@ afterEach(() => cleanup());
 describe("TopBar", () => {
   it("shows_the_workspace_modes_in_the_header", () => {
     const onModeChange = vi.fn();
-    const onSetDefaultMode = vi.fn();
-    render(<TopBar panel={null} onToggle={() => {}} mode="analytics" defaultMode="command" onModeChange={onModeChange} onSetDefaultMode={onSetDefaultMode} />);
+    render(<TopBar panel={null} onToggle={() => {}} mode="analytics" onModeChange={onModeChange} />);
     const header = document.querySelector(".top-bar") as HTMLElement;
     expect(within(header).getByRole("heading", { level: 1, name: "Analytics" })).toBeTruthy();
     expect(within(header).getByRole("group", { name: "Workspace modes" }).querySelectorAll("button")).toHaveLength(6);
@@ -17,13 +16,12 @@ describe("TopBar", () => {
     fireEvent.click(within(header).getByRole("button", { name: "Open Timeline workspace" }));
     expect(within(header).queryByRole("button", { name: /default workspace/i })).toBeNull();
     expect(onModeChange).toHaveBeenCalledWith("timeline");
-    expect(onSetDefaultMode).not.toHaveBeenCalled();
   });
 
   it("adds and closes workspace tabs", () => {
     const onModeChange = vi.fn();
     const onCloseTab = vi.fn();
-    render(<TopBar panel={null} onToggle={() => {}} mode="analytics" defaultMode="command" onModeChange={onModeChange} onSetDefaultMode={() => {}} openTabs={["command", "analytics"]} onCloseTab={onCloseTab} />);
+    render(<TopBar panel={null} onToggle={() => {}} mode="analytics" onModeChange={onModeChange} openTabs={["command", "analytics"]} onCloseTab={onCloseTab} />);
     expect(screen.getByRole("tab", { name: "Analytics" }).getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Add tab" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Board" }));
