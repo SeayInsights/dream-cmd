@@ -19,6 +19,7 @@ import { OrgChart } from "./OrgChart";
 import { SkillPicks } from "./SkillPicks";
 import { ToolRulesEditor } from "./ToolRulesEditor";
 import { Skeleton } from "../../shell/Skeleton";
+import { UndoStrip, useUndo } from "../../shell/UndoStrip";
 
 
 /** How often the hand-offs are read again while the panel is open: there is no event to wait for, and a hand-off changes as its agent works. */
@@ -74,7 +75,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const [grokSignedIn, setGrokSignedIn] = useState<boolean | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const undo = useUndo();
   const [busy, setBusy] = useState<{ kind: string; id?: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [newAgent, setNewAgent] = useState<{ id: string; name: string } | null>(null);
@@ -228,7 +229,6 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     setStartedPackage("");
     clearPortrait();
     setShowAllSkills(false);
-    setConfirming(null);
     setActionError(null);
     setNewAgent(null);
     setHandoffs(null);
@@ -368,7 +368,6 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   };
 
   const startNew = () => {
-    setConfirming(null);
     setNewAgent(null);
     setStartedFrom("");
     setStartedPackage("");
@@ -379,7 +378,6 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   };
 
   const edit = (agent: Agent) => {
-    setConfirming(null);
     setActionError(null);
     setNewAgent(null);
     setStartedFrom("");
@@ -481,15 +479,32 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const remove = (agent: Agent) => {
     // the folder as the page holds it (what the Files panel reported), not `agent.project`, which is the folder as the app keeps it
     const project = folderRef.current;
-    void run("remove", async () => {
-      await client.remove(agent.id);
+    const forget = () => {
       if (alive.current && folderRef.current === project) {
-        setConfirming(null);
         setNewAgent((held) => held?.id === agent.id ? null : held);
         setDraft((held) => (held?.id === agent.id ? null : held));
       }
       onAgentsChange?.();
-    }, agent.id);
+    };
+    // an agent others answer to is refused, and the refusal is the answer: it is attempted now, where the click was, not after the undo time
+    if ((agents ?? []).some((other) => other.orchestrator_id === agent.id)) {
+      void run("remove", async () => {
+        await client.remove(agent.id);
+        forget();
+      }, agent.id);
+      return;
+    }
+    // everything else waits a few seconds out of sight, and Undo cancels it. It does not go through `run`, which does nothing while
+    // another action is busy: a removal the owner asked for is not dropped because something else was running when its time came.
+    undo.defer(agent.id, `Removed ${agent.name}.`, async () => {
+      try {
+        await client.remove(agent.id);
+        forget();
+      } catch (error) {
+        if (alive.current) setActionError(folderRef.current === project ? words(error) : `In ${project}: ${words(error)}`);
+      }
+      if (alive.current) await refresh();
+    });
   };
 
   const startChat = async (agent: Agent, skillIds?: string[]) => {
@@ -546,7 +561,6 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   };
 
   const buildFrom = (template: AgentTemplate, skillIds: string[] = [], packageId = "") => {
-    setConfirming(null);
     setNewAgent(null);
     setStartedFrom(template.id);
     setStartedPackage(packageId);
@@ -621,9 +635,10 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             <OrgChart agents={agents} handoffs={handoffs} nameOf={nameOf} disabled={busy !== null} onMove={(id, orchestrator) => void run("move", async () => { await client.setOrchestrator(id, orchestrator); }, id)} />
           </details>
         ) : null}
+        <UndoStrip undo={undo} />
         <ul className="ap-list" aria-label="Agents of the project">
-          {agents.map((agent) => (
-            <AgentRow key={agent.id} agent={agent} draft={draft} grokSignedIn={grokSignedIn} imageTick={imageTick} busy={busy} confirming={confirming} nameOf={nameOf} canStart={canStart} onChat={() => chat(agent)} onEdit={() => edit(agent)} onRemove={() => remove(agent)} onConfirm={setConfirming} onOpenTools={onOpenTools} />
+          {agents.filter((agent) => !undo.isHeld(agent.id)).map((agent) => (
+            <AgentRow key={agent.id} agent={agent} draft={draft} grokSignedIn={grokSignedIn} imageTick={imageTick} busy={busy} nameOf={nameOf} canStart={canStart} onChat={() => chat(agent)} onEdit={() => edit(agent)} onRemove={() => remove(agent)} onOpenTools={onOpenTools} />
           ))}
         </ul>
         </>

@@ -235,21 +235,11 @@
   overflow: hidden;
 }
 
-.ap-actions,
-.ap-confirm {
+.ap-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--ui-space-1-5);
-}
-
-.ap-confirm {
-  color: var(--ui-danger);
-}
-
-.agents-panel button.ap-danger {
-  border-color: var(--ui-danger-surface);
-  color: var(--ui-danger);
 }
 
 .ap-form {

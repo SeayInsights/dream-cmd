@@ -2,19 +2,17 @@ import type { Agent } from "./agents";
 import { agentImageOf, agentInitials } from "./agentImage";
 import type { AgentDraft } from "./draft";
 
-export function AgentRow({ agent, draft, grokSignedIn, imageTick, busy, confirming, nameOf, canStart, onChat, onEdit, onRemove, onConfirm, onOpenTools }: {
+export function AgentRow({ agent, draft, grokSignedIn, imageTick, busy, nameOf, canStart, onChat, onEdit, onRemove, onOpenTools }: {
   agent: Agent;
   draft: AgentDraft | null;
   grokSignedIn: boolean | null;
   imageTick: number;
   busy: { kind: string; id?: string } | null;
-  confirming: string | null;
   nameOf: (id: string | null) => string | null;
   canStart: (agent: Agent) => boolean;
   onChat: () => void;
   onEdit: () => void;
   onRemove: () => void;
-  onConfirm: (id: string | null) => void;
   onOpenTools?: (agentId: string) => void;
 }) {
             const editing = draft?.id === agent.id;
@@ -48,21 +46,9 @@ export function AgentRow({ agent, draft, grokSignedIn, imageTick, busy, confirmi
                   Edit
                 </button>
                 {onOpenTools ? <button type="button" onClick={() => onOpenTools(agent.id)} disabled={busy !== null} aria-label={`Configure tools for ${agent.name}`}>Tools</button> : null}
-                {confirming === agent.id ? (
-                  <span className="ap-confirm" role="group" aria-label={`Remove ${agent.name}`}>
-                    <span>Remove {agent.name}?</span>
-                    <button type="button" className="ap-danger" onClick={() => onRemove()} disabled={busy !== null}>
-                      Remove
-                    </button>
-                    <button type="button" onClick={() => onConfirm(null)} disabled={busy !== null}>
-                      Keep
-                    </button>
-                  </span>
-                ) : (
-                  <button type="button" onClick={() => onConfirm(agent.id)} disabled={busy !== null} aria-label={`Remove ${agent.name}`}>
-                    Remove
-                  </button>
-                )}
+                <button type="button" onClick={() => onRemove()} disabled={busy !== null} aria-label={`Remove ${agent.name}`}>
+                  Remove
+                </button>
               </span>
             </li>
   );
