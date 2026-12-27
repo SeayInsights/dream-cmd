@@ -74,6 +74,18 @@ pub trait ApprovalGate: Send + Sync {
     fn recheck(&self, _request: &ApprovalRequest) -> Recheck {
         Recheck::Allowed
     }
+    /// Why the gate decides this request as it does, in the gate's own words (never the argument). A gate that cannot say returns None.
+    fn explain(&self, _request: &ApprovalRequest) -> Option<String> {
+        None
+    }
+    /// What the Gate page shows: the rules as they are now and whether the gate can be trusted to record. None when there is no such gate.
+    fn overview(&self) -> Option<serde_json::Value> {
+        None
+    }
+    /// Takes an ALLOW rule away, recorded first. A deny or ask rule is refused: removing one would loosen the gate.
+    fn remove_allow_rule(&self, _id: &str) -> Result<(), String> {
+        Err("there is no approval gate".to_string())
+    }
     /// Gives the gate the record of which agent the owner has let use which connection (ADR 0023 decision 11), once the
     /// connections are open. A gate that holds no such record ignores it (the default).
     fn attach_connection_use(&self, _connection_use: Arc<dyn ConnectionUse>) {}

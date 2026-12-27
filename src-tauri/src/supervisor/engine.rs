@@ -741,6 +741,16 @@ impl Supervisor {
         Ok(ApprovalRequest { session_id: session.to_string(), cwd: live.cwd.clone(), request_id: request_id.to_string(), tool: waiting, argument: live.pending_argument.clone() })
     }
 
+    /// The approval a session waits on, for reading only: no claim is made and nothing is recorded. None when no approval waits with that id.
+    pub fn pending_approval(&self, session: &str, request_id: &str) -> Option<ApprovalRequest> {
+        let inner = self.inner();
+        let live = inner.live.get(session)?;
+        match (live.pending_request.as_deref(), live.pending_tool.as_deref()) {
+            (Some(pending), Some(tool)) if pending == request_id => Some(ApprovalRequest { session_id: session.to_string(), cwd: live.cwd.clone(), request_id: request_id.to_string(), tool: tool.to_string(), argument: live.pending_argument.clone() }),
+            _ => None,
+        }
+    }
+
     /// Gives the claim back: the answer was refused or failed, and the approval is waiting for another.
     fn release(&self, session: &str, request_id: &str) {
         if let Some(live) = self.inner().live.get_mut(session) {

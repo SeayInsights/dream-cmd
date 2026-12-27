@@ -1,5 +1,6 @@
 pub mod audit_log;
 pub mod db;
+pub mod gate;
 pub mod dialog;
 pub mod status;
 pub mod projects;

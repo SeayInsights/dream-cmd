@@ -26,6 +26,8 @@ import ptyCommandsRaw from "../src-tauri/src/pty/commands.rs?raw";
 import tauriPtyRaw from "./components/Terminal/tauriPty.ts?raw";
 import fsRaw from "../src-tauri/src/commands/fs.rs?raw";
 import tauriFsRaw from "./fs/tauriFs.ts?raw";
+import gateRaw from "../src-tauri/src/commands/gate.rs?raw";
+import tauriGateRaw from "./components/GatePanel/tauriGate.ts?raw";
 import dialogRaw from "../src-tauri/src/commands/dialog.rs?raw";
 import pickFolderRaw from "./api/pickFolder.ts?raw";
 import notifyOwnerRaw from "./api/notifyOwner.ts?raw";
@@ -74,7 +76,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|dialog|git(_watch)?|fs|work_orders|board_write|project_write|ds_write|verified_run|audit_log|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|dialog|git(_watch)?|fs|work_orders|board_write|project_write|ds_write|verified_run|audit_log|gate|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -212,6 +214,7 @@ describe("Tauri hardening", () => {
     const board = names(boardWriteRaw);
     const projectWrites = names(projectWriteRaw);
     const audit = names(auditLogRaw);
+    const gate = names(gateRaw);
     const sessions = names(sessionsRaw);
     const agents = names(agentsRaw);
     const handoffs = names(handoffsCommandsRaw);
@@ -243,6 +246,8 @@ describe("Tauri hardening", () => {
     expect(board).toEqual(["board_capabilities", "board_change", "board_pending", "board_recover", "board_transition"]);
     expect(projectWrites).toEqual(["project_add"]);
     expect(audit).toEqual(["audit_log_read", "audit_log_repair"]);
+    // the Gate page and the approval card: read the rules, take an allow rule away, say why a request was asked; none grants anything (ADR 0019 decision 13)
+    expect(gate).toEqual(["approval_why", "gate_overview", "gate_rule_remove"]);
     // the agent sessions (work order 2e5a9944): the Sessions panel (work orders d6ab2673 and 8aeb4465) calls every one of them
     const threadCommands = ["thread_attach", "thread_create", "thread_delete", "thread_events", "thread_list", "thread_members", "thread_send"];
     expect(sessions).toEqual(["session_answer", "session_dispatch", "session_end", "session_interrupt", "session_list", "session_replay", "session_resume", "session_send", "session_start", "session_watch", ...threadCommands]);
@@ -257,7 +262,7 @@ describe("Tauri hardening", () => {
     expect(skills).toEqual(["skill_list", "skill_save"]);
     expect(pullRequests).toEqual(["repo_pull_request", "repo_pull_requests"]);
     expect(verifiedRun).toEqual(["verified_run_approve", "verified_run_capabilities", "verified_run_list", "verified_run_marker", "verified_run_promote", "verified_run_show", "verified_run_start"]);
-    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...dialog, ...workOrders, ...board, ...projectWrites, ...audit, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests, ...verifiedRun].sort());
+    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...dialog, ...workOrders, ...board, ...projectWrites, ...audit, ...gate, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests, ...verifiedRun].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect(calledAnalytics).toEqual(analytics);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
@@ -268,11 +273,12 @@ describe("Tauri hardening", () => {
     expect([...new Set(calledBoard)].sort()).toEqual(board);
     expect([...new Set(calledProjectWrites)].sort()).toEqual(projectWrites);
     expect([...new Set(calledAudit)].sort()).toEqual(audit);
+    expect([...tauriGateRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g), ...tauriSessionsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"(approval_why)"/g)].map((m) => m[1]).sort()).toEqual(gate);
     // the window has no permission to listen to a Tauri event, so no page may: the feed is a channel (a listen is refused in the real app, as a review found)
     expect(tauriSessionsRaw).not.toMatch(/api\/event/);
     const calledSessions = [...tauriSessionsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     // Sessions reads the same registered provider roster as Agents; it does not keep a second list.
-    expect([...new Set(calledSessions)].sort()).toEqual([...sessions.filter((name) => name.startsWith("session_")), "agent_backends"].sort());
+    expect([...new Set(calledSessions)].sort()).toEqual([...sessions.filter((name) => name.startsWith("session_")), "agent_backends", "approval_why"].sort());
     const calledThreads = [...tauriThreadsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect([...new Set(calledThreads)].sort()).toEqual(threadCommands);
     const calledAgents = [...tauriAgentsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);

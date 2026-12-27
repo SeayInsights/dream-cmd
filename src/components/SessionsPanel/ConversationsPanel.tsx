@@ -14,7 +14,7 @@ import type { PullRequestClient } from "./pullRequests";
 import type { WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
 import "./ConversationsPanel.css";
 
-import { errorWords, draftKey, timeOf, elapsedWords, relativeTime, PullRequests, OpenWork, CommandContext } from "./ConversationParts";
+import { errorWords, draftKey, timeOf, elapsedWords, relativeTime, PullRequests, OpenWork, CommandContext, ApprovalWhy } from "./ConversationParts";
 
 export interface ConversationsPanelProps {
   folder: string;
@@ -489,6 +489,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
               return <article key={row.id} className={`wc-message ${kind.type === "message_sent" && kind.from === "owner" ? "wc-message-owner" : ""}`}>
                 <div className="wc-message-meta"><strong>{who}</strong><span className="wc-message-actions">{time ? <time dateTime={time.toISOString()}>{time.toLocaleTimeString()}</time> : null}{replyAgent && backends.includes(replyAgent.backend) ? <button type="button" disabled={busy !== null} onClick={() => chooseAgent(replyAgent.id)}>Reply to {replyAgent.name}</button> : null}</span></div>
                 <p>{text}</p>
+                {kind.type === "approval_requested" && !answered ? <ApprovalWhy client={sessionsClient} sessionId={row.event.session_id} requestId={kind.request_id} tool={kind.tool} /> : null}
                 {kind.type === "approval_requested" && !answered ? <span className="wc-approval">
                   <button type="button" disabled={busy !== null} onClick={() => { void sessionsClient.answer(row.event.session_id, kind.request_id, true).catch((reason) => setError(errorWords(reason))); }}>Allow</button>
                   <button type="button" disabled={busy !== null} onClick={() => { void sessionsClient.answer(row.event.session_id, kind.request_id, false).catch((reason) => setError(errorWords(reason))); }}>Deny</button>

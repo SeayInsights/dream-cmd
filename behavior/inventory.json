@@ -363,6 +363,22 @@
   ],
   "excluded": [
     {
+      "target": "component:GatePanel",
+      "reason": "A read-only page over the gate rules file; the decision logic behind it is tested in src-tauri/tests/gate_overview.rs and the page is checked by running the app."
+    },
+    {
+      "target": "command:approval_why",
+      "reason": "Reads one sentence from the gate for a request that is waiting; it needs a live session waiting for an answer, which the harness does not hold open."
+    },
+    {
+      "target": "command:gate_overview",
+      "reason": "Reads the gate rules file and audit state; the page that shows it is checked by running the app."
+    },
+    {
+      "target": "command:gate_rule_remove",
+      "reason": "Takes an allow rule away from the gate rules file; covered by src-tauri/tests/gate_overview.rs, and the page by running the app."
+    },
+    {
       "target": "command:notify_owner",
       "reason": "Shows an operating system notification only while the window is not in front, so it needs a person away from the window; it is checked by running the app."
     },

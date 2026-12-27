@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AGENT_IMAGE_EVENT, agentImageOf, agentInitials, readAgentImageFile, saveAgentImage } from "../AgentsPanel/agentImage";
 import type { Agent } from "../AgentsPanel/agents";
-import type { SessionSummary } from "./sessions";
+import type { SessionsClient, SessionSummary } from "./sessions";
 import { SessionCallError } from "./sessions";
 import type { PullRequestClient, PullRequestDetail } from "./pullRequests";
 import { tauriPullRequestClient } from "./tauriPullRequests";
@@ -248,3 +248,26 @@ export function CommandContext({ agents, onBringIn }: { agents: Agent[]; onBring
   </aside>;
 }
 
+
+/** What a tool can do, in words, from its name alone: a hint for the owner, never what the gate decides on. */
+export function riskOf(tool: string): string | null {
+  const name = tool.toLowerCase();
+  if (/bash|shell|exec|command|terminal/.test(name)) return "Can run commands on this computer";
+  if (/write|edit|patch|delete|remove|move|rename|create/.test(name)) return "Changes files";
+  if (/web|fetch|http|search|browse/.test(name)) return "Reaches the network";
+  if (/read|grep|glob|list|view/.test(name)) return "Reads files";
+  return null;
+}
+
+/** Under an approval request: what the tool can do, and why the gate asked, in the gate's words. */
+export function ApprovalWhy({ client, sessionId, requestId, tool }: { client: SessionsClient; sessionId: string; requestId: string; tool: string }) {
+  const [why, setWhy] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    client.why?.(sessionId, requestId).then((text) => { if (live) setWhy(text); }, () => undefined);
+    return () => { live = false; };
+  }, [client, sessionId, requestId]);
+  const risk = riskOf(tool);
+  if (!risk && !why) return null;
+  return <p className="wc-approval-why">{risk ? <strong>{risk}. </strong> : null}{why ? `Why you are asked: ${why}` : null}</p>;
+}

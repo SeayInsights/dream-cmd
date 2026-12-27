@@ -8,6 +8,8 @@ import { projectAdd } from "./api/projectWrite";
 import { readHiddenProjects, writeHiddenProjects, type HiddenProject } from "./components/TopBar/hiddenProjects";
 import { projectForFolder } from "./api/defaultProject";
 import { AuditLogPanel } from "./components/AuditLogPanel";
+import { GatePanel } from "./components/GatePanel";
+import type { GateClient } from "./components/GatePanel/gate";
 import type { AuditLogClient } from "./components/AuditLogPanel/auditLog";
 import { AgentsPanel } from "./components/AgentsPanel";
 import { TemplatesPanel } from "./components/TemplatesPanel/TemplatesPanel";
@@ -48,6 +50,8 @@ export interface AppProps {
   tasks?: WorkOrderGraphClient;
   /** Where the audit page's records come from. Defaults to the Rust command; tests pass a stand-in. */
   audit?: AuditLogClient;
+  /** Where the gate page reads its rules. Defaults to the Rust commands; tests pass a stand-in. */
+  gate?: GateClient;
   /** Where the sessions panel's sessions come from. Defaults to the Rust commands; tests pass a stand-in. */
   sessions?: SessionsClient;
   /** Where the agents panel's agents come from. Defaults to the Rust commands; tests pass a stand-in. */
@@ -60,7 +64,7 @@ export interface AppProps {
   analytics?: AnalyticsReader;
 }
 
-export function App({ workspace, tasks, audit, sessions, agents, connections, timeline, analytics }: AppProps = {}) {
+export function App({ workspace, tasks, audit, gate, sessions, agents, connections, timeline, analytics }: AppProps = {}) {
   const [restored] = useState(readPlace);
   const startingMode = restored?.mode ?? readDefaultMode();
   const [defaultMode, setDefaultMode] = useState(readDefaultMode);
@@ -410,7 +414,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       board={boardBuilt ? <BoardWorkspace projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} client={tasks} folder={root} sessionsClient={sessions} agentsClient={agents} onOpenChat={() => openPanel("sessions")} focusWork={workFocus} /> : undefined}
       topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : "dark")} mode={mode} defaultMode={defaultMode} onModeChange={changeMode} onSetDefaultMode={setDefaultWorkspace} defaultSaveError={defaultSaveError} openTabs={openTabs} onCloseTab={closeTab} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} onAddProject={getConfiguredDataMode() === "tauri" ? addProject : undefined} onRemoveProject={removeProject} hiddenProjects={hiddenProjects} onRestoreProject={restoreProject} folder={root} projectId={scopedProject?.id ?? null} onOpenSearch={root ? openSearchHit : undefined} liveSessionCount={attention?.running} needsYou={attention?.needsYou} onOpenSession={openChat} />}
       panel={
-        workspaceBuilt || sessionsBuilt || agentsBuilt || templatesBuilt || connectionsBuilt || panel === "workflows" || panel === "studio-runs" || panel === "tasks" || panel === "audit" ? (
+        workspaceBuilt || sessionsBuilt || agentsBuilt || templatesBuilt || connectionsBuilt || panel === "workflows" || panel === "studio-runs" || panel === "tasks" || panel === "audit" || panel === "gate" ? (
           <>
             <div className="workspace-slot" hidden={panel !== "files" && mode !== "ide"}>
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} requestedFile={fileFocus} /> : null}
@@ -432,6 +436,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
             {panel === "studio-runs" ? <StudioRunPanel folder={root} /> : null}
             {panel === "tasks" ? <TasksPanel projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} client={tasks} /> : null}
             {panel === "audit" ? <AuditLogPanel client={audit} /> : null}
+            {panel === "gate" ? <GatePanel client={gate} onOpenAudit={() => openPanel("audit")} /> : null}
           </>
         ) : undefined
       }
