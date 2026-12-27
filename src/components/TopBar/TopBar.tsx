@@ -84,7 +84,7 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
           {tabs.map((id) => {
             const Icon = tabIcon[id];
             return (
-            <div className={id === mode ? "tb-tab is-active" : "tb-tab"} key={id}>
+            <div className={id === mode ? "tb-tab is-active" : "tb-tab"} key={id} role="presentation">
               <button type="button" className="icon-button" role="tab" aria-label={modeLabel[id]} title={modeLabel[id]} aria-selected={id === mode} onClick={() => onModeChange?.(id)}><Icon size={15} aria-hidden="true" /></button>
               <button type="button" aria-label={`Close ${modeLabel[id]} tab`} disabled={tabs.length < 2} onClick={() => onCloseTab?.(id)}>×</button>
             </div>

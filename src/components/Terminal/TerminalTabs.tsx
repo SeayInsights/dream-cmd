@@ -33,7 +33,7 @@ export function TerminalTabs({ client, cwd, scrollback }: Pick<TerminalProps, "c
     <div className="terminal-tabs">
       <div className="tt-bar" role="tablist" aria-label="Terminals">
         {tabs.map((tab) => (
-          <span key={tab.id} className={tab.id === active ? "tt-tab tt-active" : "tt-tab"}>
+          <span key={tab.id} className={tab.id === active ? "tt-tab tt-active" : "tt-tab"} role="presentation">
             <button type="button" role="tab" aria-selected={tab.id === active} onClick={() => setActive(tab.id)}>{tab.title}</button>
             <button type="button" className="tt-close" aria-label={`Close ${tab.title}`} title={`Close ${tab.title} and end its shell`} onClick={() => close(tab.id)}><X size={12} aria-hidden="true" /></button>
           </span>

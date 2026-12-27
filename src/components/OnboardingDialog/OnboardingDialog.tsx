@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import { useModal } from "../../shell/useModal";
 import { defaultProfilesClient, type ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import { ProviderHealth } from "../AgentsPanel/ProviderHealth";
 import { useSignIn } from "../AgentsPanel/useSignIn";
@@ -41,12 +42,7 @@ export function OnboardingDialog({ profiles, folder = "", onOpenAgents, onOpenFi
   };
   const finishWith = (then?: () => void) => () => { finish(); then?.(); };
 
-  useEffect(() => {
-    dialogRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") finish(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  useModal(dialogRef, finish);
 
   const mark = (done: boolean) => <span className={`ob-mark ${done ? "ob-done" : ""}`} aria-hidden="true">{done ? "✓" : "○"}</span>;
 

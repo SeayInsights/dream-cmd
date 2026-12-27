@@ -365,6 +365,10 @@
   ],
   "excluded": [
     {
+      "target": "component:CommandPalette",
+      "reason": "A keyboard-first list of window actions; covered by its unit test and the Ctrl+K test in src/App.test.tsx."
+    },
+    {
       "target": "command:fs_find",
       "reason": "Walks the owner's folder for file names; covered by src-tauri/tests/fs_search.rs."
     },
