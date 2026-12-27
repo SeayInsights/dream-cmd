@@ -58,6 +58,9 @@ jobs:
 
   release:
     needs: checks
+    # tauri-action creates the draft release and uploads the installers to it
+    permissions:
+      contents: write
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
