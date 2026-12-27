@@ -15,6 +15,7 @@ import { tauriHandoffsClient } from "./tauriHandoffs";
 import type { AgentDraft as Draft } from "./draft";
 import { AgentRow } from "./AgentRow";
 import { HandoffsSection } from "./HandoffsSection";
+import { OrgChart } from "./OrgChart";
 import { SkillPicks } from "./SkillPicks";
 import { ToolRulesEditor } from "./ToolRulesEditor";
 
@@ -612,6 +613,12 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             <span>No agent here is an orchestrator. Set one up, then ask it to add the others.</span>
             <button type="button" onClick={standUp} disabled={busy !== null || draft !== null}>Set up the orchestrator</button>
           </div>
+        ) : null}
+        {agents.length > 1 ? (
+          <details className="ap-chart" open>
+            <summary>Org chart</summary>
+            <OrgChart agents={agents} handoffs={handoffs} nameOf={nameOf} disabled={busy !== null} onMove={(id, orchestrator) => void run("move", async () => { await client.setOrchestrator(id, orchestrator); }, id)} />
+          </details>
         ) : null}
         <ul className="ap-list" aria-label="Agents of the project">
           {agents.map((agent) => (

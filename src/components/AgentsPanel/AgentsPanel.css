@@ -563,3 +563,14 @@
 .ph-not-signed-in, .ph-not-installed { border-color: var(--ui-warning); }
 .ph-hint { font-size: var(--ui-type-small); color: var(--ui-foreground-muted); }
 .ap-presets { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); align-items: center; }
+
+.oc { display: flex; flex-direction: column; gap: 6px; }
+.oc-top { border: 1px dashed var(--ui-border); padding: 4px 8px; font-size: var(--ui-type-small); color: var(--ui-foreground-quiet); }
+.oc-over { background: var(--ui-tint); border-color: var(--ui-accent); }
+.oc-tree, .oc-tree ul { list-style: none; margin: 0; padding-left: 18px; border-left: 1px solid var(--ui-border); }
+.oc-tree { padding-left: 0; border-left: 0; }
+.oc-card { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; padding: 6px 8px; border: 1px solid var(--ui-border); border-radius: 4px; background: var(--ui-surface); cursor: grab; }
+.oc-dragging { opacity: 0.5; }
+.oc-role { color: var(--ui-foreground-quiet); font-size: var(--ui-type-small); }
+.oc-edges { margin: 0; padding-left: 14px; font-size: var(--ui-type-small); border: 0; }
+.oc-move { display: flex; align-items: center; gap: 6px; font-size: var(--ui-type-small); }
