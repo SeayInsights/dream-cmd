@@ -4,6 +4,7 @@ import { tauriAgentsClient } from "../AgentsPanel/tauriAgents";
 import type { SessionsClient } from "../SessionsPanel/sessions";
 import { tauriSessionsClient } from "../SessionsPanel/tauriSessions";
 import { executeWorkflow, type WorkflowRun, type WorkflowStep } from "./workflowEngine";
+import { deleteWorkflow, readHistory, readSaved, recordRun, saveWorkflow, type RunRecord, type SavedWorkflow } from "./workflowStore";
 import "./WorkflowsPanel.css";
 
 export interface WorkflowsPanelProps {
@@ -42,6 +43,12 @@ export function WorkflowsPanel({
   const [agents, setAgents] = useState<Agent[]>([]);
   const [run, setRun] = useState<WorkflowRun | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const [saved, setSaved] = useState<SavedWorkflow[]>(() => readSaved());
+  const [chosen, setChosen] = useState("");
+  const [history, setHistory] = useState<RunRecord[]>(() => readHistory());
+  const [viewing, setViewing] = useState<RunRecord | null>(null);
+  const [ask, setAsk] = useState<{ title: string; prompt: string; answer: (go: boolean) => void } | null>(null);
+  const [note, setNote] = useState<{ tone: "ok" | "error"; words: string } | null>(null);
 
   useEffect(() => {
     if (!folder) {
@@ -85,24 +92,60 @@ export function WorkflowsPanel({
     setSteps((cur) => cur.filter((_, i) => i !== index));
   };
 
-  const startRun = async () => {
+  const startRun = async (resume?: RunRecord) => {
     if (!folder || running || steps.length === 0) return;
     const controller = new AbortController();
     abortRef.current = controller;
-    await executeWorkflow({
-      name: name.trim() || "Workflow",
-      steps,
+    const used = resume ? resume.steps : steps;
+    const runName = resume ? resume.run.name : name.trim() || "Workflow";
+    if (resume) {
+      setSteps(resume.steps);
+      setName(resume.run.name);
+    }
+    setNote(null);
+    const finished = await executeWorkflow({
+      name: runName,
+      steps: used,
       folder,
       client: sessionsClient,
       agentsClient,
       signal: controller.signal,
       onUpdate: setRun,
+      resumeFrom: resume?.run,
+      approve: ({ step, prompt }) => new Promise<boolean>((resolve) => setAsk({ title: step.title, prompt, answer: (go) => { setAsk(null); resolve(go); } })),
     });
     abortRef.current = null;
+    if (!recordRun({ id: finished.id, at: Date.now(), folder, steps: used, run: finished })) setNote({ tone: "error", words: "This run could not be kept in the history: the storage of this window is full or off." });
+    setHistory(readHistory());
   };
 
   const cancelRun = () => {
+    ask?.answer(false);
     abortRef.current?.abort();
+  };
+
+  const saveCurrent = () => {
+    const title = name.trim();
+    if (title === "") return;
+    if (saveWorkflow({ name: title, steps })) {
+      setSaved(readSaved());
+      setChosen(title);
+      setNote({ tone: "ok", words: `Saved "${title}".` });
+    } else setNote({ tone: "error", words: "It could not be saved: the storage of this window is full or off." });
+  };
+  const loadChosen = () => {
+    const found = saved.find((w) => w.name === chosen);
+    if (!found) return;
+    setName(found.name);
+    setSteps(found.steps);
+    setRun(null);
+    setNote({ tone: "ok", words: `Loaded "${found.name}".` });
+  };
+  const deleteChosen = () => {
+    if (chosen === "") return;
+    deleteWorkflow(chosen);
+    setSaved(readSaved());
+    setChosen("");
   };
 
   return (
@@ -127,6 +170,25 @@ export function WorkflowsPanel({
 
       {!folder ? <p className="wf-muted">Open a project folder to run a multi-step workflow.</p> : null}
 
+      <div className="wf-saved" role="group" aria-label="Saved workflows">
+        <label>
+          Saved workflows
+          <select value={chosen} onChange={(e) => setChosen(e.target.value)} disabled={running}>
+            <option value="">{saved.length === 0 ? "None saved yet" : "Choose one"}</option>
+            {saved.map((w) => <option key={w.name} value={w.name}>{w.name}</option>)}
+          </select>
+        </label>
+        <button type="button" onClick={loadChosen} disabled={running || chosen === ""}>Load</button>
+        <button type="button" onClick={saveCurrent} disabled={running || name.trim() === ""}>Save this workflow</button>
+        <button type="button" onClick={deleteChosen} disabled={running || chosen === ""}>Delete</button>
+      </div>
+      {note ? <p role={note.tone === "error" ? "alert" : "status"} className={note.tone === "error" ? "wf-error" : "wf-muted"}>{note.words}</p> : null}
+
+      <details className="wf-help">
+        <summary>Using an earlier step's answer in a prompt</summary>
+        <p>Write <code>{"{{prev.output}}"}</code> to put in the answer of the step just before this one, or <code>{"{{steps.<id>.output}}"}</code> for the answer of any earlier step, using the id shown on its card (for example <code>{"{{steps.plan.output}}"}</code>). A name that is not an earlier step's id becomes nothing. Each step runs in its own session; open it from the progress list.</p>
+      </details>
+
       <label className="wf-name">
         Workflow name
         <input value={name} onChange={(e) => setName(e.target.value)} disabled={running} />
@@ -137,7 +199,7 @@ export function WorkflowsPanel({
           <div className="wf-step-card" key={step.id}>
             <div className="wf-step-head">
               <strong>
-                {index + 1}. {step.title}
+                {index + 1}. {step.title} <code className="wf-id">{step.id}</code>
               </strong>
               <button type="button" onClick={() => removeStep(index)} disabled={running || steps.length <= 1}>
                 Remove
@@ -169,6 +231,10 @@ export function WorkflowsPanel({
                 </select>
               </label>
             </div>
+            <label className="wf-ask-first">
+              <input type="checkbox" checked={step.askFirst === true} onChange={(e) => updateStep(index, { askFirst: e.target.checked })} disabled={running} />
+              Ask me before this step starts
+            </label>
             <label>
               Prompt template
               <textarea
@@ -181,6 +247,15 @@ export function WorkflowsPanel({
           </div>
         ))}
       </div>
+
+      {ask ? (
+        <div role="alertdialog" aria-label="Approve this step" className="wf-ask">
+          <p><strong>{ask.title}</strong> is about to start. This is the prompt it will send:</p>
+          <pre className="wf-output">{ask.prompt}</pre>
+          <button type="button" className="wf-primary" onClick={() => ask.answer(true)}>Start this step</button>
+          <button type="button" className="wf-danger" onClick={() => ask.answer(false)}>Stop here</button>
+        </div>
+      ) : null}
 
       {run ? (
         <section className="wf-progress" aria-label="Workflow progress">
@@ -208,6 +283,34 @@ export function WorkflowsPanel({
           </ol>
         </section>
       ) : null}
+      <details className="wf-history" open={history.length > 0 && !run}>
+        <summary>Earlier runs ({history.length})</summary>
+        {history.length === 0 ? <p className="wf-muted">Finished runs are kept here, on this computer.</p> : (
+          <ul aria-label="Earlier runs">
+            {history.map((record) => (
+              <li key={record.id}>
+                <strong>{record.run.name}</strong> <span className="wf-status-pill">{record.run.status}</span>{" "}
+                <time dateTime={new Date(record.at).toISOString()}>{new Date(record.at).toLocaleString()}</time>
+                <button type="button" onClick={() => setViewing(viewing?.id === record.id ? null : record)}>{viewing?.id === record.id ? "Hide" : "View"}</button>
+                {record.run.status === "failed" || record.run.status === "cancelled" ? (
+                  <button type="button" disabled={running || !folder || record.folder !== folder} title={record.folder !== folder ? "This run was in another folder" : "Go on from the first step that did not finish"} onClick={() => void startRun(record)}>Resume</button>
+                ) : null}
+                {viewing?.id === record.id ? (
+                  <ol className="wf-progress-list">
+                    {record.run.steps.map((s) => (
+                      <li key={s.stepId} className={`wf-run-step is-${s.status}`}>
+                        <strong>{s.title}</strong> <span className="wf-status-pill">{s.status}</span>
+                        {s.error ? <p className="wf-error">{s.error}</p> : null}
+                        {s.output ? <pre className="wf-output">{s.output}</pre> : null}
+                      </li>
+                    ))}
+                  </ol>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
     </section>
   );
 }
