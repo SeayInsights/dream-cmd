@@ -18,6 +18,7 @@
     "behavior:replay": "node behavior/replay.ts",
     "test": "vitest run",
     "test:watch": "vitest",
+    "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"
   },
