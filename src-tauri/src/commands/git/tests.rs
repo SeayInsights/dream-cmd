@@ -297,7 +297,7 @@ fn a_program_with_a_child_that_writes_later(marker: &Path) -> Command {
     }
     #[cfg(windows)]
     {
-        let inner = format!("Start-Sleep {CHILD_DELAY_SECONDS}; Set-Content -Path \"{marker}\" -Value x");
+        let inner = format!("Set-Content -Path \"{marker}.started\" -Value x; Start-Sleep {CHILD_DELAY_SECONDS}; Set-Content -Path \"{marker}\" -Value x");
         let mut command = Command::new("powershell");
         command.args([
             "-NoProfile",
@@ -308,9 +308,23 @@ fn a_program_with_a_child_that_writes_later(marker: &Path) -> Command {
     }
 }
 
+/// Waits until the child of `a_program_with_a_child_that_writes_later` has started (Windows only: it writes
+/// `<marker>.started` first; on unix the half second the control already waits is enough).
+fn wait_for_child_start(marker: &Path) {
+    if cfg!(windows) {
+        let started = PathBuf::from(format!("{}.started", marker.to_string_lossy()));
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while !started.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = std::fs::remove_file(&started);
+    }
+}
+
 fn marker_for(tag: &str) -> PathBuf {
     let marker = std::env::temp_dir().join(format!("git-tree-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_file(&marker);
+    let _ = std::fs::remove_file(format!("{}.started", marker.to_string_lossy()));
     marker
 }
 
@@ -319,7 +333,8 @@ fn the_control_ending_only_the_program_leaves_its_child_running() {
     let marker = marker_for("control");
     let mut child = piped(a_program_with_a_child_that_writes_later(&marker)).spawn().unwrap();
     // let the child start, then end the program alone, as a plain kill does
-    std::thread::sleep(Duration::from_millis(if cfg!(windows) { 2500 } else { 500 }));
+    std::thread::sleep(Duration::from_millis(500));
+    wait_for_child_start(&marker);
     child.kill().unwrap();
     let _ = child.wait();
     std::thread::sleep(Duration::from_secs(CHILD_DELAY_SECONDS + 2));

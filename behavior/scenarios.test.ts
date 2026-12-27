@@ -353,7 +353,7 @@ describe("the changes scenario", () => {
     expect(failed(await play(changes, app(), [{ command: "git_status", ok: false }, call("git_watch"), call("git_diff")]))).toEqual(["the page asked for the status with git_status and was answered"]);
     expect(failed(await play(changes, app(), [call("git_status"), { command: "git_watch", ok: false }, call("git_diff")]))).toEqual(["the page started a watcher with git_watch"]);
     expect(failed(await play(changes, app(), [call("git_status"), call("git_watch"), { command: "git_diff", ok: false }]))).toEqual(["the page asked for the diff with git_diff and was answered"]);
-  });
+  }, 30_000); // six plays in a row: more than 5 s on a busy runner
 
   it("does not pass when the Changes tab is never clicked: the panel is not there to read", async () => {
     const inner = app();
