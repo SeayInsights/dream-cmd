@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
+import { useModal } from "../../shell/useModal";
 import { useSignIn } from "../AgentsPanel/useSignIn";
 import { defaultProfilesClient, signInState, type AccountProfileList, type ProfilesClient, type ToolStatus } from "../AgentsPanel/tauriProfiles";
 import { SessionCallError } from "../SessionsPanel/sessions";
@@ -44,14 +45,7 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
   const [opToken, setOpToken] = useState("");
   const [vaultNote, setVaultNote] = useState<string | null>(null);
 
-  useEffect(() => {
-    dialogRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useModal(dialogRef, onClose);
 
   useEffect(() => {
     let stale = false;

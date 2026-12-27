@@ -36,6 +36,7 @@ import { FirstRunNotice } from "./shell/FirstRunNotice";
 import { ProjectSelector } from "./shell/ProjectSelector";
 import { CommandSurface } from "./shell/CommandSurface";
 import { readDefaultMode, readPlace, readRoot, readTheme, writeRoot } from "./shell/storage";
+import { CommandPalette, type PaletteAction } from "./components/CommandPalette/CommandPalette";
 import { useSessionAttention, usePersistedPlace, useTextSize, useTheme, useUnsavedWorkGuard } from "./shell/effects";
 
 const client = createDreamCommandClient();
@@ -125,6 +126,17 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   usePersistedPlace(mode, openTabs, modePanels);
   useTheme(theme);
   useTextSize();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  useEffect(() => {
+    const onPalette = (event: KeyboardEvent) => {
+      if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && event.key.toLowerCase() === "k" && !event.defaultPrevented) {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onPalette);
+    return () => window.removeEventListener("keydown", onPalette);
+  }, []);
 
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
@@ -221,6 +233,15 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     preparePanel(next);
     setModePanels((current) => ({ ...current, [mode]: next }));
   };
+  const WORKSPACE_NAMES: Array<[AvailableWorkspaceMode, string]> = [["command", "Command Center"], ["ide", "Modern IDE"], ["zen", "Minimalist Zen"], ["timeline", "Timeline"], ["board", "Board"], ["analytics", "Analytics"]];
+  const PANEL_NAMES: Array<[PanelId, string]> = [["overview", "Overview"], ["files", "Files"], ["sessions", "Sessions"], ["agents", "Agents"], ["templates", "Templates"], ["connections", "Connections"], ["workflows", "Workflows"], ["studio-runs", "Verified runs"], ["tasks", "Tasks"], ["audit", "Audit log"], ["gate", "Approval gate"]];
+  const paletteActions: PaletteAction[] = [
+    ...WORKSPACE_NAMES.map(([id, label], index): PaletteAction => ({ id: `mode-${id}`, group: "Workspace", label, keys: `Ctrl+Alt+${index + 1}`, run: () => changeMode(id) })),
+    { id: "chat", group: "Go to", label: "Chat with an agent", run: () => { changeMode("command"); openPanel("sessions"); } },
+    ...PANEL_NAMES.map(([id, label]): PaletteAction => ({ id: `panel-${id}`, group: "Open", label, run: () => openPanel(id) })),
+    { id: "theme", group: "Window", label: "Change theme (dark, light, system)", run: () => setTheme((current) => current === "dark" ? "light" : current === "light" ? "system" : "dark") },
+    { id: "setup", group: "Window", label: "Show the setup guide", run: () => setOnboardingOpen(true) }
+  ];
   const continueDraft = (draft: string, clearDraft: () => void) => {
     const text = draft.trim();
     if (!text) return;
@@ -434,6 +455,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     />
     {data.dreamStudio ? <FirstRunNotice detail={data.dreamStudio.detail} /> : null}
     {projectSwitchError ? <div className="project-switch-error" role="alert">{projectSwitchError}<button type="button" onClick={() => setProjectSwitchError(null)} aria-label="Dismiss project folder error">×</button></div> : null}
+    {paletteOpen ? <CommandPalette actions={paletteActions} onClose={() => setPaletteOpen(false)} /> : null}
     {onboardingOpen ? <OnboardingDialog folder={root} onOpenAgents={() => openPanel("agents")} onOpenFiles={() => openPanel("files")} onOpenChat={() => openPanel("sessions")} onDismiss={() => setOnboardingOpen(false)} /> : null}
     </>
   );

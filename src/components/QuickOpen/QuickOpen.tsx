@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useModal } from "../../shell/useModal";
 import "./QuickOpen.css";
 import type { FsClient, FsFileMatches, FsTextMatches } from "../../fs/fsClient";
 
@@ -19,10 +20,12 @@ export function QuickOpen({ root, client, initialMode = "files", onChoose, onClo
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const latest = useRef(0);
   const searchedFor = useRef("");
 
   useEffect(() => { input.current?.focus(); }, []);
+  useModal(box, onClose);
   useEffect(() => { setSelected(0); setProblem(null); setNames(null); setText(null); }, [mode]);
 
   // names are looked up as the owner types, a moment after the last key
@@ -66,10 +69,9 @@ export function QuickOpen({ root, client, initialMode = "files", onChoose, onClo
 
   return (
     <div className="qo-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-label={mode === "files" ? "Go to file" : "Search in files"} className="qo-dialog"
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={mode === "files" ? "Go to file" : "Search in files"} className="qo-dialog"
         onKeyDown={(event) => {
-          if (event.key === "Escape") { event.preventDefault(); onClose(); }
-          else if (event.key === "ArrowDown") { event.preventDefault(); setSelected((i) => Math.min(rows.length - 1, i + 1)); }
+          if (event.key === "ArrowDown") { event.preventDefault(); setSelected((i) => Math.min(rows.length - 1, i + 1)); }
           else if (event.key === "ArrowUp") { event.preventDefault(); setSelected((i) => Math.max(0, i - 1)); }
         }}>
         <div className="qo-modes" role="group" aria-label="What to look for">

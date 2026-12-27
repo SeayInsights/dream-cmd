@@ -1,0 +1,15 @@
+.cp-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; background: var(--ui-overlay); }
+.cp-dialog { width: min(560px, 92vw); max-height: 70vh; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-lg); }
+.cp-input { width: 100%; box-sizing: border-box; padding: 8px; }
+.cp-list { list-style: none; margin: 0; padding: 0; overflow: auto; }
+.cp-row { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; padding: 6px 8px; border: 0; background: transparent; color: inherit; border-radius: var(--ui-radius-sm); cursor: pointer; }
+.cp-selected { background: var(--ui-tint); }
+.cp-group { min-width: 64px; color: var(--ui-foreground-muted); font-size: var(--ui-type-small); }
+.cp-label { flex: 1; }
+.cp-note { margin: 0; font-size: var(--ui-type-small); }
+.cp-title { margin: 0; font-size: var(--ui-type-title-small); }
+.cp-keys { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.cp-keys div { display: flex; gap: 12px; }
+.cp-keys dt { min-width: 140px; }
+.cp-keys dd { margin: 0; }
+.cp-link { align-self: flex-start; }

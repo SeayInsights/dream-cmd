@@ -531,6 +531,16 @@ describe("App shell", () => {
     expect(storage.getItem("dream-command.theme")).toBe("dark");
   });
 
+  it("opens the command palette with Ctrl+K and switches workspace from it", async () => {
+    await loaded();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const input = screen.getByRole("textbox", { name: "Type a command" });
+    fireEvent.change(input, { target: { value: "workspace board" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull();
+    expect(document.querySelector(".app-shell")?.classList.contains("mode-board")).toBe(true);
+  });
+
   it("makes the text larger and smaller from the keyboard and keeps the size", async () => {
     await loaded();
     expect(storage.getItem("dream-command.text-size")).toBeNull();
