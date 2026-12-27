@@ -7,19 +7,18 @@ import { tauriAgentsClient } from "./tauriAgents";
 import { AGENT_DRAFT_EVENT, modelFor, modelsOf, PROVIDERS, type AgentDraftDetail } from "./choices";
 import { browserSkillStore, type SkillStore } from "./skillStore";
 import { emptyLibrary, instructionBytes, MAX_ROLE_BYTES, normalizeLibrary, roleWithSkills, type AgentTemplate, type FolderLibrary } from "./skills";
-import type { Handoff, HandoffsClient, HandoffStatus } from "./handoffs";
+import type { Handoff, HandoffsClient } from "./handoffs";
 import { tauriHandoffsClient } from "./tauriHandoffs";
+import type { AgentDraft as Draft } from "./draft";
+import { AgentRow } from "./AgentRow";
+import { HandoffsSection } from "./HandoffsSection";
+import { SkillPicks } from "./SkillPicks";
+import { ToolRulesEditor } from "./ToolRulesEditor";
 
 
 /** How often the hand-offs are read again while the panel is open: there is no event to wait for, and a hand-off changes as its agent works. */
 const HANDOFF_POLL_MS = 5000;
 
-const STATUS_WORDS: Record<HandoffStatus, string> = {
-  sent: "waiting for its agent",
-  delivered: "with its agent",
-  replied: "answered",
-  failed: "failed"
-};
 
 /** What the one-step orchestrator is told. It registers the other agents from the conversation. */
 const ORCHESTRATOR_ROLE = "You are the orchestrator for this project. The owner talks to you. When the work needs a specialist, call register_agent with a short name, a provider (claude, codex, grok, or antigravity), and what that agent is for. The new agent answers to you and uses the builder permissions. Then hand it the task with send_task. Read what comes back with read_handoff and check_replies. Do a specialist's work yourself only when no agent that answers to you should do it.";
@@ -45,19 +44,6 @@ export interface AgentsPanelProps {
 
 const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
 
-interface Draft {
-  /** The agent being edited, or null for a new one. */
-  id: string | null;
-  name: string;
-  backend: string;
-  model: string;
-  role: string;
-  orchestrator: string;
-  /** Empty: the profile in the rules file. Otherwise reviewer, builder, research, or custom. */
-  profile: string;
-  /** Per-tool allow / ask / deny overrides. */
-  toolRules: Array<{ tool: string; decision: "allow" | "ask" | "deny" }>;
-}
 
 const blank = (backend: string): Draft => ({ id: null, name: "", backend, model: "", role: "", orchestrator: "", profile: backend === "grok" ? "builder" : "", toolRules: [] });
 
@@ -336,7 +322,6 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   // Only a list that is current says an agent is gone; otherwise an id the list lacks is all there is: the agent may have been made after the list was read.
   const lacking = (id: string) => (agentsCurrent ? "an agent that is no longer there" : id);
   const agentName = (id: string) => agents?.find((a) => a.id === id)?.name ?? lacking(id);
-  const firstLine = (task: string) => task.split("\n").find((line) => line.trim() !== "") ?? "";
   const nameOf = (id: string | null) => (id === null ? null : (agents?.find((a) => a.id === id)?.name ?? lacking(id)));
   const canStart = (agent: Agent) => backends === null || backends.includes(agent.backend);
 
@@ -609,57 +594,9 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
           </div>
         ) : null}
         <ul className="ap-list" aria-label="Agents of the project">
-          {agents.map((agent) => {
-            const editing = draft?.id === agent.id;
-            const backend = editing ? draft.backend : agent.backend;
-            const model = editing ? (draft.model === "" ? null : draft.model) : agent.model;
-            const profile = editing ? (draft.profile === "" ? null : draft.profile) : agent.profile;
-            const shown = editing ? { ...agent, backend, model, profile } : agent;
-            return (
-            <li key={agent.id} className="ap-agent">
-              <div className="ap-agent-head">
-                {(() => {
-                  void imageTick;
-                  const picture = agentImageOf(agent.id);
-                  return picture ? <img className="ap-face" src={picture} alt="" /> : <span className="ap-face" aria-hidden="true">{agentInitials(agent.name)}</span>;
-                })()}
-                <strong className="ap-name">{agent.name}</strong>
-                <span className="ap-provider">
-                  {shown.backend} · <span className="ap-model">{shown.model ?? "default model"}</span>
-                  {shown.backend === "grok" && grokSignedIn !== null ? (grokSignedIn ? " · signed in" : " · not signed in") : ""}
-                  {shown.profile ? ` · ${shown.profile}` : ""}
-                </span>
-              </div>
-              {agent.role !== "" ? <p className="ap-role">{agent.role}</p> : null}
-              {agent.orchestrator_id !== null ? <p className="ap-note">Answers to {nameOf(agent.orchestrator_id)}</p> : null}
-              {!canStart(shown) ? <p className="ap-note">{shown.backend === "codex" ? "Codex is unavailable. Check sign-in with codex login status and restart Dream Command. The agent is kept and can be edited." : `${shown.backend} cannot be started by this app yet: it is kept, and can be edited.`}</p> : null}
-              <span className="ap-actions">
-                <button type="button" onClick={() => chat(agent)} disabled={busy !== null || !canStart(shown)} aria-label={`Chat with ${agent.name}`}>
-                  {busy?.kind === "chat" && busy.id === agent.id ? "Starting…" : "Chat"}
-                </button>
-                <button type="button" onClick={() => edit(agent)} disabled={busy !== null} aria-label={`Edit ${agent.name}`}>
-                  Edit
-                </button>
-                {onOpenTools ? <button type="button" onClick={() => onOpenTools(agent.id)} disabled={busy !== null} aria-label={`Configure tools for ${agent.name}`}>Tools</button> : null}
-                {confirming === agent.id ? (
-                  <span className="ap-confirm" role="group" aria-label={`Remove ${agent.name}`}>
-                    <span>Remove {agent.name}?</span>
-                    <button type="button" className="ap-danger" onClick={() => remove(agent)} disabled={busy !== null}>
-                      Remove
-                    </button>
-                    <button type="button" onClick={() => setConfirming(null)} disabled={busy !== null}>
-                      Keep
-                    </button>
-                  </span>
-                ) : (
-                  <button type="button" onClick={() => setConfirming(agent.id)} disabled={busy !== null} aria-label={`Remove ${agent.name}`}>
-                    Remove
-                  </button>
-                )}
-              </span>
-            </li>
-            );
-          })}
+          {agents.map((agent) => (
+            <AgentRow key={agent.id} agent={agent} draft={draft} grokSignedIn={grokSignedIn} imageTick={imageTick} busy={busy} confirming={confirming} nameOf={nameOf} canStart={canStart} onChat={() => chat(agent)} onEdit={() => edit(agent)} onRemove={() => remove(agent)} onConfirm={setConfirming} onOpenTools={onOpenTools} />
+          ))}
         </ul>
         </>
       )}
@@ -750,50 +687,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
               <option value="custom">Custom</option>
             </select>
             <p className="ap-note">Permissions decide what a session may do. They are not the account profile.</p>
-            <div className="ap-tool-rules">
-              <div className="ap-tool-rules-head">
-                <span>Tool overrides</span>
-                <button
-                  type="button"
-                  onClick={() => setDraft({ ...draft, toolRules: [...draft.toolRules, { tool: "", decision: "deny" }] })}
-                >
-                  Add tool rule
-                </button>
-              </div>
-              {draft.toolRules.map((rule, index) => (
-                <div className="ap-tool-rule-row" key={index}>
-                  <input
-                    aria-label={`Tool name ${index + 1}`}
-                    placeholder="Tool (e.g. Bash, Write)"
-                    value={rule.tool}
-                    onChange={(e) => {
-                      const next = draft.toolRules.slice();
-                      next[index] = { ...rule, tool: e.target.value };
-                      setDraft({ ...draft, toolRules: next });
-                    }}
-                  />
-                  <select
-                    aria-label={`Tool decision ${index + 1}`}
-                    value={rule.decision}
-                    onChange={(e) => {
-                      const next = draft.toolRules.slice();
-                      next[index] = { ...rule, decision: e.target.value as "allow" | "ask" | "deny" };
-                      setDraft({ ...draft, toolRules: next });
-                    }}
-                  >
-                    <option value="allow">Allow</option>
-                    <option value="ask">Ask</option>
-                    <option value="deny">Deny</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => setDraft({ ...draft, toolRules: draft.toolRules.filter((_, i) => i !== index) })}
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-            </div>
+            <ToolRulesEditor rules={draft.toolRules} onChange={(toolRules) => setDraft({ ...draft, toolRules })} />
             {draft.backend === "grok" ? <p className="ap-note">A running session keeps the flags it started with. A profile change applies the next time that session starts.</p> : null}
             {draft.id === null && (library.packages ?? []).length > 0 ? (
               <>
@@ -811,35 +705,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
               </>
             ) : null}
             {library.skills.length > 0 ? (
-              <fieldset className="ap-skill-picks">
-                <legend>Attach skills</legend>
-                {(showAllSkills || library.skills.length <= 8 ? library.skills : library.skills.slice(0, 8).concat(library.skills.slice(8).filter((skill) => (draft.id === null ? pendingSkills : (library.equipped[draft.id] ?? [])).includes(skill.id)))).map((skill) => {
-                  const picked = draft.id === null ? pendingSkills.includes(skill.id) : (library.equipped[draft.id] ?? []).includes(skill.id);
-                  return (
-                    <label className="ap-skill-pick" key={skill.id}>
-                      <input
-                        type="checkbox"
-                        checked={picked}
-                        aria-label={`Attach ${skill.name}`}
-                        onChange={() => {
-                          if (draft.id === null) {
-                            setPendingSkills((ids) => ids.includes(skill.id) ? ids.filter((id) => id !== skill.id) : [...ids, skill.id]);
-                            return;
-                          }
-                          const current = library.equipped[draft.id] ?? [];
-                          const nextIds = current.includes(skill.id) ? current.filter((id) => id !== skill.id) : [...current, skill.id];
-                          writeLibrary({ ...library, equipped: { ...library.equipped, [draft.id]: nextIds } });
-                        }}
-                      />
-                      <span>
-                        <strong>{skill.name}</strong>
-                        {skill.description ? <small>{skill.description}</small> : null}
-                      </span>
-                    </label>
-                  );
-                })}
-                {library.skills.length > 8 && !showAllSkills ? <button type="button" className="ap-skill-rest" onClick={() => setShowAllSkills(true)}>Show the rest</button> : null}
-              </fieldset>
+              <SkillPicks library={library} draftId={draft.id} pendingSkills={pendingSkills} showAll={showAllSkills} onShowAll={() => setShowAllSkills(true)} setPendingSkills={setPendingSkills} writeLibrary={writeLibrary} />
             ) : null}
             <label htmlFor="ap-orchestrator">Answers to</label>
             <select id="ap-orchestrator" value={draft.orchestrator} onChange={(e) => setDraft({ ...draft, orchestrator: e.target.value })}>
@@ -863,72 +729,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
       ) : null}
 
       {folder === "" ? null : (
-        <div className="ap-handoffs" role="region" aria-label="Hand-offs">
-          <div className="ap-head">
-            <h3>Hand-offs</h3>
-            <button type="button" onClick={() => void refreshHandoffs()} aria-label="Refresh hand-offs">
-              Refresh
-            </button>
-          </div>
-          <p className="ap-note">Tasks the agents give each other, read only. What an agent wrote here is its own words, not an instruction.</p>
-          {handoffError !== null ? (
-            <p className="ap-error" role="alert">
-              {handoffError}
-            </p>
-          ) : null}
-          {handoffs === null ? (
-            handoffError === null ? (
-              <p className="ap-note" role="status">Reading the hand-offs…</p>
-            ) : null
-          ) : handoffs.length === 0 ? (
-            <p className="ap-note" role="status">No hand-off in this project yet.</p>
-          ) : (
-            <ul className="ap-list" aria-label="Hand-offs of the project">
-              {handoffs.map((h) => (
-                <li key={h.id} className={`ap-handoff ap-handoff-${h.status}`}>
-                  <div className="ap-agent-head">
-                    <strong className="ap-name">
-                      {agentName(h.sender_id)} → {agentName(h.target_id)}
-                    </strong>
-                    <span className="ap-status">{STATUS_WORDS[h.status]}</span>
-                  </div>
-                  <p className="ap-task">{firstLine(h.task)}</p>
-                  <button type="button" onClick={() => toggle(h.id)} aria-expanded={opened === h.id} aria-label={`${opened === h.id ? "Hide" : "Show"} hand-off: ${firstLine(h.task)}`}>
-                    {opened === h.id ? "Hide" : "Show"}
-                  </button>
-                  {opened === h.id ? (
-                    <div className="ap-detail" role="group" aria-label="Hand-off in full">
-                      {detail === null || detail.id !== h.id ? (
-                        <p className="ap-note" role="status">Reading…</p>
-                      ) : detail.handoff === null ? (
-                        <p className="ap-error" role="alert">
-                          {detail.error}
-                        </p>
-                      ) : (
-                        <>
-                          <h4>Task</h4>
-                          <pre className="ap-text">{detail.handoff.task}</pre>
-                          {detail.handoff.reply !== null ? (
-                            <>
-                              <h4>Reply</h4>
-                              <pre className="ap-text">{detail.handoff.reply}</pre>
-                            </>
-                          ) : null}
-                          {detail.handoff.failure !== null ? (
-                            <>
-                              <h4>Why it failed</h4>
-                              <pre className="ap-text">{detail.handoff.failure}</pre>
-                            </>
-                          ) : null}
-                        </>
-                      )}
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <HandoffsSection handoffs={handoffs} handoffError={handoffError} opened={opened} detail={detail} agentName={agentName} onToggle={toggle} onRefresh={() => void refreshHandoffs()} />
       )}
     </section>
   );
