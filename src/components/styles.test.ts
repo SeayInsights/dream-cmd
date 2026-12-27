@@ -361,3 +361,26 @@ describe("motion", () => {
     expect(block).toMatch(/scroll-behavior:\s*auto\s*!important/);
   });
 });
+
+// Fonts (work order b75f36d7). The design names Inter and JetBrains Mono; a name nothing loads is a font the owner's machine picks for you. Both
+// ship with the app, from local files, and the stack still ends in system fonts for any character the Latin subset does not have.
+describe("fonts", () => {
+  const fontsCss = read("../fonts.css");
+  const stack = (name: string) => tokensCss.match(new RegExp(`--ui-${name}:\\s*([^;]+);`))?.[1] ?? "";
+
+  it("the named fonts are bundled from files that exist, and the stack keeps system fallbacks", () => {
+    for (const family of ["Inter", "JetBrains Mono"]) {
+      expect(fontsCss, family).toContain(`font-family: "${family}"`);
+    }
+    const files = [...fontsCss.matchAll(/url\("([^"]+\.woff2)"\)/g)].map((match) => match[1]);
+    expect(files.length).toBeGreaterThanOrEqual(3);
+    for (const file of files) {
+      expect(() => readFileSync(new URL(file, new URL("../fonts.css", import.meta.url))), file).not.toThrow();
+      expect(file, "bundled, not fetched").not.toMatch(/^https?:/);
+    }
+    expect([...fontsCss.matchAll(/font-display:\s*(\w+)/g)].map((match) => match[1]).every((value) => value === "swap")).toBe(true);
+    expect(stack("font")).toMatch(/^Inter,.*system-ui.*sans-serif$/);
+    expect(stack("font-code")).toMatch(/^"JetBrains Mono",.*monospace$/);
+    expect(read("../main.tsx")).toContain('import "./fonts.css";');
+  });
+});
