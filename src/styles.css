@@ -1844,3 +1844,38 @@ html, body, #root {
 .undo-strip { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); }
 .undo-strip:empty { display: none; }
 .undo-item { display: inline-flex; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-1) var(--ui-space-3); border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-sm); background: var(--ui-surface); font-size: var(--ui-type-small); }
+
+/* Panels and dialogs that have no button look of their own: the same outlined button the Agents panel uses. */
+.gate-panel button,
+.onboarding-dialog button,
+.cp-dialog button.cp-link {
+  flex: none;
+  min-height: 28px;
+  padding: 0 var(--ui-space-2-5);
+  background: transparent;
+  color: var(--ui-foreground-secondary);
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius-md);
+  font: inherit;
+  font-size: var(--ui-type-small);
+  cursor: pointer;
+}
+.gate-panel button:hover:not(:disabled),
+.onboarding-dialog button:hover:not(:disabled),
+.cp-dialog button.cp-link:hover:not(:disabled) {
+  background: var(--ui-hover);
+  color: var(--ui-foreground);
+}
+.gate-panel button:disabled,
+.onboarding-dialog button:disabled,
+.cp-dialog button.cp-link:disabled {
+  color: var(--ui-foreground-quiet);
+  cursor: default;
+}
+.gate-panel button:focus-visible,
+.onboarding-dialog button:focus-visible,
+.cp-dialog button.cp-link:focus-visible {
+  outline: none;
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 3px var(--ui-accent-surface);
+}
