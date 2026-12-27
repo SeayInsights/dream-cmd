@@ -1,6 +1,6 @@
 // What the agents panel needs from the hand-offs of a project (ADR 0022), in plain types. The Rust commands (`handoff_*`, through
-// Tauri) implement it for the app; tests implement it with a stand-in. The window only reads: it cannot send, answer or fail a
-// hand-off. The shape is the one Rust writes: src-tauri/src/handoffs/mod.rs (`Handoff`).
+// Tauri) implement it for the app; tests implement it with a stand-in. The owner can cancel an open hand-off and retry a failed one;
+// the window cannot send or answer one. The shape is the one Rust writes: src-tauri/src/handoffs/mod.rs (`Handoff`).
 
 export type HandoffStatus = "sent" | "delivered" | "replied" | "failed";
 
@@ -29,4 +29,11 @@ export interface HandoffsClient {
   list(project: string): Promise<Handoff[]>;
   /** One hand-off, as stored. */
   read(id: string): Promise<Handoff>;
+  /** Stops an open hand-off. It fails with the reason `CANCELLED_REASON`. Refused for one that has ended. */
+  cancel(id: string): Promise<Handoff>;
+  /** Puts a failed hand-off to its agent again. Refused for any other, so a second press does nothing. */
+  retry(id: string): Promise<Handoff>;
 }
+
+/** The reason Rust keeps on a hand-off the owner cancelled (`CANCELLED` in src-tauri/src/handoffs/mod.rs). */
+export const CANCELLED_REASON = "cancelled by the owner";

@@ -326,18 +326,18 @@ fn code_of(path: &str) -> String {
 }
 
 #[test]
-fn the_window_has_two_read_commands_each_one_call_and_each_registered() {
-    // The window reads the hand-offs and cannot send, answer or fail one. This reads the code: a guard against adding the way, not a proof.
+fn the_window_has_two_read_commands_and_the_owners_cancel_and_retry_each_one_call_and_each_registered() {
+    // The window reads the hand-offs; the owner may cancel an open one and retry a failed one (ADR 0022 decision 9, amended); it cannot send or answer one. This reads the code: a guard against adding the way, not a proof.
     let commands = code_of("src/commands/handoffs.rs");
     let handlers: Vec<&str> = commands.lines().filter_map(|l| l.trim().strip_prefix("pub async fn ")).filter_map(|l| l.split('(').next()).filter(|n| n.starts_with("handoff_")).collect();
-    assert_eq!(handlers, ["handoff_list", "handoff_read"]);
+    assert_eq!(handlers, ["handoff_list", "handoff_read", "handoff_cancel", "handoff_retry"]);
     let lib = code_of("src/lib.rs");
     let list = &lib[lib.find("generate_handler![").expect("lib.rs has a handler list")..];
     let list = &list[..list.find(']').unwrap()];
     for name in &handlers {
         assert!(list.contains(&format!("{name},")), "{name} is not in the handler list of lib.rs");
     }
-    for (name, call) in [("handoff_list", "list_in(&state, project).await"), ("handoff_read", "read_in(&state, id).await")] {
+    for (name, call) in [("handoff_list", "list_in(&state, project).await"), ("handoff_read", "read_in(&state, id).await"), ("handoff_cancel", "cancel_in(&state, id).await"), ("handoff_retry", "retry_in(&state, id).await")] {
         let at = commands.find(&format!("pub async fn {name}(")).unwrap();
         let body = &commands[at..];
         let body = &body[body.find('{').unwrap()..body.find("\n}").unwrap()];

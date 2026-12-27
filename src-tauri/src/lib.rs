@@ -17,7 +17,7 @@ use commands::agents::{agent_backends, agent_create, agent_list, agent_models, a
 use commands::skills::{skill_list, skill_save};
 use commands::analytics::{get_analytics, get_analytics_work};
 use commands::audit_log::{audit_log_read, audit_log_repair};
-use commands::handoffs::{handoff_list, handoff_read};
+use commands::handoffs::{handoff_cancel, handoff_list, handoff_read, handoff_retry};
 use commands::profiles::{profile_create, profile_github_status, profile_list, profile_select, profile_sign_in, profile_sign_in_read, profile_tool_status};
 use commands::pull_requests::{repo_pull_request, repo_pull_requests};
 use commands::connections::{
@@ -164,6 +164,8 @@ pub fn run() {
             skill_list,
             skill_save,
             handoff_list,
+            handoff_cancel,
+            handoff_retry,
             handoff_read,
             connection_list,
             connection_add,

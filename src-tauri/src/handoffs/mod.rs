@@ -38,6 +38,9 @@ pub const MAX_REASON: usize = 1000;
 /// How many hand-offs may be open (`sent` or `delivered`) for one target, and in one project.
 pub const MAX_OPEN_PER_TARGET: i64 = 8;
 pub const MAX_OPEN_PER_PROJECT: i64 = 32;
+/// The reason kept on a hand-off the owner cancelled. A cancelled hand-off is a failed one with this reason, so the file's layout
+/// and every reader of `failed` stay as they are, and the window tells the two apart by it.
+pub const CANCELLED: &str = "cancelled by the owner";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HandoffError {
@@ -323,6 +326,35 @@ impl HandoffStore {
             return Err(HandoffError::Invalid(format!("a reason is 1 to {MAX_REASON} bytes of text")));
         }
         self.transition(id, "UPDATE handoffs SET status = 'failed', failure = ?2, updated_ms = ?3 WHERE id = ?1 AND status IN ('sent', 'delivered')", rusqlite::params![id, reason, now_ms()], "failed", "open")
+    }
+
+    /// The owner stops an open hand-off: it fails with `CANCELLED` as its reason, in one step that only an open one passes. What the
+    /// target is already doing is not undone, and an answer it gives later is refused because the hand-off has ended.
+    pub fn cancel(&mut self, id: &str) -> Result<Handoff, HandoffError> {
+        self.transition(id, "UPDATE handoffs SET status = 'failed', failure = ?2, updated_ms = ?3 WHERE id = ?1 AND status IN ('sent', 'delivered')", rusqlite::params![id, CANCELLED, now_ms()], "cancelled", "open")?;
+        self.get(id)?.ok_or_else(|| HandoffError::NotFound(id.to_string()))
+    }
+
+    /// The owner puts a failed hand-off to its target again: the same hand-off goes back to `sent`, in one step that only a failed one
+    /// passes, so two presses make one retry. An answered one is not reopened, and the room a target has is counted as for a new one.
+    pub fn retry(&mut self, id: &str) -> Result<Handoff, HandoffError> {
+        let tx = Transaction::new(&mut self.conn, TransactionBehavior::Immediate).map_err(sql)?;
+        let current = load(&tx, id)?.ok_or_else(|| HandoffError::NotFound(id.to_string()))?;
+        if current.status != Status::Failed {
+            return Err(HandoffError::WrongState(format!("hand-off {id} is {}: only a failed one can be tried again", current.status.as_str())));
+        }
+        let open_target: i64 = tx.query_row("SELECT count(*) FROM handoffs WHERE target_id = ?1 AND status IN ('sent', 'delivered')", [&current.target_id], |r| r.get(0)).map_err(sql)?;
+        if open_target >= MAX_OPEN_PER_TARGET {
+            return Err(HandoffError::TooMany(format!("the agent already has {open_target} open hand-offs (at most {MAX_OPEN_PER_TARGET}): wait for it to answer")));
+        }
+        let open_project: i64 = tx.query_row("SELECT count(*) FROM handoffs WHERE project = ?1 AND status IN ('sent', 'delivered')", [&current.project], |r| r.get(0)).map_err(sql)?;
+        if open_project >= MAX_OPEN_PER_PROJECT {
+            return Err(HandoffError::TooMany(format!("the project already has {open_project} open hand-offs (at most {MAX_OPEN_PER_PROJECT}): wait for some to answer")));
+        }
+        tx.execute("UPDATE handoffs SET status = 'sent', failure = NULL, updated_ms = ?2 WHERE id = ?1 AND status = 'failed'", rusqlite::params![id, now_ms()]).map_err(sql)?;
+        let updated = load(&tx, id)?.ok_or_else(|| HandoffError::NotFound(id.to_string()))?;
+        tx.commit().map_err(sql)?;
+        Ok(updated)
     }
 
     fn transition(&mut self, id: &str, statement: &str, params: impl rusqlite::Params, to: &str, from: &str) -> Result<Handoff, HandoffError> {

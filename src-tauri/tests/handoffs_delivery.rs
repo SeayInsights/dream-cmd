@@ -574,3 +574,80 @@ fn a_session_that_cannot_be_resumed_fails_the_hand_off_once_and_is_not_tried_eve
     assert!(r.handoff(&a).failure.unwrap().contains("could not be resumed") && r.handoff(&a).failure.unwrap().contains("the history is gone"));
     assert_eq!(r.host.0.lock().unwrap().resumed.len(), 1, "one try");
 }
+
+// Owner controls (work order a05baf04, review item 31): cancel an open hand-off, retry a failed one. Retry reopens the same hand-off
+// in one step that only a failed one passes, so two presses make one delivery.
+
+#[test]
+fn a_cancelled_hand_off_is_never_put_to_the_agent_and_its_sender_is_told() {
+    let r = rig();
+    let w = r.host.give(&r.writer.id, SessionState::Running);
+    let b = r.host.give(&r.boss.id, SessionState::Idle);
+    let id = r.send(&r.boss, "writer", "do the thing");
+    quiet();
+    assert_eq!(r.status(&id), Status::Sent);
+    let cancelled = r.delivery.cancel(&id).unwrap();
+    assert_eq!(cancelled.status, Status::Failed);
+    assert_eq!(cancelled.failure.as_deref(), Some(dream_command_lib::handoffs::CANCELLED));
+    r.host.set(&w, SessionState::Idle);
+    quiet();
+    let sent = r.host.sent();
+    assert!(sent.iter().all(|(session, _)| session != &w), "the writer is told nothing about a cancelled hand-off: {sent:?}");
+    assert!(sent.iter().any(|(session, text)| session == &b && text.contains(&id) && text.contains("failed")), "the sender is told: {sent:?}");
+}
+
+#[test]
+fn only_an_open_hand_off_can_be_cancelled_and_a_late_answer_to_a_cancelled_one_is_refused() {
+    let r = rig();
+    r.host.give(&r.writer.id, SessionState::Idle);
+    let answered = r.send(&r.boss, "writer", "first");
+    r.wait_status(&answered, Status::Delivered);
+    let (said, is_error) = r.call(&r.writer, "reply", json!({"id": answered, "text": "done"}));
+    assert!(!is_error, "{said}");
+    assert!(r.delivery.cancel(&answered).is_err(), "an answered hand-off cannot be cancelled");
+    assert_eq!(r.status(&answered), Status::Replied);
+
+    let open = r.send(&r.boss, "writer", "second");
+    r.delivery.cancel(&open).unwrap();
+    let (said, is_error) = r.call(&r.writer, "reply", json!({"id": open, "text": "too late"}));
+    assert!(is_error, "an answer to a cancelled hand-off is refused: {said}");
+    assert_eq!(r.status(&open), Status::Failed);
+}
+
+#[test]
+fn retrying_a_failed_hand_off_delivers_it_once_however_many_times_it_is_pressed() {
+    let r = rig();
+    let w = r.host.give(&r.writer.id, SessionState::Idle);
+    let id = r.send(&r.boss, "writer", "do the thing");
+    r.wait_status(&id, Status::Delivered);
+    r.turn_ends(&w);
+    r.wait_status(&id, Status::Failed);
+    assert_eq!(r.host.sent().iter().filter(|(session, text)| session == &w && text.contains(&id)).count(), 1);
+
+    let first = r.delivery.retry(&id);
+    let second = r.delivery.retry(&id);
+    assert!(first.is_ok(), "{first:?}");
+    assert!(second.is_err(), "the second press finds it no longer failed");
+    r.wait_status(&id, Status::Delivered);
+    quiet();
+    assert_eq!(r.host.sent().iter().filter(|(session, text)| session == &w && text.contains(&id)).count(), 2, "one nudge for the first try and one for the retry: {:?}", r.host.sent());
+    assert_eq!(r.handoff(&id).failure, None);
+}
+
+#[test]
+fn an_answered_hand_off_cannot_be_retried_and_a_retry_respects_the_room_the_target_has() {
+    let r = rig();
+    let answered = r.send(&r.boss, "writer", "answered");
+    let (said, is_error) = r.call(&r.writer, "reply", json!({"id": answered, "text": "done"}));
+    assert!(!is_error, "{said}");
+    assert!(r.delivery.retry(&answered).is_err(), "an answer is not undone");
+
+    let failed = r.send(&r.boss, "writer", "failed one");
+    r.delivery.cancel(&failed).unwrap();
+    for n in 0..dream_command_lib::handoffs::MAX_OPEN_PER_TARGET {
+        r.send(&r.boss, "writer", &format!("open {n}"));
+    }
+    let refused = r.delivery.retry(&failed).unwrap_err().to_string();
+    assert!(refused.contains("open hand-offs"), "{refused}");
+    assert_eq!(r.status(&failed), Status::Failed);
+}

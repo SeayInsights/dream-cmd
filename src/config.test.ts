@@ -254,7 +254,7 @@ describe("Tauri hardening", () => {
     // the agents of a project (work order b50b027b): the Agents panel calls every one of them
     expect(agents).toEqual(["agent_backends", "agent_create", "agent_list", "agent_models", "agent_remove", "agent_set_orchestrator", "agent_signed_in", "agent_start", "agent_update"]);
     // the hand-offs of a project (work order b11768fb, ADR 0022): read only, and the Agents panel calls both
-    expect(handoffs).toEqual(["handoff_list", "handoff_read"]);
+    expect(handoffs).toEqual(["handoff_cancel", "handoff_list", "handoff_read", "handoff_retry"]);
     // the connections of ADR 0023 (work order 9b95afbf): they open connections.db and the agents file, never the Dream Studio database,
     // and the Connections panel calls every one of them
     expect(connections).toEqual(["connection_add", "connection_allow", "connection_disallow", "connection_list", "connection_refresh", "connection_remove", "connection_secret_exists", "connection_secret_remove", "connection_secret_set", "connection_secret_unlock", "connection_set_strict", "connection_strict", "connection_tools"]);

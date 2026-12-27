@@ -82,6 +82,21 @@ impl Delivery {
         *self.thread.lock().unwrap_or_else(|e| e.into_inner()) = spawned.ok();
     }
 
+    /// The owner stops an open hand-off. Its target is not told (a task that was never said is dropped when the thread reaches it);
+    /// its sender is, as for any failure.
+    pub fn cancel(&self, id: &str) -> Result<Handoff, super::HandoffError> {
+        let cancelled = self.store.lock().unwrap_or_else(|e| e.into_inner()).cancel(id)?;
+        self.push(&cancelled, Kind::Failed, &cancelled.sender_id);
+        Ok(cancelled)
+    }
+
+    /// The owner puts a failed hand-off to its target again: it is `sent` once more and the target is nudged as for a new task.
+    pub fn retry(&self, id: &str) -> Result<Handoff, super::HandoffError> {
+        let retried = self.store.lock().unwrap_or_else(|e| e.into_inner()).retry(id)?;
+        self.push(&retried, Kind::Task, &retried.target_id);
+        Ok(retried)
+    }
+
     /// Whether the thread is there and has not ended.
     pub fn running(&self) -> bool {
         self.thread.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|t| !t.is_finished())
