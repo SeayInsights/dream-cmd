@@ -306,8 +306,6 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
         <h2>Context</h2>
         <div className="board-filter-list">
           <span className="board-filter-row is-current"><span>All work orders</span><em className="board-count">{model.visibleCount} work orders · {model.cancelled.length} cancelled</em></span>
-          <span className="board-filter-row"><span>Assigned to me</span><em>Not recorded</em></span>
-          <span className="board-filter-row"><span>Priority</span><em>Not recorded</em></span>
         </div>
         <h3>Milestone outline</h3>
         <div className="board-outline">
@@ -393,8 +391,6 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
           <dl>
             <div><dt>Project</dt><dd>{projectName ?? "Selected project"}</dd></div>
             <div><dt>Owner / Agent</dt><dd>{selectedWork.status === "in_progress" ? (workingLine ?? (activity ? "No agent is editing this folder." : "Not recorded on a work order.")) : "Not recorded"}</dd></div>
-            <div><dt>Priority</dt><dd>Not recorded</dd></div>
-            <div><dt>Due</dt><dd>Not recorded</dd></div>
             <div><dt>Updated</dt><dd>{selectedWork.updatedAt || "Not recorded"}</dd></div>
             <div><dt>Work order</dt><dd>{selectedWork.id}</dd></div>
             <div><dt>Type</dt><dd>{selectedWork.workOrderType || "Unspecified"}</dd></div>
@@ -405,8 +401,6 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
           {selectedWork.blockReason ? <p className="board-relation">Blocked by {selectedWork.blockReason}</p> : null}
           {selectedWork.dependsOn.length ? <p className="board-relation">Depends on {selectedWork.dependsOn.map((id) => graph.referenced.find((item) => item.id === id)?.title ?? model.all.find((item) => item.id === id)?.title ?? id.slice(0, 8)).join(", ")}</p> : null}
           {!selectedWork.blockReason && selectedWork.dependsOn.length === 0 ? <p className="board-muted">None recorded.</p> : null}
-          <h4>Evidence</h4>
-          <p className="board-muted">Not recorded</p>
           {selectedWork.status !== "closed" && selectedWork.status !== "cancelled" ? <button type="button" onClick={() => openDoneDecision(selectedWork)}>Move toward Done…</button> : null}
           {pendingReadError && !pendingDone ? <p role="alert" className="board-error">{pendingReadError}</p> : null}
           {writeError && !pendingDone ? <p role="alert" className="board-error">{writeError}</p> : null}

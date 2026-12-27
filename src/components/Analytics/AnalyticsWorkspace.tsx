@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { Activity, Bot, CalendarDays, Clock, Coins, Play, RefreshCw } from "lucide-react";
 import type { AnalyticsReader, AnalyticsResponse } from "../../api/analytics";
 import { WorkInvestigation } from "./WorkInvestigation";
+import { ExportButton } from "../../shell/ExportButton";
 import "./AnalyticsWorkspace.css";
 
-const ranges = [7, 30, 90] as const;
+const ranges = [7, 14, 30, 90, 180, 365] as const;
 type Range = typeof ranges[number];
 
 function number(value: number): string {
@@ -163,6 +164,19 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
               {ranges.map((days) => <option key={days} value={days}>Last {days} days</option>)}
             </select>
           </div>
+          <ExportButton
+            filename={`analytics-${new Date().toISOString().slice(0, 10)}.csv`}
+            disabled={!data}
+            rows={() => data ? [
+              ["section", "name", "count or amount", "detail"],
+              ["range", `${data.scope.from} to ${data.scope.to}`, data.scope.days, data.scope.projectId ?? "all projects"],
+              ...data.execution.byDay.map((v) => ["events by day", v.label, v.count, ""]),
+              ...data.execution.byType.map((v) => ["event type", v.label, v.count, ""]),
+              ...data.execution.byOutcome.map((v) => ["outcome", v.label, v.count, ""]),
+              ...data.usage.tokens.map((r) => ["tokens", `${r.provider} ${r.modelId}`, r.totalTokens, `${r.billingMode}, ${r.visibility}, ${r.recordCount} records`]),
+              ...data.usage.costs.map((r) => ["cost record", `${r.amount} ${r.currency}`, r.recordCount, `${r.billingMode}, ${r.visibility}, ${r.source}`])
+            ] : []}
+          />
           <button type="button" className="icon-button" aria-label="Refresh" onClick={() => setRevision((current) => current + 1)} disabled={!reader || loading} title={!reader ? "Measured Analytics is available in the desktop app." : loading ? "Reading Analytics records. Refresh when that finishes." : "Read the records again"}><RefreshCw size={15} aria-hidden="true" /></button>
         </div>
       </header>
