@@ -96,7 +96,8 @@ describe("AgentsPanel list", () => {
 
   it("says why the list is missing, in the store's words, and shows no list", async () => {
     await open((c) => c.failNext("list", "agents_unavailable", "the agents file could not be used: disk"));
-    expect(screen.getByRole("alert").textContent).toBe("the agents file could not be used: disk (agents_unavailable)");
+    expect(screen.getByRole("alert").textContent).toBe("the agents file could not be used: disk (agents_unavailable) Retry");
+    expect(within(screen.getByRole("alert")).getByRole("button", { name: "Retry" })).toBeTruthy();
     expect(screen.queryByText("No agent in this project yet.")).toBeNull();
   });
 

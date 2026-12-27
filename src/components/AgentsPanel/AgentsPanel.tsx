@@ -576,7 +576,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
 
       {loadError !== null ? (
         <p className="ap-error" role="alert">
-          {loadError}
+          {loadError} <button type="button" onClick={() => void refresh()}>Retry</button>
         </p>
       ) : null}
       {actionError !== null ? (

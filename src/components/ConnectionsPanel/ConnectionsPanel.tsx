@@ -378,7 +378,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
 
       {loadError !== null ? (
         <p className="cp-error" role="alert">
-          {loadError}
+          {loadError} <button type="button" onClick={() => void read()}>Retry</button>
         </p>
       ) : null}
       {agentsError !== null ? (
