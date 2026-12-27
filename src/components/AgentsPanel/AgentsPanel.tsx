@@ -138,6 +138,17 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
 
   // The hand-offs of the folder that is open NOW, and the one that is shown open, read again. A read that finishes after the folder
   // changed, or after a newer read started, is dropped.
+  // the owner's Cancel and Retry: what Rust refuses is shown as it says it, and the list is read again either way
+  const controlHandoff = async (call: Promise<unknown>) => {
+    try {
+      await call;
+      setHandoffError(null);
+    } catch (reason) {
+      setHandoffError(words(reason));
+    }
+    void refreshHandoffs();
+  };
+
   const refreshHandoffs = useCallback(() => {
     const mine = ++handoffRound.current;
     const project = folderRef.current;
@@ -749,7 +760,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
       ) : null}
 
       {folder === "" ? null : (
-        <HandoffsSection handoffs={handoffs} handoffError={handoffError} opened={opened} detail={detail} agentName={agentName} onToggle={toggle} onRefresh={() => void refreshHandoffs()} />
+        <HandoffsSection handoffs={handoffs} handoffError={handoffError} opened={opened} detail={detail} agentName={agentName} onToggle={toggle} onRefresh={() => void refreshHandoffs()} onCancel={(id) => void controlHandoff(handoffsClient.cancel(id))} onRetry={(id) => void controlHandoff(handoffsClient.retry(id))} />
       )}
     </section>
   );

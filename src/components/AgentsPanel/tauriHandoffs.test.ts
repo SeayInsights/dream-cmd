@@ -27,23 +27,29 @@ describe("tauriHandoffsClient", () => {
     invoke.mockResolvedValue(answer);
     await expect(tauriHandoffsClient.list("C:\\work")).resolves.toBe(answer);
     await tauriHandoffsClient.read("h1");
+    await tauriHandoffsClient.cancel("h1");
+    await tauriHandoffsClient.retry("h1");
     expect(invoke.mock.calls).toEqual([
       ["handoff_list", { project: "C:\\work" }],
-      ["handoff_read", { id: "h1" }]
+      ["handoff_read", { id: "h1" }],
+      ["handoff_cancel", { id: "h1" }],
+      ["handoff_retry", { id: "h1" }]
     ]);
   });
 
-  it("names every argument the way the Rust command does, and the window has the two reads and no other command", async () => {
+  it("names every argument the way the Rust command does, and the window has the two reads, the owner's cancel and retry, and no other command", async () => {
     const rust = rustArguments();
-    expect(Object.keys(rust).sort()).toEqual(["handoff_list", "handoff_read"]);
+    expect(Object.keys(rust).sort()).toEqual(["handoff_cancel", "handoff_list", "handoff_read", "handoff_retry"]);
     invoke.mockResolvedValue(null);
     await tauriHandoffsClient.list("p");
     await tauriHandoffsClient.read("i");
+    await tauriHandoffsClient.cancel("i");
+    await tauriHandoffsClient.retry("i");
     for (const [command, args] of invoke.mock.calls as [string, Record<string, unknown> | undefined][]) {
       expect(Object.keys(args ?? {}).sort(), command).toEqual([...rust[command]].sort());
     }
-    // no command sends, answers or fails a hand-off: the window's part is to read
-    expect([...handoffsCommandsRaw.matchAll(/pub async fn ([a-z_]+)\(/g)].map((m) => m[1]).filter((n) => !n.endsWith("_in"))).toEqual(["handoff_list", "handoff_read"]);
+    // no command sends or answers a hand-off: the window reads, and the owner can cancel an open one or retry a failed one
+    expect([...handoffsCommandsRaw.matchAll(/pub async fn ([a-z_]+)\(/g)].map((m) => m[1]).filter((n) => !n.endsWith("_in"))).toEqual(["handoff_list", "handoff_read", "handoff_cancel", "handoff_retry"]);
   });
 
   it("turns a refusal into a SessionCallError with its code and its words, and anything else into an unexpected one", async () => {

@@ -1,7 +1,7 @@
 import { SessionCallError } from "../SessionsPanel/sessions";
-import type { Handoff, HandoffsClient } from "./handoffs";
+import { CANCELLED_REASON, type Handoff, type HandoffsClient } from "./handoffs";
 
-type Call = "list" | "read";
+type Call = "list" | "read" | "cancel" | "retry";
 
 /** A stand-in for the Rust commands: the hand-offs it holds are the ones a test puts there, newest first. */
 export class FakeHandoffsClient implements HandoffsClient {
@@ -13,7 +13,7 @@ export class FakeHandoffsClient implements HandoffsClient {
   /** Puts a hand-off in front of the others (a newer one). */
   seed(fields: Partial<Handoff> & { sender_id: string; target_id: string }, project = "C:\\work"): Handoff {
     const n = this.next++;
-    const handoff: Handoff = { id: `h-${n}`, project, task: "do it", status: "sent", reply: null, failure: null, created_ms: 1_000 * n, updated_ms: 1_000 * n, thread_id: null, ...fields };
+    const handoff: Handoff = { id: `h-${n}`, project, task: "do it", status: "sent", reply: null, failure: null, created_ms: Date.now(), updated_ms: Date.now(), thread_id: null, ...fields };
     this.handoffs.unshift(handoff);
     return handoff;
   }
@@ -57,5 +57,25 @@ export class FakeHandoffsClient implements HandoffsClient {
     await this.enter("read", id);
     if (!held) throw new SessionCallError("unknown_handoff", `there is no hand-off ${JSON.stringify(id)}`);
     return held;
+  }
+
+  async cancel(id: string) {
+    await this.enter("cancel", id);
+    const found = this.handoffs.find((h) => h.id === id);
+    if (!found) throw new SessionCallError("unknown_handoff", `there is no hand-off ${JSON.stringify(id)}`);
+    if (found.status !== "sent" && found.status !== "delivered") throw new SessionCallError("handoff_refused", `hand-off ${id} is ${found.status}: it cannot become cancelled, only an open one can`);
+    found.status = "failed";
+    found.failure = CANCELLED_REASON;
+    return { ...found };
+  }
+
+  async retry(id: string) {
+    await this.enter("retry", id);
+    const found = this.handoffs.find((h) => h.id === id);
+    if (!found) throw new SessionCallError("unknown_handoff", `there is no hand-off ${JSON.stringify(id)}`);
+    if (found.status !== "failed") throw new SessionCallError("handoff_refused", `hand-off ${id} is ${found.status}: only a failed one can be tried again`);
+    found.status = "sent";
+    found.failure = null;
+    return { ...found };
   }
 }

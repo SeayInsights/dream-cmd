@@ -15,11 +15,13 @@ async function rethrow<T>(call: Promise<T>): Promise<T> {
   }
 }
 
-// Two reads: a project and an id, and nothing else. No command here sends, answers or fails a hand-off.
+// Two reads, and the owner's two controls: a project or an id, and nothing else. No command here sends or answers a hand-off.
 export function createTauriHandoffsClient(): HandoffsClient {
   return {
     list: (project) => rethrow(invoke("handoff_list", { project })),
-    read: (id) => rethrow(invoke("handoff_read", { id }))
+    read: (id) => rethrow(invoke("handoff_read", { id })),
+    cancel: (id) => rethrow(invoke("handoff_cancel", { id })),
+    retry: (id) => rethrow(invoke("handoff_retry", { id }))
   };
 }
 

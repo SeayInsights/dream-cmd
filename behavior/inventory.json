@@ -237,6 +237,8 @@
         "command:agent_start",
         "command:handoff_list",
         "command:handoff_read",
+        "command:handoff_cancel",
+        "command:handoff_retry",
         "command:skill_list",
         "command:skill_save",
         "component:AgentsPanel"

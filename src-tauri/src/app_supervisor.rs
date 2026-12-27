@@ -428,6 +428,18 @@ impl AppSupervisor {
         self.with_handoffs(|store| store.get(id))?.ok_or_else(|| SessionError::new("unknown_handoff", format!("there is no hand-off {id:?}")))
     }
 
+    /// The owner stops an open hand-off. Its sender is told; what the target is doing is not undone.
+    pub fn handoff_cancel(&self, id: &str) -> Result<Handoff, SessionError> {
+        let h = self.handoffs.as_ref().map_err(|why| why.clone())?;
+        h.delivery.cancel(id).map_err(|e| SessionError::new("handoff_refused", e.to_string()))
+    }
+
+    /// The owner puts a failed hand-off to its target again. Once: a second press finds it no longer failed.
+    pub fn handoff_retry(&self, id: &str) -> Result<Handoff, SessionError> {
+        let h = self.handoffs.as_ref().map_err(|why| why.clone())?;
+        h.delivery.retry(id).map_err(|e| SessionError::new("handoff_refused", e.to_string()))
+    }
+
     fn with_handoffs<T>(&self, work: impl FnOnce(&HandoffStore) -> Result<T, crate::handoffs::HandoffError>) -> Result<T, SessionError> {
         let h = self.handoffs.as_ref().map_err(|why| why.clone())?;
         let store = h.store.lock().unwrap_or_else(|e| e.into_inner());

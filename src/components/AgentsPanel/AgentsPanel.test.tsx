@@ -709,8 +709,8 @@ describe("AgentsPanel hand-offs", () => {
       h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "elsewhere", status: "failed", failure: "x" }, "C:\\other");
     });
     expect(handoffRows().map((row) => row.textContent)).toEqual([
-      "boss → writerwaiting for its agentsecond taskShow",
-      "boss → writeranswered" + "first task" + "Show"
+      "boss → writerwaiting for its agentsecond taskShowCancel",
+      "boss → writeranswered just now" + "first task" + "Show"
     ]);
   });
 
@@ -719,7 +719,7 @@ describe("AgentsPanel hand-offs", () => {
       h.seed({ sender_id: ids.boss, target_id: "agent-gone", task: "t1", status: "failed", failure: "the session ended" });
       h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "t2", status: "delivered" });
     });
-    expect(handoffRows().map((row) => row.textContent)).toEqual(["boss → writerwith its agentt2Show", "boss → an agent that is no longer therefailedt1Show"]);
+    expect(handoffRows().map((row) => row.textContent)).toEqual(["boss → writerwith its agentt2Show" + "Cancel", "boss → an agent that is no longer therefailed just nowt1ShowRetry"]);
   });
 
   it("says there is none, and shows no hand-off section when no folder is open", async () => {
