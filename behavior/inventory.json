@@ -363,6 +363,10 @@
   ],
   "excluded": [
     {
+      "target": "command:pick_folder",
+      "reason": "Opens the operating system folder dialog, which needs a person at the window; it is checked by running the app, and the path it returns goes through fs_list like any typed path."
+    },
+    {
       "target": "command:get_adapters",
       "reason": "The Dream Studio adapter read contract remains for compatibility, but its redundant UI was removed in work order 3b68a18f."
     }

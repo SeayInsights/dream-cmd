@@ -33,6 +33,31 @@ function errorMessage(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason);
 }
 
+/** The words the Rust side starts its error with when there is no Dream Studio database to open. */
+const DREAM_STUDIO_MISSING = "Dream Studio database not found";
+
+function notConnected(detail: string): DreamCommandDashboardData {
+  return {
+    status: {
+      route: "/api/dream-command/status",
+      generatedAt: new Date().toISOString(),
+      authority: { canonicalSource: "Dream Studio", projection: "Dream Command", mode: "read_only", mutationPolicy: [] },
+      operator: { environmentName: "Dream Studio not connected", activeFrame: "Observe", dataMode: "tauri" },
+      adapters: []
+    },
+    projects: { route: "/api/dream-command/projects", projects: [] },
+    capabilities: { route: "/api/dream-command/capabilities", capabilities: [] },
+    freshness: { route: "/api/dream-command/intelligence-freshness", freshness: [] },
+    workOrders: { route: "/api/dream-command/work-orders", workOrders: [] },
+    approvals: { route: "/api/dream-command/approvals", approvals: [] },
+    evidence: { route: "/api/dream-command/evidence", evidence: [] },
+    contractAtlas: { route: "/api/dream-command/contract-atlas", nodes: [], edges: [] },
+    adapters: [],
+    errors: [],
+    dreamStudio: { connected: false, detail }
+  };
+}
+
 // The status route is required: nothing can render without it, so its failure rejects.
 // Every other route degrades to an empty value plus an entry in `errors`, so one bad
 // query (for example a missing table) cannot blank the whole dashboard.
@@ -53,7 +78,10 @@ export async function loadDreamCommandDashboard(
     ]);
 
   if (status.status === "rejected") {
-    throw status.reason instanceof Error ? status.reason : new Error(errorMessage(status.reason));
+    const detail = errorMessage(status.reason);
+    // No Dream Studio on this machine is a state the app works in, not a failure: folders, chats and agents do not need it.
+    if (detail.startsWith(DREAM_STUDIO_MISSING)) return notConnected(detail);
+    throw status.reason instanceof Error ? status.reason : new Error(detail);
   }
 
   const errors: DashboardRouteError[] = [];

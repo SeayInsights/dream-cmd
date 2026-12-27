@@ -30,6 +30,7 @@ import type { AvailableWorkspaceMode } from "./components/WorkspaceModes";
 import { TimelineWorkspace, type TimelineReader } from "./components/Timeline";
 
 import { AppView } from "./shell/AppView";
+import { FirstRunNotice } from "./shell/FirstRunNotice";
 import { ProjectSelector } from "./shell/ProjectSelector";
 import { CommandSurface } from "./shell/CommandSurface";
 import { DEFAULT_MODE_KEY, readDefaultMode, readPlace, readRoot, readTheme, writeRoot } from "./shell/storage";
@@ -73,6 +74,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
   const [projectRequest, setProjectRequest] = useState<{ projectId: string; path: string; sequence: number; mode: AvailableWorkspaceMode; returnPanel: PanelId | null; afterPanel?: PanelId } | null>(null);
   const [projectSwitchError, setProjectSwitchError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [modePanels, setModePanels] = useState<Record<AvailableWorkspaceMode, PanelId | null>>(() => {
     const panels: Record<AvailableWorkspaceMode, PanelId | null> = { command: "sessions", ide: "files", analytics: null, zen: "sessions", timeline: null, board: null };
     if (restored) panels[restored.mode] = restored.panel;
@@ -173,7 +175,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     return () => {
       active = false;
     };
-  }, []);
+  }, [attempt]);
 
   const liveSessionCount = useLiveSessionCount(sessions);
 
@@ -181,16 +183,19 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
     return (
       <div className="boot-screen">
         <strong>Dream Command could not load.</strong>
-        <span>{error}</span>
+        <span>Something went wrong while reading its data. Try again; if it keeps failing, the details below say why.</span>
+        <button type="button" onClick={() => { setError(null); setAttempt((count) => count + 1); }}>Try again</button>
+        <details className="boot-details"><summary>Details</summary><code>{error}</code></details>
       </div>
     );
   }
 
   if (!data) {
     return (
-      <div className="boot-screen">
+      <div className="boot-screen" role="status" aria-label="Loading Dream Command">
         <Radar size={28} aria-hidden="true" />
         <strong>Dream Command</strong>
+        <span className="boot-skeleton" aria-hidden="true" />
       </div>
     );
   }
@@ -432,6 +437,7 @@ export function App({ workspace, tasks, audit, sessions, agents, connections, ti
       }
       panelOpen={panel !== null || (mode === "command" && shownProject !== null)}
     />
+    {data.dreamStudio ? <FirstRunNotice detail={data.dreamStudio.detail} /> : null}
     {projectSwitchError ? <div className="project-switch-error" role="alert">{projectSwitchError}<button type="button" onClick={() => setProjectSwitchError(null)} aria-label="Dismiss project folder error">×</button></div> : null}
     {onboardingOpen ? <OnboardingDialog onOpenAgents={() => openPanel("agents")} onDismiss={() => setOnboardingOpen(false)} /> : null}
     </>

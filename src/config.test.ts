@@ -26,6 +26,8 @@ import ptyCommandsRaw from "../src-tauri/src/pty/commands.rs?raw";
 import tauriPtyRaw from "./components/Terminal/tauriPty.ts?raw";
 import fsRaw from "../src-tauri/src/commands/fs.rs?raw";
 import tauriFsRaw from "./fs/tauriFs.ts?raw";
+import dialogRaw from "../src-tauri/src/commands/dialog.rs?raw";
+import pickFolderRaw from "./api/pickFolder.ts?raw";
 import gitRaw from "../src-tauri/src/commands/git.rs?raw";
 import gitWatchRaw from "../src-tauri/src/commands/git_watch.rs?raw";
 import reviewRaw from "../src-tauri/src/commands/git/review.rs?raw";
@@ -71,7 +73,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|git(_watch)?|fs|work_orders|board_write|project_write|ds_write|verified_run|audit_log|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|dialog|git(_watch)?|fs|work_orders|board_write|project_write|ds_write|verified_run|audit_log|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -204,6 +206,7 @@ describe("Tauri hardening", () => {
     const terminal = names(ptyCommandsRaw);
     const git = [...names(gitRaw), ...names(gitWatchRaw), ...names(reviewRaw)].sort();
     const files = names(fsRaw);
+    const dialog = names(dialogRaw);
     const workOrders = names(workOrdersRaw);
     const board = names(boardWriteRaw);
     const projectWrites = names(projectWriteRaw);
@@ -233,6 +236,8 @@ describe("Tauri hardening", () => {
     expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
     expect(git).toEqual(["git_diff", "git_review_changes", "git_review_diff", "git_status", "git_unwatch", "git_watch", "git_worktrees"]);
     expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);
+    // the folder dialog is opened by the Rust side; the window needs no permission for it and gets back only the chosen path
+    expect(dialog).toEqual(["pick_folder"]);
     expect(workOrders).toEqual(["get_work_order_graph"]);
     expect(board).toEqual(["board_capabilities", "board_change", "board_pending", "board_recover", "board_transition"]);
     expect(projectWrites).toEqual(["project_add"]);
@@ -251,12 +256,13 @@ describe("Tauri hardening", () => {
     expect(skills).toEqual(["skill_list", "skill_save"]);
     expect(pullRequests).toEqual(["repo_pull_request", "repo_pull_requests"]);
     expect(verifiedRun).toEqual(["verified_run_approve", "verified_run_capabilities", "verified_run_list", "verified_run_marker", "verified_run_promote", "verified_run_show", "verified_run_start"]);
-    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...workOrders, ...board, ...projectWrites, ...audit, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests, ...verifiedRun].sort());
+    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...dialog, ...workOrders, ...board, ...projectWrites, ...audit, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests, ...verifiedRun].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect(calledAnalytics).toEqual(analytics);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
     expect([...new Set(calledGit)].sort()).toEqual(git);
     expect([...new Set(calledFiles)].sort()).toEqual(files);
+    expect([...pickFolderRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1])).toEqual(dialog);
     expect([...new Set(calledWorkOrders)].sort()).toEqual(workOrders);
     expect([...new Set(calledBoard)].sort()).toEqual(board);
     expect([...new Set(calledProjectWrites)].sort()).toEqual(projectWrites);

@@ -95,7 +95,24 @@ describe("App load wiring", () => {
     await waitFor(() => expect(container.querySelector(".hero-strip h2")?.textContent).toBe(expected));
   });
 
-  it("shows the load error instead of staying on the splash screen", async () => {
+  it("shows the load error with a Try again that reads the data again", async () => {
+    const base = new FixtureDreamCommandClient();
+    let failing = true;
+    current.client = Object.assign(Object.create(base), {
+      getStatus: () => failing ? Promise.reject(new Error("Failed to open Dream Studio database: disk I/O error")) : base.getStatus()
+    }) as DreamCommandClient;
+
+    const { container } = render(<App />);
+
+    await waitFor(() => expect(container.textContent).toContain("Dream Command could not load."));
+    expect(container.textContent).toContain("disk I/O error");
+    failing = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("region", { name: "Workspace conversations" });
+    expect(container.textContent).not.toContain("could not load");
+  });
+
+  it("opens the workspace and says Dream Studio is not connected when there is no Dream Studio database", async () => {
     const base = new FixtureDreamCommandClient();
     current.client = Object.assign(Object.create(base), {
       getStatus: () => Promise.reject(new Error("Dream Studio database not found at X"))
@@ -103,8 +120,9 @@ describe("App load wiring", () => {
 
     const { container } = render(<App />);
 
-    await waitFor(() => expect(container.textContent).toContain("Dream Command could not load."));
-    expect(container.textContent).toContain("Dream Studio database not found at X");
+    await screen.findByRole("status", { name: "Dream Studio is not connected" });
+    expect(container.textContent).not.toContain("could not load");
+    expect(container.querySelector(".app-shell")).not.toBeNull();
   });
 
   it("shows the splash while loading", () => {
@@ -1197,7 +1215,7 @@ describe("App shell", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /folder/i }), { target: { value: "C:/next" } });
     fireEvent.click(screen.getByRole("button", { name: /^open$/i }));
     await settle();
-    expect(storage.keys).toEqual(["dream-command.theme", "dream-command.place", "dream-command.workspace-root"]);
+    expect(storage.keys.filter((key) => key !== "dream-command.recent-folders")).toEqual(["dream-command.theme", "dream-command.place", "dream-command.workspace-root"]);
     expect(workspace.fs.listCalls.at(-1)?.root).toBe("C:/next");
   });
 

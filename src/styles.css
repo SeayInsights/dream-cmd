@@ -1788,3 +1788,43 @@ html, body, #root {
 }
 
 .app-shell.mode-zen .command-bar { display: none; }
+
+.first-run-note {
+  position: fixed;
+  z-index: 20;
+  left: var(--ui-space-4);
+  bottom: var(--ui-space-4);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-3);
+  max-width: min(440px, calc(100vw - 32px));
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border: 1px solid var(--ui-info-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-info-surface);
+  color: var(--ui-foreground);
+  box-shadow: 0 8px 28px var(--ui-shadow);
+}
+.first-run-note p { margin: 4px 0; color: var(--ui-foreground-secondary); }
+.first-run-note code { overflow-wrap: anywhere; font-size: 11px; }
+.first-run-note button { color: inherit; background: none; border: 0; cursor: pointer; }
+
+.boot-screen button { cursor: pointer; }
+.boot-details { max-width: min(560px, 90vw); color: var(--ui-foreground-secondary); }
+.boot-details code { display: block; margin-top: 6px; overflow-wrap: anywhere; font-size: 11px; }
+.boot-skeleton {
+  display: block;
+  width: 180px;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--ui-border-faint), var(--ui-border), var(--ui-border-faint));
+  background-size: 200% 100%;
+  animation: boot-shimmer 1.4s linear infinite;
+}
+@keyframes boot-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .boot-skeleton { animation: none; } }
+
+.start-strip { display: flex; align-items: center; gap: var(--ui-space-3); padding: var(--ui-space-3) var(--ui-space-4); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); }
+.start-strip span { color: var(--ui-foreground-secondary); margin-right: auto; }
+.advanced-details { grid-column: 1 / -1; }
+.advanced-details > summary { cursor: pointer; color: var(--ui-foreground-secondary); padding: var(--ui-space-2) 0; }

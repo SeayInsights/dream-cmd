@@ -25,9 +25,9 @@ describe("bootstrap", () => {
   it("turns a failing status route into an error message, never a thrown rejection", async () => {
     const base = new FixtureDreamCommandClient();
     const client = Object.assign(Object.create(base), {
-      getStatus: () => Promise.reject(new Error("Dream Studio database not found at X"))
+      getStatus: () => Promise.reject(new Error("Failed to open Dream Studio database: disk I/O error"))
     }) as DreamCommandClient;
-    expect(await bootstrap(client)).toEqual({ error: "Dream Studio database not found at X" });
+    expect(await bootstrap(client)).toEqual({ error: "Failed to open Dream Studio database: disk I/O error" });
   });
 
   it("describes a string rejection by its own text", async () => {
