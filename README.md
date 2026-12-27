@@ -1,10 +1,12 @@
 # Dream Command
 
-Dream Command is a desktop application for running coding agents against a project on your own computer. The window and the work stay on that machine. It is a Tauri 2 program: a Rust core and a React interface. You install it, open it, and choose one project. It does not host the agents, and it does not upload the project.
+Dream Command runs coding agents on your own computer, one project folder at a time, and leaves you in charge of what they are allowed to do.
+
+It is a desktop application. The window and the work stay on that machine. It is a Tauri 2 program: a Rust core and a React interface. You install it, open it, and choose one project. It does not host the agents, and it does not upload the project.
 
 ## How it works
 
-The same window has six layouts: Command, IDE, Analytics, Zen, Timeline, and Board. The project selector at the top is the only one. Command keeps a conversation and the work beside it. IDE is files, a terminal, and the editor. Analytics shows counts that were actually recorded. Zen is a quiet conversation. Timeline and Board show work orders when Dream Studio has them.
+The same window has six layouts: Command Center, Code & files, Focus chat, Timeline, Board, and Analytics. The project selector at the top is the only one. Command Center keeps a conversation and the work beside it. Code & files is files, a terminal, and the editor. Analytics shows counts that were actually recorded. Focus chat is a quiet conversation. Timeline and Board show work orders when Dream Studio has them.
 
 An agent is a record you create. It names a provider, a model, instructions, and a gate profile. The providers are Claude, Codex, Grok, and Antigravity. Starting an agent runs that provider's command-line program on this computer. When the agent is allowed to edit, the session uses a worktree for that conversation. An agent can hand a task to another agent that is already registered in the same project. An agent that answers to nobody can also register a specialist that answers to it, with `register_agent`. An agent that already answers to someone cannot register a new agent by itself. A project with no agent can stand up one orchestrator, then that conversation registers the rest.
 

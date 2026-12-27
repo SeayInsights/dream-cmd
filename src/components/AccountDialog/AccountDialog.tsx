@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { PURPOSE } from "../../shell/purpose";
 import { createPortal } from "react-dom";
 import { DataPage } from "./DataPage";
 import { useModal } from "../../shell/useModal";
@@ -13,7 +14,7 @@ export interface AccountDialogProps {
   onClose: () => void;
 }
 
-type Page = "profile" | "signin" | "vaults" | "data";
+type Page = "profile" | "signin" | "vaults" | "data" | "about";
 
 const SIGN_IN = [
   ["grok", "Grok"],
@@ -149,6 +150,9 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
           <button type="button" role="tab" aria-selected={page === "data"} onClick={() => setPage("data")}>
             Data and privacy
           </button>
+          <button type="button" role="tab" aria-selected={page === "about"} onClick={() => setPage("about")}>
+            About
+          </button>
         </div>
 
         {page === "profile" ? (
@@ -203,6 +207,12 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
         ) : null}
 
         {page === "data" ? <DataPage /> : null}
+        {page === "about" ? (
+          <section className="account-page" aria-label="About Dream Command">
+            <p className="account-note">{PURPOSE}</p>
+            <p className="account-note">It does not host the agents and does not upload the project. Dream Studio's database is only read.</p>
+          </section>
+        ) : null}
 
         {page === "vaults" ? (
           <section className="account-page" aria-label="Vault setup">

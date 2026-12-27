@@ -55,7 +55,7 @@ export function CommandCenterOverview({ data, selectedProjectId, onSelectProject
       <div className="command-overview-sections">
         <section className="command-overview-block" aria-labelledby="command-projects-title">
           <div className="command-overview-block-heading"><h3 id="command-projects-title">Project health</h3><span>{failed("projects") ? "Source unavailable" : `${projects.length} projects`}</span></div>
-          {failed("projects") ? <EmptyState kind="error" message="Project status could not be loaded." cause={cause("projects")} action={retry} /> : projects.length === 0 ? <EmptyState message="No projects recorded." action={onOpenPanel ? { label: "Open sessions to start", onClick: () => onOpenPanel("sessions") } : undefined} /> : (
+          {failed("projects") ? <EmptyState kind="error" message="Project status could not be loaded." cause={cause("projects")} action={retry} /> : projects.length === 0 ? <EmptyState message="No projects recorded yet." cause="Dream Studio has no project to show yet. You can still start an agent in a project folder." action={onOpenPanel ? { label: "Start an agent in a folder", onClick: () => onOpenPanel("agents") } : undefined} /> : (
             <div className="command-project-list">
               {projects.map((project) => (
                 <button type="button" className="command-project-row" aria-current={project.id === selectedProjectId ? "true" : undefined} key={project.id} onClick={() => onSelectProject(project.id)}>

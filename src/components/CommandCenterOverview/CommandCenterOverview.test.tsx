@@ -50,12 +50,12 @@ describe("CommandCenterOverview", () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it("with no projects it says where to start instead of stopping at \"none\"", async () => {
+  it("with no projects it leads with starting an agent in a folder instead of stopping at \"none\"", async () => {
     const data = await loadDreamCommandDashboard(new FixtureDreamCommandClient());
     data.projects.projects = [];
     const open = vi.fn();
     render(<CommandCenterOverview data={data} selectedProjectId="" onSelectProject={vi.fn()} onOpenPanel={open} />);
-    fireEvent.click(screen.getByRole("button", { name: "Open sessions to start" }));
-    expect(open).toHaveBeenCalledWith("sessions");
+    fireEvent.click(screen.getByRole("button", { name: "Start an agent in a folder" }));
+    expect(open).toHaveBeenCalledWith("agents");
   });
 });
