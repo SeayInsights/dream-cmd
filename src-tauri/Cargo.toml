@@ -1,6 +1,6 @@
 [package]
 name = "dream-command"
-version = "0.1.0"
+version = "0.2.0"
 description = "Dream Command — central AI operations hub for Dream Studio"
 authors = ["SeayInsights"]
 license = "Apache-2.0"
