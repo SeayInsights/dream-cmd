@@ -8,6 +8,7 @@ import { tauriPullRequestClient } from "./tauriPullRequests";
 import { tauriWorkOrderGraphClient } from "../TasksPanel/tauriWorkOrders";
 import { agentLine, agentsOnFolder, workIsComplete } from "../TasksPanel/workProgress";
 import type { GraphWorkOrder, WorkOrderGraph, WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
+import { Skeleton } from "../../shell/Skeleton";
 
 export const sameFolder = (cwd: string, folder: string) => {
   const left = cwd.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -74,7 +75,7 @@ export function PullRequests({ folder, client }: { folder: string; client?: Pull
   return <section className="wc-pr-pane" aria-label="Pull requests">
     <div className="wc-sidebar-head"><span>Pull requests</span></div>
     {!reader ? <p className="wc-empty">Pull requests are read from the folder in the desktop app.</p>
-      : current === null ? <p role="status">Loading pull requests…</p>
+      : current === null ? <Skeleton label="Loading pull requests…" />
         : current.error ? <p className="wc-error" role="alert">{current.error}</p>
           : current.rows.length === 0 ? <p className="wc-empty">No open pull requests for this folder.</p>
             : <ul className="wc-pr-list">{current.rows.map((row) => <li key={row.number}>
@@ -84,7 +85,7 @@ export function PullRequests({ folder, client }: { folder: string; client?: Pull
               </button>
             </li>)}</ul>}
     {selected !== null ? <article className="wc-pr-detail" aria-label={`Pull request ${selected}`}>
-      {shown === null ? <p role="status">Loading pull request…</p>
+      {shown === null ? <Skeleton label="Loading pull request…" />
         : shown.error ? <p className="wc-error" role="alert">{shown.error}</p>
           : shown.item ? <>
             <h3>#{shown.item.number} {shown.item.title}</h3>
@@ -171,7 +172,7 @@ export function OpenWork({ folder, projectId, agents, sessions, client }: { fold
     <div className="wc-sidebar-head"><span>Open work</span></div>
     {!projectId ? <p className="wc-empty">Choose a Dream Studio project to see its open work orders.</p>
       : !reader ? <p className="wc-empty">Work orders are read in the desktop app.</p>
-        : orders === null ? <p role="status">Loading work orders…</p>
+        : orders === null ? <Skeleton label="Loading work orders…" />
           : orders.error ? <p className="wc-error" role="alert">{orders.error}</p>
             : !graph || listed.length === 0 ? <p className="wc-empty">No open work orders for this project.</p>
               : <ul className="wc-pr-list">{shownOrders.map((item) => <li key={item.id}>

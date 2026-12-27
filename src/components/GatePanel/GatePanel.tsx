@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import "./GatePanel.css";
 import type { GateClient, GateOverview } from "./gate";
 import { tauriGateClient } from "./tauriGate";
+import { Skeleton } from "../../shell/Skeleton";
 
 export interface GatePanelProps {
   /** Defaults to the Rust commands. Tests pass a stand-in. */
@@ -76,7 +77,7 @@ export function GatePanel({ client = tauriGateClient, onOpenAudit }: GatePanelPr
             </ul>
           )}
         </>
-      ) : error ? null : <p role="status">Loading the gate…</p>}
+      ) : error ? null : <Skeleton label="Loading the gate…" />}
     </section>
   );
 }

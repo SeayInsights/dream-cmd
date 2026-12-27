@@ -1832,3 +1832,11 @@ html, body, #root {
 .empty-state p { margin: 0; }
 .empty-state-error > p:first-child { color: var(--ui-danger); }
 .empty-state-cause { color: var(--ui-foreground-muted); overflow-wrap: anywhere; }
+
+.status-cue { min-width: 0; min-height: 1em; color: var(--ui-foreground-muted); font-size: var(--ui-type-small); white-space: nowrap; }
+.skeleton { display: grid; gap: var(--ui-space-2); padding: var(--ui-space-2) 0; }
+.skeleton-label { color: var(--ui-foreground-muted); font-size: var(--ui-type-small); }
+.skeleton-rows { display: grid; gap: var(--ui-space-2); }
+.skeleton-row { height: 12px; border-radius: var(--ui-radius-sm); background: linear-gradient(90deg, var(--ui-border-faint), var(--ui-border-subtle), var(--ui-border-faint)); background-size: 200% 100%; animation: boot-shimmer 1.4s linear infinite; }
+.skeleton-row:nth-child(2) { width: 82%; }
+.skeleton-row:nth-child(3) { width: 64%; }

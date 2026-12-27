@@ -18,6 +18,7 @@ import { HandoffsSection } from "./HandoffsSection";
 import { OrgChart } from "./OrgChart";
 import { SkillPicks } from "./SkillPicks";
 import { ToolRulesEditor } from "./ToolRulesEditor";
+import { Skeleton } from "../../shell/Skeleton";
 
 
 /** How often the hand-offs are read again while the panel is open: there is no event to wait for, and a hand-off changes as its agent works. */
@@ -593,7 +594,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
 
       {folder === "" ? null : agents === null ? (
         loadError === null ? (
-          <p className="ap-note" role="status">Reading the agents…</p>
+          <Skeleton label="Reading the agents…" />
         ) : null
       ) : agents.length === 0 ? (
         <div className="ap-empty">

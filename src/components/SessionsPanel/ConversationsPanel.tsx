@@ -15,6 +15,7 @@ import type { WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
 import "./ConversationsPanel.css";
 
 import { errorWords, draftKey, timeOf, elapsedWords, relativeTime, PullRequests, OpenWork, CommandContext, ApprovalWhy } from "./ConversationParts";
+import { Skeleton } from "../../shell/Skeleton";
 
 export interface ConversationsPanelProps {
   folder: string;
@@ -464,7 +465,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     {folder ? <div className="wc-layout">
       <aside className="wc-sidebar" aria-label="Conversation threads">
         <div className="wc-sidebar-head"><span>Threads</span><button type="button" onClick={() => setCreating(true)} aria-label="New conversation" title="New conversation"><span aria-hidden="true">+</span><span className="wc-new-label"> New thread</span></button></div>
-        {visibleThreads === null ? <p role="status">Loading conversations…</p> :
+        {visibleThreads === null ? <Skeleton label="Loading conversations…" /> :
           <ul className="wc-thread-list">{visibleThreads.map((item) => <li key={item.thread_id} className="wc-thread-row">
             <button type="button" aria-current={!creating && item.thread_id === thread?.thread_id ? "page" : undefined} onClick={() => { setSelected(item.thread_id); setCreating(false); setMenuThread(null); }}>{item.title}</button>
             <time className="wc-thread-time" dateTime={new Date(item.created_ms).toISOString()}>{relativeTime(item.created_ms)}</time>

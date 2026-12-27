@@ -9,6 +9,7 @@ import { editorHighlight, editorTheme } from "./editorTheme";
 import { languageFor } from "./language";
 import { fromEditorText } from "./lineEndings";
 import { initialTabs, tabsReducer, type Tab } from "./tabsModel";
+import { StatusCue, useStatusCue } from "../../shell/StatusCue";
 
 const themeMode = new Compartment();
 const wrapMode = new Compartment();
@@ -80,6 +81,7 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
   const handled = useRef<EditorProps["openRequest"]>(null);
   const saving = useRef(new Set<string>());
   const saveRef = useRef<() => void>(() => {});
+  const [cue, say] = useStatusCue();
   const tabElements = useRef(new Map<string, HTMLElement>());
   const focusTab = useRef(false);
   const callbacks = useRef({ onActiveChange, onDirtyChange });
@@ -332,6 +334,7 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
         const stillDirty = now ? now.state.doc !== doc : (current?.text ?? "") !== doc.toString();
         if (shown.current?.path === tab.path) shown.current.edited = stillDirty;
         dispatch({ type: "saved", path: tab.path, version: written.version, stillDirty });
+        say(`Saved ${tab.name}`);
       } catch (error) {
         if (mine !== rootGeneration.current) return;
         const conflict = error instanceof FsError && error.kind === "conflict";
@@ -340,7 +343,7 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
         saving.current.delete(tab.path);
       }
     },
-    [client, root]
+    [client, root, say]
   );
   saveRef.current = () => void save(false);
 
@@ -357,7 +360,10 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
       dispatch({ type: "saving", path: tab.path });
       try {
         const written = await client.write(root, tab.path, fromEditorText(tab.text, tab.ending), tab.bom, tab.version);
-        if (mine === rootGeneration.current) dispatch({ type: "saved", path: tab.path, version: written.version, stillDirty: false });
+        if (mine === rootGeneration.current) {
+          dispatch({ type: "saved", path: tab.path, version: written.version, stillDirty: false });
+          say(`Saved ${tab.name}`);
+        }
       } catch (error) {
         if (mine === rootGeneration.current) dispatch({ type: "saveFailed", path: tab.path, kind: error instanceof FsError && error.kind === "conflict" ? "conflict" : "error", message: message(error) });
       } finally {
@@ -441,6 +447,7 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
           <button type="button" className="icon-button" aria-label="Save all" title="Save all" disabled={!anyDirty} onClick={() => void saveAll()}>
             <SaveAll size={15} aria-hidden="true" />
           </button>
+          <StatusCue text={cue} label="Editor activity" />
           <button type="button" className="icon-button" aria-label="Wrap long lines" title="Wrap long lines" aria-pressed={wrap} onClick={chooseWrap}>
             <WrapText size={15} aria-hidden="true" />
           </button>

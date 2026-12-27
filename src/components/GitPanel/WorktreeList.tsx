@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { GitClient, WorktreeRow } from "./gitClient";
+import { Skeleton } from "../../shell/Skeleton";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -67,7 +68,7 @@ export function WorktreeList({ repo, client, branches }: { repo: string; client:
         </select>
         <button type="submit" disabled={busy || branch.trim() === ""}>Make worktree</button>
       </form>
-      {rows === null ? <p className="git-note" role="status">Reading the worktrees…</p> : (
+      {rows === null ? <Skeleton label="Reading the worktrees…" /> : (
         <ul aria-label="Worktrees">
           {rows.map((row) => (
             <li key={row.path}>
