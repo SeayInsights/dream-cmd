@@ -324,3 +324,58 @@ describe("FileTree", () => {
     expect(item("shortcut").textContent).toMatch(/link/i);
   });
 });
+
+describe("changing files from the tree", () => {
+  const press = async (name: string | RegExp) => { fireEvent.click(screen.getByRole("button", { name })); await settle(); };
+  async function openTree(client: FakeFsClient, onChanged?: () => void) {
+    render(<FileTree root="C:/work" client={client} onOpen={() => {}} onChanged={onChanged} />);
+    await settle();
+  }
+
+  it("makes a file in the folder that is chosen, and shows git-style words when the name is taken", async () => {
+    const client = new FakeFsClient({ "src/a.ts": "a", "keep.txt": "k" });
+    await openTree(client);
+    fireEvent.click(screen.getByText("src"));
+    await settle();
+    await press("New file");
+    fireEvent.change(screen.getByLabelText(/New file in src/), { target: { value: "b.ts" } });
+    await press("Create");
+    expect(client.opCalls).toEqual(["create file src/b.ts"]);
+    expect(screen.getByText("b.ts")).toBeTruthy();
+    await press("New file");
+    fireEvent.change(screen.getByLabelText(/New file in src/), { target: { value: "a.ts" } });
+    await press("Create");
+    expect(screen.getByRole("alert").textContent).toContain("already exists");
+  });
+
+  it("renames the chosen entry and tells the owner of the tree", async () => {
+    const client = new FakeFsClient({ "a.txt": "a" });
+    const changes: unknown[] = [];
+    render(<FileTree root="C:/work" client={client} onOpen={() => {}} onChanged={(c) => changes.push(c)} />);
+    await settle();
+    fireEvent.click(screen.getByText("a.txt"));
+    await press("Rename");
+    fireEvent.change(screen.getByLabelText(/Rename a.txt to/), { target: { value: "b.txt" } });
+    fireEvent.click(within(screen.getByRole("form", { name: "Rename" })).getByRole("button", { name: "Rename" }));
+    await settle();
+    expect(client.opCalls).toEqual(["rename a.txt b.txt"]);
+    expect(changes).toEqual([{ kind: "renamed", from: "a.txt", to: "b.txt" }]);
+    expect(screen.getByText("b.txt")).toBeTruthy();
+  });
+
+  it("deletes only after the owner confirms, in words that say it cannot be undone", async () => {
+    const client = new FakeFsClient({ "a.txt": "a" });
+    await openTree(client);
+    fireEvent.click(screen.getByText("a.txt"));
+    await press("Delete");
+    expect(client.opCalls, "asking is not deleting").toEqual([]);
+    expect(screen.getByRole("alertdialog", { name: "Confirm delete" }).textContent).toContain("cannot be undone");
+    await press("Keep");
+    expect(client.opCalls).toEqual([]);
+    await press("Delete");
+    fireEvent.click(within(screen.getByRole("alertdialog", { name: "Confirm delete" })).getByRole("button", { name: "Delete" }));
+    await settle();
+    expect(client.opCalls).toEqual(["delete a.txt"]);
+    expect(screen.queryByText("a.txt")).toBeNull();
+  });
+});

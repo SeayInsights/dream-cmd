@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, 
 import { basicSetup } from "codemirror";
 import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { Save, X } from "lucide-react";
+import { Save, SaveAll, WrapText, X } from "lucide-react";
 import "./Editor.css";
 import { FsError, type FsClient } from "../../fs/fsClient";
 import { editorHighlight, editorTheme } from "./editorTheme";
@@ -11,6 +11,31 @@ import { fromEditorText } from "./lineEndings";
 import { initialTabs, tabsReducer, type Tab } from "./tabsModel";
 
 const themeMode = new Compartment();
+const wrapMode = new Compartment();
+
+const WRAP_KEY = "dream-command.editor.wrap";
+const FONT_KEY = "dream-command.editor.font-size";
+const FONT_MIN = 10;
+const FONT_MAX = 24;
+const FONT_DEFAULT = 13;
+/** How often the files that are open are looked at again, in milliseconds: an agent or a build may have written them. */
+export const WATCH_INTERVAL_MS = 3000;
+
+function savedWrap(): boolean {
+  try {
+    return window.localStorage.getItem(WRAP_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+function savedFont(): number {
+  try {
+    const n = Number(window.localStorage.getItem(FONT_KEY));
+    return Number.isFinite(n) && n >= FONT_MIN && n <= FONT_MAX ? Math.round(n) : FONT_DEFAULT;
+  } catch {
+    return FONT_DEFAULT;
+  }
+}
 const colorMode = () => EditorView.theme({}, { dark: document.documentElement.dataset.theme !== "light" });
 
 export interface EditorProps {
@@ -41,6 +66,11 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
   const [state, dispatch] = useReducer(tabsReducer, initialTabs);
   const [closing, setClosing] = useState<string | null>(null);
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
+  const [wrap, setWrap] = useState(savedWrap);
+  const [fontSize, setFontSize] = useState(savedFont);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const wrapRef = useRef(wrap);
+  wrapRef.current = wrap;
   const host = useRef<HTMLDivElement>(null);
   // The one editor. Every tab is shown in it in turn; see the effect that shows the active tab.
   const view = useRef<EditorView | null>(null);
@@ -124,6 +154,7 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
         basicSetup,
         editorTheme,
         themeMode.of(colorMode()),
+        wrapMode.of(wrapRef.current ? EditorView.lineWrapping : []),
         editorHighlight,
         languageFor(tab.path).extension,
         EditorState.readOnly.of(tab.readOnlyReason !== null),
@@ -182,6 +213,74 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- shown when the tab, its text or its readiness changes
   }, [active?.path, active?.generation, ready]);
+
+  useEffect(() => {
+    view.current?.dispatch({ effects: wrapMode.reconfigure(wrap ? EditorView.lineWrapping : []) });
+  }, [wrap]);
+  // Remembered only when the owner changes them, so opening the editor writes nothing.
+  const remember = (key: string, value: string) => {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      // the choice lasts for this window when storage is unavailable
+    }
+  };
+  const chooseWrap = () => {
+    setWrap(!wrap);
+    remember(WRAP_KEY, String(!wrap));
+  };
+  const chooseFont = (size: number) => {
+    const next = Math.min(FONT_MAX, Math.max(FONT_MIN, size));
+    setFontSize(next);
+    remember(FONT_KEY, String(next));
+  };
+
+  // Files change under the editor: an agent writes them, a build rewrites them. Every few seconds, and when the window comes
+  // back to the front, each open file is read again. A file with no edits is replaced by the new text and says so; a file with
+  // edits is never replaced: it is marked as changed, and the owner chooses (reload, or overwrite on purpose).
+  useEffect(() => {
+    if (root === "") return;
+    let alive = true;
+    let busy = false;
+    const mine = rootGeneration.current;
+    const check = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        for (const tab of stateRef.current.tabs) {
+          if (tab.status !== "ready" || saving.current.has(tab.path)) continue;
+          try {
+            const file = await client.read(root, tab.path);
+            if (!alive || mine !== rootGeneration.current) return;
+            const now = stateRef.current.tabs.find((t) => t.path === tab.path);
+            if (!now || now.status !== "ready" || now.version === file.version || saving.current.has(now.path)) continue;
+            if (now.dirty || (shown.current?.path === now.path && shown.current.edited)) {
+              if (now.problem?.kind !== "conflict") dispatch({ type: "saveFailed", path: now.path, kind: "conflict", message: `${now.name} changed on disk while it has unsaved edits here.` });
+            } else {
+              dispatch({ type: "loaded", path: now.path, file });
+              setNotes((n) => ({ ...n, [now.path]: `${now.name} changed on disk and was reloaded.` }));
+            }
+          } catch (error) {
+            if (!alive || mine !== rootGeneration.current) return;
+            const now = stateRef.current.tabs.find((t) => t.path === tab.path);
+            if (error instanceof FsError && error.kind === "notFound" && now && !now.problem) {
+              dispatch({ type: "saveFailed", path: tab.path, kind: "error", message: `${tab.name} is no longer on disk: it was deleted or renamed. Saving would make it again.` });
+            }
+          }
+        }
+      } finally {
+        busy = false;
+      }
+    };
+    const timer = window.setInterval(() => void check(), WATCH_INTERVAL_MS);
+    const onFocus = () => void check();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [root, client]);
 
   useEffect(() => {
     callbacks.current.onActiveChange?.(state.active);
@@ -244,6 +343,28 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
     [client, root]
   );
   saveRef.current = () => void save(false);
+
+  // Saves every tab with unsaved text. The shown tab is saved from the editor; the others from the text kept in their tabs.
+  const saveAll = async () => {
+    for (const tab of stateRef.current.tabs) {
+      if (!tab.dirty || tab.status !== "ready" || tab.readOnlyReason !== null || saving.current.has(tab.path)) continue;
+      if (shown.current?.path === tab.path) {
+        await save(false);
+        continue;
+      }
+      const mine = rootGeneration.current;
+      saving.current.add(tab.path);
+      dispatch({ type: "saving", path: tab.path });
+      try {
+        const written = await client.write(root, tab.path, fromEditorText(tab.text, tab.ending), tab.bom, tab.version);
+        if (mine === rootGeneration.current) dispatch({ type: "saved", path: tab.path, version: written.version, stillDirty: false });
+      } catch (error) {
+        if (mine === rootGeneration.current) dispatch({ type: "saveFailed", path: tab.path, kind: error instanceof FsError && error.kind === "conflict" ? "conflict" : "error", message: message(error) });
+      } finally {
+        saving.current.delete(tab.path);
+      }
+    }
+  };
 
   const reload = async (path: string) => {
     const mine = rootGeneration.current;
@@ -317,6 +438,14 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
           >
             <Save size={15} aria-hidden="true" />
           </button>
+          <button type="button" className="icon-button" aria-label="Save all" title="Save all" disabled={!anyDirty} onClick={() => void saveAll()}>
+            <SaveAll size={15} aria-hidden="true" />
+          </button>
+          <button type="button" className="icon-button" aria-label="Wrap long lines" title="Wrap long lines" aria-pressed={wrap} onClick={chooseWrap}>
+            <WrapText size={15} aria-hidden="true" />
+          </button>
+          <button type="button" className="icon-button ed-font" aria-label="Smaller text" title="Smaller text" disabled={fontSize <= FONT_MIN} onClick={() => chooseFont(fontSize - 1)}>A−</button>
+          <button type="button" className="icon-button ed-font" aria-label="Larger text" title="Larger text" disabled={fontSize >= FONT_MAX} onClick={() => chooseFont(fontSize + 1)}>A+</button>
         </div>
       ) : null}
 
@@ -372,6 +501,13 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
         </div>
       ) : null}
 
+      {active && ready && notes[active.path] ? (
+        <div role="status" className="ed-banner ed-note">
+          <span>{notes[active.path]}</span>
+          <button type="button" onClick={() => setNotes((n) => { const { [active.path]: _gone, ...rest } = n; return rest; })}>Dismiss</button>
+        </div>
+      ) : null}
+
       {active && ready && active.readOnlyReason ? (
         <div role="note" className="ed-banner ed-note">
           {active.readOnlyReason}
@@ -385,7 +521,7 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
       ) : null}
       {state.tabs.length === 0 ? <div className="ed-message">Open a file from the tree.</div> : null}
 
-      <div className={`ed-host${ready ? "" : " ed-hidden"}`} ref={host} role="tabpanel" aria-label={active ? active.path : "Editor"} />
+      <div className={`ed-host${ready ? "" : " ed-hidden"}`} ref={host} role="tabpanel" aria-label={active ? active.path : "Editor"} style={{ "--ed-font-size": `${fontSize}px` } as React.CSSProperties} />
 
       {active && ready ? (
         <div className="ed-status">

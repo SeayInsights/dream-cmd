@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronDown, ChevronRight, File as FileIcon, Folder, FolderOpen, Link2, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronRight, File as FileIcon, FilePlus, Folder, FolderOpen, FolderPlus, Link2, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import "./FileTree.css";
 import type { FsClient, FsKind, FsListing } from "../../fs/fsClient";
 
@@ -67,9 +67,17 @@ export interface FileTreeProps {
   selectedPath?: string | null;
   /** The height to draw for when the real height cannot be measured. */
   viewportHeight?: number;
+  /** Told when a file or folder was renamed or deleted from the tree, so open copies of it can be dealt with. */
+  onChanged?: (change: { kind: "renamed"; from: string; to: string } | { kind: "deleted"; path: string }) => void;
 }
 
-export function FileTree({ root, client, onOpen, selectedPath = null, viewportHeight = 480 }: FileTreeProps) {
+type Operation = null | { kind: "file"; dir: string } | { kind: "directory"; dir: string } | { kind: "rename"; path: string } | { kind: "delete"; path: string };
+
+export function FileTree({ root, client, onOpen, selectedPath = null, viewportHeight = 480, onChanged }: FileTreeProps) {
+  const [operation, setOperation] = useState<Operation>(null);
+  const [name, setName] = useState("");
+  const [working, setWorking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const [dirs, setDirs] = useState<Record<string, DirState>>({});
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [showAll, setShowAll] = useState(false);
@@ -258,6 +266,46 @@ export function FileTree({ root, client, onOpen, selectedPath = null, viewportHe
     for (const text of dirs[dir]?.listing?.notices ?? []) notices.push(dir === "" ? text : `${dir}: ${text}`);
   }
 
+  const focusedRow = rows.find((row): row is Extract<Row, { type: "entry" }> => row.type === "entry" && row.path === focusPath) ?? null;
+  const parentOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+  const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+  const canChange = Boolean(client.create && client.rename && client.delete);
+  const startOperation = (next: Exclude<Operation, null>) => {
+    setProblem(null);
+    setOperation(next);
+    setName(next.kind === "rename" ? baseName(next.path) : "");
+  };
+  const newIn = focusedRow === null ? "" : focusedRow.kind === "directory" ? focusedRow.path : parentOf(focusedRow.path);
+  const cancelOperation = () => { setOperation(null); setProblem(null); };
+  const runOperation = async () => {
+    if (operation === null) return;
+    setWorking(true);
+    setProblem(null);
+    try {
+      if (operation.kind === "file" || operation.kind === "directory") {
+        const target = join(operation.dir, name.trim());
+        await client.create!(root, target, operation.kind);
+        if (operation.dir !== "" && !expandedRef.current.has(operation.dir)) toggle(operation.dir);
+        setFocusPath(target);
+      } else if (operation.kind === "rename") {
+        const to = join(parentOf(operation.path), name.trim());
+        await client.rename!(root, operation.path, to);
+        setFocusPath(to);
+        onChanged?.({ kind: "renamed", from: operation.path, to });
+      } else {
+        await client.delete!(root, operation.path);
+        setFocusPath(null);
+        onChanged?.({ kind: "deleted", path: operation.path });
+      }
+      setOperation(null);
+      refresh(showAllRef.current);
+    } catch (error) {
+      setProblem(message(error));
+    } finally {
+      setWorking(false);
+    }
+  };
+
   const rootName = root.split(/[\\/]/).filter(Boolean).pop() ?? root;
 
   return (
@@ -270,6 +318,32 @@ export function FileTree({ root, client, onOpen, selectedPath = null, viewportHe
           <RefreshCw size={13} aria-hidden="true" />
         </button>
       </div>
+      {canChange ? (
+        <div className="ft-actions" role="toolbar" aria-label="Change files">
+          <button type="button" className="ft-icon-button" aria-label="New file" title="New file" onClick={() => startOperation({ kind: "file", dir: newIn })}><FilePlus size={13} aria-hidden="true" /></button>
+          <button type="button" className="ft-icon-button" aria-label="New folder" title="New folder" onClick={() => startOperation({ kind: "directory", dir: newIn })}><FolderPlus size={13} aria-hidden="true" /></button>
+          <button type="button" className="ft-icon-button" aria-label="Rename" title="Rename" disabled={focusedRow === null} onClick={() => focusedRow && startOperation({ kind: "rename", path: focusedRow.path })}><Pencil size={13} aria-hidden="true" /></button>
+          <button type="button" className="ft-icon-button" aria-label="Delete" title="Delete" disabled={focusedRow === null} onClick={() => focusedRow && startOperation({ kind: "delete", path: focusedRow.path })}><Trash2 size={13} aria-hidden="true" /></button>
+        </div>
+      ) : null}
+      {operation !== null ? (
+        operation.kind === "delete" ? (
+          <div role="alertdialog" aria-label="Confirm delete" className="ft-ask">
+            <span>Delete <strong>{operation.path}</strong>? This cannot be undone: there is no recycle bin behind it.</span>
+            <button type="button" disabled={working} onClick={() => void runOperation()}>Delete</button>
+            <button type="button" onClick={cancelOperation}>Keep</button>
+            {problem ? <span role="alert" className="ft-error-text">{problem}</span> : null}
+          </div>
+        ) : (
+          <form className="ft-ask" aria-label={operation.kind === "rename" ? "Rename" : operation.kind === "file" ? "New file name" : "New folder name"} onSubmit={(event) => { event.preventDefault(); void runOperation(); }}>
+            <label htmlFor="ft-name">{"path" in operation ? `Rename ${operation.path} to` : `New ${operation.kind === "file" ? "file" : "folder"}${operation.dir ? ` in ${operation.dir}` : ""}`}</label>
+            <input id="ft-name" value={name} onChange={(event) => setName(event.target.value)} spellCheck={false} autoFocus />
+            <button type="submit" disabled={working || name.trim() === ""}>{"path" in operation ? "Rename" : "Create"}</button>
+            <button type="button" onClick={cancelOperation}>Cancel</button>
+            {problem ? <span role="alert" className="ft-error-text">{problem}</span> : null}
+          </form>
+        )
+      ) : null}
       <div className="ft-footer">
         <label className="ft-toggle">
           <input

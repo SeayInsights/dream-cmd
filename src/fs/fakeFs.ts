@@ -147,6 +147,52 @@ export class FakeFsClient implements FsClient {
     return answer;
   }
 
+  readonly opCalls: string[] = [];
+  private taken(path: string): boolean {
+    return this.files.has(path) || this.dirs.has(path);
+  }
+  private parentOf(path: string): string {
+    return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+  }
+
+  async create(_root: string, path: string, kind: "file" | "directory"): Promise<void> {
+    this.opCalls.push(`create ${kind} ${path}`);
+    await this.enter(`create:${path}`);
+    if (this.taken(path)) throw new FsError("conflict", `"${path}" already exists; nothing was changed`);
+    if (!this.dirs.has(this.parentOf(path))) throw new FsError("notADirectory", "the folder to put it in does not exist");
+    if (kind === "file") this.put(path, "");
+    else this.mkdir(path);
+  }
+
+  async rename(_root: string, from: string, to: string): Promise<void> {
+    this.opCalls.push(`rename ${from} ${to}`);
+    await this.enter(`rename:${from}`);
+    if (!this.taken(from)) throw new FsError("notFound", `"${from}" was not found`);
+    if (this.taken(to)) throw new FsError("conflict", `"${to}" already exists; nothing was changed`);
+    if (!this.dirs.has(this.parentOf(to))) throw new FsError("notADirectory", "the folder to put it in does not exist");
+    const move = (key: string) => (key === from ? to : `${to}${key.slice(from.length)}`);
+    for (const [key, file] of [...this.files]) {
+      if (key === from || key.startsWith(`${from}/`)) {
+        this.files.delete(key);
+        this.files.set(move(key), file);
+      }
+    }
+    for (const key of [...this.dirs]) {
+      if (key === from || key.startsWith(`${from}/`)) {
+        this.dirs.delete(key);
+        this.dirs.add(move(key));
+      }
+    }
+  }
+
+  async delete(_root: string, path: string): Promise<void> {
+    this.opCalls.push(`delete ${path}`);
+    await this.enter(`delete:${path}`);
+    if (!this.taken(path)) throw new FsError("notFound", `"${path}" was not found`);
+    for (const key of [...this.files.keys()]) if (key === path || key.startsWith(`${path}/`)) this.files.delete(key);
+    for (const key of [...this.dirs]) if (key === path || key.startsWith(`${path}/`)) this.dirs.delete(key);
+  }
+
   async write(root: string, path: string, text: string, bom: boolean, expectedVersion: string): Promise<FsWritten> {
     this.writeCalls.push({ root, path, text, bom, expectedVersion });
     await this.enter(`write:${path}`);

@@ -365,6 +365,22 @@
   ],
   "excluded": [
     {
+      "target": "command:fs_create",
+      "reason": "Makes a file or folder in the owner's folder; covered by src-tauri/tests/fs_ops.rs."
+    },
+    {
+      "target": "command:fs_rename",
+      "reason": "Renames or moves in the owner's folder; covered by src-tauri/tests/fs_ops.rs."
+    },
+    {
+      "target": "command:fs_delete",
+      "reason": "Deletes for good in the owner's folder; covered by src-tauri/tests/fs_ops.rs, never run by the harness."
+    },
+    {
+      "target": "command:set_unsaved_work",
+      "reason": "Tells the window whether to ask before closing; the question is a system dialog the harness cannot answer, and its decision is a unit test in dialog.rs."
+    },
+    {
       "target": "command:git_worktree_add",
       "reason": "Makes a folder and a branch in a real repository; covered by src-tauri/tests/git_write.rs."
     },

@@ -186,3 +186,6 @@
   font-family: var(--ui-font-code);
   font-size: var(--ui-type-small);
 }
+
+.ed-host .cm-editor { font-size: var(--ed-font-size, var(--ui-type-body)); }
+.ed-font { font-size: var(--ui-type-small); min-width: 2rem; }
