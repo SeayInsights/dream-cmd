@@ -1,8 +1,8 @@
 .workflows-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-3);
   overflow: auto;
   color: var(--ui-foreground);
   font-size: var(--ui-type-small);
@@ -12,25 +12,25 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--ui-space-2);
 }
 
 .wf-head h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--ui-type-lead);
 }
 
 .wf-head-actions {
   display: flex;
-  gap: 6px;
+  gap: var(--ui-space-1-5);
 }
 
 .wf-name,
 .wf-step-card label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
+  gap: var(--ui-space-1);
+  font-size: var(--ui-type-small);
   color: var(--ui-foreground-secondary);
 }
 
@@ -38,7 +38,7 @@
 .wf-step-card input,
 .wf-step-card select,
 .wf-step-card textarea {
-  padding: 6px 8px;
+  padding: var(--ui-space-1-5) var(--ui-space-2);
   border: 1px solid var(--ui-border-control);
   border-radius: 6px;
   background: var(--ui-canvas);
@@ -50,7 +50,7 @@
 .wf-progress-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--ui-space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -60,8 +60,8 @@
 .wf-run-step {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2-5);
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-md);
   background: var(--ui-surface);
@@ -72,25 +72,25 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--ui-space-2);
 }
 
 .wf-step-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: var(--ui-space-2);
 }
 
 .wf-status-pill {
-  padding: 2px 6px;
+  padding: var(--ui-space-half) var(--ui-space-1-5);
   border-radius: 999px;
   border: 1px solid var(--ui-border-subtle);
-  font-size: 11px;
+  font-size: var(--ui-type-caption);
 }
 
 .wf-output {
   margin: 0;
-  padding: 8px;
+  padding: var(--ui-space-2);
   border-radius: 6px;
   background: var(--ui-canvas);
   white-space: pre-wrap;
@@ -108,8 +108,8 @@
   color: var(--ui-foreground-muted);
 }
 
-.wf-saved { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-.wf-ask { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--ui-warning-border); background: var(--ui-surface); }
+.wf-saved { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ui-space-2); }
+.wf-ask { display: flex; flex-direction: column; gap: var(--ui-space-1-5); padding: var(--ui-space-2); border: 1px solid var(--ui-warning-border); background: var(--ui-surface); }
 .wf-help { font-size: var(--ui-type-small); color: var(--ui-foreground-quiet); }
 .wf-id { font-size: var(--ui-type-small); color: var(--ui-foreground-quiet); }
-.wf-ask-first { display: flex; align-items: center; gap: 6px; }
+.wf-ask-first { display: flex; align-items: center; gap: var(--ui-space-1-5); }

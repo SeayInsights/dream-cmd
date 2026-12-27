@@ -262,3 +262,41 @@ describe("contrast", () => {
     }
   });
 });
+
+// The type and spacing scales (work order 1e928738). A size or a gap that is not on the scale is one more value to remember and one more
+// way for two panels to differ by a pixel nobody chose. Sizes come from the tokens; spacing comes from the tokens too, apart from 0 and a
+// 1px hairline. The off-scale values still in the stylesheets are counted, and the count may only go down.
+describe("the type and spacing scales", () => {
+  const sources = () =>
+    cssFiles(fileURLToPath(new URL("../", import.meta.url)))
+      .filter((path) => !path.endsWith("tokens.css"))
+      .map((path) => ({ path, css: readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "") }));
+  const declarations = (css: string, property: RegExp): string[] => [...css.matchAll(new RegExp(`(?:^|[;{\\s])(${property.source})\\s*:\\s*([^;}]+)`, "g"))].map((match) => match[0].trim());
+
+  it("no stylesheet declares a raw font size", () => {
+    for (const { path, css } of sources()) {
+      for (const declaration of declarations(css, /font-size/)) {
+        expect(declaration, `${path}: ${declaration}`).not.toMatch(/font-size\s*:\s*[^;]*\d(px|rem|em)\b/);
+      }
+    }
+  });
+
+  const ON_SCALE = new Set([2, 4, 6, 8, 10, 12, 16, 24]);
+  /** The ratchet: off-scale pixel values left in padding, margin and gap. Lower it when one is moved onto the scale; never raise it. */
+  const OFF_SCALE_LEFT = 67;
+  const pixelValues = (declaration: string): number[] =>
+    [...declaration.replace(/var\([^)]*\)/g, "").matchAll(/(?<![-\w.])(\d+(?:\.\d+)?)px\b/g)].map((match) => Number(match[1]));
+
+  it("no stylesheet declares raw spacing pixels that are on the scale, and the off-scale ones only go down", () => {
+    let offScale = 0;
+    for (const { path, css } of sources()) {
+      for (const declaration of declarations(css, /(?:padding|margin)(?:-[a-z]+)?|(?:row-|column-)?gap/)) {
+        for (const value of pixelValues(declaration)) {
+          expect(ON_SCALE.has(value), `${path}: ${declaration} (${value}px is on the scale: use its token)`).toBe(false);
+          if (value > 1) offScale++;
+        }
+      }
+    }
+    expect(offScale).toBeLessThanOrEqual(OFF_SCALE_LEFT);
+  });
+});

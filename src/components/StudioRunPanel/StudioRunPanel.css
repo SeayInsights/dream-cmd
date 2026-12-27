@@ -1,8 +1,8 @@
 .studio-run-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-3);
   overflow: auto;
   color: var(--ui-foreground);
   font-size: var(--ui-type-small);
@@ -12,19 +12,19 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--ui-space-2);
 }
 
 .sr-head h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--ui-type-lead);
 }
 
 .sr-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2-5);
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-md);
   background: var(--ui-surface);
@@ -33,15 +33,15 @@
 .sr-form label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
+  gap: var(--ui-space-1);
+  font-size: var(--ui-type-small);
   color: var(--ui-foreground-secondary);
 }
 
 .sr-form input,
 .sr-form textarea,
 .sr-row input {
-  padding: 6px 8px;
+  padding: var(--ui-space-1-5) var(--ui-space-2);
   border: 1px solid var(--ui-border-control);
   border-radius: 6px;
   background: var(--ui-canvas);
@@ -51,7 +51,7 @@
 
 .sr-row {
   display: flex;
-  gap: 8px;
+  gap: var(--ui-space-2);
   align-items: center;
 }
 
@@ -62,10 +62,10 @@
 .sr-list,
 .sr-run-list {
   margin: 0;
-  padding-left: 16px;
+  padding-left: var(--ui-space-4);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--ui-space-1);
 }
 
 .sr-run-list {
@@ -77,7 +77,7 @@
   width: 100%;
   display: flex;
   justify-content: space-between;
-  padding: 6px 8px;
+  padding: var(--ui-space-1-5) var(--ui-space-2);
   border: 1px solid var(--ui-border-control);
   border-radius: 6px;
   background: var(--ui-canvas);
@@ -91,7 +91,7 @@
 
 .sr-pre {
   margin: 0;
-  padding: 8px;
+  padding: var(--ui-space-2);
   border-radius: 6px;
   background: var(--ui-canvas);
   max-height: 200px;
@@ -108,4 +108,4 @@
   margin: 0;
   color: var(--ui-foreground-muted);
 }
-.sr-checks { border: 1px solid var(--ui-border); padding: 6px; display: flex; flex-direction: column; gap: 4px; } .sr-summary { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; }
+.sr-checks { border: 1px solid var(--ui-border); padding: var(--ui-space-1-5); display: flex; flex-direction: column; gap: var(--ui-space-1); } .sr-summary { display: flex; flex-wrap: wrap; gap: var(--ui-space-3); margin: 0; }

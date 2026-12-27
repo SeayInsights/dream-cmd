@@ -40,9 +40,9 @@
 
 .account-pages {
   display: flex;
-  gap: 2px;
+  gap: var(--ui-space-half);
   width: fit-content;
-  padding: 2px;
+  padding: var(--ui-space-half);
   background: var(--ui-sidebar);
   border-radius: var(--ui-radius-md);
 }
@@ -50,7 +50,7 @@
 .account-dialog button {
   flex: none;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--ui-space-2-5);
   background: transparent;
   color: var(--ui-foreground-secondary);
   border: 1px solid var(--ui-border-control);
@@ -91,7 +91,7 @@
 .account-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--ui-space-1);
   margin: 0;
   color: var(--ui-foreground-secondary);
   font-size: var(--ui-type-small);
@@ -112,7 +112,7 @@
   min-width: 0;
   flex: none;
   margin: 0;
-  padding: 0 10px;
+  padding: 0 var(--ui-space-2-5);
   background-color: var(--ui-canvas);
   color: var(--ui-foreground);
   border: 1px solid var(--ui-border-control);
@@ -154,7 +154,7 @@
 
 .account-error {
   margin: 0;
-  padding: var(--ui-space-2) 10px;
+  padding: var(--ui-space-2) var(--ui-space-2-5);
   background: var(--ui-danger-surface);
   color: var(--ui-danger);
   border-radius: var(--ui-radius-sm);
