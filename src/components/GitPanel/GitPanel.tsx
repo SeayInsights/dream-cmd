@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react";
 import "./GitPanel.css";
 import { Diff } from "./Diff";
 import type { DiffArea, GitClient, GitDiff, GitFile, GitStatus } from "./gitClient";
+import { GitActions } from "./GitActions";
 import { Notices } from "./Notices";
 import { tauriGitClient } from "./tauriGit";
 
@@ -94,11 +95,16 @@ export interface GitPanelProps {
   repo: string;
   /** Where git comes from. Defaults to the Rust commands. */
   client?: GitClient;
+  /** Show a file in the editor. Absent: no Open button. */
+  onOpenFile?: (path: string) => void;
 }
 
 // The changed files of a repository, kept current while it is open, and the diff of the one selected. Everything
 // shown is what git returned; when a refresh fails the last list stays and is marked out of date.
-export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
+export function GitPanel({ repo, client = tauriGitClient, onOpenFile }: GitPanelProps) {
+  // a file waiting for the owner to confirm throwing its changes away, and the last thing a file action said
+  const [discarding, setDiscarding] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [status, setStatus] = useState<GitStatus | null>(null);
   const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -221,6 +227,10 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
     [repo]
   );
 
+  const act = (work: () => Promise<void>) => {
+    setActionError(null);
+    work().then(() => refresh.current(), (e) => setActionError(message(e)));
+  };
   const branch = status?.branch;
   const headline = branch
     ? branch.detached
@@ -249,6 +259,8 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
         </button>
       </header>
 
+      <details className="git-trust-details" open={trusted || asking}>
+        <summary>Filters</summary>
       <div className="git-trust">
         <label>
           <input
@@ -260,6 +272,7 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
         </label>
         <span className="git-note-inline">{trusted ? "On: git runs the programs its configuration names." : "Off (the default): none of them run."}</span>
       </div>
+      </details>
       {asking && (
         <div role="alertdialog" aria-label="Trust this repository" className="git-ask">
           <p>
@@ -292,6 +305,9 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
         <p role="status" className="git-note git-stale">{`Out of date: could not refresh (${error}). Showing the last known changes.`}</p>
       )}
 
+      {actionError !== null && <p role="alert" className="git-note git-error">{actionError}</p>}
+      {status !== null && <GitActions repo={repo} client={client} status={status} onChanged={() => refresh.current()} />}
+
       {status !== null && (
         <div className="git-body">
           <div className="git-list">
@@ -320,6 +336,19 @@ export function GitPanel({ repo, client = tauriGitClient }: GitPanelProps) {
                             <span className="git-path">{file.path}</span>
                             {file.origPath !== null && <span className="git-orig">{`← ${file.origPath}`}</span>}
                           </button>
+                          <span className="git-file-actions">
+                            {group === "staged" && client.unstage ? <button type="button" aria-label={`Unstage ${file.path}`} onClick={() => act(() => client.unstage!(repo, [file.path]))}>Unstage</button> : null}
+                            {(group === "changes" || group === "untracked") && client.stage ? <button type="button" aria-label={`Stage ${file.path}`} onClick={() => act(() => client.stage!(repo, [file.path]))}>Stage</button> : null}
+                            {(group === "changes" || group === "untracked") && client.discard ? <button type="button" aria-label={`Discard changes to ${file.path}`} onClick={() => setDiscarding(file.path)}>Discard</button> : null}
+                            {onOpenFile && !(file.worktree === "D" && group !== "staged") ? <button type="button" aria-label={`Open ${file.path} in the editor`} onClick={() => onOpenFile(file.path)}>Open</button> : null}
+                          </span>
+                          {discarding === file.path ? (
+                            <div role="alertdialog" aria-label="Confirm discard" className="git-ask">
+                              <p>Throw away your changes to <code>{file.path}</code>? {group === "untracked" ? "The file is deleted." : "It goes back to the last commit."} This cannot be undone.</p>
+                              <button type="button" onClick={() => { setDiscarding(null); act(() => client.discard!(repo, file.path)); }}>Discard</button>
+                              <button type="button" onClick={() => setDiscarding(null)}>Keep</button>
+                            </div>
+                          ) : null}
                         </li>
                       );
                     })}

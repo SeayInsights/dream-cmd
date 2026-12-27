@@ -116,6 +116,10 @@ fn read_limit(mut source: impl Read, limit: usize) -> String {
 
 /// Runs `gh` with the exact arguments given. No shell, and the directory is only the working directory.
 fn gh(dir: &Path, args: &[&str]) -> Result<String, String> {
+    gh_timed(dir, args, TIMEOUT, "GitHub CLI could not read pull requests for this folder.")
+}
+
+fn gh_timed(dir: &Path, args: &[&str], timeout: Duration, nothing_said: &str) -> Result<String, String> {
     let mut command = Command::new("gh");
     command
         .current_dir(dir)
@@ -145,7 +149,7 @@ fn gh(dir: &Path, args: &[&str]) -> Result<String, String> {
     let err_thread = std::thread::spawn(move || read_limit(stderr, STDERR_LIMIT));
     let started = Instant::now();
     let status = loop {
-        if started.elapsed() > TIMEOUT {
+        if started.elapsed() > timeout {
             let _ = child.kill();
             let _ = child.wait();
             return Err("GitHub CLI took too long.".into());
@@ -159,7 +163,7 @@ fn gh(dir: &Path, args: &[&str]) -> Result<String, String> {
     let stdout = out_thread.join().unwrap_or_default();
     let stderr = err_thread.join().unwrap_or_default();
     if !status.success() {
-        let message = if stderr.is_empty() { "GitHub CLI could not read pull requests for this folder.".into() } else { clip(&stderr, 400) };
+        let message = if stderr.is_empty() { nothing_said.into() } else { clip(&stderr, 400) };
         return Err(message);
     }
     Ok(stdout)
@@ -232,6 +236,39 @@ pub async fn repo_pull_request(repo: String, number: u64) -> Result<PullRequestD
     }).await.map_err(|error| error.to_string())?
 }
 
+/// The arguments of the one `gh` call that opens a pull request for the branch that is checked out. The title and body are values, never
+/// options: `--title` and `--body` take the next argument whatever it starts with. A base is named only when the owner chose one.
+fn create_args(title: &str, body: &str, base: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = ["pr", "create", "--title", title, "--body", body].iter().map(|s| s.to_string()).collect();
+    if let Some(base) = base.filter(|b| !b.trim().is_empty()) {
+        args.push("--base".into());
+        args.push(base.trim().to_string());
+    }
+    args
+}
+
+/// Opens a pull request for the pushed branch that is checked out, after the owner confirmed. Returns its address.
+#[tauri::command]
+pub async fn repo_pull_request_create(repo: String, title: String, body: String, base: Option<String>) -> Result<String, String> {
+    let title = title.trim().to_string();
+    if title.is_empty() || title.len() > 256 || title.contains('\0') {
+        return Err("A pull request needs a title of 1 to 256 characters.".into());
+    }
+    if body.len() > 20_000 || body.contains('\0') {
+        return Err("The description is too long.".into());
+    }
+    let dir = folder(&repo)?.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let args = create_args(&title, &body, base.as_deref());
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let said = gh_timed(&dir, &refs, Duration::from_secs(60), "GitHub CLI could not open the pull request.")?;
+        // gh prints the address of the new pull request; only a GitHub one is handed to the window
+        let url = said.lines().rev().map(str::trim).find(|line| line.starts_with("https://")).unwrap_or("");
+        let url = github_url(url);
+        if url.is_empty() { Err("GitHub CLI did not say where the pull request is.".into()) } else { Ok(url) }
+    }).await.map_err(|error| error.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,6 +281,13 @@ mod tests {
         assert_eq!(rows[0].head, "feat/import");
         let colored = listed("\u{1b}[1;37m[\u{1b}[m\u{1b}[1;37m]\u{1b}[m").unwrap();
         assert!(colored.is_empty());
+    }
+
+    #[test]
+    fn a_new_pull_request_passes_its_title_and_body_as_values_and_names_a_base_only_when_chosen() {
+        assert_eq!(create_args("--web", "-x", None), ["pr", "create", "--title", "--web", "--body", "-x"]);
+        assert_eq!(create_args("t", "b", Some(" main ")).last().map(String::as_str), Some("main"));
+        assert_eq!(create_args("t", "b", Some("  ")).len(), 6);
     }
 
     #[test]

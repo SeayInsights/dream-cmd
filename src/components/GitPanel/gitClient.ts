@@ -51,7 +51,32 @@ export interface GitDiff {
   notices: string[];
 }
 
-export interface GitClient {
+export interface CommitLine {
+  hash: string;
+  short: string;
+  author: string;
+  /** Seconds since the epoch. */
+  at: number;
+  subject: string;
+}
+
+/** What the panel can change. Absent on a client that cannot (the panel then shows no button for it). Each rejects with git's words. */
+export interface GitWrites {
+  stage(repo: string, paths: string[]): Promise<void>;
+  unstage(repo: string, paths: string[]): Promise<void>;
+  /** Throws one file's changes away for good: a tracked file goes back to the last commit, an untracked one is deleted. */
+  discard(repo: string, path: string): Promise<void>;
+  /** Commits what is staged. Resolves the short hash. */
+  commit(repo: string, message: string): Promise<string>;
+  createBranch(repo: string, name: string): Promise<void>;
+  history(repo: string, limit: number): Promise<CommitLine[]>;
+  /** Pushes the checked-out branch, which must be `branch`; the default branch only with `allowDefault`. Never forces. Resolves what git said. */
+  push(repo: string, branch: string, allowDefault: boolean): Promise<string>;
+  /** Opens a pull request for the checked-out branch with the GitHub CLI. Resolves its address. */
+  createPullRequest(repo: string, title: string, body: string, base?: string): Promise<string>;
+}
+
+export interface GitClient extends Partial<GitWrites> {
   /**
    * `trustFilters` is the owner's choice for this repository: true has git run the filter programs the repository's
    * configuration names (as the owner), false (the default) never does. Nothing else about how git is run changes.

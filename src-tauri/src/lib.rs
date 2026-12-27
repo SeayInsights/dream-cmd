@@ -19,7 +19,7 @@ use commands::analytics::{get_analytics, get_analytics_work};
 use commands::audit_log::{audit_log_read, audit_log_repair};
 use commands::handoffs::{handoff_cancel, handoff_list, handoff_read, handoff_retry};
 use commands::profiles::{profile_create, profile_github_status, profile_list, profile_select, profile_sign_in, profile_sign_in_read, profile_tool_status};
-use commands::pull_requests::{repo_pull_request, repo_pull_requests};
+use commands::pull_requests::{repo_pull_request, repo_pull_requests, repo_pull_request_create};
 use commands::connections::{
     connection_add, connection_allow, connection_disallow, connection_list, connection_refresh, connection_remove, connection_secret_exists, connection_secret_remove, connection_secret_set, connection_secret_unlock,
     connection_set_strict, connection_strict, connection_tools, ConnectionsState,
@@ -27,7 +27,7 @@ use commands::connections::{
 use commands::dialog::{notify_owner, pick_folder};
 use commands::gate::{approval_why, gate_overview, gate_rule_remove};
 use commands::fs::{fs_list, fs_read, fs_write};
-use commands::git::{git_diff, git_review_changes, git_review_diff, git_status, git_worktrees};
+use commands::git::{git_branch_create, git_commit, git_discard, git_history, git_push, git_stage, git_unstage, git_diff, git_review_changes, git_review_diff, git_status, git_worktrees};
 use commands::git_watch::{git_unwatch, git_watch, GitWatchState, Watchers};
 use commands::intelligence::{get_capabilities, get_contract_atlas, get_evidence, get_freshness};
 use commands::projects::{get_approvals, get_projects, get_work_orders};
@@ -122,6 +122,13 @@ pub fn run() {
             pty_kill,
             git_status,
             git_diff,
+            git_stage,
+            git_unstage,
+            git_discard,
+            git_commit,
+            git_branch_create,
+            git_history,
+            git_push,
             git_worktrees,
             git_review_changes,
             git_review_diff,
@@ -188,6 +195,7 @@ pub fn run() {
             profile_sign_in_read,
             profile_tool_status,
             repo_pull_requests,
+            repo_pull_request_create,
             repo_pull_request,
             verified_run_capabilities,
             verified_run_list,
