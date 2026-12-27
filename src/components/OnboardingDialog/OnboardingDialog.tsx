@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { useModal } from "../../shell/useModal";
+import { PURPOSE } from "../../shell/purpose";
 import { defaultProfilesClient, type ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import { ProviderHealth } from "../AgentsPanel/ProviderHealth";
 import { useSignIn } from "../AgentsPanel/useSignIn";
@@ -50,7 +51,7 @@ export function OnboardingDialog({ profiles, folder = "", onOpenAgents, onOpenFi
     <div className="onboarding-backdrop" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
       <div className="onboarding-dialog" ref={dialogRef} tabIndex={-1}>
         <h2 id="onboarding-title">Welcome to Dream Command</h2>
-        <p className="ob-lead">Dream Command runs coding agents on your computer. Three steps, in any order:</p>
+        <p className="ob-lead">{PURPOSE} Three steps, in any order:</p>
         <ol className="ob-steps">
           <li>
             <h3>{mark(signedIn)} Sign in to one provider {signedIn ? <span className="ob-sr">(done)</span> : null}</h3>
