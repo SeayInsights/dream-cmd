@@ -166,3 +166,8 @@
 .ft-notice {
   color: var(--ui-warning);
 }
+
+.ft-actions { display: flex; gap: 4px; padding: 2px 8px; }
+.ft-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; font-size: var(--ui-type-small); color: var(--ui-foreground); border-bottom: 1px solid var(--ui-border); }
+.ft-ask input { flex: 1 1 8rem; min-width: 0; }
+.ft-error-text { color: var(--ui-danger); flex-basis: 100%; }

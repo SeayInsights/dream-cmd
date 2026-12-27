@@ -4,12 +4,18 @@ import type { PanelId } from "../components/TopBar";
 import type { AvailableWorkspaceMode } from "../components/WorkspaceModes";
 import type { SessionState, SessionsClient } from "../components/SessionsPanel/sessions";
 import { notifyOwner } from "../api/notifyOwner";
+import { setUnsavedWork } from "../api/unsavedWork";
 import { attentionOf, noticesSince, titleFor, type Attention } from "./attention";
 import { tauriSessionsClient } from "../components/SessionsPanel/tauriSessions";
 import { PLACE_KEY, THEME_KEY } from "./storage";
 
-/** Ask the window to confirm closing while a file in the workspace has unsaved text. */
+/** Ask the window to confirm closing while a file in the workspace has unsaved text. In the desktop app the Rust side asks, because a page's own question does not stop a window from closing. */
 export function useUnsavedWorkGuard(dirty: boolean): void {
+  useEffect(() => {
+    if (getConfiguredDataMode() !== "tauri") return;
+    setUnsavedWork(dirty);
+    return () => setUnsavedWork(false);
+  }, [dirty]);
   useEffect(() => {
     if (!dirty) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {

@@ -38,3 +38,97 @@ pub fn notify_owner(app: tauri::AppHandle, window: tauri::WebviewWindow, title: 
     let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
     Ok(())
 }
+
+/// Whether a file in the editor has unsaved text, as the window last said, and whether the owner is being asked about it now.
+/// The webview's own "leave this page?" question does not stop a desktop window from closing, so the close is held here.
+#[derive(Default)]
+pub struct UnsavedWork {
+    unsaved: std::sync::atomic::AtomicBool,
+    asking: std::sync::atomic::AtomicBool,
+}
+
+/// What a request to close the window does.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CloseDecision {
+    /// Nothing is unsaved: close.
+    Close,
+    /// Something is unsaved and nobody has been asked: hold the close and ask.
+    Ask,
+    /// Something is unsaved and a question is already open: hold the close and ask nothing more.
+    Hold,
+}
+
+impl UnsavedWork {
+    pub fn decide(&self) -> CloseDecision {
+        use std::sync::atomic::Ordering::SeqCst;
+        if !self.unsaved.load(SeqCst) {
+            CloseDecision::Close
+        } else if self.asking.compare_exchange(false, true, SeqCst, SeqCst).is_ok() {
+            CloseDecision::Ask
+        } else {
+            CloseDecision::Hold
+        }
+    }
+    pub fn set(&self, unsaved: bool) {
+        self.unsaved.store(unsaved, std::sync::atomic::Ordering::SeqCst);
+    }
+    /// The owner answered: `leave` true lets the next close go through.
+    pub fn answered(&self, leave: bool) {
+        if leave {
+            self.set(false);
+        }
+        self.asking.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// The window says whether any open file has unsaved text. Only a yes or a no, nothing about the files.
+#[tauri::command]
+pub fn set_unsaved_work(state: tauri::State<UnsavedWork>, unsaved: bool) {
+    state.set(unsaved);
+}
+
+/// Holds a request to close the window while a file has unsaved text and asks the owner, in the system's own dialog, whether to
+/// close anyway. Runs on its own thread: the dialog waits for an answer.
+pub fn guard_close(window: &tauri::Window, api: &tauri::CloseRequestApi) {
+    use tauri::Manager;
+    let state = window.state::<UnsavedWork>();
+    match state.decide() {
+        CloseDecision::Close => {}
+        CloseDecision::Hold => api.prevent_close(),
+        CloseDecision::Ask => {
+            api.prevent_close();
+            let window = window.clone();
+            std::thread::spawn(move || {
+                let leave = rfd::MessageDialog::new()
+                    .set_title("Unsaved changes")
+                    .set_description("Some open files have unsaved changes. Close Dream Command and lose them?")
+                    .set_level(rfd::MessageLevel::Warning)
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .show()
+                    == rfd::MessageDialogResult::Yes;
+                window.state::<UnsavedWork>().answered(leave);
+                if leave {
+                    let _ = window.close();
+                }
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_close_goes_through_when_nothing_is_unsaved_is_held_and_asked_once_when_something_is() {
+        let work = UnsavedWork::default();
+        assert_eq!(work.decide(), CloseDecision::Close);
+        work.set(true);
+        assert_eq!(work.decide(), CloseDecision::Ask);
+        assert_eq!(work.decide(), CloseDecision::Hold, "a second close while the question is open does not ask again");
+        work.answered(false);
+        assert_eq!(work.decide(), CloseDecision::Ask, "the owner kept editing, so the next close asks again");
+        work.answered(true);
+        assert_eq!(work.decide(), CloseDecision::Close, "the owner chose to leave");
+    }
+}

@@ -160,7 +160,7 @@ pub struct FsWritten {
     pub version: String,
 }
 
-fn io_error(what: &str, error: std::io::Error) -> FsError {
+pub(crate) fn io_error(what: &str, error: std::io::Error) -> FsError {
     match error.kind() {
         std::io::ErrorKind::NotFound => FsError::NotFound(format!("{what} was not found")),
         std::io::ErrorKind::PermissionDenied => FsError::Io(format!("{what}: permission denied")),
@@ -169,7 +169,7 @@ fn io_error(what: &str, error: std::io::Error) -> FsError {
 }
 
 /// The folder, resolved: it must exist and be a directory.
-fn open_root(root: &Path) -> Result<PathBuf, FsError> {
+pub(crate) fn open_root(root: &Path) -> Result<PathBuf, FsError> {
     let resolved = root.canonicalize().map_err(|_| FsError::NotADirectory("the folder does not exist".into()))?;
     if !resolved.is_dir() {
         return Err(FsError::NotADirectory("the folder is not a directory".into()));
@@ -197,7 +197,7 @@ fn is_windows_device(part: &str) -> bool {
 }
 
 /// A path the functions will resolve: relative, inside the folder, a file name. Checked on the text alone.
-fn check_rel(rel: &str, allow_empty: bool) -> Result<(), FsError> {
+pub(crate) fn check_rel(rel: &str, allow_empty: bool) -> Result<(), FsError> {
     let refuse = |why: &str| Err(FsError::PathRefused(why.to_string()));
     if rel.is_empty() {
         return if allow_empty { Ok(()) } else { refuse("it is empty") };
@@ -225,7 +225,7 @@ fn check_rel(rel: &str, allow_empty: bool) -> Result<(), FsError> {
 }
 
 /// The path on disk, with links resolved, and the proof that it is inside the folder.
-fn resolve(root: &Path, rel: &str, allow_empty: bool) -> Result<(PathBuf, PathBuf), FsError> {
+pub(crate) fn resolve(root: &Path, rel: &str, allow_empty: bool) -> Result<(PathBuf, PathBuf), FsError> {
     check_rel(rel, allow_empty)?;
     let root = open_root(root)?;
     let joined = if rel.is_empty() { root.clone() } else { root.join(rel) };

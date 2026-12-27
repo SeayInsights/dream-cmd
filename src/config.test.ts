@@ -25,7 +25,9 @@ import cargoRaw from "../src-tauri/Cargo.toml?raw";
 import ptyCommandsRaw from "../src-tauri/src/pty/commands.rs?raw";
 import tauriPtyRaw from "./components/Terminal/tauriPty.ts?raw";
 import fsRaw from "../src-tauri/src/commands/fs.rs?raw";
+import fsOpsRaw from "../src-tauri/src/commands/fs_ops.rs?raw";
 import tauriFsRaw from "./fs/tauriFs.ts?raw";
+import unsavedWorkRaw from "./api/unsavedWork.ts?raw";
 import gateRaw from "../src-tauri/src/commands/gate.rs?raw";
 import tauriGateRaw from "./components/GatePanel/tauriGate.ts?raw";
 import dialogRaw from "../src-tauri/src/commands/dialog.rs?raw";
@@ -77,7 +79,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|dialog|git(_watch)?|fs|work_orders|board_write|project_write|ds_write|verified_run|audit_log|gate|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|dialog|git(_watch)?|fs(_ops)?|work_orders|board_write|project_write|ds_write|verified_run|audit_log|gate|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -209,7 +211,7 @@ describe("Tauri hardening", () => {
     const analytics = names(analyticsRaw);
     const terminal = names(ptyCommandsRaw);
     const git = [...names(gitRaw), ...names(gitWatchRaw), ...names(reviewRaw), ...names(gitWriteRaw)].sort();
-    const files = names(fsRaw);
+    const files = [...names(fsRaw), ...names(fsOpsRaw)].sort();
     const dialog = names(dialogRaw);
     const workOrders = names(workOrdersRaw);
     const board = names(boardWriteRaw);
@@ -240,9 +242,9 @@ describe("Tauri hardening", () => {
     expect(analytics).toEqual(["get_analytics", "get_analytics_work"]);
     expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
     expect(git).toEqual(["git_branch_create", "git_commit", "git_diff", "git_discard", "git_history", "git_push", "git_review_changes", "git_review_diff", "git_stage", "git_status", "git_unstage", "git_unwatch", "git_watch", "git_worktree_add", "git_worktree_prune", "git_worktree_remove", "git_worktree_states", "git_worktrees"]);
-    expect(files).toEqual(["fs_list", "fs_read", "fs_write"]);
+    expect(files).toEqual(["fs_create", "fs_delete", "fs_list", "fs_read", "fs_rename", "fs_write"]);
     // the folder dialog is opened by the Rust side; the window needs no permission for it and gets back only the chosen path
-    expect(dialog).toEqual(["notify_owner", "pick_folder"]);
+    expect(dialog).toEqual(["notify_owner", "pick_folder", "set_unsaved_work"]);
     expect(workOrders).toEqual(["get_work_order_graph"]);
     expect(board).toEqual(["board_capabilities", "board_change", "board_pending", "board_recover", "board_transition"]);
     expect(projectWrites).toEqual(["project_add"]);
@@ -269,7 +271,7 @@ describe("Tauri hardening", () => {
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
     expect([...new Set(calledGit)].sort()).toEqual(git);
     expect([...new Set(calledFiles)].sort()).toEqual(files);
-    expect([...pickFolderRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g), ...notifyOwnerRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]).sort()).toEqual(dialog);
+    expect([...pickFolderRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g), ...notifyOwnerRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g), ...unsavedWorkRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]).sort()).toEqual(dialog);
     expect([...new Set(calledWorkOrders)].sort()).toEqual(workOrders);
     expect([...new Set(calledBoard)].sort()).toEqual(board);
     expect([...new Set(calledProjectWrites)].sort()).toEqual(projectWrites);

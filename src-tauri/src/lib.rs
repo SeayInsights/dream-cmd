@@ -24,9 +24,10 @@ use commands::connections::{
     connection_add, connection_allow, connection_disallow, connection_list, connection_refresh, connection_remove, connection_secret_exists, connection_secret_remove, connection_secret_set, connection_secret_unlock,
     connection_set_strict, connection_strict, connection_tools, ConnectionsState,
 };
-use commands::dialog::{notify_owner, pick_folder};
+use commands::dialog::{notify_owner, pick_folder, set_unsaved_work};
 use commands::gate::{approval_why, gate_overview, gate_rule_remove};
 use commands::fs::{fs_list, fs_read, fs_write};
+use commands::fs_ops::{fs_create, fs_delete, fs_rename};
 use commands::git::{git_branch_create, git_commit, git_discard, git_history, git_push, git_stage, git_worktree_add, git_worktree_prune, git_worktree_remove, git_worktree_states, git_unstage, git_diff, git_review_changes, git_review_diff, git_status, git_worktrees};
 use commands::git_watch::{git_unwatch, git_watch, GitWatchState, Watchers};
 use commands::intelligence::{get_capabilities, get_contract_atlas, get_evidence, get_freshness};
@@ -55,7 +56,12 @@ pub fn run() {
         .manage(GitWatchState(std::sync::Arc::new(Watchers::new())))
         .manage(SessionsState::new())
         .manage(ConnectionsState::new())
+        .manage(commands::dialog::UnsavedWork::default())
         .on_window_event(|window, event| {
+            // Closing with unsaved text in the editor asks first.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                commands::dialog::guard_close(window, api);
+            }
             // Closing the window ends every terminal and every repository watcher; nothing is left running behind it.
             if let tauri::WindowEvent::Destroyed = event {
                 window.state::<PtyState>().0.kill_all();
@@ -143,9 +149,13 @@ pub fn run() {
             gate_rule_remove,
             approval_why,
             notify_owner,
+            set_unsaved_work,
             fs_list,
             fs_read,
             fs_write,
+            fs_create,
+            fs_rename,
+            fs_delete,
             session_list,
             session_start,
             session_dispatch,

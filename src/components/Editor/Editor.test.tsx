@@ -48,7 +48,7 @@ const type = (insert: string, at?: number) => {
 };
 const tabs = () => screen.queryAllByRole("tab");
 const tab = (name: string) => tabs().find((t) => t.textContent?.includes(name)) as HTMLElement;
-const saveButton = () => screen.getByRole("button", { name: /^(save|saving)/i }) as HTMLButtonElement;
+const saveButton = () => screen.getByRole("button", { name: /^(save|saving…)$/i }) as HTMLButtonElement;
 const pressSave = () => fireEvent.keyDown(document.querySelector(".cm-content") as HTMLElement, { key: "s", ctrlKey: true });
 
 describe("Editor", () => {
@@ -601,5 +601,45 @@ describe("Editor", () => {
     await settle();
     expect(client.readCalls[0].root).toBe("D:/other");
     expect(client.writeCalls[0].root).toBe("D:/other");
+  });
+
+  describe("files that change under the editor, and Save all", () => {
+    const comeBack = () => act(async () => { window.dispatchEvent(new Event("focus")); await new Promise<void>((resolve) => setTimeout(resolve, 0)); });
+
+    it("replaces the text of a file with no edits when it changed on disk, and says so", async () => {
+      const { client, open } = await mount({ "a.txt": "before" });
+      await open("a.txt");
+      client.changeBehindBack("a.txt", "after, by an agent");
+      await comeBack();
+      expect(text()).toBe("after, by an agent");
+      expect(screen.getByRole("status", { name: "" }).textContent).toContain("changed on disk and was reloaded");
+      expect(within(tab("a.txt")).queryByLabelText(/unsaved/i)).toBeNull();
+    });
+
+    it("never replaces a file that has edits: it marks it changed and keeps the edits", async () => {
+      const { client, open } = await mount({ "a.txt": "before" });
+      await open("a.txt");
+      type("mine ", 0);
+      client.changeBehindBack("a.txt", "theirs");
+      await comeBack();
+      expect(text()).toBe("mine before");
+      expect(screen.getByRole("alert").textContent).toContain("changed on disk while it has unsaved edits");
+      expect(within(screen.getByRole("alert")).getByRole("button", { name: /reload from disk/i })).toBeTruthy();
+    });
+
+    it("saves every file with unsaved text, the one in front and the ones behind it", async () => {
+      const { client, open } = await mount({ "a.txt": "a", "b.txt": "b" });
+      await open("a.txt");
+      type("1", 0);
+      await open("b.txt");
+      type("2", 0);
+      expect(tabs().filter((t) => t.querySelector(".ed-dot"))).toHaveLength(2);
+      fireEvent.click(screen.getByRole("button", { name: "Save all" }));
+      await settle();
+      expect(client.textOf("a.txt")).toBe("1a");
+      expect(client.textOf("b.txt")).toBe("2b");
+      expect(tabs().filter((t) => t.querySelector(".ed-dot"))).toHaveLength(0);
+      expect((screen.getByRole("button", { name: "Save all" }) as HTMLButtonElement).disabled).toBe(true);
+    });
   });
 });

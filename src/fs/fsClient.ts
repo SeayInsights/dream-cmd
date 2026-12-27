@@ -57,4 +57,10 @@ export interface FsClient {
   read(root: string, path: string): Promise<FsFile>;
   /** Replaces the file's text; refused with kind "conflict" when the file is no longer at `expectedVersion`. */
   write(root: string, path: string, text: string, bom: boolean, expectedVersion: string): Promise<FsWritten>;
+  /** Makes an empty file or a folder; refused when the name is taken. Absent on a client that cannot (the tree then offers no button). */
+  create?(root: string, path: string, kind: "file" | "directory"): Promise<void>;
+  /** Renames or moves; refused when the new name is taken. */
+  rename?(root: string, from: string, to: string): Promise<void>;
+  /** Deletes for good: a folder with everything in it. Never the folder itself or a .git folder. */
+  delete?(root: string, path: string): Promise<void>;
 }

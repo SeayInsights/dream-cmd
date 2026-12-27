@@ -184,7 +184,7 @@ describe("FilesPanel", () => {
     expect(live().state.doc.toString()).toBe("let a = 1;\n");
 
     typeInEditor("// edited\n");
-    fireEvent.click(screen.getByRole("button", { name: /^save/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
     await settle();
     expect(client.textOf("src/main.ts")).toBe("// edited\nlet a = 1;\n");
     expect(client.writeCalls[0].root).toBe("C:/work");
