@@ -283,7 +283,7 @@ describe("the type and spacing scales", () => {
 
   const ON_SCALE = new Set([2, 4, 6, 8, 10, 12, 16, 24]);
   /** The ratchet: off-scale pixel values left in padding, margin and gap. Lower it when one is moved onto the scale; never raise it. */
-  const OFF_SCALE_LEFT = 67;
+  const OFF_SCALE_LEFT = 66;
   const pixelValues = (declaration: string): number[] =>
     [...declaration.replace(/var\([^)]*\)/g, "").matchAll(/(?<![-\w.])(\d+(?:\.\d+)?)px\b/g)].map((match) => Number(match[1]));
 
@@ -298,5 +298,31 @@ describe("the type and spacing scales", () => {
       }
     }
     expect(offScale).toBeLessThanOrEqual(OFF_SCALE_LEFT);
+  });
+});
+
+// Target size (work order 752e0fe9). WCAG 2.2 asks 24px for anything that is pressed. A control drawn smaller than that keeps its look and
+// gets a hit area of 24px through an `::after` rule instead, and says so here; everything else is simply 24px.
+describe("target size", () => {
+  const FLOOR = 24;
+  const HIT_AREA = [".timeline-gantt-span", ".timeline-gantt-marker", ".wp-resize"];
+  const CONTROL_CLASS = /\.(ed-close|wc-thread-menu|wc-thread-delete|tb-project|timeline-gantt-span|timeline-gantt-marker|timeline-flow-node|wp-resize)\b/;
+  const isControl = (selector: string) => !selector.includes("::") && !/\bsvg\b/.test(selector) && (/(^|[\s>+~,.#\]):])(input|select|textarea|button)\b/.test(selector.replace(/\[[^\]]*\]/g, "")) || CONTROL_CLASS.test(selector));
+  const everything = cssFiles(fileURLToPath(new URL("../", import.meta.url))).map((path) => ({ path, css: readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "") }));
+
+  it("no button, input, select or tab is declared shorter than 24px", () => {
+    for (const { path, css } of everything) {
+      for (const [, selector, body] of css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
+        const name = selector.trim().replace(/\s+/g, " ");
+        if (!isControl(name)) continue;
+        for (const [, property, value] of body.matchAll(/(?:^|[;\s])((?:min-)?(?:height|width)|block-size|inline-size)\s*:\s*(\d+)px/g)) {
+          if (Number(value) >= FLOOR || Number(value) <= 1) continue;
+          if (property === "min-width" && /timeline-gantt-span/.test(name)) continue; // a span of no length is still a span: a minimum, not a size
+          const hit = HIT_AREA.find((cls) => name.includes(cls));
+          const gives = hit && everything.some(({ css: other }) => new RegExp(`${hit.replace(".", "\\.")}::after\\s*\\{[^}]*inset`).test(other));
+          expect(gives, `${path}: ${name} sets ${property}: ${value}px, under ${FLOOR}px, and gives no ::after hit area`).toBe(true);
+        }
+      }
+    }
   });
 });

@@ -72,6 +72,8 @@
 }
 
 .wp-resize {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: 0 0 14px;
   align-items: center;
@@ -83,6 +85,13 @@
   border-top: 1px solid var(--ui-border-subtle);
   border-bottom: 1px solid var(--ui-border-subtle);
   touch-action: none;
+}
+
+/* the strip stays 14px; the hit area is 24px (WCAG 2.2 target size) */
+.wp-resize::after {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
 }
 
 .wp-resize::before {
