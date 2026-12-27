@@ -426,13 +426,10 @@
 }
 .tb-more { position: relative; display: flex; align-items: center; }
 .tb-more > div {
-  position: absolute;
+  position: fixed;
   z-index: 20;
-  top: 100%;
-  right: 0;
   display: grid;
   min-width: 180px;
-  margin-top: var(--ui-space-1);
   padding: var(--ui-space-1);
   border: 1px solid var(--ui-border);
   background: var(--ui-surface);

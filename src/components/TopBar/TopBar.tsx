@@ -67,6 +67,8 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
+  // the bar clips what spills out of it, so the list is placed against the window, under the button that opened it
+  const [moreAt, setMoreAt] = useState<{ top: number; right: number } | null>(null);
   // the tools that are not on the bar sit in More; it closes when the owner clicks elsewhere or presses Escape (which also gives the focus back)
   useEffect(() => {
     if (!moreOpen) return;
@@ -163,12 +165,16 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
             <span aria-hidden="true">Gate</span>
           </button>
           <div className="tb-more" ref={moreRef} onKeyDown={(event) => { if (event.key === "Escape" && moreOpen) { event.stopPropagation(); setMoreOpen(false); moreButton.current?.focus(); } }}>
-            <button type="button" ref={moreButton} className={panel === "templates" || panel === "audit" ? "tb-named is-active" : "tb-named"} aria-label="More tools" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
+            <button type="button" ref={moreButton} className={panel === "templates" || panel === "audit" ? "tb-named is-active" : "tb-named"} aria-label="More tools" aria-expanded={moreOpen} onClick={() => {
+              const box = moreButton.current?.getBoundingClientRect();
+              setMoreAt(box ? { top: box.bottom + 4, right: Math.max(0, window.innerWidth - box.right) } : null);
+              setMoreOpen((open) => !open);
+            }}>
               <Ellipsis size={17} aria-hidden="true" />
               <span aria-hidden="true">More</span>
             </button>
             {moreOpen ? (
-              <div role="group" aria-label="More tools">
+              <div role="group" aria-label="More tools" style={moreAt ? { top: moreAt.top, right: moreAt.right } : undefined}>
                 {inMore("templates")}
                 {inMore("audit")}
                 {onOpenSetup ? (
