@@ -86,6 +86,32 @@ describe("workflow approval, resume and history", () => {
     expect((screen.getByLabelText("Workflow name") as HTMLInputElement).value).toBe("my flow");
   });
 
+  it("deleting a saved workflow offers undo, undo keeps it, and it is gone once the time is up", () => {
+    vi.useFakeTimers();
+    try {
+      const c = client();
+      render(<WorkflowsPanel folder="C:/repo" sessionsClient={c.api} agentsClient={{ list: async () => [] } as never} />);
+      fireEvent.change(screen.getByLabelText("Workflow name"), { target: { value: "my flow" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save this workflow" }));
+      const choose = () => fireEvent.change(screen.getByRole("combobox", { name: "Saved workflows" }), { target: { value: "my flow" } });
+      choose();
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      expect(screen.getByRole("status", { name: "Undo" }).textContent).toContain('Removed "my flow".');
+      expect(screen.queryByRole("option", { name: "my flow" })).toBeNull();
+      expect(readSaved()).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      act(() => void vi.advanceTimersByTime(9000));
+      expect(readSaved().map((w) => w.name)).toEqual(["my flow"]);
+      expect(screen.getByRole("option", { name: "my flow" })).toBeTruthy();
+      choose();
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      act(() => void vi.advanceTimersByTime(9000));
+      expect(readSaved()).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows the approval card in the panel, and the run goes on when the owner starts the step", async () => {
     const c = client();
     render(<WorkflowsPanel folder="C:/repo" sessionsClient={c.api} agentsClient={{ list: async () => [] } as never} />);

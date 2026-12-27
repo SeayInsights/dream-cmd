@@ -1840,3 +1840,7 @@ html, body, #root {
 .skeleton-row { height: 12px; border-radius: var(--ui-radius-sm); background: linear-gradient(90deg, var(--ui-border-faint), var(--ui-border-subtle), var(--ui-border-faint)); background-size: 200% 100%; animation: boot-shimmer 1.4s linear infinite; }
 .skeleton-row:nth-child(2) { width: 82%; }
 .skeleton-row:nth-child(3) { width: 64%; }
+
+.undo-strip { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); }
+.undo-strip:empty { display: none; }
+.undo-item { display: inline-flex; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-1) var(--ui-space-3); border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-sm); background: var(--ui-surface); font-size: var(--ui-type-small); }

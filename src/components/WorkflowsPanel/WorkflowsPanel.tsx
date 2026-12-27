@@ -5,6 +5,7 @@ import type { SessionsClient } from "../SessionsPanel/sessions";
 import { tauriSessionsClient } from "../SessionsPanel/tauriSessions";
 import { executeWorkflow, type WorkflowRun, type WorkflowStep } from "./workflowEngine";
 import { deleteWorkflow, readHistory, readSaved, recordRun, saveWorkflow, type RunRecord, type SavedWorkflow } from "./workflowStore";
+import { UndoStrip, useUndo } from "../../shell/UndoStrip";
 import "./WorkflowsPanel.css";
 
 export interface WorkflowsPanelProps {
@@ -45,6 +46,7 @@ export function WorkflowsPanel({
   const abortRef = useRef<AbortController | null>(null);
   const [saved, setSaved] = useState<SavedWorkflow[]>(() => readSaved());
   const [chosen, setChosen] = useState("");
+  const undo = useUndo();
   const [history, setHistory] = useState<RunRecord[]>(() => readHistory());
   const [viewing, setViewing] = useState<RunRecord | null>(null);
   const [ask, setAsk] = useState<{ title: string; prompt: string; answer: (go: boolean) => void } | null>(null);
@@ -127,6 +129,8 @@ export function WorkflowsPanel({
   const saveCurrent = () => {
     const title = name.trim();
     if (title === "") return;
+    // saving over a name that is waiting to be removed keeps it: the removal must not catch the new copy
+    undo.undo(`wf:${title}`);
     if (saveWorkflow({ name: title, steps })) {
       setSaved(readSaved());
       setChosen(title);
@@ -143,8 +147,11 @@ export function WorkflowsPanel({
   };
   const deleteChosen = () => {
     if (chosen === "") return;
-    deleteWorkflow(chosen);
-    setSaved(readSaved());
+    const gone = chosen;
+    undo.defer(`wf:${gone}`, `Removed "${gone}".`, () => {
+      deleteWorkflow(gone);
+      setSaved(readSaved());
+    });
     setChosen("");
   };
 
@@ -174,14 +181,15 @@ export function WorkflowsPanel({
         <label>
           Saved workflows
           <select value={chosen} onChange={(e) => setChosen(e.target.value)} disabled={running}>
-            <option value="">{saved.length === 0 ? "None saved yet" : "Choose one"}</option>
-            {saved.map((w) => <option key={w.name} value={w.name}>{w.name}</option>)}
+            <option value="">{saved.every((w) => undo.isHeld(`wf:${w.name}`)) ? "None saved yet" : "Choose one"}</option>
+            {saved.filter((w) => !undo.isHeld(`wf:${w.name}`)).map((w) => <option key={w.name} value={w.name}>{w.name}</option>)}
           </select>
         </label>
         <button type="button" onClick={loadChosen} disabled={running || chosen === ""}>Load</button>
         <button type="button" onClick={saveCurrent} disabled={running || name.trim() === ""}>Save this workflow</button>
         <button type="button" onClick={deleteChosen} disabled={running || chosen === ""}>Delete</button>
       </div>
+      <UndoStrip undo={undo} />
       {note ? <p role={note.tone === "error" ? "alert" : "status"} className={note.tone === "error" ? "wf-error" : "wf-muted"}>{note.words}</p> : null}
 
       <details className="wf-help">

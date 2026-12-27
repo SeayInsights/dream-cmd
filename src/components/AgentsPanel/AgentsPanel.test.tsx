@@ -1,18 +1,23 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentsPanel } from "./AgentsPanel";
 import { FakeAgentsClient } from "./fakeAgents";
 import { FakeHandoffsClient } from "./fakeHandoffs";
 import { MemorySkillStore } from "./skillStore";
 import type { FolderLibrary } from "./skills";
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 // the tests of the agents do not read hand-offs: the window has none to show, and the stand-in keeps one identity so that a re-render is not a new client
 const none = new FakeHandoffsClient();
 
 const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
+// the undo time of a removal, passed: fake time that still moves, so settle() keeps working
+const lapse = () => act(async () => void vi.advanceTimersByTime(8_100));
 const press = (name: RegExp | string) => fireEvent.click(screen.getByRole("button", { name }));
 const field = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
 const rows = () => within(screen.getByRole("list", { name: "Agents of the project" })).getAllByRole("listitem");
@@ -122,6 +127,8 @@ describe("AgentsPanel folder changes during an action", () => {
   const one = "C:\\one";
   const two = "C:\\two";
 
+  beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
+
   async function twoFolders() {
     const client = new FakeAgentsClient();
     const a = client.seed({ name: "alpha" }, one);
@@ -135,7 +142,7 @@ describe("AgentsPanel folder changes during an action", () => {
     const { client, view, a } = await twoFolders();
     press(`Remove alpha`);
     const release = client.holdNext("remove");
-    fireEvent.click(within(screen.getByRole("group", { name: "Remove alpha" })).getByRole("button", { name: "Remove" }));
+    await lapse();
     await settle();
     view.rerender(<AgentsPanel client={client} handoffs={none} folder={two} onOpenChat={() => {}} />);
     await settle();
@@ -490,14 +497,20 @@ describe("AgentsPanel form", () => {
 });
 
 describe("AgentsPanel remove and chat", () => {
-  it("asks before it removes, and a Keep removes nothing", async () => {
+  beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
+
+  it("removing an agent offers undo and undo brings it back", async () => {
     const { client } = await open((c) => void c.seed({ name: "worker" }));
     press("Remove worker");
-    expect(screen.getByText("Remove worker?")).toBeTruthy();
-    press("Keep");
-    expect(client.calls).not.toContain(expect.stringMatching(/^remove/));
+    expect(screen.getByRole("status", { name: "Undo" }).textContent).toContain("Removed worker.");
+    expect(screen.queryByRole("list", { name: "Agents of the project" })?.textContent ?? "").not.toContain("worker");
+    press("Undo");
+    await lapse();
+    await settle();
+    expect(client.agents).toHaveLength(1);
+    expect(rows()).toHaveLength(1);
     press("Remove worker");
-    fireEvent.click(within(screen.getByRole("group", { name: "Remove worker" })).getByRole("button", { name: "Remove" }));
+    await lapse();
     await settle();
     expect(client.agents).toHaveLength(0);
     expect(screen.getByText("No agent in this project yet.")).toBeTruthy();
@@ -509,7 +522,6 @@ describe("AgentsPanel remove and chat", () => {
       c.seed({ name: "worker", orchestrator_id: lead.id });
     });
     press("Remove lead");
-    fireEvent.click(within(screen.getByRole("group", { name: "Remove lead" })).getByRole("button", { name: "Remove" }));
     await settle();
     expect(screen.getByRole("alert").textContent).toBe("other agents answer to this one; change them first (orchestrator_refused)");
     expect(client.agents).toHaveLength(2);
@@ -629,6 +641,8 @@ describe("AgentsPanel edits that leave things as they are", () => {
 });
 
 describe("AgentsPanel when the folder is typed in another form than the app keeps it", () => {
+  beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
+
   it("closes the form of an agent that was removed, though the app keeps its folder as C:\\A and the page holds C:/A", async () => {
     const client = new FakeAgentsClient();
     // the fake lists by the folder as given; the agent's own `project` is the app's form of it
@@ -638,7 +652,7 @@ describe("AgentsPanel when the folder is typed in another form than the app keep
     await settle();
     press("Edit alpha");
     press("Remove alpha");
-    fireEvent.click(within(screen.getByRole("group", { name: "Remove alpha" })).getByRole("button", { name: "Remove" }));
+    await lapse();
     await settle();
     expect(client.agents).toHaveLength(0);
     expect(screen.queryByRole("form")).toBeNull();
