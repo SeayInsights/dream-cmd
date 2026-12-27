@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { FolderInput, FolderSearch, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { FolderInput, FolderSearch, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import "./FilesPanel.css";
 import { Editor } from "../Editor";
 import { FileTree } from "../FileTree";
+import { QuickOpen } from "../QuickOpen";
 import { ResizeHandle } from "../ResizeHandle/ResizeHandle";
 import type { FsClient } from "../../fs/fsClient";
 import { tauriFsClient } from "../../fs/tauriFs";
@@ -76,6 +77,7 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
   const [openRequest, setOpenRequest] = useState<{ path: string; nonce: number } | null>(null);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [finder, setFinder] = useState<null | "files" | "text">(null);
   useEffect(() => {
     reportDirty.current?.(dirty);
   }, [dirty]);
@@ -147,7 +149,15 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
   };
 
   return (
-    <div className="files-panel">
+    <div
+      className="files-panel"
+      onKeyDown={(event) => {
+        if (root === "" || !(event.ctrlKey || event.metaKey) || !client.find) return;
+        const key = event.key.toLowerCase();
+        if (key === "p" && !event.shiftKey) { event.preventDefault(); setFinder("files"); }
+        else if (key === "f" && event.shiftKey) { event.preventDefault(); setFinder("text"); }
+      }}
+    >
       <form className="fp-folder" onSubmit={submit}>
         {root ? <button type="button" className="icon-button" aria-label={navigation.collapsed ? "Show files" : "Hide files"} title={navigation.collapsed ? "Show files" : "Hide files"} aria-controls="file-navigation" aria-expanded={!navigation.collapsed} onClick={() => changeNavigation({ ...navigation, collapsed: !navigation.collapsed })}>{navigation.collapsed ? <PanelLeftOpen size={15} aria-hidden="true" /> : <PanelLeftClose size={15} aria-hidden="true" />}</button> : null}
         <input
@@ -158,6 +168,7 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
         />
+        {root && client.find ? <button type="button" className="icon-button" aria-label="Find in folder" title="Go to file (Ctrl+P) or search text (Ctrl+Shift+F)" onClick={() => setFinder("files")}><Search size={15} aria-hidden="true" /></button> : null}
         {pickFolder ? <button type="button" className="icon-button" aria-label="Browse" title="Choose a folder" onClick={browse}><FolderSearch size={15} aria-hidden="true" /></button> : null}
         <button type="submit" className="icon-button" aria-label="Open" title="Open this folder"><FolderInput size={15} aria-hidden="true" /></button>
       </form>
@@ -210,6 +221,7 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
           </div>
         </div>
       )}
+      {finder !== null && root !== "" ? <QuickOpen root={root} client={client} initialMode={finder} onChoose={(path) => setOpenRequest({ path, nonce: ++nonce.current })} onClose={() => setFinder(null)} /> : null}
     </div>
   );
 }

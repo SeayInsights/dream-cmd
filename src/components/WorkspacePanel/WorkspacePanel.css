@@ -131,3 +131,14 @@
   padding: var(--ui-space-4) var(--ui-space-3);
   color: var(--ui-foreground-secondary);
 }
+
+.terminal-tabs { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.tt-bar { display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--ui-border); padding: 0 4px; }
+.tt-tab { display: inline-flex; align-items: center; }
+.tt-tab > button { background: none; border: 0; color: var(--ui-foreground-quiet); padding: 3px 6px; }
+.tt-active > button { color: var(--ui-foreground); }
+.tt-close { padding: 2px; }
+.tt-stage { flex: 1; min-height: 0; position: relative; }
+.tt-pane { position: absolute; inset: 0; }
+.tt-pane[hidden] { display: none; }
+.tt-empty { margin: 8px; color: var(--ui-foreground-quiet); font-size: var(--ui-type-small); }
