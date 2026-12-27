@@ -327,6 +327,25 @@ it("stops a working agent with no reply written, and shows a failed turn in the 
   expect(sessions.calls).toContain("interrupt");
 });
 
+it("shows tool calls as collapsed rows and lists the files the agent changed, each opening in the editor", async () => {
+  const { agents, sessions, threads, handoffs } = fixture();
+  const opened: string[] = [];
+  threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:\\work", created_ms: 1 });
+  threads.memberRows.push({ session_id: "s-alpha", attached_after_event_id: 0 });
+  threads.rows.push({ id: 1, event: { v: 1, session_id: "s-alpha", seq: 3, at_ms: 1, kind: { type: "tool_used", tool: "Read", summary: "src/a.ts" } } });
+  threads.rows.push({ id: 2, event: { v: 1, session_id: "s-alpha", seq: 4, at_ms: 2, kind: { type: "tool_used", tool: "Edit", summary: "src/a.ts", file: "C:/work/src/a.ts" } } });
+  threads.rows.push({ id: 3, event: { v: 1, session_id: "s-alpha", seq: 5, at_ms: 3, kind: { type: "tool_used", tool: "Write", file: "C:/work/src/a.ts" } } });
+  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} onOpenFile={(path) => opened.push(path)} />);
+  await settle();
+  const log = screen.getByRole("log", { name: "Workspace conversation" });
+  expect(within(log).getByText("Alpha used Read")).toBeTruthy();
+  expect(within(log).getByText("Alpha used Edit — a.ts")).toBeTruthy();
+  const strip = within(screen.getByRole("group", { name: "Files changed in this conversation" }));
+  expect(strip.getAllByRole("button").length, "one file edited twice is listed once").toBe(1);
+  fireEvent.click(strip.getByRole("button", { name: "a.ts" }));
+  expect(opened).toEqual(["C:/work/src/a.ts"]);
+});
+
 it("keeps the draft and reports a refused interrupt", async () => {
   const { agents, sessions, threads, handoffs } = fixture();
   threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:\\work", created_ms: 1 });

@@ -65,6 +65,7 @@ fn kinds() -> Vec<(EventKind, &'static str)> {
         (EventKind::TurnEnded { ok: false, reason: Some("boom".into()) }, r#"{"type":"turn_ended","ok":false,"reason":"boom"}"#),
         (EventKind::CheckRan { exit_code: Some(0), timed_out: false }, r#"{"type":"check_ran","exit_code":0,"timed_out":false}"#),
         (EventKind::ApprovalRequested { request_id: "r1".into(), tool: "Bash".into(), detail: None }, r#"{"type":"approval_requested","request_id":"r1","tool":"Bash"}"#),
+        (EventKind::ToolUsed { tool: "Edit".into(), summary: None, file: Some("C:/work/a.ts".into()) }, r#"{"type":"tool_used","tool":"Edit","file":"C:/work/a.ts"}"#),
         (EventKind::ApprovalAnswered { request_id: "r1".into(), allow: false }, r#"{"type":"approval_answered","request_id":"r1","allow":false}"#),
         (
             EventKind::ApprovalDecided { request_id: "r1".into(), allow: false, by: "profile reviewer sets edit_files".into(), audit_unavailable: false },
@@ -87,6 +88,7 @@ fn kind_name(k: &EventKind) -> &'static str {
         EventKind::TurnEnded { .. } => "turn_ended",
         EventKind::CheckRan { .. } => "check_ran",
         EventKind::ApprovalRequested { .. } => "approval_requested",
+        EventKind::ToolUsed { .. } => "tool_used",
         EventKind::ApprovalAnswered { .. } => "approval_answered",
         EventKind::ApprovalDecided { .. } => "approval_decided",
         EventKind::ApprovalWithdrawn { .. } => "approval_withdrawn",
@@ -147,12 +149,12 @@ fn the_table_names_every_command_and_event_kind_once() {
     names.sort();
     names.dedup();
     assert_eq!(names.len(), 10, "each of the ten commands has one row");
-    // turn_ended has two rows (ok and failed), every other kind has one: fourteen kinds, fifteen rows.
+    // turn_ended has two rows (ok and failed), every other kind has one: fifteen kinds, sixteen rows.
     let mut kinds_seen: Vec<_> = kinds().iter().map(|(k, _)| kind_name(k)).collect();
     kinds_seen.sort();
     kinds_seen.dedup();
-    assert_eq!(kinds_seen.len(), 14);
-    assert_eq!(kinds().len(), 15);
+    assert_eq!(kinds_seen.len(), 15);
+    assert_eq!(kinds().len(), 16);
 }
 
 #[test]

@@ -102,6 +102,9 @@ pub enum Incoming {
     /// The CLI's own word that a turn is over. `ok` is false for a failed or aborted turn, with the reason.
     /// `usage` is present only when this result carried token counts.
     Result { ok: bool, reason: Option<String>, usage: Option<crate::supervisor::usage::TurnUsage> },
+    /// The session's own tool calls in one `assistant` line, in the order they were made: what the owner sees of work that was allowed
+    /// without asking. A subagent's calls are not the session's.
+    ToolUses(Vec<ToolUse>),
     /// The CLI asks the host whether a tool may run, and waits for the answer.
     PermissionRequest { request_id: String, tool: String, input: Value },
     /// The CLI withdraws a request it made (it is ending the turn, after an interrupt, so no answer is wanted any more).
@@ -120,6 +123,37 @@ pub enum Incoming {
     Unreadable { why: String },
 }
 
+/// One tool call, as little as the owner needs: the tool, a short redacted summary, and the file it names when it is one that changes
+/// a file. What is being written or replaced is never kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolUse {
+    pub tool: String,
+    pub summary: Option<String>,
+    pub file: Option<String>,
+}
+
+const SUMMARY_BYTES: usize = 160;
+
+fn tool_uses_of(value: &Value) -> Incoming {
+    if !matches!(value.get("parent_tool_use_id"), None | Some(Value::Null)) {
+        return Incoming::Other;
+    }
+    let Some(blocks) = value.get("message").and_then(|m| m.get("content")).and_then(Value::as_array) else { return Incoming::Other };
+    let uses: Vec<ToolUse> = blocks
+        .iter()
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))
+        .filter_map(|b| {
+            let tool = b.get("name").and_then(Value::as_str).filter(|s| !s.is_empty())?;
+            let input = b.get("input");
+            let text = |key: &str| input.and_then(|i| i.get(key)).and_then(Value::as_str).filter(|s| !s.trim().is_empty());
+            let file = if matches!(tool, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") { text("file_path").or_else(|| text("notebook_path")) } else { None };
+            let said = text("description").or_else(|| text("command")).or_else(|| text("file_path")).or_else(|| text("pattern")).or_else(|| text("url")).or_else(|| text("query"));
+            Some(ToolUse { tool: clip(&plain(tool), 64), summary: said.map(|s| clip(&plain(s), SUMMARY_BYTES)), file: file.map(|f| clip(&plain(f), 512)) })
+        })
+        .collect();
+    if uses.is_empty() { Incoming::Other } else { Incoming::ToolUses(uses) }
+}
+
 pub fn classify(line: &str) -> Incoming {
     let value: Value = match serde_json::from_str(line) {
         Ok(v) => v,
@@ -135,6 +169,7 @@ pub fn classify(line: &str) -> Incoming {
             _ => Incoming::Other,
         },
         "stream_event" => text_of(&value).map_or(Incoming::Other, Incoming::Text),
+        "assistant" => tool_uses_of(&value),
         "result" => result_of(&value),
         "control_request" => request_of(&value),
         "control_response" => response_of(&value),

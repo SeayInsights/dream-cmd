@@ -526,3 +526,42 @@ fn text_that_begins_at_a_cut_does_not_show_its_first_partial_word() {
     assert_eq!(drop_partial_start(""), "");
     assert_eq!(drop_partial_start("  already whole"), "already whole", "text that begins with a gap begins at a word: nothing is lost");
 }
+
+// Tool use the owner sees (work order 67ba499c, review item 10): the CLI's own `assistant` lines say which tool it called and with
+// what, including the tools the owner's settings allow without asking, which never reach the approval gate.
+
+#[test]
+fn a_tool_call_in_a_real_assistant_line_is_read_as_a_tool_use_with_a_short_summary() {
+    let found: Vec<_> = classify_all(ALLOWED)
+        .into_iter()
+        .filter_map(|i| match i {
+            Incoming::ToolUses(uses) => Some(uses),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].tool, "Bash");
+    assert_eq!(found[0].file, None);
+    assert_eq!(found[0].summary.as_deref(), Some("Write tool-ran marker file via node"));
+}
+
+#[test]
+fn an_edit_names_the_file_and_a_subagents_tool_use_is_not_the_sessions() {
+    let edit = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"ok"},{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"C:/work/app/src/a.ts","old_string":"x","new_string":"y"}}]},"parent_tool_use_id":null}"#;
+    match classify(edit) {
+        Incoming::ToolUses(uses) => {
+            assert_eq!(uses.len(), 1);
+            assert_eq!((uses[0].tool.as_str(), uses[0].file.as_deref()), ("Edit", Some("C:/work/app/src/a.ts")));
+            assert!(!format!("{uses:?}").contains("old_string"), "the text being replaced is not kept: {uses:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let sub = edit.replace(r#""parent_tool_use_id":null"#, r#""parent_tool_use_id":"toolu_1""#);
+    assert_eq!(classify(&sub), Incoming::Other, "a subagent's work is not the session's");
+    let secret = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"curl -H 'Authorization: sk-abcdefghijklmnop' x"}}]},"parent_tool_use_id":null}"#;
+    match classify(secret) {
+        Incoming::ToolUses(uses) => assert!(!uses[0].summary.clone().unwrap_or_default().contains("sk-abcdefghijklmnop"), "{uses:?}"),
+        other => panic!("{other:?}"),
+    }
+}

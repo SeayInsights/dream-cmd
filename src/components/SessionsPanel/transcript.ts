@@ -88,6 +88,9 @@ export function transcript(events: SessionEvent[]): TranscriptItem[] {
         else items.push({ kind: "agent", seq, text: kind.text });
         break;
       }
+      case "tool_used":
+        items.push({ kind: "notice", seq, tone: "plain", text: kind.summary ? `Used ${kind.tool}: ${kind.summary}` : `Used ${kind.tool}.` });
+        break;
       case "turn_ended":
         items.push(kind.ok ? { kind: "notice", seq, tone: "plain", text: "The reply is finished." } : { kind: "notice", seq, tone: "warn", text: `The reply ended with a failure${kind.reason ? `: ${kind.reason}` : "."}` });
         break;

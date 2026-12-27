@@ -22,6 +22,7 @@ export type EventKind =
   | { type: "turn_ended"; ok: boolean; reason: string | null }
   | { type: "check_ran"; exit_code: number | null; timed_out: boolean }
   | { type: "approval_requested"; request_id: string; tool: string; detail?: string | null }
+  | { type: "tool_used"; tool: string; summary?: string | null; file?: string | null }
   | { type: "approval_answered"; request_id: string; allow: boolean }
   | { type: "approval_decided"; request_id: string; allow: boolean; by: string; audit_unavailable: boolean }
   | { type: "approval_withdrawn"; request_id: string }
