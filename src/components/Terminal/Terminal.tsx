@@ -95,6 +95,19 @@ export function Terminal({ client = tauriPtyClient, cwd, scrollback, onTerminal 
       if (watching) fitIfShown();
     });
     observer.observe(element);
+    // The bundled font can arrive after the character grid was first measured: measure again once it has.
+    const family = typography.getPropertyValue("--ui-font-code").trim();
+    if (family) {
+      void document.fonts?.load(`13px ${family}`).then(
+        () => {
+          if (!watching) return;
+          terminal.options.fontFamily = "monospace";
+          terminal.options.fontFamily = family;
+          fitIfShown();
+        },
+        () => {}
+      );
+    }
 
     return () => {
       watching = false;
