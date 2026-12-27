@@ -12,6 +12,7 @@ pub mod project_match;
 pub mod pty;
 pub mod session_room;
 pub mod supervisor;
+pub mod window_state;
 
 use commands::agents::{agent_backends, agent_create, agent_list, agent_models, agent_remove, agent_set_orchestrator, agent_signed_in, agent_start, agent_update};
 use commands::skills::{skill_list, skill_save};
@@ -62,6 +63,10 @@ pub fn run() {
             // Closing with unsaved text in the editor asks first.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 commands::dialog::guard_close(window, api);
+                // where the window is now, for the next start (a close the owner cancels leaves it just as true)
+                if let Ok(dir) = window.app_handle().path().app_data_dir() {
+                    window_state::remember(window, &dir);
+                }
             }
             // Closing the window ends every terminal and every repository watcher; nothing is left running behind it.
             if let tauri::WindowEvent::Destroyed = event {
@@ -89,6 +94,9 @@ pub fn run() {
                         .target(tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout))
                         .build(),
                 )?;
+            }
+            if let (Ok(dir), Some(window)) = (app.path().app_data_dir(), app.get_webview_window("main")) {
+                window_state::restore(&window, &dir);
             }
             app.state::<SessionsState>().start(app.handle());
             // after the sessions: the connections read the agents from the supervisor
