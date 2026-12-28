@@ -276,7 +276,8 @@ m('backend', '                if was_announced {\n                    self.say(B
 m('backend', 'return Err(format!("request {request_id:?} was withdrawn by the CLI before the answer reached it: nothing was allowed or refused"));', 'return Ok(());', 'an answer to a request the CLI withdrew is a success')
 m('engine', '                if inner.live[session].pending_request.as_deref() != Some(request_id.as_str()) {\n                    return;\n                }', '                if inner.live[session].pending_request.is_none() {\n                    return;\n                }', 'a withdrawal of another request than the one that waits is recorded')
 m('engine', '                if inner.live[session].pending_request.as_deref() != Some(request_id.as_str()) {\n                    return;\n                }', '                if false {\n                    return;\n                }', 'a withdrawal of a request nothing waits for is recorded')
-m('engine', 'EventKind::ApprovalAnswered { .. } | EventKind::ApprovalWithdrawn { .. } | EventKind::TurnEnded { .. }', 'EventKind::ApprovalAnswered { .. } | EventKind::TurnEnded { .. }', 'a withdrawn request still waits in the supervisor')
+# row 160, written again for the code as it is now (2026-12-27): the engine used to list the events that end a wait; it now ends the wait by the session state (work order c2bbd84c)
+m('engine', '        if after != SessionState::WaitingApproval {', '        if after != SessionState::WaitingApproval && !matches!(kind, EventKind::ApprovalWithdrawn { .. }) {', 'a withdrawn request still waits in the supervisor')
 m('protocol', '(EventKind::ApprovalWithdrawn { .. }, WaitingApproval) => Some(Running),', '(EventKind::ApprovalWithdrawn { .. }, WaitingApproval) => Some(Idle),', 'a withdrawal ends the turn')
 
 
