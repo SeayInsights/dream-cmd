@@ -1,6 +1,19 @@
 .cp-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; background: var(--ui-overlay); }
 .cp-dialog { width: min(560px, 92vw); max-height: 70vh; display: flex; flex-direction: column; gap: var(--ui-space-2); padding: var(--ui-space-3); background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-lg); }
-.cp-input { width: 100%; box-sizing: border-box; padding: var(--ui-space-2); }
+.cp-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 var(--ui-space-3);
+  background-color: var(--ui-canvas);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius-md);
+  font: inherit;
+  font-size: var(--ui-type-lead);
+}
+.cp-input::placeholder { color: var(--ui-foreground-muted); }
+.cp-input:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
 .cp-list { list-style: none; margin: 0; padding: 0; overflow: auto; }
 .cp-row { display: flex; gap: var(--ui-space-2); align-items: baseline; width: 100%; text-align: left; padding: var(--ui-space-1-5) var(--ui-space-2); border: 0; background: transparent; color: inherit; border-radius: var(--ui-radius-sm); cursor: pointer; }
 .cp-selected { background: var(--ui-tint); }
