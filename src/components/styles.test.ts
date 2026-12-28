@@ -403,6 +403,13 @@ describe("fonts", () => {
     expect(rule![2]).not.toContain("flex: 1");
   });
 
+  it("styles the command palette's input itself, so it is not the browser's grey default box", () => {
+    // seen in the running window: a flat grey (59,59,59) box in a dialog of (27,31,34), at the browser's 13.33px
+    const rule = [...read("./CommandPalette/CommandPalette.css").matchAll(/([^{}]+)\{([^}]*)\}/g)].find((match) => match[1].trim() === ".cp-input");
+    expect(rule, "the .cp-input rule").toBeDefined();
+    for (const property of ["background-color", "color", "border", "font"]) expect(rule![2], property).toContain(property + ":");
+  });
+
   it("places the top bar's Add tab menu with position: fixed, because the bar clips whatever hangs below it", () => {
     // seen in the running window: the menu opened (it had a size and a place) and was not drawn at all; jsdom does not clip
     const rule = [...read("./TopBar/TopBar.css").matchAll(/([^{}]+)\{([^}]*)\}/g)].find((match) => match[1].trim() === ".tb-add > div");
