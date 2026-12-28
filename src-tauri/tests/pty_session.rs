@@ -577,7 +577,22 @@ fn waiting_programs(count: u32) -> Vec<u32> {
         let out = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &script]).output().expect("powershell");
         String::from_utf8_lossy(&out.stdout).split_whitespace().filter_map(|n| n.parse().ok()).collect()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        // there is no /proc: ask `ps` for every process's id and command line
+        let out = std::process::Command::new("ps").args(["-axo", "pid=,command="]).output().expect("ps");
+        let wanted = count.to_string();
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|line| {
+                let (pid, command) = line.trim_start().split_once(char::is_whitespace)?;
+                let mut parts = command.split_whitespace();
+                let (program, argument) = (parts.next()?, parts.next()?);
+                (parts.next().is_none() && program.ends_with("sleep") && argument == wanted).then(|| pid.parse::<u32>().ok()).flatten()
+            })
+            .collect()
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         let wanted = count.to_string();
         let mut found = Vec::new();
@@ -639,6 +654,8 @@ fn killing_a_session_also_ends_the_programs_the_shell_started() {
 // survive the shell ending on its own. A console program that shares the terminal ends with it, as it
 // would when a console window is closed (on Unix it gets SIGHUP when the terminal closes); that is the
 // operating system's rule and is not tested here. `setsid` is the Unix counterpart of `start`: its own session.
+// Not on macOS: it has no `setsid` command, so the shell here cannot start the detached program it is meant to leave behind.
+#[cfg_attr(target_os = "macos", ignore = "macOS has no setsid command")]
 #[test]
 fn a_program_started_detached_outlives_a_shell_that_ended_on_its_own() {
     let m = Arc::new(PtyManager::new());

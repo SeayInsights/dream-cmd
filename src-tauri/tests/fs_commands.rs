@@ -314,7 +314,9 @@ fn an_error_names_the_path_the_caller_asked_for_not_the_machine_path() {
     assert!(!message.contains(&dir.path.to_string_lossy().into_owned()), "the message leaks the folder's full path: {message}");
 }
 
-#[cfg(unix)]
+// Not on macOS: its file system (APFS) refuses a name that is not valid UTF-8 ("Illegal byte sequence"), so the situation this
+// tests cannot arise there.
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn a_name_that_is_not_text_is_counted_and_reported_not_dropped_silently() {
     use std::os::unix::ffi::OsStrExt;
