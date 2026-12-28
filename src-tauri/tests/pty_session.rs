@@ -866,23 +866,3 @@ fn killing_a_session_ends_a_program_the_shell_started_in_its_own_console() {
     wait_for_exit(&c);
     wait_for_programs_within(Duration::from_millis(2500), 119, false, "the program in its own console is still running after the session was killed");
 }
-
-// TEMPORARY probe 4: with the new flood, how often is the last line missing at the pause?
-#[cfg(unix)]
-#[test]
-fn probe_new_flood_repeats() {
-    let mut missing = 0;
-    let mut sizes = Vec::new();
-    for round in 0..25 {
-        let m = Arc::new(PtyManager::new());
-        let c = Collector::new();
-        let _turn = heavy();
-        let flood = FloodThenLastLine::new(&format!("probe{round}"));
-        let id = spawn_with_terminal(&m, flood.spec(), &c).expect("spawn");
-        let paused = wait_until_paused(&c);
-        if !c.output().contains(&flood.last_line) { missing += 1; }
-        sizes.push(paused as i64 - HIGH_WATER_BYTES as i64);
-        m.kill(id).ok();
-    }
-    panic!("PROBE4 RESULT on {}: last line missing in {missing} of 25 rounds; paused minus mark: {sizes:?}", std::env::consts::OS);
-}
