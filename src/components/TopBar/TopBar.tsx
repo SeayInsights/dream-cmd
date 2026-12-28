@@ -59,12 +59,36 @@ const tabIcon: Record<AvailableWorkspaceMode, LucideIcon> = {
   analytics: ChartNoAxesCombined
 };
 
+/** The window is narrower than `px`: below it the bar's tools no longer fit beside their names, and they go into the three-dots menu. */
+/** Which panels the three-dots menu holds, so its button shows when one of them is the open panel. */
+function moreHolds(panel: PanelId | null, narrow: boolean): boolean {
+  return panel === "templates" || panel === "audit" || (narrow && (panel === "agents" || panel === "connections" || panel === "gate"));
+}
+
+const TOOLS_COLLAPSE_BELOW = 1000;
+
+function useNarrow(px: number): boolean {
+  const query = `(max-width: ${px - 1}px)`;
+  const [narrow, setNarrow] = useState(() => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia(query).matches : false));
+  useEffect(() => {
+    const list = typeof window !== "undefined" && window.matchMedia ? window.matchMedia(query) : null;
+    if (!list) return;
+    const sync = () => setNarrow(list.matches);
+    sync();
+    list.addEventListener("change", sync);
+    return () => list.removeEventListener("change", sync);
+  }, [query]);
+  return narrow;
+}
+
 /** Where the owner is. Files, conversations, and work orders are the workspace modes, not a second toolbar. */
 export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChange, openTabs, onCloseTab, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount, needsYou, onOpenSession, onOpenSetup }: TopBarProps) {
   const tabs = (openTabs && openTabs.length > 0 ? openTabs : mode ? [mode] : []).slice().sort((a, b) => tabModes.indexOf(a) - tabModes.indexOf(b));
   const [addOpen, setAddOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  // below this width the three daily tools collapse into the three-dots menu rather than being squeezed until they overlap (seen at 900px)
+  const narrow = useNarrow(TOOLS_COLLAPSE_BELOW);
   const moreRef = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const tabStrip = useRef<HTMLDivElement>(null);
@@ -83,12 +107,22 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
     document.addEventListener("mousedown", away);
     return () => document.removeEventListener("mousedown", away);
   }, [moreOpen]);
-  const inMore = (id: PanelId) => (
-    <button type="button" aria-label={id === "templates" ? "Templates" : "Audit log"} aria-pressed={panel === id} title={id === "templates" ? "Agent templates, skill templates, and bringing files in" : "Audit log"} onClick={() => { setMoreOpen(false); onToggle(id); }}>
-      {id === "templates" ? <Library size={17} aria-hidden="true" /> : <ScrollText size={17} aria-hidden="true" />}
-      <span>{id === "templates" ? "Templates" : "Audit log"}</span>
-    </button>
-  );
+  const moreEntries: Partial<Record<PanelId, { label: string; shown: string; title: string; Icon: typeof Bot }>> = {
+    agents: { label: "Agents", shown: "Agents", title: "Agents, provider setup, and sign-in", Icon: Bot },
+    connections: { label: "Connections", shown: "Connections", title: "Tool connections and agent access", Icon: Cable },
+    gate: { label: "Approval gate", shown: "Approval gate", title: "Approval gate: the rules that decide what agents may do", Icon: Lock },
+    templates: { label: "Templates", shown: "Templates", title: "Agent templates, skill templates, and bringing files in", Icon: Library },
+    audit: { label: "Audit log", shown: "Audit log", title: "Audit log", Icon: ScrollText },
+  };
+  const inMore = (id: PanelId) => {
+    const entry = moreEntries[id]!;
+    return (
+      <button type="button" aria-label={entry.label} aria-pressed={panel === id} title={entry.title} onClick={() => { setMoreOpen(false); onToggle(id); }}>
+        <entry.Icon size={17} aria-hidden="true" />
+        <span>{entry.shown}</span>
+      </button>
+    );
+  };
   return (
     <header className="top-bar">
       {mode && !openTabs ? <p className="tb-title"><span>{modeLabel[mode]}</span></p> : null}
@@ -157,6 +191,7 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
         </div>
         <div className="tb-group" role="group" aria-label="Daily tools">
           <span className="tb-group-label">Daily tools</span>
+          {narrow ? null : (<>
           <button type="button" className="tb-named" aria-label="Agents" aria-pressed={panel === "agents"} title="Agents, provider setup, and sign-in" onClick={() => onToggle("agents")}>
             <Bot size={17} aria-hidden="true" />
             <span aria-hidden="true">Agents</span>
@@ -169,17 +204,19 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
             <Lock size={17} aria-hidden="true" />
             <span aria-hidden="true">Gate</span>
           </button>
+          </>)}
           <div className="tb-more" ref={moreRef} onKeyDown={(event) => { if (event.key === "Escape" && moreOpen) { event.stopPropagation(); setMoreOpen(false); moreButton.current?.focus(); } }}>
-            <button type="button" ref={moreButton} className={panel === "templates" || panel === "audit" ? "tb-named is-active" : "tb-named"} aria-label="More tools" aria-expanded={moreOpen} onClick={() => {
+            <button type="button" ref={moreButton} className={moreHolds(panel, narrow) ? "tb-named is-active" : "tb-named"} aria-label="More tools" aria-expanded={moreOpen} onClick={() => {
               const box = moreButton.current?.getBoundingClientRect();
               setMoreAt(box ? { top: box.bottom + 4, right: Math.max(0, window.innerWidth - box.right) } : null);
               setMoreOpen((open) => !open);
             }}>
               <Ellipsis size={17} aria-hidden="true" />
-              <span aria-hidden="true">More</span>
+              {narrow ? null : <span aria-hidden="true">More</span>}
             </button>
             {moreOpen ? (
               <div role="group" aria-label="More tools" style={moreAt ? { top: moreAt.top, right: moreAt.right } : undefined}>
+                {narrow ? (<>{inMore("agents")}{inMore("connections")}{inMore("gate")}</>) : null}
                 {inMore("templates")}
                 {inMore("audit")}
                 {onOpenSetup ? (

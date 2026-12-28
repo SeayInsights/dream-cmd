@@ -402,4 +402,14 @@ describe("fonts", () => {
     expect(rule![2]).toContain("scrollbar-width: none");
     expect(rule![2]).not.toContain("flex: 1");
   });
+
+  it("keeps the top bar usable in a narrow window: a shorter project name below 1000px, and a window that cannot be made narrower than 640px", () => {
+    // seen in the running window: at 900px the project buttons overlapped the tabs, at 720px they overlapped Search, and at 560px More and Account were off the edge
+    expect(read("./TopBar/TopBar.css")).toMatch(/@media \(max-width: 999px\) \{\s*\.tb-project \{[^}]*max-width: 96px/);
+    const window = JSON.parse(readFileSync(new URL("../../src-tauri/tauri.conf.json", import.meta.url), "utf8")).app.windows[0];
+    expect(window.minWidth).toBeGreaterThanOrEqual(640);
+    // the project group may not shrink below its own buttons (they spilled over the tab strip at 640px)
+    const projects = [...read("./TopBar/TopBar.css").matchAll(/([^{}]+)\{([^}]*)\}/g)].find((match) => match[1].trim() === ".tb-projects");
+    expect(projects![2]).not.toContain("min-width: 0");
+  });
 });
