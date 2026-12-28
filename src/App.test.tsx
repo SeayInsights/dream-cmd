@@ -1238,6 +1238,13 @@ describe("App shell", () => {
     expect(workspace.git.statusCalls).toHaveLength(0);
   });
 
+  it("shows the Files panel at launch when that is the panel it remembered, instead of an empty pane", async () => {
+    // seen in the real window: Files was pressed but nothing was drawn, because the workspace was only built when the button was pressed
+    storage.setItem("dream-command.place", JSON.stringify({ mode: "command", tabs: ["command"], panel: "files" }));
+    render(<App workspace={stands()} />);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Folder" })).toBeTruthy());
+  });
+
   it("keeps the folder under one key that names no project", async () => {
     const { workspace } = await loaded();
     press(/^files$/i);
