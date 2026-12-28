@@ -420,4 +420,11 @@ describe("fonts", () => {
       ["./Analytics/AnalyticsWorkspace.css", ".analytics-heading h2"],
     ]) expect(sizeOf(file, selector), selector).toBe("var(--ui-type-panel-heading)");
   });
+
+  it("places the top bar's Add tab menu with position: fixed, because the bar clips whatever hangs below it", () => {
+    // seen in the running window: the menu opened (it had a size and a place) and was not drawn at all; jsdom does not clip
+    const rule = [...read("./TopBar/TopBar.css").matchAll(/([^{}]+)\{([^}]*)\}/g)].find((match) => match[1].trim() === ".tb-add > div");
+    expect(rule, "the .tb-add > div rule").toBeDefined();
+    expect(rule![2]).toContain("position: fixed");
+  });
 });
