@@ -93,20 +93,27 @@ impl App {
     /// Sends a message and waits for the session to be idle again. Delivery may be telling the session of a hand-off or a
     /// failure notice, and a session refuses a message while it runs, so this waits for it to be free.
     fn turn(&self, session: &str, text: &str) -> String {
+        use dream_command_lib::supervisor::protocol::{Event, EventKind};
+        // The turn is found by its own message in the log, not by a length read before sending: a turn delivery started
+        // and finished in the gap between that read and the send would end this wait before this turn had said anything.
+        let sent = |log: &[Event]| log.iter().filter(|e| matches!(&e.kind, EventKind::MessageSent { text: t, .. } if t == text)).count();
         let started = std::time::Instant::now();
-        let before = loop {
-            let before = self.app.replay(session, 0).unwrap().len();
+        let already = loop {
+            let already = sent(&self.app.replay(session, 0).unwrap());
             match self.app.send(session, text) {
-                Ok(_) => break before,
+                Ok(_) => break already,
                 Err(e) if e.code == "wrong_state" && started.elapsed() < LIMIT => std::thread::sleep(Duration::from_millis(20)),
                 Err(e) => panic!("{text:?} was not sent: {e:?}"),
             }
         };
+        // this turn is the one after the `already + 1`th copy of the message
+        let after = |log: &[Event]| log.iter().enumerate().filter(|(_, e)| matches!(&e.kind, EventKind::MessageSent { text: t, .. } if t == text)).nth(already).map(|(at, _)| at);
         wait_until(&format!("the turn of {text:?} to end"), LIMIT, || {
             let log = self.app.replay(session, 0).unwrap();
-            log[before..].iter().any(|e| matches!(e.kind, dream_command_lib::supervisor::protocol::EventKind::TurnEnded { .. }))
+            after(&log).is_some_and(|at| log[at..].iter().any(|e| matches!(e.kind, EventKind::TurnEnded { .. })))
         });
-        words(&self.app.replay(session, before as u64).unwrap())
+        let log = self.app.replay(session, 0).unwrap();
+        words(&log[after(&log).unwrap()..])
     }
 
     fn token(&self, session: &str) -> String {
