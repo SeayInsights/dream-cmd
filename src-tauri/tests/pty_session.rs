@@ -463,24 +463,38 @@ fn flood_with_a_short_last_line(tag: &str, last_line: &str) -> FloodFile {
     flood
 }
 
-/// A flood whose printed size, with the carriage returns the terminal adds, is exactly the high-water mark. The reader
-/// only pauses once the mark is reached, so it has then read everything and nothing is left unread. That is the only
-/// way to have a program that finished while the reader is paused on every platform: a macOS pseudo-terminal does not
-/// let a program that has unread output finish exiting (measured on CI, Dream Studio 3ac3a129: 16 unread bytes are
-/// enough, 0 are not), while on Linux it does.
+/// A flood that brings the reader to the high-water mark with one last line written after a wait, so the reader has
+/// taken everything before it when it arrives, and that last write is the one that crosses the mark: the reader pauses
+/// with nothing left unread. That is the only way to have a program that finished while the reader is paused on every
+/// platform: a macOS pseudo-terminal does not let a program that has unread output finish exiting (measured on CI,
+/// Dream Studio 3ac3a129: 16 unread bytes are enough, 0 are not), while on Linux it does. The size cannot be made exact
+/// on macOS: under backpressure it adds a few carriage returns of its own (1 to 9 in 40 runs), which only push the
+/// total past the mark, so the bulk stops about 100 bytes short of it and the last line crosses it.
 #[cfg(unix)]
-fn flood_of_exactly_the_mark(tag: &str, last_line: &str) -> FloodFile {
-    use std::io::Write;
-    let printed_line = FloodFile::LINE.len() + 1; // the line and the carriage return the terminal adds
-    let printed_last = last_line.len() + 2; // the last line, and the carriage return and line feed after it
-    let lines = (HIGH_WATER_BYTES - printed_last) / printed_line;
-    assert_eq!(lines * printed_line + printed_last, HIGH_WATER_BYTES, "the last line must be sized to fill the mark exactly");
-    let flood = FloodFile::new(tag, lines * FloodFile::LINE.len());
-    let mut file = std::fs::OpenOptions::new().append(true).open(&flood.0).unwrap();
-    file.write_all(format!("{last_line}
-").as_bytes()).unwrap();
-    drop(file);
-    flood
+struct FloodThenLastLine {
+    flood: FloodFile,
+    last_line: String,
+}
+
+#[cfg(unix)]
+impl FloodThenLastLine {
+    fn new(tag: &str) -> Self {
+        let printed_line = FloodFile::LINE.len() + 1; // the line and the carriage return the terminal adds
+        // 110 characters: the printed last line (with its carriage return and line feed) is then 112 bytes, and what is
+        // left of the mark divides into whole lines.
+        let last_line = format!("the-last-line-{}", "-".repeat(96));
+        let printed_last = last_line.len() + 2;
+        let lines = (HIGH_WATER_BYTES - printed_last) / printed_line;
+        assert_eq!(lines * printed_line + printed_last, HIGH_WATER_BYTES, "the last line must be sized to fill the mark exactly");
+        Self { flood: FloodFile::new(tag, lines * FloodFile::LINE.len()), last_line }
+    }
+
+    /// The bulk in writes of 4 KiB, then a wait for the reader to take it, then the last line in one write.
+    fn spec(&self) -> SpawnSpec {
+        let path = self.flood.0.to_string_lossy().into_owned();
+        let script = format!("dd if='{path}' bs=4096 2>/dev/null; sleep 3; printf '%s\\n' '{}'", self.last_line);
+        spec("/bin/sh", &["-c", &script])
+    }
 }
 
 /// A program that ends on its own while the receiver is a megabyte behind, then a receiver that catches up. Returns
@@ -543,19 +557,21 @@ fn a_program_that_ended_while_the_reader_was_paused_still_has_its_tail_delivered
 
 // Unix only: a program that ends on its own while the reader is paused needs the pseudo-terminal to hold its last
 // output, which ConPTY does not promise (there the program stays blocked on its write until the receiver reads).
-// The flood is exactly the mark, so nothing is left unread when the reader pauses: a program with unread output does not
-// finish exiting on macOS, and with 8 KiB left this test timed out on every macOS run and on Ubuntu once (Dream Studio
-// 3ac3a129).
+// The last line crosses the mark after the reader has taken the rest, so nothing is left unread when it pauses: a program
+// with unread output does not finish exiting on macOS, and with 8 KiB left this test timed out on every macOS run and on
+// Ubuntu once (Dream Studio 3ac3a129).
 #[cfg(unix)]
 #[test]
 fn natural_exit_with_a_receiver_that_never_acknowledges_still_ends_the_session() {
     let m = Arc::new(PtyManager::new());
     let c = Collector::new();
     let _turn = heavy();
-    let flood = flood_of_exactly_the_mark("neverack", "the-last-line!");
-    spawn_with_terminal(&m, flood.print_in_small_writes(), &c).expect("spawn");
+    let flood = FloodThenLastLine::new("neverack");
+    spawn_with_terminal(&m, flood.spec(), &c).expect("spawn");
     let paused = wait_until_paused(&c);
-    assert_eq!(paused, HIGH_WATER_BYTES, "the flood was meant to be exactly the mark, so nothing is left unread");
+    // Everything, the last line too, was read before the pause. If not, a program with unread output may never finish
+    // exiting (macOS) and this would only show as a 60 s timeout.
+    assert!(c.output().contains(&flood.last_line), "the last line had not arrived at the pause ({paused} bytes): something is left unread");
     // Nothing is acknowledged, so nothing moves: the session gives up on the rest after the drain limit (5 s), ends,
     // and is released, instead of waiting for a receiver that is not there.
     c.wait_for("a session whose receiver never acknowledges to end", has_exit);
@@ -851,29 +867,22 @@ fn killing_a_session_ends_a_program_the_shell_started_in_its_own_console() {
     wait_for_programs_within(Duration::from_millis(2500), 119, false, "the program in its own console is still running after the session was killed");
 }
 
-// TEMPORARY probe (Dream Studio 3ac3a129 follow-up): how often is the paused total not exactly the mark, and what is the extra byte.
+// TEMPORARY probe 4: with the new flood, how often is the last line missing at the pause?
 #[cfg(unix)]
 #[test]
-fn probe_exact_mark_repeats() {
-    let mut report = String::new();
-    let mut odd = 0;
-    for round in 0..40 {
+fn probe_new_flood_repeats() {
+    let mut missing = 0;
+    let mut sizes = Vec::new();
+    for round in 0..25 {
         let m = Arc::new(PtyManager::new());
         let c = Collector::new();
         let _turn = heavy();
-        let flood = flood_of_exactly_the_mark(&format!("probe{round}"), "the-last-line!");
-        let id = spawn_with_terminal(&m, flood.print_in_small_writes(), &c).expect("spawn");
+        let flood = FloodThenLastLine::new(&format!("probe{round}"));
+        let id = spawn_with_terminal(&m, flood.spec(), &c).expect("spawn");
         let paused = wait_until_paused(&c);
-        if paused != HIGH_WATER_BYTES {
-            odd += 1;
-            let out = c.output();
-            let tail: String = out.chars().rev().take(24).collect::<Vec<_>>().into_iter().rev().collect();
-            let head: String = out.chars().take(24).collect();
-            let cr = out.matches('\r').count();
-            let lf = out.matches('\n').count();
-            report.push_str(&format!("[round {round}: {paused} bytes, cr={cr} lf={lf}, head={head:?}, tail={tail:?}] "));
-        }
+        if !c.output().contains(&flood.last_line) { missing += 1; }
+        sizes.push(paused as i64 - HIGH_WATER_BYTES as i64);
         m.kill(id).ok();
     }
-    panic!("PROBE3 RESULT on {}: {odd} of 40 rounds were not exactly the mark. {report}", std::env::consts::OS);
+    panic!("PROBE4 RESULT on {}: last line missing in {missing} of 25 rounds; paused minus mark: {sizes:?}", std::env::consts::OS);
 }
