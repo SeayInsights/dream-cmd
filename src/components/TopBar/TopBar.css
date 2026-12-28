@@ -80,10 +80,11 @@
 .tb-project-hidden button { height: 28px; padding: 0 var(--ui-space-2); border: 1px solid var(--ui-border-control); border-radius: 6px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: var(--ui-type-small); cursor: pointer; }
 
 .tb-tabs {
-  scrollbar-color: var(--ui-border) transparent;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+  max-width: 220px;
+  margin-right: auto;
   align-self: flex-end;
   align-items: flex-end;
   min-width: 0;
@@ -93,9 +94,7 @@
   overflow-y: hidden;
 }
 
-.tb-tabs::-webkit-scrollbar { height: 6px; }
-.tb-tabs::-webkit-scrollbar-thumb { background: var(--ui-border); border-radius: var(--ui-radius-lg); }
-.tb-tabs::-webkit-scrollbar-track { background: transparent; }
+.tb-tabs::-webkit-scrollbar { display: none; }
 .tb-tab {
   display: flex;
   flex: 0 0 auto;

@@ -393,4 +393,13 @@ describe("fonts", () => {
     expect(look!.body).toContain("background: transparent");
     expect(read("./GatePanel/GatePanel.css")).toMatch(/\.gp-head h2[^{]*\{[^}]*font-size: var\(--ui-type-/);
   });
+
+  it("keeps the top bar's tab strip to six icon tabs wide with no scrollbar of its own, so Search is not squeezed", () => {
+    // seen in the running window: six open layouts gave the strip a scrollbar inside the bar and Search shrank to about 140px
+    const rule = [...read("./TopBar/TopBar.css").matchAll(/([^{}]+)\{([^}]*)\}/g)].find((match) => match[1].trim() === ".tb-tabs");
+    expect(rule, "the .tb-tabs rule").toBeDefined();
+    expect(rule![2]).toMatch(/max-width: \d+px/);
+    expect(rule![2]).toContain("scrollbar-width: none");
+    expect(rule![2]).not.toContain("flex: 1");
+  });
 });
