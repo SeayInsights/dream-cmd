@@ -1,3 +1,22 @@
+# Read this first (added 2026-12-27, work order c2bbd84c): the sentence "every row is KILLED" below is true of the code at 341f0e3 only.
+# At 790eccb, 168 of the 182 rows find their old text exactly once; 14 do not, because the code they edit has changed since.
+# Row 160 (engine.rs, "a withdrawn request still waits in the supervisor") was written again for the code as it now is (the engine ends a wait by the
+# session state, not by a list of events) and run again at 790eccb: KILLED. The other 14 were NOT run again; their rows still say KILLED below from the run at 341f0e3:
+#   row 24 (launch.rs): asking the host asks nobody
+#   row 39 (backend.rs): the question whether it can be resumed is asked as a new session
+#   row 48 (backend.rs): words are not sent before a turn's end
+#   row 65 (launch.rs): a lower-case host variable is kept
+#   row 70 (backend.rs): the question whether it can be resumed leaves the CLI waiting for input
+#   row 73 (backend.rs): words are not sent before a request
+#   row 76 (backend.rs): a second request is put to the owner while the first is out
+#   row 80 (backend.rs): what the CLI left running is not ended
+#   row 89 (engine.rs): a message is not counted
+#   row 91 (engine.rs): the messages of a log are not counted when it is opened
+#   row 165 (launch.rs): a resume is given a second --setting-sources that reads every source
+#   row 166 (launch.rs): a resume in a trusted folder is given a second --setting-sources that reads the user's only
+#   row 167 (launch.rs): a resume is given a second --setting-sources=, in the form with an equals sign, that reads every source
+#   row 168 (launch.rs): a resume in a trusted folder is given a second --setting-sources=, in the form with an equals sign, that reads the user's only
+# A row whose old text is not found exactly once in its file is ERROR, not KILLED; that is how the rows above were found.
 # Deliberate breakages of the Claude backend's code (src-tauri/src/supervisor/claude/*.rs, the supervisor's message rule and its
 # count of a session's messages), each tried once against the crate's own tests (--lib), claude_stream, claude_launch, supervisor_protocol,
 # supervisor_core, claude_backend and claude_app_death, all against the final code (the code committed as 341f0e3), in one run; made 2026-12-03 by scripts/mutate-claude-backend.py.
