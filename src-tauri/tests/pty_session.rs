@@ -450,6 +450,26 @@ fn flood_with_a_short_last_line(tag: &str, last_line: &str) -> FloodFile {
     flood
 }
 
+/// A flood whose printed size, with the carriage returns the terminal adds, is exactly the high-water mark. The reader
+/// only pauses once the mark is reached, so it has then read everything and nothing is left unread. That is the only
+/// way to have a program that finished while the reader is paused on every platform: a macOS pseudo-terminal does not
+/// let a program that has unread output finish exiting (measured on CI, Dream Studio 3ac3a129: 16 unread bytes are
+/// enough, 0 are not), while on Linux it does.
+#[cfg(unix)]
+fn flood_of_exactly_the_mark(tag: &str, last_line: &str) -> FloodFile {
+    use std::io::Write;
+    let printed_line = FloodFile::LINE.len() + 1; // the line and the carriage return the terminal adds
+    let printed_last = last_line.len() + 2; // the last line, and the carriage return and line feed after it
+    let lines = (HIGH_WATER_BYTES - printed_last) / printed_line;
+    assert_eq!(lines * printed_line + printed_last, HIGH_WATER_BYTES, "the last line must be sized to fill the mark exactly");
+    let flood = FloodFile::new(tag, lines * FloodFile::LINE.len());
+    let mut file = std::fs::OpenOptions::new().append(true).open(&flood.0).unwrap();
+    file.write_all(format!("{last_line}
+").as_bytes()).unwrap();
+    drop(file);
+    flood
+}
+
 #[test]
 fn natural_exit_while_paused_still_delivers_the_whole_output() {
     // A program that ends on its own while the receiver is a megabyte behind: its last lines are still in the
@@ -483,18 +503,19 @@ fn natural_exit_while_paused_still_delivers_the_whole_output() {
 
 // Unix only: a program that ends on its own while the reader is paused needs the pseudo-terminal to hold its last
 // output, which ConPTY does not promise (there the program stays blocked on its write until the receiver reads).
-// On macOS this timed out on every CI run, and on Ubuntu once (a 60 s wait for the session to end); the cause is not found and is
-// tracked as Dream Studio 3ac3a129. Ignored on macOS only, so that job can show the failures nobody has looked at yet.
-#[cfg_attr(target_os = "macos", ignore = "times out on CI, cause not found: Dream Studio 3ac3a129")]
+// The flood is exactly the mark, so nothing is left unread when the reader pauses: a program with unread output does not
+// finish exiting on macOS, and with 8 KiB left this test timed out on every macOS run and on Ubuntu once (Dream Studio
+// 3ac3a129).
 #[cfg(unix)]
 #[test]
 fn natural_exit_with_a_receiver_that_never_acknowledges_still_ends_the_session() {
     let m = Arc::new(PtyManager::new());
     let c = Collector::new();
     let _turn = heavy();
-    let flood = flood_with_a_short_last_line("neverack", "the-very-last-line-end-of-flood");
+    let flood = flood_of_exactly_the_mark("neverack", "the-last-line!");
     spawn_with_terminal(&m, flood.print_in_small_writes(), &c).expect("spawn");
-    wait_until_paused(&c);
+    let paused = wait_until_paused(&c);
+    assert_eq!(paused, HIGH_WATER_BYTES, "the flood was meant to be exactly the mark, so nothing is left unread");
     // Nothing is acknowledged, so nothing moves: the session gives up on the rest after the drain limit (5 s), ends,
     // and is released, instead of waiting for a receiver that is not there.
     c.wait_for("a session whose receiver never acknowledges to end", has_exit);
