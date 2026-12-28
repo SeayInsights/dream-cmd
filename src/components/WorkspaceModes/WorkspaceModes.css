@@ -77,3 +77,25 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* The rail is pictures until the owner points at it or tabs into it; then it opens over the page and says what each one is. */
+.wm-label { display: none; }
+.workspace-modes { transition: width var(--ui-duration-base) var(--ui-ease-standard); }
+.workspace-modes:hover,
+.workspace-modes:focus-within { width: 188px; }
+.workspace-modes:hover .workspace-mode-buttons,
+.workspace-modes:focus-within .workspace-mode-buttons { align-items: stretch; }
+.workspace-modes:hover .workspace-mode-buttons button,
+.workspace-modes:focus-within .workspace-mode-buttons button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--ui-space-2);
+  width: 100%;
+  padding: 0 var(--ui-space-2);
+  font-size: var(--ui-type-small);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.workspace-modes:hover .wm-label,
+.workspace-modes:focus-within .wm-label { display: inline; }
