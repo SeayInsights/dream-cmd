@@ -226,7 +226,9 @@ fn names_with_spaces_and_non_ascii_characters_come_back_exactly() {
 
 // A name that is not valid text cannot be shown exactly: it is listed with replacement characters, and asking for
 // its diff cannot name it. The list has to say so, or it shows a file that is not quite the file.
-#[cfg(unix)]
+// Not on macOS: its file system (APFS) refuses a name that is not valid UTF-8 ("Illegal byte sequence"), so the situation this
+// tests cannot arise there.
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn a_file_name_that_is_not_valid_text_is_listed_approximately_and_says_so() {
     use std::os::unix::ffi::OsStrExt;
