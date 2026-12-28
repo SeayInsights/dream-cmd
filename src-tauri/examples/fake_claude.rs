@@ -89,6 +89,15 @@ fn main() {
     if args.first().map(String::as_str) == Some("--sleep-forever") {
         sleep_forever();
     }
+    // `--mark-after <seconds> <file>`: writes the file once the time has passed, if this process is still alive by then, so a test can
+    // tell whether what the CLI left running was ended
+    if args.first().map(String::as_str) == Some("--mark-after") {
+        std::thread::sleep(Duration::from_secs(args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1)));
+        if let Some(file) = args.get(2) {
+            let _ = std::fs::write(file, "still running");
+        }
+        return;
+    }
     let value_of = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
     let resume = value_of("--resume");
     let session = resume.clone().or_else(|| value_of("--session-id")).unwrap_or_else(|| "00000000-0000-4000-8000-000000000000".to_string());
@@ -148,7 +157,8 @@ fn main() {
     if resume.is_some() && cwd.join(".fake-claude-resume-linger").exists() && !transcript.exists() {
         // says there is no history, and leaves something running that holds the output
         let me = std::env::current_exe().unwrap();
-        let child = std::process::Command::new(me).arg("--sleep-forever").stdin(std::process::Stdio::null()).spawn().unwrap();
+        let woke = cwd.join(".fake-claude-linger-woke");
+        let child = std::process::Command::new(me).arg("--mark-after").arg("4").arg(&woke).stdin(std::process::Stdio::null()).spawn().unwrap();
         std::mem::forget(child);
     }
     if resume.is_some() && !transcript.exists() {
