@@ -222,7 +222,7 @@ h1 {
 
 h2 {
   margin-top: var(--ui-space-2);
-  font-size: var(--ui-type-display);
+  font-size: var(--ui-type-panel-heading);
   line-height: 1.04;
   letter-spacing: 0;
 }

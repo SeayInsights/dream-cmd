@@ -24,7 +24,7 @@
 
 .al-head h2 {
   margin: 0;
-  font-size: var(--ui-type-body);
+  font-size: var(--ui-type-panel-heading);
   font-weight: 600;
   color: var(--ui-foreground-secondary);
 }

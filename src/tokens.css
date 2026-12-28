@@ -64,6 +64,8 @@
   --ui-type-title: 18px;
   --ui-type-display-small: 28px;
   --ui-type-display: 34px;
+  /* the heading of a panel or a workspace page: one size, so panels do not each choose their own (Dream Studio db42ccbe) */
+  --ui-type-panel-heading: var(--ui-type-subtitle);
   --ui-duration-fast: 120ms;
   --ui-duration-base: 180ms;
   --ui-duration-slow: 240ms;
