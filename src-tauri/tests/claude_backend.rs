@@ -761,6 +761,17 @@ fn what_the_cli_left_running_does_not_hold_the_question_whether_a_session_can_be
     rig.ok(json!({"type": "resume", "session_id": "s1"}));
     assert!(began.elapsed() < Duration::from_secs(10), "the resume waited for what the CLI had left running: {:?}", began.elapsed());
     assert_eq!(rig.said("s1", "say ok"), "ok ");
+    // What it left running is ended too, not only not waited for (Dream Studio 63f99b9a: removing that was not caught). The leftover
+    // writes a file after four seconds if it is still alive. Windows only: on Unix the leader's pid may be reused once it is reaped,
+    // so nothing is ended after the fact there (ProcessTree::kill_after_exit) and the leftover does write it.
+    #[cfg(windows)]
+    {
+        let woke = rig.work.join(".fake-claude-linger-woke");
+        std::thread::sleep(Duration::from_secs(6));
+        let alive = woke.exists();
+        std::fs::remove_file(&woke).ok();
+        assert!(!alive, "what the CLI left running after saying there is no history was still running");
+    }
 }
 
 #[test]
