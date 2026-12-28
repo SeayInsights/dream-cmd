@@ -259,13 +259,33 @@ export function listDir(dir: string, hashed: (relativePath: string) => boolean =
 // ---- driving the page ----------------------------------------------------------------------------------------
 
 const q = (text: string) => JSON.stringify(text);
-export const button = (name: string) => `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${q(name)})`;
-export const tab = (name: string) => `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === ${q(name)})`;
+/** A button by what a person sees or hears: its visible text, or its accessible name for the icon buttons that have none. */
+export const button = (name: string) => `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${q(name)} || b.getAttribute("aria-label") === ${q(name)})`;
+export const tab = (name: string) => `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === ${q(name)} || b.getAttribute("aria-label") === ${q(name)})`;
 export const treeItem = (name: string) => `[...document.querySelectorAll('[role=treeitem]')].find((e) => e.getAttribute("data-name") === ${q(name)})`;
 
 /** Clicks the element the expression finds. Throws if there is none, so a missing button is an error and not a silent skip. */
 export async function click(cdp: Cdp, expression: string): Promise<void> {
   await cdp.evaluate(`(() => { const el = (${expression}); if (!el) throw new Error("nothing to click: " + ${q(expression.slice(0, 120))}); el.click(); return true; })()`);
+}
+
+/** Opens a toolbar panel and leaves it open: the bar's buttons toggle, and the page keeps the open panel between scenarios, so pressing one that is already pressed would close it. */
+export async function openPanel(cdp: Cdp, name: string): Promise<void> {
+  const pressed = await cdp.evaluate<boolean>(`(${button(name)})?.getAttribute("aria-pressed") === "true"`);
+  if (!pressed) await click(cdp, button(name));
+}
+
+/** The first-run dialog covers the page on a fresh data folder; press its own button, as a person would, so the scenario can reach what is behind it. */
+export async function dismissFirstRun(cdp: Cdp): Promise<void> {
+  // the dialog is drawn with the shell, so a few short looks are enough to know there is none
+  for (let look = 0; look < 3; look++) {
+    const pressed = await cdp.evaluate<boolean>(`(() => { const b = document.querySelector(".onboarding-backdrop .ob-primary"); if (!b) return false; b.click(); return true; })()`);
+    if (pressed) {
+      for (let wait = 0; wait < 50 && (await cdp.evaluate<boolean>(`!!document.querySelector(".onboarding-backdrop")`)); wait++) await new Promise((r) => setTimeout(r, 100));
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
 }
 
 /** Types into a React-controlled input the way the page sees a person do it. */

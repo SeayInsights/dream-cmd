@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { applyOutsideEdit, createProjectBasic } from "../lib/fixture.ts";
-import { button, click, pageText, setInput, tab, type RawCall } from "../lib/page.ts";
+import { button, click, pageText, setInput, tab, type RawCall, dismissFirstRun, openPanel } from "../lib/page.ts";
 import { until } from "../lib/wait.ts";
 import { EVERYTHING, type Scenario } from "./types.ts";
 
@@ -15,8 +15,9 @@ export const changes: Scenario = {
     const { cdp } = ctx;
     const project = createProjectBasic(join(ctx.workDir, "changes-project"));
     await ctx.freshPage();
+    await dismissFirstRun(cdp);
 
-    await click(cdp, button("Files"));
+    await openPanel(cdp, "Files");
     await until("the workspace panel", () => cdp.evaluate<boolean>(`!!document.querySelector(".workspace-panel")`));
     await setInput(cdp, 'input[aria-label="Folder"]', project.root);
     await click(cdp, button("Open"));

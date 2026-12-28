@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createProjectBasic } from "../lib/fixture.ts";
-import { button, click, pageText, setInput, treeItem, type RawCall } from "../lib/page.ts";
+import { button, click, pageText, setInput, treeItem, type RawCall, dismissFirstRun, openPanel } from "../lib/page.ts";
 import { until } from "../lib/wait.ts";
 import { EVERYTHING, type Scenario } from "./types.ts";
 
@@ -19,12 +19,14 @@ export const files: Scenario = {
     const { cdp } = ctx;
     const project = createProjectBasic(join(ctx.workDir, "files-project"));
     await ctx.freshPage();
+    await dismissFirstRun(cdp);
 
-    const bar = await cdp.evaluate<string>(`[...document.querySelectorAll(".top-bar button")].map((b) => b.textContent.trim()).join(",")`);
-    ctx.check("the top bar offers Files, Sessions, Tasks, Audit and Connectors", bar === "Files,Sessions,Tasks,Audit,Connectors", bar);
+    const names = await cdp.evaluate<string[]>(`[...document.querySelectorAll(".top-bar button")].map((b) => b.getAttribute("aria-label") || b.textContent.trim())`);
+    const wanted = ["Files", "Sessions", "Tasks", "Agents", "Connections", "Approval gate", "More tools"];
+    ctx.check("the top bar offers Files, Sessions, Tasks, Agents, Connections, the Approval gate and More tools, by name", wanted.every((n) => names.includes(n)), JSON.stringify(names));
     await ctx.capture("shell", EVERYTHING, ".top-bar");
 
-    await click(cdp, button("Files"));
+    await openPanel(cdp, "Files");
     await until("the workspace panel", () => cdp.evaluate<boolean>(`!!document.querySelector(".workspace-panel")`));
     await setInput(cdp, 'input[aria-label="Folder"]', project.root);
     await click(cdp, button("Open"));

@@ -56,6 +56,10 @@ async function play(scenario: Scenario, app: App | Answer, calls: RawCall[]): Pr
       // a scenario that never made a fresh page is talking to a page that has not been loaded
       if (seen.fresh === 0) throw new Error("the page was never made fresh");
       if (expression.includes("el.click()")) seen.clicks.push(expression);
+      // these apps have no first-run dialog, so there is nothing to press and nothing to wait for
+      if (expression.includes("onboarding-backdrop")) return false as never;
+      // the bar's buttons are not pressed until a person presses them
+      if (expression.includes('getAttribute("aria-pressed")')) return false as never;
       const found = the.evaluate(expression, seen);
       return (found === undefined ? true : found) as never;
     },
@@ -111,7 +115,7 @@ describe("the files scenario", () => {
    * An app that lists the project once a folder was typed and Open pressed, expands a folder when it is clicked, opens a
    * file when it is clicked, takes typed text only into a focused editor, and writes it in front of the file on Save.
    */
-  function app(over: { bar?: string; tree?: string[]; shown?: (disk: string) => string; save?: boolean; panel?: string; overwrite?: boolean } = {}): App {
+  function app(over: { bar?: string[]; tree?: string[]; shown?: (disk: string) => string; save?: boolean; panel?: string; overwrite?: boolean } = {}): App {
     let filesTab = false;
     let typed = false;
     let opened = false;
@@ -136,7 +140,7 @@ describe("the files scenario", () => {
           if (!fileOpen) throw new Error("no editor to focus");
           focused = true;
         }
-        if (expression.includes(".top-bar button") && expression.includes(".map(")) return over.bar ?? "Files,Sessions,Tasks,Audit,Connectors";
+        if (expression.includes(".top-bar button") && expression.includes(".map(")) return over.bar ?? ["Files", "Sessions", "Tasks", "Workflows", "Agents", "Connections", "Approval gate", "More tools"];
         if (expression.includes('getAttribute("data-name"))') && expression.includes(".map(")) return opened ? (over.tree ?? ["README.md", "package.json", "src"]) : [];
         if (expression.trim() === 'document.querySelector(".cm-content").innerText') return fileOpen ? (over.shown ?? ((d) => d))(readFileSync(project(), "utf8")) : "";
         if (panelText(expression, ".workspace-panel")) return over.panel ?? "Files\nsrc";
@@ -184,7 +188,7 @@ describe("the files scenario", () => {
   });
 
   it("fails the top-bar check, and only it, when the bar offers something else", async () => {
-    expect(failed(await play(files, app({ bar: "Files,Sessions,Tasks,Audit" }), calls))).toEqual(["the top bar offers Files, Sessions, Tasks, Audit and Connectors"]);
+    expect(failed(await play(files, app({ bar: ["Files", "Sessions", "Tasks", "Audit"] }), calls))).toEqual(["the top bar offers Files, Sessions, Tasks, Agents, Connections, the Approval gate and More tools, by name"]);
   });
 
   it("fails the tree check when an entry is missing or one too many is listed", async () => {
@@ -429,7 +433,7 @@ describe("the audit scenario", () => {
     let shown: Verdict | null = null;
     return {
       evaluate(expression) {
-        if (isClick(expression, '=== "Audit"')) {
+        if (isClick(expression, '=== "Audit log"')) {
           open = true;
           shown = verdict();
         }
@@ -529,7 +533,7 @@ describe("the audit scenario", () => {
   // The steps a person takes. Without one of them the page shows nothing new, so the scenario cannot pass.
   it("does not pass when the Audit page is never opened", async () => {
     const inner = app();
-    const skip: App = { evaluate: (e, s) => (isClick(e, '=== "Audit"') ? undefined : inner.evaluate(e, s)) };
+    const skip: App = { evaluate: (e, s) => (isClick(e, '=== "Audit log"') ? undefined : inner.evaluate(e, s)) };
     expect(failed(await play(audit, skip, calls)).length).toBeGreaterThan(0);
   });
 
