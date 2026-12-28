@@ -10,7 +10,7 @@
 }
 .gp-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-3); }
 .gp-head h2, .gate-panel h3 { margin: 0; }
-.gp-head h2 { font-size: var(--ui-type-title-small); }
+.gp-head h2 { font-size: var(--ui-type-panel-heading); }
 .gate-panel h3 { margin-top: var(--ui-space-4); font-size: var(--ui-type-body); }
 .gp-lead, .gp-meta, .gp-empty { color: var(--ui-foreground-muted); }
 .gp-error { border-left: 3px solid var(--ui-danger); padding-left: var(--ui-space-2); }

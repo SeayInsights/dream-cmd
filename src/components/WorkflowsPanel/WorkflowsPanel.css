@@ -17,7 +17,7 @@
 
 .wf-head h2 {
   margin: 0;
-  font-size: var(--ui-type-lead);
+  font-size: var(--ui-type-panel-heading);
 }
 
 .wf-head-actions {

@@ -402,4 +402,22 @@ describe("fonts", () => {
     expect(rule![2]).toContain("scrollbar-width: none");
     expect(rule![2]).not.toContain("flex: 1");
   });
+
+  it("draws every panel's heading at the one panel-heading size, and a bare h2 at that size, not the 34px display size", () => {
+    // seen in the running window: the panels drew their h2 at 12, 13, 14, 17 and 18px, one above its own page's h1, and a new h2 fell back to 34px
+    const sizeOf = (file: string, selector: string) =>
+      [...read(file).matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((match) => match[1].trim() === selector).map((match) => /font-size:\s*([^;]+)/.exec(match[2])?.[1]?.trim()).find(Boolean);
+    expect(sizeOf("../styles.css", "h2")).toBe("var(--ui-type-panel-heading)");
+    for (const [file, selector] of [
+      ["./AgentsPanel/AgentsPanel.css", ".ap-head h2"],
+      ["./AuditLogPanel/AuditLogPanel.css", ".al-head h2"],
+      ["./ConnectionsPanel/ConnectionsPanel.css", ".cp-head h2"],
+      ["./GatePanel/GatePanel.css", ".gp-head h2"],
+      ["./SessionsPanel/SessionsPanel.css", ".sp-head h2"],
+      ["./TasksPanel/TasksPanel.css", ".tp-head h2"],
+      ["./WorkflowsPanel/WorkflowsPanel.css", ".wf-head h2"],
+      ["./StudioRunPanel/StudioRunPanel.css", ".sr-head h2"],
+      ["./Analytics/AnalyticsWorkspace.css", ".analytics-heading h2"],
+    ]) expect(sizeOf(file, selector), selector).toBe("var(--ui-type-panel-heading)");
+  });
 });
