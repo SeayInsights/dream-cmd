@@ -654,6 +654,8 @@ fn killing_a_session_also_ends_the_programs_the_shell_started() {
 // survive the shell ending on its own. A console program that shares the terminal ends with it, as it
 // would when a console window is closed (on Unix it gets SIGHUP when the terminal closes); that is the
 // operating system's rule and is not tested here. `setsid` is the Unix counterpart of `start`: its own session.
+// Not on macOS: it has no `setsid` command, so the shell here cannot start the detached program it is meant to leave behind.
+#[cfg_attr(target_os = "macos", ignore = "macOS has no setsid command")]
 #[test]
 fn a_program_started_detached_outlives_a_shell_that_ended_on_its_own() {
     let m = Arc::new(PtyManager::new());
