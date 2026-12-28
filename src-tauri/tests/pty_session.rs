@@ -439,9 +439,17 @@ fn output_pauses_when_the_receiver_falls_behind_and_resumes_when_it_catches_up()
 /// (about 16 KiB on Linux), so a program that prints it in small writes can finish, and exit, while the reader is
 /// paused. A flood of exactly the mark leaves 20 KB or more, which the buffer cannot hold.
 fn flood_with_a_short_last_line(tag: &str, last_line: &str) -> FloodFile {
+    flood_with_a_margin(tag, last_line, 8 * 1024)
+}
+
+/// Like `flood_with_a_short_last_line`, with the stated number of bytes past the mark. A pseudo-terminal holds very
+/// different amounts unread: 16 to 24 KiB on Linux, between 1 and 2 KiB on macOS (measured on CI, Dream Studio
+/// 3ac3a129). A test that needs the program to finish while the reader is paused, and does not need the last line to
+/// be the part left unread, keeps the margin under 1 KiB so that what is left fits on every platform.
+fn flood_with_a_margin(tag: &str, last_line: &str, margin: usize) -> FloodFile {
     use std::io::Write;
     let printed_line = FloodFile::LINE.len() + 1; // the line and the carriage return the terminal adds
-    let lines = (HIGH_WATER_BYTES + 8 * 1024) / printed_line;
+    let lines = (HIGH_WATER_BYTES + margin) / printed_line;
     let flood = FloodFile::new(tag, lines * FloodFile::LINE.len());
     let mut file = std::fs::OpenOptions::new().append(true).open(&flood.0).unwrap();
     file.write_all(format!("{last_line}
@@ -483,16 +491,15 @@ fn natural_exit_while_paused_still_delivers_the_whole_output() {
 
 // Unix only: a program that ends on its own while the reader is paused needs the pseudo-terminal to hold its last
 // output, which ConPTY does not promise (there the program stays blocked on its write until the receiver reads).
-// On macOS this timed out on every CI run, and on Ubuntu once (a 60 s wait for the session to end); the cause is not found and is
-// tracked as Dream Studio 3ac3a129. Ignored on macOS only, so that job can show the failures nobody has looked at yet.
-#[cfg_attr(target_os = "macos", ignore = "times out on CI, cause not found: Dream Studio 3ac3a129")]
+// This timed out on every macOS CI run and on Ubuntu once, because the program was still blocked in its last write
+// (see `flood_with_a_margin`): the margin here is under what a macOS pseudo-terminal holds, so it can finish.
 #[cfg(unix)]
 #[test]
 fn natural_exit_with_a_receiver_that_never_acknowledges_still_ends_the_session() {
     let m = Arc::new(PtyManager::new());
     let c = Collector::new();
     let _turn = heavy();
-    let flood = flood_with_a_short_last_line("neverack", "the-very-last-line-end-of-flood");
+    let flood = flood_with_a_margin("neverack", "the-very-last-line-end-of-flood", 256);
     spawn_with_terminal(&m, flood.print_in_small_writes(), &c).expect("spawn");
     wait_until_paused(&c);
     // Nothing is acknowledged, so nothing moves: the session gives up on the rest after the drain limit (5 s), ends,
