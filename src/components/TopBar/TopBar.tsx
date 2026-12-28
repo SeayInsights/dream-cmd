@@ -85,6 +85,9 @@ function useNarrow(px: number): boolean {
 export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChange, openTabs, onCloseTab, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount, needsYou, onOpenSession, onOpenSetup }: TopBarProps) {
   const tabs = (openTabs && openTabs.length > 0 ? openTabs : mode ? [mode] : []).slice().sort((a, b) => tabModes.indexOf(a) - tabModes.indexOf(b));
   const [addOpen, setAddOpen] = useState(false);
+  // where the Add tab menu goes: the bar clips what hangs below it, so the menu is placed from its button, as the More menu is
+  const [addAt, setAddAt] = useState<{ top: number; left: number } | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   // below this width the three daily tools collapse into the three-dots menu rather than being squeezed until they overlap (seen at 900px)
@@ -130,20 +133,26 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
         <ProjectMenu projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} folder={folder} onAddProject={onAddProject} onRemoveProject={onRemoveProject} hiddenProjects={hiddenProjects} onRestoreProject={onRestoreProject} />
       ) : null}
       {openTabs && mode ? (
-        <div className="tb-tabs" role="tablist" aria-label="Open tabs" ref={tabStrip}>
-          {tabs.map((id) => {
-            const Icon = tabIcon[id];
-            return (
-            <div className={id === mode ? "tb-tab is-active" : "tb-tab"} key={id} role="presentation">
-              <button type="button" className="icon-button" role="tab" aria-label={modeLabel[id]} title={modeLabel[id]} aria-selected={id === mode} onClick={() => onModeChange?.(id)}><Icon size={15} aria-hidden="true" /></button>
-              <button type="button" aria-label={`Close ${modeLabel[id]} tab`} disabled={tabs.length < 2} onClick={() => onCloseTab?.(id)}>×</button>
-            </div>
-            );
-          })}
+        <div className="tb-tabset">
+          <div className="tb-tabs" role="tablist" aria-label="Open tabs" ref={tabStrip}>
+            {tabs.map((id) => {
+              const Icon = tabIcon[id];
+              return (
+                <div className={id === mode ? "tb-tab is-active" : "tb-tab"} key={id} role="presentation">
+                  <button type="button" className="icon-button" role="tab" aria-label={modeLabel[id]} title={modeLabel[id]} aria-selected={id === mode} onClick={() => onModeChange?.(id)}><Icon size={15} aria-hidden="true" /></button>
+                  <button type="button" aria-label={`Close ${modeLabel[id]} tab`} disabled={tabs.length < 2} onClick={() => onCloseTab?.(id)}>×</button>
+                </div>
+              );
+            })}
+          </div>
           <div className="tb-add">
-            <button type="button" aria-label="Add tab" aria-expanded={addOpen} onClick={() => setAddOpen((open) => !open)}>+</button>
+            <button type="button" ref={addButton} aria-label="Add tab" aria-expanded={addOpen} onClick={() => {
+              const box = addButton.current?.getBoundingClientRect();
+              setAddAt(box ? { top: box.bottom + 4, left: box.left } : null);
+              setAddOpen((open) => !open);
+            }}>+</button>
             {addOpen ? (
-              <div role="menu" aria-label="Tabs to open">
+              <div role="menu" aria-label="Tabs to open" style={addAt ? { top: addAt.top, left: addAt.left } : undefined}>
                 {tabModes.map((id) => (
                   <button key={id} type="button" role="menuitem" onClick={() => { setAddOpen(false); onModeChange?.(id); }}>{modeLabel[id]}</button>
                 ))}

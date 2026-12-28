@@ -49,6 +49,11 @@ describe("TopBar", () => {
     }
   });
 
+  it("keeps the Add tab button outside the strip that scrolls, so a full strip cannot scroll it out of sight", () => {
+    render(<TopBar panel={null} onToggle={() => {}} mode="analytics" onModeChange={() => {}} openTabs={["command", "ide", "zen", "timeline", "board", "analytics"]} />);
+    expect(screen.getByRole("tablist", { name: "Open tabs" }).contains(screen.getByRole("button", { name: "Add tab" }))).toBe(false);
+  });
+
   it("shows the name beside each daily tool and puts the others in a More menu", () => {
     const onToggle = vi.fn();
     render(<TopBar panel={null} onToggle={onToggle} onOpenSetup={() => {}} />);
