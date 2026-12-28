@@ -40,11 +40,11 @@
 }
 
 .tb-project {
-  flex: 0 1 168px;
+  flex: 0 1 140px;
   align-self: center;
   min-width: 72px;
   height: 24px;
-  max-width: 168px;
+  max-width: 140px;
   padding: 0 18px 0 var(--ui-space-2);
   border: 0;
   border-radius: 6px;
@@ -60,7 +60,7 @@
   cursor: pointer;
 }
 .tb-project:hover { background-color: var(--ui-sidebar); }
-.tb-projects { position: relative; display: flex; flex: 0 1 auto; align-items: center; gap: var(--ui-space-1); min-width: 0; }
+.tb-projects { position: relative; display: flex; flex: 0 1 auto; align-items: center; gap: var(--ui-space-1); /* never narrower than its own buttons, or they spill over the tabs */ }
 .tb-projects > button { display: grid; place-items: center; box-sizing: border-box; width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; line-height: 0; border: 1px solid transparent; border-radius: var(--ui-radius-md); background: transparent; color: var(--ui-foreground-secondary); cursor: pointer; }
 .tb-projects > button svg { display: block; }
 .tb-projects > button:hover:not(:disabled) { color: var(--ui-foreground); background: var(--ui-hover); }
@@ -457,4 +457,10 @@
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
+}
+/* In a window narrower than 1000px the daily tools are in the three-dots menu (TopBar.tsx), and the project name is cut shorter: with the tools
+   beside their names (386px, they cannot shrink) the project buttons, the tabs and Search were squeezed until they overlapped, and below
+   about 600px More and Account were off the edge. Dream Studio 3f64602e. */
+@media (max-width: 999px) {
+  .tb-project { flex-basis: 96px; max-width: 96px; min-width: 56px; }
 }

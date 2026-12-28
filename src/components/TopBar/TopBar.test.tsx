@@ -30,6 +30,25 @@ describe("TopBar", () => {
     expect(onCloseTab).toHaveBeenCalledWith("analytics");
   });
 
+  it("puts Agents, Connections and Gate in the three-dots menu when the window is too narrow for them", () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+    try {
+      const onToggle = vi.fn();
+      render(<TopBar panel={null} onToggle={onToggle} />);
+      const tools = screen.getByRole("navigation", { name: "Workspace tools" });
+      // not on the bar, where they would overlap their neighbours
+      expect(within(tools).queryByRole("button", { name: "Agents" })).toBeNull();
+      expect(within(tools).queryByRole("button", { name: "Approval gate" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "More tools" }));
+      for (const name of ["Agents", "Connections", "Approval gate", "Templates", "Audit log"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Approval gate" }));
+      expect(onToggle).toHaveBeenCalledWith("gate");
+    } finally {
+      window.matchMedia = real;
+    }
+  });
+
   it("keeps the Add tab button outside the strip that scrolls, so a full strip cannot scroll it out of sight", () => {
     render(<TopBar panel={null} onToggle={() => {}} mode="analytics" onModeChange={() => {}} openTabs={["command", "ide", "zen", "timeline", "board", "analytics"]} />);
     expect(screen.getByRole("tablist", { name: "Open tabs" }).contains(screen.getByRole("button", { name: "Add tab" }))).toBe(false);

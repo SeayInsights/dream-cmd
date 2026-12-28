@@ -682,7 +682,7 @@ describe("dependency hygiene", () => {
 describe("Tauri config, exactly", () => {
   it("has exactly the reviewed app section: one local window, and the reviewed policies, nothing else", () => {
     expect(tauriConf.app).toEqual({
-      windows: [{ title: "Dream Command", width: 1280, height: 800, resizable: true, fullscreen: false }],
+      windows: [{ title: "Dream Command", width: 1280, height: 800, minWidth: 640, minHeight: 480, resizable: true, fullscreen: false }],
       security: {
         csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; base-uri 'self'; form-action 'none'",
         devCsp:
