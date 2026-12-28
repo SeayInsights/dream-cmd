@@ -409,4 +409,11 @@ describe("fonts", () => {
     expect(rule, "the .cp-input rule").toBeDefined();
     for (const property of ["background-color", "color", "border", "font"]) expect(rule![2], property).toContain(property + ":");
   });
+
+  it("places the top bar's Add tab menu with position: fixed, because the bar clips whatever hangs below it", () => {
+    // seen in the running window: the menu opened (it had a size and a place) and was not drawn at all; jsdom does not clip
+    const rule = [...read("./TopBar/TopBar.css").matchAll(/([^{}]+)\{([^}]*)\}/g)].find((match) => match[1].trim() === ".tb-add > div");
+    expect(rule, "the .tb-add > div rule").toBeDefined();
+    expect(rule![2]).toContain("position: fixed");
+  });
 });

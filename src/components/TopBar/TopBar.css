@@ -79,12 +79,21 @@
 .tb-project-hidden li { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); margin-top: var(--ui-space-1-5); }
 .tb-project-hidden button { height: 28px; padding: 0 var(--ui-space-2); border: 1px solid var(--ui-border-control); border-radius: 6px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: var(--ui-type-small); cursor: pointer; }
 
+/* The tabs scroll inside themselves; the + button is beside them, not in them, so a full strip cannot scroll it out of sight
+   (and its menu is not cut off by the strip's overflow). Dream Studio ca9a5740. */
+.tb-tabset {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: flex-end;
+  min-width: 0;
+  margin-right: auto;
+  height: 34px;
+}
 .tb-tabs {
   scrollbar-width: none;
   display: flex;
   flex: 0 1 auto;
   max-width: 220px;
-  margin-right: auto;
   align-self: flex-end;
   align-items: flex-end;
   min-width: 0;
@@ -168,10 +177,8 @@
 }
 .tb-add > button:hover { color: var(--ui-foreground); background: var(--ui-hover); }
 .tb-add > div {
-  position: absolute;
+  position: fixed;
   z-index: 20;
-  top: 100%;
-  left: 0;
   display: grid;
   min-width: 180px;
   padding: var(--ui-space-1);

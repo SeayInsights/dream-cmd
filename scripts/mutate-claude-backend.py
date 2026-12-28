@@ -22,6 +22,7 @@ FILES = {
     "backend": SRC + r"\claude\backend.rs",
     "protocol": SRC + r"\protocol.rs",
     "engine": SRC + r"\engine.rs",
+    "sbackend": SRC + r"\backend.rs",
 }
 TESTS = "--lib --test claude_stream --test claude_launch --test supervisor_protocol --test supervisor_core --test claude_backend --test claude_app_death"
 LIMIT = 400
@@ -93,7 +94,7 @@ m("launch", "    b[6] = (b[6] & 0x0F) | 0x40;\n", "", "the version bits are not 
 m("launch", "    b[8] = (b[8] & 0x3F) | 0x80;\n", "", "the variant bits are not set")
 m("launch", "        Mode::Resume => \"--resume\".to_string(),", "        Mode::Resume => \"--session-id\".to_string(),", "a resume names the session as a new one")
 m("launch", "Approvals::Refuse => args.extend([\"--permission-prompts\", \"none\"]", "Approvals::Refuse => args.extend([\"--permission-prompts\", \"host\"]", "nothing-would-prompt is host-would-prompt")
-m("launch", "Approvals::AskHost => args.extend([\"--permission-prompt-tool\", \"stdio\"]", "Approvals::AskHost => args.extend([\"--permission-prompts\", \"none\"]", "asking the host asks nobody")
+m('launch', '            args.extend(["--permission-prompt-tool", "stdio"].iter().map(|s| s.to_string()));\n', '            args.extend(["--permission-prompts", "none"].iter().map(|s| s.to_string()));\n', 'asking the host asks nobody')
 m("launch", "    removed.sort();\n", "", "the names removed are not sorted")
 m("launch", "            && !model.starts_with('-')\n", "", "a model can be an option")
 m("launch", "            && model.len() <= 128\n", "", "a model has no length limit")
@@ -112,7 +113,7 @@ m("backend", "        if spec.backend != BACKEND_NAME {", "        if false {", 
 m("backend", "        if !std::path::Path::new(&spec.cwd).is_dir() {", "        if false {", "a folder that is not there is not noticed")
 m("backend", "        let mode = if spec.resume {", "        let mode = if false {", "a resumed session is started as a new one")
 m("backend", "        if status.success() {\n            Ok(true)", "        if status.success() {\n            Ok(false)", "a session that can be resumed is said not to")
-m("backend", "        let mut command = self.command(uuid, Mode::Resume, cwd, env, None);\n        command.stdin(Stdio::null())", "        let mut command = self.command(uuid, Mode::New, cwd, env, None);\n        command.stdin(Stdio::null())", "the question whether it can be resumed is asked as a new session")
+m('backend', '        let mut command = self.command(uuid, Mode::Resume, cwd, env, None, None, false, None);\n        command.stdin(Stdio::null())', '        let mut command = self.command(uuid, Mode::New, cwd, env, None, None, false, None);\n        command.stdin(Stdio::null())', 'the question whether it can be resumed is asked as a new session')
 m("backend", ".current_dir(cwd).env_clear();", ".current_dir(cwd);", "the app's environment is inherited whole")
 m("backend", "        command.envs(env.iter().map(|(k, v)| (k, v)));", "        command.envs(std::env::vars_os());", "the app's environment is passed")
 m("backend", "    fn stop(&self) {\n        self.shared.stopping.store(true, Ordering::SeqCst);\n", "    fn stop(&self) {\n", "a stopped backend still reports its process ending")
@@ -121,7 +122,7 @@ m("backend", "        self.shared.write(line, None)\n    }\n\n    fn answer_appr
 m("backend", "        self.shared.write(line, Some(CONTROL_WAIT))\n    }\n\n    fn stop", "        self.shared.write(line, None)\n    }\n\n    fn stop", "an interrupt waits for ever")
 m("backend", "                lock(&self.shared.approvals).clear();\n", "", "requests waiting when a turn ends are still waiting")
 m("backend", "                self.shared.write_later(line);", "                let _ = line;", "a request that is not about a tool is not answered")
-m("backend", "            Incoming::Result { ok, reason } => {\n                self.flush_text();\n", "            Incoming::Result { ok, reason } => {\n", "words are not sent before a turn's end")
+m('backend', '            Incoming::Result { ok, reason, usage } => {\n                self.flush_text();\n', '            Incoming::Result { ok, reason, usage } => {\n', "words are not sent before a turn's end")
 m("backend", "Frame::TooLong { bytes } => self.fail(format!(", "Frame::TooLong { bytes } => drop(format!(", "a line over the limit is ignored")
 m("backend", "        self.shared.stopping.store(true, Ordering::SeqCst);\n        self.shared.kill();\n    }\n\n    fn frame", "        self.shared.stopping.store(true, Ordering::SeqCst);\n    }\n\n    fn frame", "a failed backend leaves its process running")
 m("backend", "                self.say(BackendEvent::TurnEnded { ok, reason });", "                self.say(BackendEvent::TurnEnded { ok: true, reason });", "a failed turn is reported ok")
@@ -143,24 +144,24 @@ m("protocol", "        (EventKind::MessageSent { .. }, Idle) => Some(Running),",
 # ---- the old mutants whose text changed with the review's fixes, restated
 m("stream", "reason: Some(clip(&plain(&reason), MAX_REASON_BYTES))", "reason: Some(plain(&reason))", "a reason has no size limit")
 m("launch", "fn is_session_marker(upper: &str) -> bool {\n    SESSION_MARKERS.contains(&upper) ||", "fn is_session_marker(upper: &str) -> bool {\n    upper.starts_with(\"CLAUDE\") ||", "the owner's configuration directory is removed")
-m("launch", "        if is_session_marker(&upper) {", "        if is_session_marker(&text) {", "a lower-case host variable is kept")
+m('launch', '        if is_session_marker(&upper) ||', '        if is_session_marker(&text) ||', 'a lower-case host variable is kept')
 m('launch', 'approvals: Approvals::Refuse, probe_timeout: Duration::from_secs(30), trusted_folders: Vec::new() }', 'approvals: Approvals::AskHost, probe_timeout: Duration::from_secs(30), trusted_folders: Vec::new() }', 'the default asks the host')
 m("launch", "settings: Settings::Owner, approvals: Approvals::Refuse, probe_timeout", "settings: Settings::Isolated, approvals: Approvals::Refuse, probe_timeout", "the default is isolated settings")
 m("backend", "match self.session_exists(&uuid, &spec.cwd, &environment.kept)? {\n                true => Mode::Resume,", "match !self.session_exists(&uuid, &spec.cwd, &environment.kept)? {\n                true => Mode::Resume,", "the answer to can it be resumed is turned round")
 m("backend", "        } else if err_text.contains(\"No conversation found\") || out_text.contains(\"No conversation found\") {", "        } else if true {", "any failure to resume means there was no history")
-m("backend", "        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());\n        ProcessTree::prepare(&mut command);\n        let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;\n        let tree = ProcessTree::adopt(&child);\n        let (said", "        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());\n        ProcessTree::prepare(&mut command);\n        let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;\n        let tree = ProcessTree::adopt(&child);\n        let (said", "the question whether it can be resumed leaves the CLI waiting for input")
+m('backend', '        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());\n        ProcessTree::prepare(&mut command);\n        let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;\n        let tree = ProcessTree::adopt(&child);', '        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());\n        ProcessTree::prepare(&mut command);\n        let mut child = command.spawn().map_err(|e| self.spawn_error(&e))?;\n        let tree = ProcessTree::adopt(&child);', 'the question whether it can be resumed leaves the CLI waiting for input')
 m("backend", "        if let Some(p) = lock(&self.proc).as_mut() {\n            p.tree.kill();\n            let _ = p.child.kill();\n        }", "        if let Some(p) = lock(&self.proc).as_mut() {\n            let _ = p;\n        }", "killing the tree does nothing")
 m("backend", "            approvals.forget(request_id);\n            input\n        };", "            input\n        };", "a request can be answered twice")
-m("backend", "                if announce {\n                    self.flush_text();\n                    self.say(BackendEvent::ApprovalRequested { request_id, tool });", "                if announce {\n                    self.say(BackendEvent::ApprovalRequested { request_id, tool });", "words are not sent before a request")
+m('backend', '                if let Some((request_id, tool, detail)) = announce {\n                    self.flush_text();\n', '                if let Some((request_id, tool, detail)) = announce {\n', 'words are not sent before a request')
 
 # ---- the fixes of the review's first round
 m("protocol", "(EventKind::TurnEnded { .. }, Running | WaitingApproval) => Some(Idle),", "(EventKind::TurnEnded { .. }, Running) => Some(Idle),", "a turn cannot end while an approval waits")
 m('backend', '                    approvals.forget(&request_id);\n                    was_announced', '                    was_announced', 'a withdrawn request is still waiting')
-m("backend", "                    if approvals.announced.is_none() {\n                        approvals.announced = Some(request_id.clone());\n                        true", "                    if true {\n                        approvals.announced = Some(request_id.clone());\n                        true", "a second request is put to the owner while the first is out")
+m('sbackend', '    if announced.is_some() {\n        return None;\n    }\n', '    if false {\n        return None;\n    }\n', 'a second request is put to the owner while the first is out')
 m("backend", "        let _ = lock(&self.shared.to_pump).send(Msg::Promote);\n", "", "the request that waited is never put to the owner")
 m("backend", "                false if spec.had_messages => {", "                false if false => {", "a conversation that is gone is replaced by an empty one")
 m("backend", "                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),", "                Ok(None) => std::thread::sleep(Duration::from_millis(10)),", "the question whether a session can be resumed is never given up")
-m("backend", "                    // something the process started still holds its output: end it, and give the readers a moment more\n                    tree.kill();\n", "                    // something the process started still holds its output: end it, and give the readers a moment more\n", "what the CLI left running is not ended")
+m('backend', '                    tree.kill_after_exit();\n                    let more = Instant::now() + READER_GRACE;', '                    let more = Instant::now() + READER_GRACE;', 'what the CLI left running is not ended')
 m("backend", "            tail.drain(..cut);", "            tail.truncate(STDERR_TAIL);", "the beginning of stderr is kept and not its end")
 m("backend", "                    if Instant::now() >= deadline {\n                        p.tree.kill();\n                        let _ = p.child.kill();\n                    }", "                    if false {\n                        p.tree.kill();\n                        let _ = p.child.kill();\n                    }", "a process that closed its output is never ended")
 m("backend", "                for frame in framer.finish() {\n                    pump.frame(frame);\n                }\n", "", "the last line without a line ending is not read")
@@ -169,9 +170,9 @@ m("backend", "    fn fail(&mut self, reason: String) {\n        self.flush_text(
 m("backend", "    if !err.is_empty() {\n        return clip(&plain(err), 500);\n    }", "    if false {\n        return clip(&plain(err), 500);\n    }", "the CLI's long line on stdout is its words")
 m('stream', "    let controls: String = strip_escape_sequences(text).chars().map(|c| if c.is_control() && c != '\\n' && c != '\\t' { '\\u{fffd}' } else { c }).collect();", '    let controls: String = strip_escape_sequences(text).chars().map(|c| c).collect();', 'control characters are kept in what the CLI said')
 m("launch", "    SESSION_MARKERS.contains(&upper) || SESSION_MARKER_PREFIXES.iter().any(|p| upper.starts_with(p))", "    SESSION_MARKERS.contains(&upper)", "a family of host variables is not removed")
-m("engine", "            EventKind::MessageSent { .. } => live.messages += 1,\n", "", "a message is not counted")
+m('engine', '                live.messages += 1;\n                live.gate_notes.clear();', '                live.gate_notes.clear();', 'a message is not counted')
 m("engine", "resume, had_messages: live.messages > 0, agent_id: live.agent_id.clone(), model: live.model.clone() }", "resume, had_messages: false, agent_id: live.agent_id.clone(), model: live.model.clone() }", "a backend is told no message was ever sent")
-m("engine", "messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64 }", "messages: 0 }", "the messages of a log are not counted when it is opened")
+m('engine', 'messages: events.iter().filter(|e| matches!(e.kind, EventKind::MessageSent { .. })).count() as u64,', 'messages: 0,', 'the messages of a log are not counted when it is opened')
 
 
 # ---- the fixes of the review's second round
@@ -288,13 +289,13 @@ m('backend', 'let trusted = is_trusted(&self.options, std::path::Path::new(cwd))
 
 
 # ---- the fixes after round 17
-m('launch', '    }\n    args\n}\n\n/// The environment a backend is given', '    }\n    if mode == Mode::Resume {\n        args.push("--setting-sources".to_string());\n        args.push("user,project,local".to_string());\n    }\n    args\n}\n\n/// The environment a backend is given', 'a resume is given a second --setting-sources that reads every source')
-m('launch', '    }\n    args\n}\n\n/// The environment a backend is given', '    }\n    if mode == Mode::Resume && trusted {\n        args.push("--setting-sources".to_string());\n        args.push("user".to_string());\n    }\n    args\n}\n\n/// The environment a backend is given', "a resume in a trusted folder is given a second --setting-sources that reads the user's only")
+m('launch', '    }\n    args\n}\n\n/// The settings the host gives the CLI itself', '    }\n    if mode == Mode::Resume {\n        args.push("--setting-sources".to_string());\n        args.push("user,project,local".to_string());\n    }\n    args\n}\n\n/// The settings the host gives the CLI itself', 'a resume is given a second --setting-sources that reads every source')
+m('launch', '    }\n    args\n}\n\n/// The settings the host gives the CLI itself', '    }\n    if mode == Mode::Resume && trusted {\n        args.push("--setting-sources".to_string());\n        args.push("user".to_string());\n    }\n    args\n}\n\n/// The settings the host gives the CLI itself', "a resume in a trusted folder is given a second --setting-sources that reads the user's only")
 
 
 # ---- the fixes after round 18
-m('launch', '    }\n    args\n}\n\n/// The environment a backend is given', '    }\n    if mode == Mode::Resume {\n        args.push("--setting-sources=user,project,local".to_string());\n    }\n    args\n}\n\n/// The environment a backend is given', 'a resume is given a second --setting-sources=, in the form with an equals sign, that reads every source')
-m('launch', '    }\n    args\n}\n\n/// The environment a backend is given', '    }\n    if mode == Mode::Resume && trusted {\n        args.push("--setting-sources=user".to_string());\n    }\n    args\n}\n\n/// The environment a backend is given', "a resume in a trusted folder is given a second --setting-sources=, in the form with an equals sign, that reads the user's only")
+m('launch', '    }\n    args\n}\n\n/// The settings the host gives the CLI itself', '    }\n    if mode == Mode::Resume {\n        args.push("--setting-sources=user,project,local".to_string());\n    }\n    args\n}\n\n/// The settings the host gives the CLI itself', 'a resume is given a second --setting-sources=, in the form with an equals sign, that reads every source')
+m('launch', '    }\n    args\n}\n\n/// The settings the host gives the CLI itself', '    }\n    if mode == Mode::Resume && trusted {\n        args.push("--setting-sources=user".to_string());\n    }\n    args\n}\n\n/// The settings the host gives the CLI itself', "a resume in a trusted folder is given a second --setting-sources=, in the form with an equals sign, that reads the user's only")
 
 
 # ---- the fixes after round 19
