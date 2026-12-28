@@ -850,3 +850,30 @@ fn killing_a_session_ends_a_program_the_shell_started_in_its_own_console() {
     wait_for_exit(&c);
     wait_for_programs_within(Duration::from_millis(2500), 119, false, "the program in its own console is still running after the session was killed");
 }
+
+// TEMPORARY probe (Dream Studio 3ac3a129 follow-up): how often is the paused total not exactly the mark, and what is the extra byte.
+#[cfg(unix)]
+#[test]
+fn probe_exact_mark_repeats() {
+    let mut report = String::new();
+    let mut odd = 0;
+    for round in 0..40 {
+        let m = Arc::new(PtyManager::new());
+        let c = Collector::new();
+        let _turn = heavy();
+        let flood = flood_of_exactly_the_mark(&format!("probe{round}"), "the-last-line!");
+        let id = spawn_with_terminal(&m, flood.print_in_small_writes(), &c).expect("spawn");
+        let paused = wait_until_paused(&c);
+        if paused != HIGH_WATER_BYTES {
+            odd += 1;
+            let out = c.output();
+            let tail: String = out.chars().rev().take(24).collect::<Vec<_>>().into_iter().rev().collect();
+            let head: String = out.chars().take(24).collect();
+            let cr = out.matches('\r').count();
+            let lf = out.matches('\n').count();
+            report.push_str(&format!("[round {round}: {paused} bytes, cr={cr} lf={lf}, head={head:?}, tail={tail:?}] "));
+        }
+        m.kill(id).ok();
+    }
+    panic!("PROBE3 RESULT on {}: {odd} of 40 rounds were not exactly the mark. {report}", std::env::consts::OS);
+}
