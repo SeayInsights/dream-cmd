@@ -483,10 +483,7 @@ fn natural_exit_while_paused_still_delivers_the_whole_output() {
 
 // Unix only: a program that ends on its own while the reader is paused needs the pseudo-terminal to hold its last
 // output, which ConPTY does not promise (there the program stays blocked on its write until the receiver reads).
-// Not on macOS: there the pseudo-terminal holds little output, so the flooding program stays blocked on its write instead of
-// ending on its own, and the premise of this test (an exit while the reader is paused) does not arise. Seen timing out on the
-// macOS runner; the platform difference is the reason found, not one measured on a Mac.
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(unix)]
 #[test]
 fn natural_exit_with_a_receiver_that_never_acknowledges_still_ends_the_session() {
     let m = Arc::new(PtyManager::new());
