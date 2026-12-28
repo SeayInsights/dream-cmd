@@ -86,7 +86,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   const panel = modePanels[mode];
   // The workspace is built the first time it is opened and kept after, shown or not: closing the panel must not end
   // the shell session or drop a file's unsaved text. Until then it costs nothing: no folder is read, nothing runs.
-  const [workspaceBuilt, setWorkspaceBuilt] = useState(startingMode === "ide");
+  const [workspaceBuilt, setWorkspaceBuilt] = useState(startingMode === "ide" || restored?.panel === "files");
   // Build on first use, then keep Timeline's scope and range while another mode is open.
   const [timelineBuilt, setTimelineBuilt] = useState(startingMode === "timeline");
   const [analyticsBuilt, setAnalyticsBuilt] = useState(startingMode === "analytics");
