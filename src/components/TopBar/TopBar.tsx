@@ -67,6 +67,11 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
+  const tabStrip = useRef<HTMLDivElement>(null);
+  // the strip has no scrollbar of its own, so the tab for the layout that is open is always brought into view
+  useEffect(() => {
+    tabStrip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+  }, [mode, tabs.length]);
   // the bar clips what spills out of it, so the list is placed against the window, under the button that opened it
   const [moreAt, setMoreAt] = useState<{ top: number; right: number } | null>(null);
   // the tools that are not on the bar sit in More; it closes when the owner clicks elsewhere or presses Escape (which also gives the focus back)
@@ -91,7 +96,7 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
         <ProjectMenu projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} folder={folder} onAddProject={onAddProject} onRemoveProject={onRemoveProject} hiddenProjects={hiddenProjects} onRestoreProject={onRestoreProject} />
       ) : null}
       {openTabs && mode ? (
-        <div className="tb-tabs" role="tablist" aria-label="Open tabs">
+        <div className="tb-tabs" role="tablist" aria-label="Open tabs" ref={tabStrip}>
           {tabs.map((id) => {
             const Icon = tabIcon[id];
             return (
