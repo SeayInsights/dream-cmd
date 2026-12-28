@@ -502,6 +502,19 @@ impl FloodThenLastLine {
 /// pseudo-terminal), which a Linux pseudo-terminal allows and a macOS one or ConPTY does not: there the program is still
 /// blocked, and the receiver's acknowledgements are what let it finish (Dream Studio 3ac3a129, b9cb5cd4).
 fn natural_exit_while_paused(tag: &str) -> bool {
+    // The reader pauses after the read that takes it past the mark, and one read can be 16 KiB while the flood leaves
+    // 8 KiB, so on a loaded runner a read may take the last line too (seen on ubuntu-latest, Dream Studio 3e6568e5). The
+    // margin cannot grow: Linux's pseudo-terminal holds about 16 KiB. That run proves nothing, so it is run again.
+    for _ in 0..3 {
+        if let Some(finished) = try_natural_exit_while_paused(tag) {
+            return finished;
+        }
+    }
+    panic!("the last line arrived before the pause in 3 runs: the test would prove nothing");
+}
+
+/// One run. None when the last line arrived before the pause (the output is still drained and the session ended).
+fn try_natural_exit_while_paused(tag: &str) -> Option<bool> {
     let m = Arc::new(PtyManager::new());
     let c = Collector::new();
     let _turn = heavy();
@@ -510,9 +523,11 @@ fn natural_exit_while_paused(tag: &str) -> bool {
     std::fs::remove_file(&marker).ok();
     let id = spawn_with_terminal(&m, flood.print_in_small_writes_then_mark(&marker), &c).expect("spawn");
     let stalled = wait_until_paused(&c);
-    assert!(!c.output().contains("end-of-flood"), "the last line arrived before the pause: the test would prove nothing");
+    let overshot = c.output().contains("end-of-flood");
     // Time for the program to finish and its end to be noticed, with the reader still paused and nothing acknowledged.
-    std::thread::sleep(Duration::from_millis(1500));
+    if !overshot {
+        std::thread::sleep(Duration::from_millis(1500));
+    }
     let finished_while_paused = marker.exists();
     let mut acked = 0;
     let deadline = Instant::now() + Duration::from_secs(240);
@@ -527,9 +542,12 @@ fn natural_exit_while_paused(tag: &str) -> bool {
         std::thread::sleep(Duration::from_millis(20));
     }
     std::fs::remove_file(&marker).ok();
+    if overshot {
+        return None;
+    }
     assert!(c.output().contains("the-very-last-line-end-of-flood"), "the tail was dropped: {} bytes arrived, the pause was at {stalled}", c.output_len());
     assert_eq!(c.exit(), Some(Some(0)));
-    finished_while_paused
+    Some(finished_while_paused)
 }
 
 /// Every platform: a receiver that is a megabyte behind and then catches up gets the whole output, tail included, and
