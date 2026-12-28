@@ -416,4 +416,14 @@ describe("fonts", () => {
     expect(rule, "the .tb-add > div rule").toBeDefined();
     expect(rule![2]).toContain("position: fixed");
   });
+
+  it("narrows the Command Center's side columns before it stacks them, so the chat column keeps room", () => {
+    // seen in the running window: at 800px with a panel open the side columns took 280px and 260px and the chat was about 155px
+    const css = read("./SessionsPanel/ConversationsPanel.css");
+    const block = /@container threads \(max-width: 900px\) \{([^}]*)\}/.exec(css);
+    expect(block, "a container rule at 900px").not.toBeNull();
+    expect(block![1]).toContain(".wc-layout-command .wc-layout");
+    expect(block![1]).toMatch(/minmax\(160px, 200px\) minmax\(0, 1fr\) minmax\(160px, 200px\)/);
+    expect(css.indexOf("max-width: 900px")).toBeLessThan(css.indexOf("@container threads (max-width: 720px)"));
+  });
 });

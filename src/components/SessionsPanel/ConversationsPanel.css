@@ -302,6 +302,11 @@
 .wc-layout-zen .wc-compose { grid-template-columns: minmax(0, 1fr); grid-template-areas: "box" "mentions" "foot"; }
 .wc-layout-zen .wc-compose-foot { justify-content: flex-end; }
 .wc-panel { container-type: inline-size; container-name: threads; }
+/* Between stacking (720px) and the full three columns, the two side columns give up width: at 728px they took 280px and
+   260px and left the chat about 155px, with the message box drawn as a tall oval. */
+@container threads (max-width: 900px) {
+  .wc-layout-command .wc-layout { grid-template-columns: minmax(160px, 200px) minmax(0, 1fr) minmax(160px, 200px); }
+}
 @container threads (max-width: 720px) {
   .wc-layout,
   .wc-layout-zen .wc-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: 72px minmax(0, 1fr); }
