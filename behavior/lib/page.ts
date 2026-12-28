@@ -277,11 +277,11 @@ export async function openPanel(cdp: Cdp, name: string): Promise<void> {
 
 /** The first-run dialog covers the page on a fresh data folder; press its own button, as a person would, so the scenario can reach what is behind it. */
 export async function dismissFirstRun(cdp: Cdp): Promise<void> {
-  const deadline = Date.now() + 5_000;
-  while (Date.now() < deadline) {
+  // the dialog is drawn with the shell, so a few short looks are enough to know there is none
+  for (let look = 0; look < 3; look++) {
     const pressed = await cdp.evaluate<boolean>(`(() => { const b = document.querySelector(".onboarding-backdrop .ob-primary"); if (!b) return false; b.click(); return true; })()`);
     if (pressed) {
-      while (Date.now() < deadline && (await cdp.evaluate<boolean>(`!!document.querySelector(".onboarding-backdrop")`))) await new Promise((r) => setTimeout(r, 100));
+      for (let wait = 0; wait < 50 && (await cdp.evaluate<boolean>(`!!document.querySelector(".onboarding-backdrop")`)); wait++) await new Promise((r) => setTimeout(r, 100));
       return;
     }
     await new Promise((r) => setTimeout(r, 200));
