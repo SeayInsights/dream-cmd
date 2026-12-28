@@ -192,6 +192,19 @@ impl FloodFile {
     }
 }
 
+impl FloodFile {
+    /// Like `print_in_small_writes`, and the program creates `marker` once its last write has returned. A marker that
+    /// exists while the reader is paused therefore means the program finished with its tail still in the pseudo-terminal.
+    fn print_in_small_writes_then_mark(&self, marker: &std::path::Path) -> SpawnSpec {
+        let path = self.0.to_string_lossy().into_owned();
+        if cfg!(windows) {
+            spec("cmd.exe", &["/c", "type", &path])
+        } else {
+            spec("/bin/sh", &["-c", &format!("dd if='{path}' bs=4096 2>/dev/null; touch '{}'", marker.display())])
+        }
+    }
+}
+
 impl Drop for FloodFile {
     fn drop(&mut self) {
         std::fs::remove_file(&self.0).ok();
@@ -470,21 +483,23 @@ fn flood_of_exactly_the_mark(tag: &str, last_line: &str) -> FloodFile {
     flood
 }
 
-#[test]
-fn natural_exit_while_paused_still_delivers_the_whole_output() {
-    // A program that ends on its own while the receiver is a megabyte behind: its last lines are still in the
-    // pseudo-terminal's buffer and the reader is paused. The receiver that then catches up must get them, and
-    // then the exit; the session may not be taken out of reach of the acknowledgements, which would leave the
-    // reader paused until the drain timeout dropped the tail.
+/// A program that ends on its own while the receiver is a megabyte behind, then a receiver that catches up. Returns
+/// whether the program had finished its last write while the reader was still paused (its tail left in the
+/// pseudo-terminal), which a Linux pseudo-terminal allows and a macOS one or ConPTY does not: there the program is still
+/// blocked, and the receiver's acknowledgements are what let it finish (Dream Studio 3ac3a129, b9cb5cd4).
+fn natural_exit_while_paused(tag: &str) -> bool {
     let m = Arc::new(PtyManager::new());
     let c = Collector::new();
     let _turn = heavy();
-    let flood = flood_with_a_short_last_line("naturalexit", "the-very-last-line-end-of-flood");
-    let id = spawn_with_terminal(&m, flood.print_in_small_writes(), &c).expect("spawn");
+    let flood = flood_with_a_short_last_line(tag, "the-very-last-line-end-of-flood");
+    let marker = std::env::temp_dir().join(format!("pty-finished-{}-{tag}", std::process::id()));
+    std::fs::remove_file(&marker).ok();
+    let id = spawn_with_terminal(&m, flood.print_in_small_writes_then_mark(&marker), &c).expect("spawn");
     let stalled = wait_until_paused(&c);
     assert!(!c.output().contains("end-of-flood"), "the last line arrived before the pause: the test would prove nothing");
     // Time for the program to finish and its end to be noticed, with the reader still paused and nothing acknowledged.
     std::thread::sleep(Duration::from_millis(1500));
+    let finished_while_paused = marker.exists();
     let mut acked = 0;
     let deadline = Instant::now() + Duration::from_secs(240);
     while c.exit().is_none() {
@@ -497,8 +512,33 @@ fn natural_exit_while_paused_still_delivers_the_whole_output() {
         assert!(Instant::now() < deadline, "no exit: {acked} bytes acknowledged, {stalled} at the pause");
         std::thread::sleep(Duration::from_millis(20));
     }
+    std::fs::remove_file(&marker).ok();
     assert!(c.output().contains("the-very-last-line-end-of-flood"), "the tail was dropped: {} bytes arrived, the pause was at {stalled}", c.output_len());
     assert_eq!(c.exit(), Some(Some(0)));
+    finished_while_paused
+}
+
+/// Every platform: a receiver that is a megabyte behind and then catches up gets the whole output, tail included, and
+/// then the exit. Whether the program had already finished while the reader was paused is the next test's claim, and
+/// holds on Linux only.
+#[test]
+fn a_receiver_that_catches_up_after_a_pause_gets_the_whole_output_and_then_the_exit() {
+    natural_exit_while_paused("catchup");
+}
+
+/// Linux only. On macOS a program with unread output does not finish exiting (measured on CI, Dream Studio 3ac3a129),
+/// so the case "the program ended while the reader was paused" cannot happen there: the test is listed as ignored, so
+/// the CI log says it was not run. ConPTY keeps the program blocked on its write the same way, so it is left out there.
+/// The session may not be taken out of reach of the acknowledgements when the program has ended, which would leave the
+/// reader paused until the drain timeout dropped the tail.
+#[cfg_attr(target_os = "macos", ignore = "a macOS pseudo-terminal does not let a program with unread output finish exiting (Dream Studio 3ac3a129)")]
+#[cfg(unix)]
+#[test]
+fn a_program_that_ended_while_the_reader_was_paused_still_has_its_tail_delivered() {
+    assert!(
+        natural_exit_while_paused("endedpaused"),
+        "the program had not finished its last write while the reader was paused: this test would prove nothing"
+    );
 }
 
 // Unix only: a program that ends on its own while the reader is paused needs the pseudo-terminal to hold its last
