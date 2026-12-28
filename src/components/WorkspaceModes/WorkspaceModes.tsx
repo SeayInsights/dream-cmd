@@ -45,6 +45,7 @@ export function WorkspaceModes({ mode, onChange }: { mode: AvailableWorkspaceMod
             onClick={() => onChange(id)}
           >
             <Icon size={17} aria-hidden="true" />
+            <span className="wm-label" aria-hidden="true">{label}</span>
           </button>
         ))}
       </div>
