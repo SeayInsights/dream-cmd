@@ -53,6 +53,24 @@ describe("TemplatesPanel", () => {
     expect(store.library.skills[0]?.body).toBe("Name the new risk.");
   });
 
+  it("drafts a skill from an example or from a sentence, and the wizard saves what is on Review", async () => {
+    const store = new MemorySkillStore();
+    store.library = library;
+    render(<TemplatesPanel folder="C:\\work" skills={store} />);
+    await screen.findByRole("region", { name: "Templates" });
+    fireEvent.click(screen.getByRole("tab", { name: "Skill templates" }));
+    fireEvent.click(screen.getByRole("button", { name: "New skill" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "What should this skill do?" }), { target: { value: "check that every new endpoint has a test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Draft an outline" }));
+    expect((screen.getByRole("textbox", { name: "Skill name", hidden: true }) as HTMLInputElement).value).toBe("Check that every new endpoint");
+    expect((screen.getByRole("textbox", { name: "Use this when", hidden: true }) as HTMLInputElement).value).toBe("Use when check that every new endpoint has a test.");
+    fireEvent.click(screen.getByRole("button", { name: "Review a change" }));
+    expect((screen.getByRole("textbox", { name: "Skill name", hidden: true }) as HTMLInputElement).value).toBe("Review a change");
+    while (!screen.queryByRole("button", { name: "Save skill" })) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save skill" }));
+    expect(store.library.skills.map((item) => item.name)).toEqual(["Review", "Review a change"]);
+  });
+
   it("makes a new skill and a new agent template from nothing, and exports them without this project's ids", async () => {
     const store = new MemorySkillStore();
     store.library = library;
@@ -66,8 +84,9 @@ describe("TemplatesPanel", () => {
     expect(store.library.templates.map((item) => item.name)).toEqual(["Reader", "Writer"]);
     fireEvent.click(screen.getByRole("tab", { name: "Skill templates" }));
     fireEvent.click(screen.getByRole("button", { name: "New skill" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Skill name" }), { target: { value: "Plan" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Skill text" }), { target: { value: "Plan first." } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Skill name", hidden: true }), { target: { value: "Plan" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Skill text", hidden: true }), { target: { value: "Plan first." } });
+    while (!screen.queryByRole("button", { name: "Save skill" })) fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("button", { name: "Save skill" }));
     expect(store.library.skills.map((item) => item.name)).toEqual(["Review", "Plan"]);
     const exported = JSON.parse(exportLibrary(store.library));

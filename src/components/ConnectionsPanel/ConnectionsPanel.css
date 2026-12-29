@@ -394,3 +394,7 @@
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
 }
+
+.cp-pasted { display: flex; flex-direction: column; gap: var(--ui-space-1-5); margin: 0; padding: 0; list-style: none; }
+.cp-pasted li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2); }
+.cp-pasted code { overflow-wrap: anywhere; }
