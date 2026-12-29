@@ -1,0 +1,9 @@
+.signin-note { display: flex; flex-direction: column; gap: var(--ui-space-2); min-width: 0; overflow-wrap: anywhere; }
+.signin-note p { margin: 0; }
+.signin-link { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2); }
+.signin-host { color: var(--ui-foreground-muted); font-size: var(--ui-type-small); min-width: 0; }
+.signin-code { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--ui-space-2); }
+.signin-code label { display: flex; flex: 1 1 200px; flex-direction: column; gap: var(--ui-space-1); min-width: 0; font-size: var(--ui-type-small); color: var(--ui-foreground-muted); }
+.signin-code input { height: 28px; min-width: 0; padding: 0 var(--ui-space-2-5); border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-md); background: var(--ui-canvas); color: var(--ui-foreground); font: inherit; }
+.signin-code input:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
+.signin-problem { color: var(--ui-danger); }

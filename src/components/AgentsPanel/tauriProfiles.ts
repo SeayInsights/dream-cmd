@@ -49,6 +49,10 @@ export interface ProfilesClient {
   toolStatus?(tool: string): Promise<SignInReport>;
   signIn(tool: string): Promise<SignInReport | void>;
   signInRead?(tool: string): Promise<SignInReport>;
+  /** Opens the link the running sign-in printed in the browser. The desktop app picks the address, not the window. */
+  signInOpen?(tool: string): Promise<void>;
+  /** Hands a sign-in that asks for it the code the browser showed. */
+  signInSubmit?(tool: string, code: string): Promise<SignInReport>;
   saveToken(entry: string, value: string): Promise<void>;
 }
 
@@ -84,6 +88,8 @@ export function createTauriProfilesClient(): ProfilesClient {
     toolStatus: (tool) => readSignIn(invoke("profile_tool_status", { tool })),
     signIn: (tool) => readSignIn(invoke("profile_sign_in", { tool })),
     signInRead: (tool) => readSignIn(invoke("profile_sign_in_read", { tool })),
+    signInOpen: (tool) => rethrow(invoke<void>("profile_sign_in_open", { tool })),
+    signInSubmit: (tool, code) => readSignIn(invoke("profile_sign_in_submit", { tool, code })),
     saveToken: (entry, value) => rethrow(invoke("connection_secret_set", { entry, value }))
   };
 }

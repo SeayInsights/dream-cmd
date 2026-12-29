@@ -138,6 +138,29 @@ fn main() {
     let env_names: Vec<String> = std::env::vars().map(|(k, _)| k).collect();
     note(json!({"event": "start", "args": args, "env_names": env_names}));
 
+    // `agy acp --login`: log lines and a link, then it waits for the pasted code. With none it says "login cancelled".
+    if args.iter().any(|arg| arg == "--login") {
+        let dir = args.iter().position(|arg| arg == "--gemini-dir").and_then(|at| args.get(at + 1)).cloned();
+        eprintln!("I1229 11:40:24.707409 1 composite_token_storage.go:261] Using file-based token storage because AGY_CLI_FORCE_FILE_TOKEN_STORAGE is set");
+        eprintln!("I1229 11:40:24.735214 1 browser.go:58] consumerOAuth: starting OAuth flow");
+        println!("Open this link in a browser to log in with Google:");
+        println!("https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=1071006060591-fake.apps.googleusercontent.com&code_challenge=ZApcKvItY7HqBWAUixTaG5cF_AJgyxHRScnQvZicFB0&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fexample.invalid%2Fcallback&response_type=code&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcloud-platform+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email&state=S6jWVeMhN_A");
+        println!("Then paste the authorization code, or the full URL of the page you land on, and press Enter:");
+        let _ = std::io::stdout().flush();
+        let mut code = String::new();
+        let _ = std::io::stdin().read_line(&mut code);
+        if code.trim().is_empty() {
+            eprintln!("login cancelled: no authorization code was entered");
+            std::process::exit(1);
+        }
+        if let Some(dir) = dir {
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(std::path::Path::new(&dir).join("oauth_creds.json"), "{\"stand_in\":true}");
+        }
+        println!("Login successful.");
+        return;
+    }
+
     let lines = input();
     let mut session_id = String::new();
     let mut next_perm: u64 = 1;

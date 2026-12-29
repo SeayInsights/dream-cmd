@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { DataPage } from "./DataPage";
 import { useModal } from "../../shell/useModal";
 import { useSignIn } from "../AgentsPanel/useSignIn";
+import { SignInNote } from "../AgentsPanel/SignInNote";
 import { defaultProfilesClient, signInState, type AccountProfileList, type ProfilesClient, type ToolStatus } from "../AgentsPanel/tauriProfiles";
 import { SessionCallError } from "../SessionsPanel/sessions";
 import "./AccountDialog.css";
@@ -202,7 +203,7 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
               ))}
             </div>
             <p className="account-note">{githubLine}</p>
-            {signInNote !== null ? <p className="account-note account-signin-output">{signInNote}</p> : null}
+            {signInNote !== null ? <SignInNote className="account-note account-signin-output" text={signInNote} tool={signInHook.noteTool} signIn={signInHook} /> : null}
           </section>
         ) : null}
 
