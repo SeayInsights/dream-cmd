@@ -464,9 +464,6 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const showStart = visibleThreads !== null && (creating || !thread);
 
   return <section className={`wc-panel${layout === "zen" ? " wc-layout-zen" : ""}${layout === "command" ? " wc-layout-command" : ""}`} aria-label="Workspace conversations">
-    <header className="wc-head">
-      <span className="wc-folder" title={folder}>{folder || "No folder open"}</span>
-    </header>
     {!folder ? <p role="status">Open a project folder to start a conversation.</p> : null}
     {error ? <p className="wc-error" role="alert">{error}</p> : null}
     {folder ? <div className="wc-layout">

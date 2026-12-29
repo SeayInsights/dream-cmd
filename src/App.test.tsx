@@ -396,7 +396,7 @@ describe("App shell", () => {
     press(/^open$/i);
     await waitFor(() => expect((container.querySelector("button.room-button[aria-current='page']") as HTMLButtonElement)?.textContent).toContain(target.name));
     press(/^sessions$/i);
-    await waitFor(() => expect(container.querySelector(".wc-head")?.textContent).toContain(target.path));
+    await waitFor(() => expect(container.querySelector(".sp-path")?.getAttribute("title")).toContain(target.path));
   });
 
   it("labels an unregistered folder without disabling its conversation or highlighting another project", async () => {
@@ -409,7 +409,7 @@ describe("App shell", () => {
     expect(container.querySelector("button.room-button[aria-current='page']")).toBeNull();
     expect(screen.getAllByRole("alert").some((alert) => alert.textContent?.includes("not registered to a Dream Studio project"))).toBe(true);
     press(/^sessions$/i);
-    await waitFor(() => expect(container.querySelector(".wc-head")?.textContent).toContain("C:/custom-worktree"));
+    await waitFor(() => expect(container.querySelector(".sp-path")?.getAttribute("title")).toContain("C:/custom-worktree"));
     press(/^tasks$/i);
     expect(within(container.querySelector(".tasks-panel") as HTMLElement).getByText("No project selected.")).toBeTruthy();
     switchWorkspace("board");
@@ -421,7 +421,7 @@ describe("App shell", () => {
     expect((container.querySelector("#timeline-scope") as HTMLSelectElement).value).toBe("all");
     expect((container.querySelector("#timeline-scope option[value='project']") as HTMLOptionElement).disabled).toBe(true);
     switchWorkspace("command");
-    await waitFor(() => expect(container.querySelector(".wc-head")?.textContent).toContain("C:/custom-worktree"));
+    await waitFor(() => expect(container.querySelector(".sp-path")?.getAttribute("title")).toContain("C:/custom-worktree"));
     switchWorkspace("zen");
     expect(container.querySelector(".zen-surface h2")?.textContent).toBe("Custom folder");
     expect(container.querySelector(".zen-surface .zen-summary")?.textContent).toBe("C:/custom-worktree");

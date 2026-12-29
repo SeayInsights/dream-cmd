@@ -28,7 +28,8 @@ describe("Terminal tabs", () => {
 
   it("ends only the shell of the tab that is closed", async () => {
     const client = new FakePtyClient();
-    render(<TerminalTabs client={client} cwd="C:/work" />);
+    let emptied = 0;
+    render(<TerminalTabs client={client} cwd="C:/work" onEmpty={() => { emptied += 1; }} />);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "New terminal" }));
     await settle();
@@ -39,5 +40,6 @@ describe("Terminal tabs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close Terminal 1" }));
     await settle();
     expect(screen.getByText(/No terminal is open/)).toBeTruthy();
+    expect(emptied, "the panel is told once, when the last shell is gone, and not before").toBe(1);
   });
 });

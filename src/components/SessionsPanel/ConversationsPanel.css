@@ -18,12 +18,11 @@
 }
 
 .wc-head h2, .wc-thread-head h3 { margin: 0; font-size: var(--ui-type-title); }
-.wc-head p, .wc-thread-head span, .wc-folder, .wc-empty, .wc-attach p, .wc-compose-foot span {
+.wc-head p, .wc-thread-head span, .wc-empty, .wc-attach p, .wc-compose-foot span {
   margin: 0;
   color: var(--ui-foreground-secondary);
   font-size: var(--ui-type-small);
 }
-.wc-folder { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ui-font-code); }
 .wc-head { padding: var(--ui-space-3) var(--ui-space-4); border-bottom: 1px solid var(--ui-border-faint); }
 .wc-error { margin: 0; padding: var(--ui-space-2); color: var(--ui-danger); background: var(--ui-danger-surface); border-radius: var(--ui-radius-sm); }
 .wc-layout { display: grid; grid-template-columns: minmax(150px, 184px) minmax(0, 1fr); gap: 0; flex: 1; min-height: 0; }
@@ -275,7 +274,6 @@
   .wc-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: 72px minmax(0, 1fr); }
   .wc-sidebar { height: 72px; min-height: 72px; max-height: 72px; overflow: hidden; }
   .wc-head { align-items: flex-start; }
-  .wc-folder { max-width: 45%; }
   .wc-message { max-width: 100%; }
 }
 @media (max-width: 480px) {
