@@ -4,7 +4,7 @@ import { AGENT_IMAGE_EVENT, agentImageOf, agentInitials, readAgentImageFile, sav
 import { SessionCallError } from "../SessionsPanel/sessions";
 import type { Agent, AgentsClient } from "./agents";
 import { tauriAgentsClient } from "./tauriAgents";
-import { suggestAgents } from "./suggestions";
+import { suggestAgents, suggestStarts } from "./suggestions";
 import { AGENT_DRAFT_EVENT, modelFor, modelLabel, modelsOf, PROFILE_NAMES, PROFILE_WORDS, PROVIDERS, ROLE_PRESETS, type AgentDraftDetail } from "./choices";
 import { defaultProfilesClient, type ProfilesClient } from "./tauriProfiles";
 import { useSignIn } from "./useSignIn";
@@ -50,6 +50,8 @@ export interface AgentsPanelProps {
   onAgentsChange?: () => void;
   /** Imported agents and skills for the open folder. Defaults to this app's saved library. */
   skills?: SkillStore;
+  /** Work orders in review, from Dream Studio. Absent or null when no Dream Studio is connected: the panel then works from its own facts only. */
+  reviewWaiting?: number | null;
   /** Where each provider's sign-in state is read. Defaults to the desktop app's; tests pass a stand-in. */
   profiles?: ProfilesClient;
 }
@@ -65,7 +67,7 @@ const blank = (backend: string): Draft => ({ id: null, name: "", backend, model:
  * the agents file holds, read back after each change, and a refusal is shown in the store's own words. A provider that this app
  * cannot start is shown in the agent's row, and its chat button is off with that reason: the agent can still be kept and edited.
  */
-export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClient = tauriHandoffsClient, folder, onOpenChat, onOpenTools, shown = true, onAgentsChange, skills = browserSkillStore, profiles }: AgentsPanelProps) {
+export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClient = tauriHandoffsClient, folder, onOpenChat, onOpenTools, shown = true, onAgentsChange, skills = browserSkillStore, profiles, reviewWaiting }: AgentsPanelProps) {
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const profilesHolder = useRef<ProfilesClient | null>(profiles ?? null);
   if (profiles) profilesHolder.current = profiles;
@@ -350,6 +352,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
   const agentName = (id: string) => agents?.find((a) => a.id === id)?.name ?? lacking(id);
   const nameOf = (id: string | null) => (id === null ? null : (agents?.find((a) => a.id === id)?.name ?? lacking(id)));
   const canStart = (agent: Agent) => backends === null || backends.includes(agent.backend);
+  const starts = agents === null ? [] : suggestStarts({ agents, handoffs: handoffs ?? [], nameOf: agentName, canStart: (id) => { const found = agents.find((item) => item.id === id); return found !== undefined && canStart(found); }, now: Date.now(), reviewWaiting });
 
   const run = async (what: string, work: () => Promise<void>, id?: string) => {
     if (busy !== null) return;
@@ -891,6 +894,22 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             <summary>Org chart</summary>
             <OrgChart agents={agents} handoffs={handoffs} nameOf={nameOf} disabled={busy !== null} onMove={(id, orchestrator) => void run("move", async () => { await client.setOrchestrator(id, orchestrator); }, id)} />
           </details>
+        ) : null}
+        {starts.length > 0 ? (
+          <div className="ap-suggest" role="group" aria-label="Suggested to start">
+            <strong>Suggested to start</strong>
+            <ul>
+              {starts.map((item) => {
+                const agent = agents.find((candidate) => candidate.id === item.agentId)!;
+                return (
+                  <li key={item.agentId}>
+                    <button type="button" aria-label={`Start ${agent.name}`} onClick={() => chat(agent)} disabled={busy !== null}>{agent.name}</button>
+                    <small>{item.reason}{item.source === "dream-studio" ? " (from Dream Studio)" : ""}</small>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         ) : null}
         <UndoStrip undo={undo} />
         <ul className="ap-list" aria-label="Agents of the project">

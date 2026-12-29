@@ -2,6 +2,8 @@
  * What the app suggests making next, from fixed rules over what already exists. No model and no guessing: every suggestion
  * carries the reason it is made, and nothing here starts or creates anything. The owner picks one and the wizard opens filled in.
  */
+import type { Handoff } from "./handoffs";
+import { ageWords } from "./HandoffsSection";
 import { ROLE_PRESETS, type RolePreset } from "./choices";
 import { SKILL_EXAMPLES, type SkillExample } from "./skillDrafts";
 
@@ -22,7 +24,7 @@ interface AgentLike {
 }
 
 /** An agent covers a role when its name or instructions say so, or its permission profile is the role's own (reviewer, builder). */
-const covers = (agent: AgentLike, preset: RolePreset): boolean => {
+export const covers = (agent: AgentLike, preset: RolePreset): boolean => {
   const text = `${agent.name} ${agent.role}`.toLowerCase();
   if (text.includes(preset.id) || text.includes(preset.label.toLowerCase())) return true;
   return (preset.id === "reviewer" || preset.id === "builder") && agent.profile === preset.profile;
@@ -51,6 +53,43 @@ export function suggestAgents(agents: readonly AgentLike[]): AgentSuggestion[] {
           ? "You have no agents yet, and a builder is the one that does the work."
           : REASONS[preset.id] ?? ""
     }));
+}
+
+export interface StartSuggestion {
+  agentId: string;
+  reason: string;
+  /** Where the fact came from. Dream Studio ones are labelled so, and exist only while it is connected. */
+  source: "local" | "dream-studio";
+}
+
+/**
+ * Which agent to start next. Every rule but the last reads only what this app holds itself (the agents and the hand-offs between
+ * them), so it works with no Dream Studio installed. `reviewWaiting` is the one Dream Studio fact: how many work orders are in
+ * review. It is `null` or absent when the app is not reading a Dream Studio database, and then it adds nothing and is not mentioned.
+ */
+export function suggestStarts(input: {
+  agents: readonly (AgentLike & { id: string })[];
+  handoffs: readonly Handoff[];
+  nameOf: (id: string) => string;
+  canStart: (id: string) => boolean;
+  now: number;
+  reviewWaiting?: number | null;
+}): StartSuggestion[] {
+  const out: StartSuggestion[] = [];
+  for (const agent of input.agents) {
+    if (!input.canStart(agent.id)) continue;
+    const waiting = input.handoffs.filter((handoff) => handoff.target_id === agent.id && handoff.status === "sent");
+    if (waiting.length === 0) continue;
+    const oldest = Math.min(...waiting.map((handoff) => handoff.created_ms));
+    const from = [...new Set(waiting.map((handoff) => input.nameOf(handoff.sender_id)))].join(", ");
+    const waited = ageWords(oldest, input.now);
+    out.push({ agentId: agent.id, source: "local", reason: `${waiting.length === 1 ? "A task" : `${waiting.length} tasks`} from ${from} ${waiting.length === 1 ? "has" : "have"} been waiting for it${waited === "just now" ? "" : ` for ${waited}`}.` });
+  }
+  const reviewer = input.reviewWaiting ? input.agents.find((agent) => input.canStart(agent.id) && ROLE_PRESETS.some((preset) => preset.id === "reviewer" && covers(agent, preset))) : undefined;
+  if (reviewer && input.reviewWaiting && !out.some((item) => item.agentId === reviewer.id)) {
+    out.push({ agentId: reviewer.id, source: "dream-studio", reason: `${input.reviewWaiting} ${input.reviewWaiting === 1 ? "work order is" : "work orders are"} in review.` });
+  }
+  return out;
 }
 
 /** The example skills no skill here is about yet. An example is about the same thing when a skill's name has its key word. */
