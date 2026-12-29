@@ -210,7 +210,7 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
       ) : null}
 
       <div id={panelId("terminal")} role="tabpanel" aria-labelledby={tabId("terminal")} className="wp-dock" hidden={active !== "terminal"}>
-        {terminalStart === null ? null : <TerminalTabs client={pty} cwd={terminalStart.cwd} />}
+        {terminalStart === null ? null : <TerminalTabs client={pty} cwd={terminalStart.cwd} onEmpty={() => { setTerminalStart(null); setActive((current) => (current === "terminal" ? "files" : current)); }} />}
       </div>
     </div>
   );
