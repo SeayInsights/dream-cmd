@@ -747,6 +747,23 @@ describe("AgentsPanel hand-offs", () => {
     return { client, handoffs, view, boss, writer };
   }
 
+  it("suggests starting the agent a hand-off is waiting for, with the reason, and says nothing of Dream Studio", async () => {
+    const onOpenChat = vi.fn();
+    const client = new FakeAgentsClient();
+    const handoffs = new FakeHandoffsClient();
+    const boss = client.seed({ name: "boss" });
+    const writer = client.seed({ name: "writer", orchestrator_id: boss.id });
+    handoffs.seed({ sender_id: boss.id, target_id: writer.id, task: "draft it", status: "sent" });
+    render(<AgentsPanel client={client} handoffs={handoffs} folder={"C:\\work"} onOpenChat={onOpenChat} />);
+    await settle();
+    const group = screen.getByRole("group", { name: "Suggested to start" });
+    expect(within(group).getByText(/A task from boss has been waiting for it/)).toBeTruthy();
+    expect(screen.queryByText(/Dream Studio/)).toBeNull();
+    fireEvent.click(within(group).getByRole("button", { name: "Start writer" }));
+    await settle();
+    expect(onOpenChat).toHaveBeenCalledWith(`session-of-${writer.id}`);
+  });
+
   it("lists the hand-offs of the project, newest first, with who gave it to whom, how it stands and the first line of the task, and not another project's", async () => {
     await openWith((_, h, ids) => {
       h.seed({ sender_id: ids.boss, target_id: ids.writer, task: "first task\nwith a second line", status: "replied", reply: "done" });

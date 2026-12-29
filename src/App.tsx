@@ -436,7 +436,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
             </div>
             {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={viewData} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} onRetry={() => setAttempt((count) => count + 1)} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>
-              {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} shown={panel === "agents"} onAgentsChange={() => setAgentsVersion((v) => v + 1)} /> : null}
+              {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} reviewWaiting={data.dreamStudio ? null : data.workOrders.workOrders.filter((item) => item.projectId === scopedProject?.id && item.status === "in_review").length} shown={panel === "agents"} onAgentsChange={() => setAgentsVersion((v) => v + 1)} /> : null}
             </div>
             <div className="templates-slot" hidden={panel !== "templates"}>
               {templatesBuilt ? <TemplatesPanel folder={root} shown={panel === "templates"} /> : null}
