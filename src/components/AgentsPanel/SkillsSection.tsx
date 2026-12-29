@@ -1,4 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
+import { Wizard } from "../Wizard/Wizard";
+import { draftSkill, SKILL_EXAMPLES } from "./skillDrafts";
 import { blankSkill, blankTemplate, classifyImport, exportLibrary, filesFromDirectory, instructionBytes, MAX_ROLE_BYTES, type AgentTemplate, type ClassifiedImport, type FolderLibrary, type ImportDirectory, type ImportKind, type ImportSource, type SkillRecord } from "./skills";
 
 export function SkillsSection({
@@ -19,6 +21,7 @@ export function SkillsSection({
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [editing, setEditing] = useState<SkillRecord | null>(null);
+  const [about, setAbout] = useState("");
   const [editingTemplate, setEditingTemplate] = useState<AgentTemplate | null>(null);
   const [openTemplate, setOpenTemplate] = useState<string | null>(null);
   const [openSkill, setOpenSkill] = useState<string | null>(null);
@@ -111,6 +114,7 @@ export function SkillsSection({
       skills: skills.some((skill) => skill.id === editing.id) ? skills.map((skill) => skill.id === editing.id ? saved : skill) : [...skills, saved].slice(0, 80)
     });
     setEditing(null);
+    setAbout("");
   };
 
   const saveTemplate = (event: FormEvent) => {
@@ -288,18 +292,65 @@ export function SkillsSection({
           <button type="button" onClick={exportFile} disabled={busy || (templates.length === 0 && skills.length === 0)}>Export agents and skills</button>
         </span>
         {editing && !skills.some((item) => item.id === editing.id) ? (
-          <form className="ap-form" onSubmit={saveSkill} aria-label="New skill">
-            <label htmlFor="new-skill-name">Skill name</label>
-            <input id="new-skill-name" value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} />
-            <label htmlFor="new-skill-description">Description</label>
-            <input id="new-skill-description" value={editing.description} onChange={(event) => setEditing({ ...editing, description: event.target.value })} />
-            <label htmlFor="new-skill-body">Skill text</label>
-            <textarea id="new-skill-body" rows={8} value={editing.body} onChange={(event) => setEditing({ ...editing, body: event.target.value })} />
-            <div className="ap-form-foot">
-              <button type="button" onClick={() => setEditing(null)}>Cancel</button>
-              <button type="submit" disabled={editing.name.trim() === "" || editing.body.trim() === ""}>Save skill</button>
-            </div>
-          </form>
+          <Wizard
+            label="New skill"
+            submitLabel="Save skill"
+            canSubmit={editing.name.trim() !== "" && editing.body.trim() !== ""}
+            onSubmit={saveSkill}
+            onCancel={() => { setEditing(null); setAbout(""); }}
+            preview={
+              <div className="ap-preview">
+                <strong>{editing.name.trim() || "Unnamed skill"}</strong>
+                <span>{editing.description.trim() || "No \"use this when\" line yet"}</span>
+                {editing.body.trim() ? <p>{editing.body.trim().slice(0, 160)}{editing.body.trim().length > 160 ? "…" : ""}</p> : null}
+              </div>
+            }
+            steps={[
+              {
+                id: "start", title: "Start", hint: "Start from an example, describe what you want and get an outline, or skip this and write it yourself.",
+                content: (
+                  <>
+                    <div className="ap-presets" role="group" aria-label="Start from an example">
+                      <span>Examples:</span>
+                      {SKILL_EXAMPLES.map((example) => (
+                        <button key={example.id} type="button" onClick={() => setEditing({ ...editing, name: example.name, description: example.description, body: example.body })}>{example.name}</button>
+                      ))}
+                    </div>
+                    <label htmlFor="new-skill-about">What should this skill do?</label>
+                    <textarea id="new-skill-about" rows={3} value={about} placeholder="For example: check that every new endpoint has a test" onChange={(event) => setAbout(event.target.value)} />
+                    <div className="ap-actions">
+                      <button type="button" disabled={about.trim() === ""} onClick={() => setEditing({ ...editing, ...draftSkill(about) })}>Draft an outline</button>
+                    </div>
+                  </>
+                ),
+                summary: []
+              },
+              {
+                id: "name", title: "Name", hint: "A short name, and one line saying when an agent should reach for it.",
+                ready: editing.name.trim() !== "",
+                content: (
+                  <>
+                    <label htmlFor="new-skill-name">Skill name</label>
+                    <input id="new-skill-name" value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} />
+                    <label htmlFor="new-skill-description">Use this when</label>
+                    <input id="new-skill-description" value={editing.description} maxLength={400} onChange={(event) => setEditing({ ...editing, description: event.target.value })} />
+                  </>
+                ),
+                summary: [{ label: "Name", value: editing.name.trim() || "None yet" }, { label: "Use this when", value: editing.description.trim() || "Not said" }]
+              },
+              {
+                id: "text", title: "Instructions", hint: "What the agent should do, in the order it should do it.",
+                ready: editing.body.trim() !== "",
+                content: (
+                  <>
+                    <label htmlFor="new-skill-body">Skill text</label>
+                    <textarea id="new-skill-body" rows={8} value={editing.body} onChange={(event) => setEditing({ ...editing, body: event.target.value })} />
+                  </>
+                ),
+                summary: [{ label: "Instructions", value: editing.body.trim().slice(0, 120) || "None yet" }]
+              }
+            ]}
+          />
         ) : null}
         {skills.length === 0 ? <p className="ap-note">No skills yet.</p> : (
           <ul className="ap-list" aria-label="Imported skills">

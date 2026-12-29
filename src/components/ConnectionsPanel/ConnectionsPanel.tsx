@@ -12,6 +12,7 @@ import type { FsClient } from "../../fs/fsClient";
 import { tauriFsClient } from "../../fs/tauriFs";
 import { classifyConnectionError, parseMcpJson, PRESETS, type Imported } from "./setup";
 import { Skeleton } from "../../shell/Skeleton";
+import { Wizard } from "../Wizard/Wizard";
 
 export interface AgentToolTarget { id: string; folder: string; sequence: number }
 
@@ -106,6 +107,8 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
   // keychain references of a connection just removed that no other connection uses: the owner decides whether they are deleted
   const [leftover, setLeftover] = useState<string[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [pasted, setPasted] = useState("");
+  const [pastedRead, setPastedRead] = useState<{ servers: Imported[]; skipped: number } | { error: string } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState<{ kind: string; id?: string } | null>(null);
   const profilesRef = useRef<ProfilesClient | null>(profiles ?? null);
@@ -286,7 +289,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
         }
       }
       await client.add(name, form.kind, address, places.map((p) => ({ name: p.name.trim(), reference: p.reference.trim() })));
-      if (alive.current) setDraft(null);
+      if (alive.current) { setDraft(null); setPasted(""); setPastedRead(null); }
     });
   };
 
@@ -326,6 +329,190 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
   const kindWords = (kind: Connection["kind"]) => (kind === "McpStdio" ? "a server this app starts" : "a server at a web address");
   const agent = agents?.find((a) => a.id === agentId) ?? null;
   const grantsReachAgent = agent?.backend === "claude";
+
+  const renderDraftForm = () => {
+    if (draft === null) return null;
+    const startFrom = (
+      <>
+          <label>
+            Start from
+            <select value="" onChange={(e) => { const preset = PRESETS.find((p) => p.id === e.target.value); if (preset) { fillFrom({ ...preset, url: "" }); setPresetNote(preset.note); } }}>
+              <option value="">Choose a well-known server (optional)</option>
+              {PRESETS.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
+            </select>
+          </label>
+          {presetNote !== "" ? <p className="cp-note" role="note">{presetNote}</p> : null}
+          <p className="cp-note">Use this when the tool is a program on this computer or a web address, rather than one of the apps above.</p>
+      </>
+    );
+    const pasteConfig = (
+      <>
+        <label>
+          Paste a server config
+          <textarea value={pasted} rows={5} spellCheck={false} placeholder='{"mcpServers": {"files": {"command": "npx", "args": ["-y", "some-server"]}}}' onChange={(e) => { setPasted(e.target.value); setPastedRead(null); }} autoComplete="off" />
+        </label>
+        <div className="cp-actions">
+          <button type="button" disabled={pasted.trim() === ""} onClick={() => setPastedRead(parseMcpJson(pasted))}>Read it</button>
+        </div>
+        {pastedRead !== null && "error" in pastedRead ? <p className="cp-note" role="alert">{pastedRead.error}</p> : null}
+        {pastedRead !== null && "servers" in pastedRead ? (
+          pastedRead.servers.length === 0 ? <p className="cp-note">No usable server was found in that text.</p> : (
+            <>
+              <p className="cp-note">Values of secrets are not copied: you choose where each one is kept on the Secrets step.{pastedRead.skipped > 0 ? ` ${pastedRead.skipped} entr${pastedRead.skipped === 1 ? "y was" : "ies were"} skipped.` : ""}</p>
+              <ul className="cp-pasted">
+                {pastedRead.servers.map((server) => (
+                  <li key={server.name}>
+                    <strong>{server.name}</strong> <code>{server.kind === "mcp-stdio" ? [server.command, ...server.args].join(" ") : server.url}</code>
+                    <button type="button" onClick={() => { setPresetNote(""); fillFrom(server); setPasted(""); setPastedRead(null); }}>Use {server.name}</button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )
+        ) : null}
+      </>
+    );
+    const nameField = (
+      <>
+          <label>
+            Name
+            <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={32} autoComplete="off" />
+          </label>
+      </>
+    );
+    const kindField = (
+      <>
+          <label>
+            Kind
+            <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as AddKind })}>
+              <option value="mcp-stdio">A program on this computer</option>
+              <option value="mcp-http">A web address</option>
+              <option value="http-api">A direct API (OpenAPI)</option>
+            </select>
+          </label>
+      </>
+    );
+    const whereFields = (
+      <>
+          {draft.kind === "mcp-stdio" ? (
+            <>
+              <label>
+                Command
+                <input value={draft.command} onChange={(e) => setDraft({ ...draft, command: e.target.value })} autoComplete="off" />
+              </label>
+              <label>
+                Arguments (one per line)
+                <textarea value={draft.args} onChange={(e) => setDraft({ ...draft, args: e.target.value })} rows={3} />
+              </label>
+            </>
+          ) : (
+            <label>
+              Address
+              <input value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} autoComplete="off" />
+            </label>
+          )}
+      </>
+    );
+    const secretPlaces = (
+      <>
+          {draft.places.map((place, index) => {
+            const source = sourceOf(place.reference);
+            const op = opParts(place.reference);
+            return (
+            <fieldset key={index} className="cp-place">
+              <div className="cp-place-line">
+                <input aria-label="Secret place name" placeholder={draft.kind === "mcp-stdio" ? "Environment variable" : "Header"} value={place.name} onChange={(e) => setPlace(index, { name: e.target.value })} autoComplete="off" />
+                <label>
+                  Secret source
+                  <select
+                    aria-label="Secret source"
+                    value={source}
+                    onChange={(e) => {
+                      const next = e.target.value as SecretSource;
+                      setPlace(index, { reference: next === "keychain" ? "" : `${next}:`, value: next === "keychain" ? place.value : "" });
+                    }}
+                  >
+                    <option value="keychain">Keychain on this profile</option>
+                    <option value="bitwarden">Bitwarden secret</option>
+                    <option value="op">1Password field</option>
+                  </select>
+                </label>
+                <button type="button" onClick={() => setDraft({ ...draft, places: draft.places.filter((_, i) => i !== index) })} aria-label="Remove this secret place">
+                  ×
+                </button>
+              </div>
+              {source === "bitwarden" ? (
+                <label>
+                  Bitwarden secret id
+                  <input aria-label="Bitwarden secret id" value={place.reference.trim().replace(/^bitwarden:/i, "")} onChange={(e) => setPlace(index, { reference: `bitwarden:${e.target.value}` })} autoComplete="off" />
+                </label>
+              ) : null}
+              {source === "op" ? (
+                <div className="cp-place-line">
+                  <label>
+                    1Password vault
+                    <input aria-label="1Password vault" value={op.vault} onChange={(e) => setPlace(index, { reference: `op:${e.target.value}/${op.item}/${op.field}` })} autoComplete="off" />
+                  </label>
+                  <label>
+                    1Password item
+                    <input aria-label="1Password item" value={op.item} onChange={(e) => setPlace(index, { reference: `op:${op.vault}/${e.target.value}/${op.field}` })} autoComplete="off" />
+                  </label>
+                  <label>
+                    1Password field
+                    <input aria-label="1Password field" value={op.field} onChange={(e) => setPlace(index, { reference: `op:${op.vault}/${op.item}/${e.target.value}` })} autoComplete="off" />
+                  </label>
+                </div>
+              ) : null}
+              <input aria-label="Secret reference" placeholder="keychain:notion, bitwarden:SECRET_ID, or op:vault/item/field" value={place.reference} onChange={(e) => setPlace(index, { reference: e.target.value, value: sourceOf(e.target.value) === "keychain" ? place.value : "" })} autoComplete="off" />
+              {source === "keychain" ? (
+                <input aria-label="Secret value (kept in the keychain)" type="password" placeholder="Value to keep in the keychain (optional)" value={place.value} onChange={(e) => setPlace(index, { value: e.target.value })} autoComplete="new-password" />
+              ) : null}
+            </fieldset>
+            );
+          })}
+            <button type="button" onClick={() => setDraft({ ...draft, places: [...draft.places, { name: "", reference: "", value: "" }] })}>
+              Add a secret place
+            </button>
+      </>
+    );
+    const address = draft.kind === "mcp-stdio" ? draft.command.trim() : draft.url.trim();
+    const kindName = draft.kind === "mcp-stdio" ? "A program on this computer" : draft.kind === "mcp-http" ? "A web address" : "A direct API (OpenAPI)";
+    const where = draft.kind === "mcp-stdio" ? [draft.command.trim(), ...draft.args.split(/\r?\n/).filter((line) => line !== "")].join(" ") : draft.url.trim();
+    return (
+      <Wizard
+        label="New connection"
+        submitLabel="Save"
+        busy={busy !== null}
+        canSubmit={draft.name.trim() !== "" && address !== ""}
+        onSubmit={save}
+        onCancel={() => { setDraft(null); setPasted(""); setPastedRead(null); }}
+        steps={[
+          {
+            id: "start", title: "Start", hint: "Paste a server config to fill the next steps in, or leave this and fill them in yourself.",
+            content: <>{pasteConfig}{startFrom}</>,
+            summary: []
+          },
+          {
+            id: "name", title: "Name", hint: "A short name (letters, digits and dashes) and what kind of thing this connects to.",
+            ready: draft.name.trim() !== "",
+            content: <>{nameField}{kindField}</>,
+            summary: [{ label: "Name", value: draft.name.trim() || "None yet" }, { label: "Kind", value: kindName }]
+          },
+          {
+            id: "where", title: "Where", hint: draft.kind === "mcp-stdio" ? "The program to start, and its arguments." : "The web address.",
+            ready: address !== "",
+            content: whereFields,
+            summary: [{ label: draft.kind === "mcp-stdio" ? "Starts" : "Address", value: where || "None yet" }]
+          },
+          {
+            id: "secrets", title: "Secrets", hint: "Keys or tokens it needs. Each is read from where you keep it; the value is never shown again.",
+            content: secretPlaces,
+            summary: [{ label: "Secrets", value: draft.places.filter((place) => place.name.trim() !== "").map((place) => place.name.trim()).join(", ") || "None" }]
+          }
+        ]}
+      />
+    );
+  };
 
   return (
     <section className="connections-panel" aria-label="Connections">
@@ -429,114 +616,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
         </div>
       ) : null}
 
-      {draft !== null ? (
-        <form className="cp-form" onSubmit={save} aria-label="New connection">
-          <label>
-            Start from
-            <select value="" onChange={(e) => { const preset = PRESETS.find((p) => p.id === e.target.value); if (preset) { fillFrom({ ...preset, url: "" }); setPresetNote(preset.note); } }}>
-              <option value="">Choose a well-known server (optional)</option>
-              {PRESETS.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
-            </select>
-          </label>
-          {presetNote !== "" ? <p className="cp-note" role="note">{presetNote}</p> : null}
-          <p className="cp-note">Use this when the tool is a program on this computer or a web address, rather than one of the apps above.</p>
-          <label>
-            Name
-            <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={32} autoComplete="off" />
-          </label>
-          <label>
-            Kind
-            <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as AddKind })}>
-              <option value="mcp-stdio">A program on this computer</option>
-              <option value="mcp-http">A web address</option>
-              <option value="http-api">A direct API (OpenAPI)</option>
-            </select>
-          </label>
-          {draft.kind === "mcp-stdio" ? (
-            <>
-              <label>
-                Command
-                <input value={draft.command} onChange={(e) => setDraft({ ...draft, command: e.target.value })} autoComplete="off" />
-              </label>
-              <label>
-                Arguments (one per line)
-                <textarea value={draft.args} onChange={(e) => setDraft({ ...draft, args: e.target.value })} rows={3} />
-              </label>
-            </>
-          ) : (
-            <label>
-              Address
-              <input value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} autoComplete="off" />
-            </label>
-          )}
-          {draft.places.map((place, index) => {
-            const source = sourceOf(place.reference);
-            const op = opParts(place.reference);
-            return (
-            <fieldset key={index} className="cp-place">
-              <div className="cp-place-line">
-                <input aria-label="Secret place name" placeholder={draft.kind === "mcp-stdio" ? "Environment variable" : "Header"} value={place.name} onChange={(e) => setPlace(index, { name: e.target.value })} autoComplete="off" />
-                <label>
-                  Secret source
-                  <select
-                    aria-label="Secret source"
-                    value={source}
-                    onChange={(e) => {
-                      const next = e.target.value as SecretSource;
-                      setPlace(index, { reference: next === "keychain" ? "" : `${next}:`, value: next === "keychain" ? place.value : "" });
-                    }}
-                  >
-                    <option value="keychain">Keychain on this profile</option>
-                    <option value="bitwarden">Bitwarden secret</option>
-                    <option value="op">1Password field</option>
-                  </select>
-                </label>
-                <button type="button" onClick={() => setDraft({ ...draft, places: draft.places.filter((_, i) => i !== index) })} aria-label="Remove this secret place">
-                  ×
-                </button>
-              </div>
-              {source === "bitwarden" ? (
-                <label>
-                  Bitwarden secret id
-                  <input aria-label="Bitwarden secret id" value={place.reference.trim().replace(/^bitwarden:/i, "")} onChange={(e) => setPlace(index, { reference: `bitwarden:${e.target.value}` })} autoComplete="off" />
-                </label>
-              ) : null}
-              {source === "op" ? (
-                <div className="cp-place-line">
-                  <label>
-                    1Password vault
-                    <input aria-label="1Password vault" value={op.vault} onChange={(e) => setPlace(index, { reference: `op:${e.target.value}/${op.item}/${op.field}` })} autoComplete="off" />
-                  </label>
-                  <label>
-                    1Password item
-                    <input aria-label="1Password item" value={op.item} onChange={(e) => setPlace(index, { reference: `op:${op.vault}/${e.target.value}/${op.field}` })} autoComplete="off" />
-                  </label>
-                  <label>
-                    1Password field
-                    <input aria-label="1Password field" value={op.field} onChange={(e) => setPlace(index, { reference: `op:${op.vault}/${op.item}/${e.target.value}` })} autoComplete="off" />
-                  </label>
-                </div>
-              ) : null}
-              <input aria-label="Secret reference" placeholder="keychain:notion, bitwarden:SECRET_ID, or op:vault/item/field" value={place.reference} onChange={(e) => setPlace(index, { reference: e.target.value, value: sourceOf(e.target.value) === "keychain" ? place.value : "" })} autoComplete="off" />
-              {source === "keychain" ? (
-                <input aria-label="Secret value (kept in the keychain)" type="password" placeholder="Value to keep in the keychain (optional)" value={place.value} onChange={(e) => setPlace(index, { value: e.target.value })} autoComplete="new-password" />
-              ) : null}
-            </fieldset>
-            );
-          })}
-          <div className="cp-actions">
-            <button type="button" onClick={() => setDraft({ ...draft, places: [...draft.places, { name: "", reference: "", value: "" }] })}>
-              Add a secret place
-            </button>
-            <button type="submit" disabled={busy !== null}>
-              {busy?.kind === "save" ? "Saving…" : "Save"}
-            </button>
-            <button type="button" onClick={() => setDraft(null)} disabled={busy !== null}>
-              Cancel
-            </button>
-          </div>
-        </form>
-      ) : null}
+      {renderDraftForm()}
 
       {folder !== "" && agents !== null ? (
         agents.length === 0 ? (

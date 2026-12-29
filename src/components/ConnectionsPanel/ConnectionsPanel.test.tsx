@@ -10,6 +10,11 @@ afterEach(() => cleanup());
 
 const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
 const press = (name: RegExp | string) => fireEvent.click(screen.getByRole("button", { name }));
+/** Walks the New connection wizard to its Review step and saves. */
+const save = () => {
+  while (!screen.queryByRole("button", { name: "Save" })) press("Next");
+  press("Save");
+};
 const field = (name: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
 const SEARCH = { name: "search", description: "Finds pages.", input_schema: { type: "object" } };
 const DELETE = { name: "delete", description: "Deletes a page.", input_schema: { type: "object" } };
@@ -83,24 +88,44 @@ describe("ConnectionsPanel", () => {
     expect(document.body.textContent).not.toContain("a-value-that-must-not-be-shown");
   });
 
+  it("fills the wizard from a pasted server config without copying its secret values, and clears the pasted text", async () => {
+    const { client } = await open();
+    press("Add a custom server");
+    field("Paste a server config", '{"mcpServers":{"files":{"command":"npx","args":["-y","files-server"],"env":{"FILES_TOKEN":"pasted-secret-value"}}}}');
+    press("Read it");
+    press("Use files");
+    expect(document.body.textContent).not.toContain("pasted-secret-value");
+    expect((screen.getByLabelText("Paste a server config") as HTMLTextAreaElement).value).toBe("");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("files");
+    expect((screen.getByLabelText("Command") as HTMLInputElement).value).toBe("npx");
+    expect((screen.getByLabelText("Secret place name") as HTMLInputElement).value).toBe("FILES_TOKEN");
+    expect((screen.getByLabelText("Secret reference") as HTMLInputElement).value).toBe("");
+    press("Secrets");
+    field("Secret reference", "keychain:files");
+    save();
+    await settle();
+    expect(client.connections[0]).toMatchObject({ name: "files", address: ["npx", "-y", "files-server"], secrets: [{ name: "FILES_TOKEN", reference: "keychain:files" }] });
+    expect(JSON.stringify(client.connections)).not.toContain("pasted-secret-value");
+  });
+
   it("adds a connection: a value for the keychain is stored first and then forgotten, the connection holds only the reference, and a refusal keeps the form as it was typed", async () => {
     const { client } = await open();
     press("Add a custom server");
     field("Name", "notion");
     field("Command", "npx");
     field("Arguments (one per line)", "-y\nnotion-server");
-    press("Add a secret place");
+    press("Secrets"); press("Add a secret place");
     field("Secret place name", "NOTION_TOKEN");
     field("Secret reference", "keychain:notion");
     field(/^Secret value/, "typed-secret-value");
     client.failNext("add", "name_taken", 'there is already a connection named "notion"');
-    press("Save");
+    save();
     await settle();
     expect(screen.getByRole("alert").textContent).toContain("already a connection named");
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("notion");
     expect((screen.getByLabelText(/^Secret value/) as HTMLInputElement).value).toBe("");
     expect(client.connections).toHaveLength(0);
-    press("Save");
+    save();
     await settle();
     expect(client.calls.filter((c) => c.startsWith("secretSet") || c.startsWith("add"))).toEqual(["secretSet notion", "add notion mcp-stdio", "add notion mcp-stdio"]);
     expect(client.connections[0]).toMatchObject({ name: "notion", kind: "McpStdio", address: ["npx", "-y", "notion-server"], secrets: [{ name: "NOTION_TOKEN", reference: "keychain:notion" }] });
@@ -119,11 +144,11 @@ describe("ConnectionsPanel", () => {
       press("Add a custom server");
       field("Name", name);
       field("Command", "npx");
-      press("Add a secret place");
+      press("Secrets"); press("Add a secret place");
       field("Secret place name", "TOKEN");
       field("Secret reference", reference);
       field(/^Secret value/, "a-different-token");
-      press("Save");
+      save();
     };
     // a reference the notion connection already holds
     fill("other", "keychain:notion");
@@ -146,12 +171,12 @@ describe("ConnectionsPanel", () => {
     press("Add a custom server");
     field("Name", "mail");
     field("Command", "mail-server");
-    press("Add a secret place");
+    press("Secrets"); press("Add a secret place");
     field("Secret place name", "TOKEN");
     field("Secret reference", "keychain:mail");
     field(/^Secret value/, "never-shown-value");
     client.failNext("secretSet", "credential_unavailable", "the operating system's store is not available");
-    press("Save");
+    save();
     await settle();
     expect(screen.getByRole("alert").textContent).toContain("store is not available");
     expect(client.calls.some((c) => c.startsWith("add"))).toBe(false);
@@ -268,11 +293,11 @@ describe("ConnectionsPanel", () => {
     press("Add a custom server");
     field("Name", "mail");
     field("Command", "mail-server");
-    press("Add a secret place");
+    press("Secrets"); press("Add a secret place");
     field("Secret place name", "TOKEN");
     field("Secret reference", "keychain:  ");
     field(/^Secret value/, "a-value");
-    press("Save");
+    save();
     await settle();
     expect(screen.getByRole("alert").textContent).toMatch(/name after keychain:/);
     expect(client.calls.some((c) => c.startsWith("secretSet") || c.startsWith("add"))).toBe(false);
@@ -304,10 +329,10 @@ describe("ConnectionsPanel", () => {
     press("Add a custom server");
     field("Name", "second");
     field("Command", "npx");
-    press("Add a secret place");
+    press("Secrets"); press("Add a secret place");
     field("Secret place name", "T");
     field("Secret reference", "keychain:notion");
-    press("Save");
+    save();
     await settle();
     expect(client.connections.map((c) => c.name)).toEqual(["second"]);
     const offer = screen.queryByRole("button", { name: "Delete keychain:notion" });
@@ -328,11 +353,11 @@ describe("ConnectionsPanel", () => {
     press("Add a custom server");
     field("Name", "other");
     field("Command", "npx");
-    press("Add a secret place");
+    press("Secrets"); press("Add a secret place");
     field("Secret place name", "T");
     field("Secret reference", "keychain:notion");
     field(/^Secret value/, "a-different-token");
-    press("Save");
+    save();
     await settle();
     expect(client.calls.some((c) => c.startsWith("secretSet") || c.startsWith("add"))).toBe(false);
     expect(client.secrets.get("notion")).toBe("the-working-token");
@@ -344,13 +369,13 @@ describe("ConnectionsPanel", () => {
     press("Add a custom server");
     field("Name", "db");
     field("Command", "db-server");
-    press("Add a secret place");
+    press("Secrets"); press("Add a secret place");
     field("Secret place name", "PASSWORD");
     fireEvent.change(screen.getByLabelText("Secret source"), { target: { value: "bitwarden" } });
     field("Bitwarden secret id", "fc3a93f4-2a16-445b-b0c4-aeaf0102f0ff");
     expect(screen.queryByLabelText(/^Secret value/)).toBeNull();
     expect((screen.getByLabelText("Secret reference") as HTMLInputElement).value).toBe("bitwarden:fc3a93f4-2a16-445b-b0c4-aeaf0102f0ff");
-    press("Save");
+    save();
     await settle();
     expect(client.connections[0].secrets).toEqual([{ name: "PASSWORD", reference: "bitwarden:fc3a93f4-2a16-445b-b0c4-aeaf0102f0ff" }]);
     expect(client.calls.some((call) => call.startsWith("secretSet"))).toBe(false);
@@ -358,14 +383,14 @@ describe("ConnectionsPanel", () => {
     press("Add a custom server");
     field("Name", "mail");
     field("Command", "mail-server");
-    press("Add a secret place");
+    press("Secrets"); press("Add a secret place");
     field("Secret place name", "TOKEN");
     fireEvent.change(screen.getByLabelText("Secret source"), { target: { value: "op" } });
     field("1Password vault", "Work");
     field("1Password item", "Database");
     field("1Password field", "password");
     expect((screen.getByLabelText("Secret reference") as HTMLInputElement).value).toBe("op:Work/Database/password");
-    press("Save");
+    save();
     await settle();
     expect(client.connections.map((connection) => connection.secrets[0]?.reference)).toContain("op:Work/Database/password");
   });
