@@ -123,3 +123,22 @@
   cursor: pointer;
 }
 .analytics-fold > :not(summary) { margin-top: 0; }
+
+/* Labelled navigation and group-by: an icon beside a word, never an icon alone. */
+.analytics-nav button{display:flex;align-items:center;justify-content:flex-start;gap:var(--ui-space-2);width:100%;min-width:0;height:auto;padding:var(--ui-space-1-5) var(--ui-space-2-5);line-height:1.4;text-align:left}
+.analytics-nav button b{font-weight:600;font-size:var(--ui-type-small)}
+.analytics-legend{border:1px solid var(--ui-border-control);border-radius:var(--ui-radius-md);overflow:hidden}
+.analytics-legend button{width:auto;min-width:0;height:auto;padding:var(--ui-space-1) var(--ui-space-3);border:0;border-radius:0;line-height:1.4;font:inherit;font-size:var(--ui-type-small)}
+.analytics-legend button+button{border-left:1px solid var(--ui-border-control)}
+/* Headline figures: the number, how it moved, and its shape. */
+.analytics-change{color:var(--ui-foreground-secondary);font-size:var(--ui-type-small)}
+.analytics-spark{width:100%;max-width:8rem;height:1.5rem;overflow:visible}
+.analytics-spark polyline{fill:none;stroke:var(--ui-accent-strong);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+/* Ranked bars: label, bar, count; the largest first. */
+.analytics-ranked{display:flex;flex-direction:column;gap:var(--ui-space-2);margin:0;padding:0;list-style:none}
+.analytics-ranked li{display:grid;grid-template-columns:minmax(6rem,12rem) minmax(0,1fr) auto;align-items:center;gap:var(--ui-space-3);font-size:var(--ui-type-small)}
+.analytics-ranked-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.analytics-ranked-bar{height:0.5rem;border-radius:var(--ui-radius-sm);background:var(--ui-border-faint);overflow:hidden}
+.analytics-ranked-bar i{display:block;height:100%;border-radius:var(--ui-radius-sm);background:var(--ui-accent-strong)}
+.analytics-ranked li[data-tone="bad"] .analytics-ranked-bar i{background:var(--ui-danger,var(--ui-accent-strong))}
+.analytics-ranked-count{font-variant-numeric:tabular-nums;color:var(--ui-foreground-secondary)}
