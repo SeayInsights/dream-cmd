@@ -140,4 +140,17 @@ describe("TopBar", () => {
     expect(onToggle.mock.calls).toEqual([["agents"], ["connections"]]);
     expect(onThemeChange).toHaveBeenCalledOnce();
   });
+
+  it("puts add and remove project folder under one Project actions menu, with words", () => {
+    const projects = [{ id: "a", name: "Alpha" }, { id: "b", name: "Beta" }] as never;
+    render(<TopBar panel={null} onToggle={() => {}} projects={projects} selectedProjectId="a" onSelectProject={() => {}} onAddProject={async () => {}} onRemoveProject={async () => {}} />);
+    expect(screen.queryByRole("button", { name: "Add project" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove project" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Project actions" }));
+    const menu = screen.getByRole("menu", { name: "Project actions" });
+    expect(within(menu).getByRole("menuitem", { name: "Add a project folder…" })).toBeTruthy();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Remove Alpha from this menu…" }));
+    expect(screen.queryByRole("menu", { name: "Project actions" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Remove Alpha" })).toBeTruthy();
+  });
 });
