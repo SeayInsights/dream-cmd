@@ -354,12 +354,37 @@ fn check_dir(repo: &Path) -> Result<(), GitError> {
     }
 }
 
+/// What is said for a bare repository, which keeps its history and no working files: `git status` has nothing to read there.
+/// The panel matches the start of this sentence to show the worktree list in place of a failure.
+pub const BARE_REPOSITORY: &str = "This folder is a bare repository: it has no working files of its own. Its worktrees are where the work is.";
+
+fn is_bare(repo: &Path) -> bool {
+    matches!(run(repo, &["rev-parse", "--is-bare-repository"], 1024), Ok(out) if out.code == Some(0) && String::from_utf8_lossy(&out.stdout).trim() == "true")
+}
+
+/// Where the commands that only read refs and worktrees run: the working tree's root, or for a bare repository its own directory.
+pub fn root_or_bare(repo: &Path) -> Result<PathBuf, GitError> {
+    match toplevel(repo) {
+        Err(GitError::Said(said)) if said == BARE_REPOSITORY => {
+            let out = run(repo, &["rev-parse", "--absolute-git-dir"], 64 * 1024)?;
+            if out.code != Some(0) {
+                return Err(failure(&out, repo));
+            }
+            Ok(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+        }
+        other => other,
+    }
+}
+
 /// The root of the working tree that contains `repo`. Paths git prints are relative to it, so every
 /// command runs from there whatever directory inside the repository was named.
 pub fn toplevel(repo: &Path) -> Result<PathBuf, GitError> {
     check_dir(repo)?;
     let out = run(repo, &["rev-parse", "--show-toplevel"], 64 * 1024)?;
     if out.code != Some(0) {
+        if is_bare(repo) {
+            return Err(GitError::Said(BARE_REPOSITORY.to_string()));
+        }
         return Err(failure(&out, repo));
     }
     if out.capped {

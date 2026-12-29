@@ -405,3 +405,27 @@ fn a_child_that_ignores_the_polite_signal_is_ended_too() {
     let _ = std::fs::remove_file(&marker);
     assert!(!survived, "a child that ignores SIGTERM kept running: the tree must be ended with SIGKILL");
 }
+
+// A bare repository has no working files, so `git status` has nothing to read there. It is named as a bare repository in
+// plain words, and its linked worktrees are still listed so the owner can find where the work is.
+#[test]
+fn a_bare_repository_is_named_and_its_worktrees_are_listed() {
+    let source = temp_repo("bare-source");
+    let bare = std::env::temp_dir().join(format!("git-unit-{}-bare.git", std::process::id()));
+    let linked = std::env::temp_dir().join(format!("git-unit-{}-bare-linked", std::process::id()));
+    force_remove(&bare);
+    force_remove(&linked);
+    git_here(&source, &["clone", "-q", "--bare", ".", bare.to_str().unwrap()]);
+    git_here(&bare, &["worktree", "add", "-q", "-b", "feature", linked.to_str().unwrap()]);
+
+    assert_eq!(status(&bare).unwrap_err().to_string(), BARE_REPOSITORY);
+    let listed = worktrees(&bare).expect("a bare repository's worktrees are listed");
+    assert!(listed.worktrees.iter().any(|w| w.branch.as_deref() == Some("feature")), "{listed:?}");
+    assert!(listed.branches.iter().any(|b| b == "main"), "{listed:?}");
+    // an ordinary repository still says what it said before
+    assert!(status(&source).is_ok());
+
+    force_remove(&source);
+    force_remove(&bare);
+    force_remove(&linked);
+}
