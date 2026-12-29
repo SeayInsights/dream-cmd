@@ -25,6 +25,11 @@ const add = () => {
   while (!screen.queryByRole("button", { name: "Add agent" })) press("Next");
   press("Add agent");
 };
+/** Opens the row's More menu and chooses Remove. */
+const removeAgent = (name: string) => {
+  press(`More actions for ${name}`);
+  fireEvent.click(screen.getByRole("menuitem", { name: `Remove ${name}` }));
+};
 const rows = () => within(screen.getByRole("list", { name: "Agents of the project" })).getAllByRole("listitem");
 
 async function open(setup: (client: FakeAgentsClient) => void = () => {}, folder = "C:\\work", onOpenChat = vi.fn(), onOpenTools?: (agentId: string) => void) {
@@ -99,8 +104,8 @@ describe("AgentsPanel list", () => {
       c.seed({ name: "elsewhere" }, "C:\\other");
     });
     expect(rows().map((row) => row.textContent)).toEqual([
-      "Lleadclaude · claude-opus-5-5plans the workChatEditRemove",
-      "Bbuilderclaude · default modelAnswers to leadChatEditRemove"
+      "Lleadclaude · claude-opus-5-5plans the workChatEdit…",
+      "Bbuilderclaude · default modelAnswers to leadChatEdit…"
     ]);
   });
 
@@ -145,7 +150,7 @@ describe("AgentsPanel folder changes during an action", () => {
 
   it("does not bring the first folder's agents back under the second's name when a remove finishes after the folder changed", async () => {
     const { client, view, a } = await twoFolders();
-    press(`Remove alpha`);
+    removeAgent("alpha");
     const release = client.holdNext("remove");
     await lapse();
     await settle();
@@ -531,7 +536,7 @@ describe("AgentsPanel remove and chat", () => {
 
   it("removing an agent offers undo and undo brings it back", async () => {
     const { client } = await open((c) => void c.seed({ name: "worker" }));
-    press("Remove worker");
+    removeAgent("worker");
     expect(screen.getByRole("status", { name: "Undo" }).textContent).toContain("Removed worker.");
     expect(screen.queryByRole("list", { name: "Agents of the project" })?.textContent ?? "").not.toContain("worker");
     press("Undo");
@@ -539,7 +544,7 @@ describe("AgentsPanel remove and chat", () => {
     await settle();
     expect(client.agents).toHaveLength(1);
     expect(rows()).toHaveLength(1);
-    press("Remove worker");
+    removeAgent("worker");
     await lapse();
     await settle();
     expect(client.agents).toHaveLength(0);
@@ -551,7 +556,7 @@ describe("AgentsPanel remove and chat", () => {
       const lead = c.seed({ name: "lead" });
       c.seed({ name: "worker", orchestrator_id: lead.id });
     });
-    press("Remove lead");
+    removeAgent("lead");
     await settle();
     expect(screen.getByRole("alert").textContent).toBe("other agents answer to this one; change them first (orchestrator_refused)");
     expect(client.agents).toHaveLength(2);
@@ -681,7 +686,7 @@ describe("AgentsPanel when the folder is typed in another form than the app keep
     render(<AgentsPanel client={client} handoffs={none} folder="C:/A" onOpenChat={() => {}} />);
     await settle();
     press("Edit alpha");
-    press("Remove alpha");
+    removeAgent("alpha");
     await lapse();
     await settle();
     expect(client.agents).toHaveLength(0);
