@@ -564,3 +564,13 @@
 .oc-role { color: var(--ui-foreground-quiet); font-size: var(--ui-type-small); }
 .oc-edges { margin: 0; padding-left: 14px; font-size: var(--ui-type-small); border: 0; }
 .oc-move { display: flex; align-items: center; gap: var(--ui-space-1-5); font-size: var(--ui-type-small); }
+
+.ap-models { display: flex; flex-direction: column; gap: var(--ui-space-1); margin-top: var(--ui-space-2); }
+.ap-models > span { color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
+.ap-models > div { display: flex; flex-wrap: wrap; gap: var(--ui-space-1-5); }
+.ap-models button { height: 28px; padding: 0 var(--ui-space-2); border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-md); background: transparent; color: var(--ui-foreground); font: inherit; font-size: var(--ui-type-small); cursor: pointer; }
+.ap-models button[aria-pressed="true"] { border-color: var(--ui-accent); color: var(--ui-accent); }
+.ap-models button:hover { background: var(--ui-hover); }
+.ap-preview { display: flex; flex-direction: column; gap: var(--ui-space-1); min-width: 0; }
+.ap-preview strong { color: var(--ui-foreground); font-size: var(--ui-type-body); overflow-wrap: anywhere; }
+.ap-preview p { margin: var(--ui-space-1) 0 0; overflow-wrap: anywhere; line-height: 1.5; }

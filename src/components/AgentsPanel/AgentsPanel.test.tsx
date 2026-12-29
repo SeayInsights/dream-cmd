@@ -20,6 +20,11 @@ const settle = () => act(async () => void (await new Promise<void>((resolve) => 
 const lapse = () => act(async () => void vi.advanceTimersByTime(8_100));
 const press = (name: RegExp | string) => fireEvent.click(screen.getByRole("button", { name }));
 const field = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+/** Walks the New agent wizard to its Review step and adds the agent. */
+const add = () => {
+  while (!screen.queryByRole("button", { name: "Add agent" })) press("Next");
+  press("Add agent");
+};
 const rows = () => within(screen.getByRole("list", { name: "Agents of the project" })).getAllByRole("listitem");
 
 async function open(setup: (client: FakeAgentsClient) => void = () => {}, folder = "C:\\work", onOpenChat = vi.fn(), onOpenTools?: (agentId: string) => void) {
@@ -70,7 +75,7 @@ describe("AgentsPanel list", () => {
     expect(onOpenTools).toHaveBeenCalledWith(client.agents[0].id);
     press("New agent");
     field("Name", "reviewer");
-    press("Add agent");
+    add();
     await settle();
     expect(screen.getByText(/is ready. Choose the tools it can use next/)).toBeTruthy();
     press("Continue tool setup for reviewer");
@@ -160,7 +165,7 @@ describe("AgentsPanel folder changes during an action", () => {
     press("New agent");
     field("Name", "alpha");
     const release = client.holdNext("create");
-    press("Add agent");
+    add();
     await settle();
     view.rerender(<AgentsPanel client={client} handoffs={none} folder={two} onOpenChat={() => {}} />);
     await settle();
@@ -181,7 +186,7 @@ describe("AgentsPanel form", () => {
     expect((screen.getByLabelText("Permissions") as HTMLSelectElement).value).toBe("reviewer");
     expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toContain("You are the reviewer");
     expect(screen.getByText(/Reads files\. Edits, the network, commits and pushes are refused/)).toBeTruthy();
-    press("Add agent");
+    add();
     await settle();
     expect(client.agents).toMatchObject([{ name: "Reviewer", profile: "reviewer" }]);
   });
@@ -189,12 +194,12 @@ describe("AgentsPanel form", () => {
   it("adds an agent with a provider from the backends that exist, a model and a role, and shows it read back", async () => {
     const { client } = await open();
     press("New agent");
-    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option", { hidden: true }).map((o) => o.textContent)).toEqual(["claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
     field("Name", "  writer ");
     field("Model", "claude-sonnet-5-5[1m]");
     field("Permissions", "reviewer");
     field("Instructions", "writes the code");
-    press("Add agent");
+    add();
     await settle();
     expect(client.agents).toMatchObject([{ name: "writer", backend: "claude", model: "claude-sonnet-5-5[1m]", role: "writes the code", profile: "reviewer", project: "C:\\work" }]);
     expect(rows()[0].textContent).toContain("claude · claude-sonnet-5-5[1m]");
@@ -208,7 +213,7 @@ describe("AgentsPanel form", () => {
     press("New agent");
     field("Name", "writer");
     field("Instructions", AWKWARD);
-    press("Add agent");
+    add();
     await settle();
     expect(client.agents[0].role).toBe(AWKWARD);
   });
@@ -219,7 +224,7 @@ describe("AgentsPanel form", () => {
     expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).maxLength, "the box has no length limit of its own: the store's limit is 8000 bytes").toBe(-1);
     field("Name", "writer");
     field("Instructions", EVERY);
-    press("Add agent");
+    add();
     await settle();
     expect(client.agents[0].role).toBe(EVERY);
     press("Edit writer");
@@ -231,7 +236,7 @@ describe("AgentsPanel form", () => {
       c.names = [];
     });
     press("New agent");
-    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude (not available yet)", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option", { hidden: true }).map((o) => o.textContent)).toEqual(["claude (not available yet)", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
   });
 
   it("starts a new Grok agent on Builder and says a running session keeps its flags", async () => {
@@ -243,12 +248,12 @@ describe("AgentsPanel form", () => {
     expect((screen.getByLabelText("Permissions") as HTMLSelectElement).value).toBe("");
     fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "grok" } });
     expect((screen.getByLabelText("Permissions") as HTMLSelectElement).value).toBe("builder");
-    expect(within(screen.getByLabelText("Permissions")).getByRole("option", { name: "Research" })).toBeTruthy();
+    expect(within(screen.getByLabelText("Permissions")).getByRole("option", { name: "Research", hidden: true })).toBeTruthy();
     expect(screen.getByText("A running session keeps the flags it started with. A profile change applies the next time that session starts.")).toBeTruthy();
     await settle();
-    expect(within(screen.getByLabelText("Provider")).getByRole("option", { name: "grok · not signed in" })).toBeTruthy();
+    expect(within(screen.getByLabelText("Provider")).getByRole("option", { name: "grok · not signed in", hidden: true })).toBeTruthy();
     field("Name", "scout");
-    press("Add agent");
+    add();
     await settle();
     expect(client.agents[0]).toMatchObject({ name: "scout", backend: "grok", profile: "builder" });
     expect(rows()[0].textContent).toContain("not signed in");
@@ -276,7 +281,7 @@ describe("AgentsPanel form", () => {
     press("New agent");
     field("Name", "scout");
     fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "grok" } });
-    press("Add agent");
+    add();
     await settle();
     expect(onOpenChat).toHaveBeenCalledWith(`session-of-${client.agents[0].id}`);
     expect(onOpenTools).not.toHaveBeenCalled();
@@ -318,7 +323,7 @@ describe("AgentsPanel form", () => {
       c.names = ["gemini", "claude"];
     });
     press("New agent");
-    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["gemini", "claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option", { hidden: true }).map((o) => o.textContent)).toEqual(["gemini", "claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
   });
 
   it("tells the owner what the model and instructions boxes are for, and does not spell-check or complete a model name", async () => {
@@ -337,7 +342,7 @@ describe("AgentsPanel form", () => {
     press("New agent");
     field("Name", "writer");
     field("Instructions", "  \n \t \n");
-    press("Add agent");
+    add();
     await settle();
     expect(client.agents[0].role).toBe("  \n \t \n");
   });
@@ -355,7 +360,7 @@ describe("AgentsPanel form", () => {
   it("keeps the provider an agent already has in its Edit form even when the app lists neither it nor offers it", async () => {
     const { client } = await open((c) => void c.seed({ name: "scout", backend: "gemini" }));
     press("Edit scout");
-    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)", "gemini (not available yet)"]);
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option", { hidden: true }).map((o) => o.textContent)).toEqual(["claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)", "gemini (not available yet)"]);
     expect((screen.getByLabelText("Provider") as HTMLSelectElement).value).toBe("gemini");
     field("Instructions", "looks around");
     press("Save");
@@ -369,7 +374,7 @@ describe("AgentsPanel form", () => {
       c.failNext("backends", "agents_unavailable", "the providers could not be read");
     });
     press("Edit scout");
-    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude"]);
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option", { hidden: true }).map((o) => o.textContent)).toEqual(["claude"]);
   });
 
   it("lists the models of the chosen provider to pick from, keeps the box open to a typed name, and saves a picked one", async () => {
@@ -387,7 +392,7 @@ describe("AgentsPanel form", () => {
     fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "claude" } });
     field("Name", "picker");
     field("Model", "sonnet");
-    press("Add agent");
+    add();
     await settle();
     expect(client.agents[0]).toMatchObject({ name: "picker", backend: "claude", model: "sonnet" });
     expect(rows()[0].textContent).toContain("claude · sonnet");
@@ -406,12 +411,27 @@ describe("AgentsPanel form", () => {
     expect(client.agents[0].role).toBe(`${long}\nline six`);
   });
 
+  it("offers specific models by name on the Provider step and creates the agent with the one picked", async () => {
+    const { client } = await open();
+    press("New agent");
+    press("Next");
+    field("Name", "pinned");
+    press("Next");
+    press("Sonnet 5.6");
+    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("claude-sonnet-5-6");
+    add();
+    expect(screen.getAllByText("Sonnet 5.6").length).toBeGreaterThan(1);
+    await settle();
+    expect(client.agents[0]).toMatchObject({ name: "pinned", model: "claude-sonnet-5-6" });
+  });
+
   it("keeps no model when the field is empty, and cannot add without a name", async () => {
     const { client } = await open();
     press("New agent");
-    expect((screen.getByRole("button", { name: "Add agent" }) as HTMLButtonElement).disabled).toBe(true);
+    press("Next");
+    expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
     field("Name", "plain");
-    press("Add agent");
+    add();
     await settle();
     expect(client.agents[0].model).toBeNull();
   });
@@ -421,7 +441,7 @@ describe("AgentsPanel form", () => {
     press("New agent");
     field("Name", "worker");
     field("Answers to", client.agents[0].id);
-    press("Add agent");
+    add();
     await settle();
     expect(client.agents[1].orchestrator_id).toBe(client.agents[0].id);
     expect(rows()[1].textContent).toContain("Answers to lead");
@@ -432,7 +452,7 @@ describe("AgentsPanel form", () => {
     press("New agent");
     field("Name", "writer");
     field("Instructions", "second");
-    press("Add agent");
+    add();
     await settle();
     expect(screen.getByRole("alert").textContent).toBe('there is already an agent named "writer" (name_taken)');
     expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe("second");
@@ -445,7 +465,7 @@ describe("AgentsPanel form", () => {
     press("New agent");
     field("Name", "worker");
     field("Answers to", client.agents[0].id);
-    press("Add agent");
+    add();
     await settle();
     expect(screen.getByRole("alert").textContent).toBe("worker was saved, but it could not be set to answer to lead: that would make a cycle (orchestrator_refused)");
     expect(client.agents.map((a) => a.name)).toEqual(["lead", "worker"]);
@@ -472,7 +492,7 @@ describe("AgentsPanel form", () => {
     expect(screen.getByText("Codex is unavailable. Check sign-in with codex login status and restart Dream Command. The agent is kept and can be edited.")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Chat with reviewer" }) as HTMLButtonElement).disabled).toBe(true);
     press("Edit reviewer");
-    expect(within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent)).toEqual(["claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
+    expect(within(screen.getByLabelText("Provider")).getAllByRole("option", { hidden: true }).map((o) => o.textContent)).toEqual(["claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
     field("Instructions", "reads the diff");
     press("Save");
     await settle();
@@ -490,7 +510,7 @@ describe("AgentsPanel form", () => {
     field("Name", "gemini-worker");
     field("Model", "gemini-4-hydrogen-low");
     field("Instructions", "use concise answers");
-    press("Add agent");
+    add();
     await settle();
     expect(client.agents[0]).toMatchObject({ name: "gemini-worker", backend: "antigravity", model: "gemini-4-hydrogen-low", role: "use concise answers" });
   });
@@ -623,7 +643,7 @@ describe("AgentsPanel edits that leave things as they are", () => {
     press("New agent");
     field("Name", "a");
     field("Model", "  claude-opus-5-5 ");
-    press("Add agent");
+    add();
     await settle();
     expect(client.agents[0].model).toBe("claude-opus-5-5");
   });
@@ -669,7 +689,7 @@ describe("AgentsPanel answers that arrive late", () => {
     // while the first list is still on its way, an agent is added and the list is read again
     press("New agent");
     field("Name", "fresh");
-    press("Add agent");
+    add();
     await settle();
     expect(rows()[0].textContent).toContain("fresh");
     releaseOld();
@@ -690,7 +710,7 @@ describe("AgentsPanel answers that arrive late", () => {
     field("Answers to", lead.id);
     client.failNext("setOrchestrator", "orchestrator_refused", "that would make a cycle");
     const release = client.holdNext("setOrchestrator");
-    press("Add agent");
+    add();
     await settle();
     view.rerender(<AgentsPanel client={client} handoffs={none} folder={"C:\\two"} onOpenChat={() => {}} />);
     await settle();
@@ -838,7 +858,7 @@ describe("AgentsPanel hand-offs", () => {
     press("New agent");
     field("Name", "newbie");
     client.failNext("list", "agents_unavailable", "the file is locked");
-    press("Add agent");
+    add();
     await settle();
     const newbie = client.agents.find((a) => a.name === "newbie")!;
     handoffs.seed({ sender_id: boss.id, target_id: newbie.id, task: "do it" });
@@ -871,7 +891,7 @@ describe("AgentsPanel hand-offs", () => {
     press("New agent");
     field("Name", "newbie");
     const release = client.holdNext("list");
-    press("Add agent");
+    add();
     await settle();
     const newbie = client.agents.find((a) => a.name === "newbie")!;
     handoffs.seed({ sender_id: boss.id, target_id: newbie.id, task: "do it" });
@@ -892,7 +912,7 @@ describe("AgentsPanel hand-offs", () => {
     field("Name", "newbie");
     field("Answers to", boss.id);
     const release = client.holdNext("setOrchestrator");
-    press("Add agent");
+    add();
     await settle();
     // the store holds newbie, the list held was read before it, and no read has started yet
     const newbie = client.agents.find((a) => a.name === "newbie")!;
@@ -912,13 +932,13 @@ describe("AgentsPanel hand-offs", () => {
     press("New agent");
     field("Name", "first");
     const releaseRead = client.holdNext("list");
-    press("Add agent");
+    add();
     await settle();
     press("New agent");
     field("Name", "newbie");
     field("Answers to", boss.id);
     const releaseSave = client.holdNext("setOrchestrator");
-    press("Add agent");
+    add();
     await settle();
     const newbie = client.agents.find((a) => a.name === "newbie")!;
     handoffs.seed({ sender_id: boss.id, target_id: newbie.id, task: "do it" });
@@ -959,7 +979,7 @@ describe("AgentsPanel hand-offs", () => {
     press("New agent");
     field("Name", "second");
     client.failNext("list", "agents_unavailable", "the file is locked");
-    press("Add agent");
+    add();
     await settle();
     press("Refresh hand-offs");
     await settle();
@@ -968,7 +988,7 @@ describe("AgentsPanel hand-offs", () => {
     // the next read works: the list can be trusted again, and it lacks that id
     press("New agent");
     field("Name", "third");
-    press("Add agent");
+    add();
     await settle();
     press("Refresh hand-offs");
     await settle();
@@ -981,7 +1001,7 @@ describe("AgentsPanel hand-offs", () => {
     press("New agent");
     field("Name", "extra");
     client.failNext("list", "agents_unavailable", "the file is locked");
-    press("Add agent");
+    add();
     await settle();
     expect(rows()[0].textContent).toContain("Answers to ghost-id");
     expect(rows()[0].textContent).not.toContain("no longer there");
@@ -1194,8 +1214,8 @@ describe("AgentsPanel imported skills", () => {
     const start = await screen.findByRole("combobox", { name: "Start from" }) as HTMLSelectElement;
     fireEvent.change(start, { target: { value: "tpl" } });
     expect(start.value).toBe("tpl");
-    expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Reader");
-    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Reader two" } });
+    expect((screen.getByRole("textbox", { name: "Name", hidden: true }) as HTMLInputElement).value).toBe("Reader");
+    fireEvent.change(screen.getByRole("textbox", { name: "Name", hidden: true }), { target: { value: "Reader two" } });
     expect((screen.getByRole("combobox", { name: "Start from" }) as HTMLSelectElement).value).toBe("tpl");
   });
 

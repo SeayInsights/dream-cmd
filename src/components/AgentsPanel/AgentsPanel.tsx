@@ -4,7 +4,7 @@ import { AGENT_IMAGE_EVENT, agentImageOf, agentInitials, readAgentImageFile, sav
 import { SessionCallError } from "../SessionsPanel/sessions";
 import type { Agent, AgentsClient } from "./agents";
 import { tauriAgentsClient } from "./tauriAgents";
-import { AGENT_DRAFT_EVENT, modelFor, modelsOf, PROFILE_WORDS, PROVIDERS, ROLE_PRESETS, type AgentDraftDetail } from "./choices";
+import { AGENT_DRAFT_EVENT, modelFor, modelLabel, modelsOf, PROFILE_NAMES, PROFILE_WORDS, PROVIDERS, ROLE_PRESETS, type AgentDraftDetail } from "./choices";
 import { defaultProfilesClient, type ProfilesClient } from "./tauriProfiles";
 import { useSignIn } from "./useSignIn";
 import { SignInNote } from "./SignInNote";
@@ -19,6 +19,8 @@ import { HandoffsSection } from "./HandoffsSection";
 import { OrgChart } from "./OrgChart";
 import { SkillPicks } from "./SkillPicks";
 import { ToolRulesEditor } from "./ToolRulesEditor";
+import { Wizard } from "../Wizard/Wizard";
+import { ModelChips } from "./ModelChips";
 import { Skeleton } from "../../shell/Skeleton";
 import { UndoStrip, useUndo } from "../../shell/UndoStrip";
 
@@ -580,6 +582,246 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     return `${name}${sign}${missing}`;
   };
 
+  const renderDraftForm = () => {
+    if (draft === null) return null;
+    const startFrom = (
+      <>
+          {draft.id === null && library.templates.length > 0 ? (
+            <>
+              <label htmlFor="ap-template">Start from</label>
+              <select id="ap-template" value={library.templates.some((item) => item.id === startedFrom) ? startedFrom : ""} onChange={(event) => {
+                const chosen = event.target.value;
+                if (chosen === "") {
+                  setStartedFrom("");
+                  setStartedPackage("");
+                  setPendingSkills([]);
+                  setMoreOpen(false);
+                  clearPortrait();
+                  setDraft(blank(backends?.[0] ?? "claude"));
+                  return;
+                }
+                const template = library.templates.find((item) => item.id === chosen);
+                if (template) buildFrom(template, [], startedPackage);
+              }}>
+                <option value="">Blank agent</option>
+                {library.templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+              </select>
+            </>
+          ) : null}
+          {draft.id === null ? (
+            <div className="ap-presets" role="group" aria-label="Start from a role">
+              <span>Start from a role:</span>
+              {ROLE_PRESETS.map((preset) => (
+                <button key={preset.id} type="button" onClick={() => setDraft({ ...draft, name: draft.name.trim() === "" ? preset.label : draft.name, role: preset.role, profile: preset.profile })}>{preset.label}</button>
+              ))}
+            </div>
+          ) : null}
+      </>
+    );
+    const nameField = (
+      <>
+          <label htmlFor="ap-name">Name</label>
+          <input id="ap-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoFocus />
+      </>
+    );
+    const providerFields = (
+      <>
+          <label htmlFor="ap-backend">Provider</label>
+          <select
+            id="ap-backend"
+            value={draft.backend}
+            onChange={(e) => {
+              const backend = e.target.value;
+              const profile = draft.id === null && draft.profile === "" && backend === "grok" ? "builder" : draft.profile;
+              setDraft({ ...draft, backend, profile, model: modelFor(backend, draft.model) });
+            }}
+          >
+            {draft.backend === "" ? <option value="">Choose a provider</option> : null}
+            {offered.map((name) => (
+              <option key={name} value={name}>
+                {providerOption(name)}
+              </option>
+            ))}
+          </select>
+          {draft.backend !== "" && draft.backend !== "grok" && providerHealth.status[draft.backend] ? (
+            <>
+            <p className="ap-note"><ProviderHealth id={draft.backend} report={providerHealth.status[draft.backend]} pending={providerHealth.pending === draft.backend} onSignIn={() => { void providerHealth.signIn(draft.backend, draft.backend).catch((reason) => setActionError(words(reason))); }} /></p>
+          {providerHealth.note ? <SignInNote className="ap-note" text={providerHealth.note} tool={providerHealth.noteTool} signIn={providerHealth} /> : null}
+            </>
+          ) : null}
+          <p className="ap-note">{draft.backend === "grok" && grokSignedIn !== null ? (grokSignedIn ? "Grok is signed in for this account profile." : "Grok is not signed in for this account profile. Sign in from Connections.") : "Sign-in for this provider is in Connections. This form only knows whether Grok is signed in."}</p>
+      </>
+    );
+    const instructionsField = (
+      <>
+          <label htmlFor="ap-role">Instructions</label>
+          <textarea
+            id="ap-role"
+            value={draft.role}
+            rows={7}
+            placeholder="What this agent is for and how it should work. It is given to the agent when its session starts."
+            onChange={(e) => setDraft({ ...draft, role: e.target.value })}
+          />
+      </>
+    );
+    const portraitBlock = (
+            <div className="ap-portrait">
+              {portrait ? <img src={portrait} alt="" /> : <span aria-hidden="true">{draft.name.trim() ? agentInitials(draft.name) : ""}</span>}
+              <button type="button" onClick={() => portraitInput.current?.click()}>{portrait ? "Change image" : "Add image"}</button>
+              {portrait ? <button type="button" onClick={() => { setPortrait(null); portraitDirty.current = true; setPortraitNote(null); }}>Remove image</button> : null}
+              <input ref={portraitInput} type="file" hidden accept="image/*" aria-label={draft.id === null ? "Image for the new agent" : `Image for ${draft.name || "this agent"}`} onChange={(event) => {
+                const file = event.target.files?.[0] ?? null;
+                event.target.value = "";
+                if (!file) return;
+                void readAgentImageFile(file).then((value) => {
+                  setPortrait(value);
+                  portraitDirty.current = true;
+                  setPortraitNote(null);
+                }).catch((error) => setPortraitNote(error instanceof Error ? error.message : "Use an image under 80 KB."));
+              }} />
+              {portraitNote ? <p className="ap-note">{portraitNote}</p> : null}
+            </div>
+    );
+    const modelFields = (
+      <>
+            <label htmlFor="ap-model">Model</label>
+            <input id="ap-model" list="ap-models" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="the provider's default: pick one or type a name" spellCheck={false} autoComplete="off" />
+            <datalist id="ap-models">
+              {(fetchedModels && fetchedModels.length > 0 ? fetchedModels : modelsOf(draft.backend)).map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+      </>
+    );
+    const permissionFields = (
+      <>
+            <label htmlFor="ap-profile">Permissions</label>
+            <select id="ap-profile" value={draft.profile} onChange={(e) => setDraft({ ...draft, profile: e.target.value })}>
+              <option value="">The app's profile</option>
+              <option value="reviewer">Reviewer</option>
+              <option value="builder">Builder</option>
+              <option value="research">Research</option>
+              <option value="custom">Custom</option>
+            </select>
+            <p className="ap-note">{PROFILE_WORDS[draft.profile] ?? PROFILE_WORDS[""]} Permissions decide what a session may do. They are not the account profile.</p>
+            <ToolRulesEditor rules={draft.toolRules} onChange={(toolRules) => setDraft({ ...draft, toolRules })} />
+            {draft.backend === "grok" ? <p className="ap-note">A running session keeps the flags it started with. A profile change applies the next time that session starts.</p> : null}
+      </>
+    );
+    const packageAndSkills = (
+      <>
+            {draft.id === null && (library.packages ?? []).length > 0 ? (
+              <>
+                <label htmlFor="ap-package">Package</label>
+                <select id="ap-package" value={(library.packages ?? []).some((item) => item.id === startedPackage) ? startedPackage : ""} onChange={(event) => {
+                  const pack = (library.packages ?? []).find((item) => item.id === event.target.value);
+                  if (!pack) { setStartedPackage(""); return; }
+                  const template = library.templates.find((item) => item.id === pack.templateId);
+                  if (!template) return;
+                  buildFrom(template, pack.skillIds, pack.id);
+                }}>
+                  <option value="">Choose a package</option>
+                  {(library.packages ?? []).map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+                </select>
+              </>
+            ) : null}
+            {library.skills.length > 0 ? (
+              <SkillPicks library={library} draftId={draft.id} pendingSkills={pendingSkills} showAll={showAllSkills} onShowAll={() => setShowAllSkills(true)} setPendingSkills={setPendingSkills} writeLibrary={writeLibrary} />
+            ) : null}
+      </>
+    );
+    const orchestratorField = (
+      <>
+            <label htmlFor="ap-orchestrator">Answers to</label>
+            <select id="ap-orchestrator" value={draft.orchestrator} onChange={(e) => setDraft({ ...draft, orchestrator: e.target.value })}>
+              <option value="">Nobody (an orchestrator or on its own)</option>
+              {others.map((agent) => (
+                <option key={agent.id} value={agent.id}>
+                  {agent.name}
+                </option>
+              ))}
+            </select>
+      </>
+    );
+    if (draft.id !== null) {
+      return (
+        <form ref={formRef} className="ap-form" onSubmit={save} aria-label="Edit agent">
+          {nameField}
+          {providerFields}
+          {instructionsField}
+          <details className="ap-more" open={moreOpen} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
+            <summary>More</summary>
+            {portraitBlock}
+            {modelFields}
+            {permissionFields}
+            {packageAndSkills}
+            {orchestratorField}
+          </details>
+          <div className="ap-form-foot">
+            <button type="button" onClick={() => { setDraft(null); setStartedFrom(""); setStartedPackage(""); clearPortrait(); }} disabled={busy !== null}>
+              Cancel
+            </button>
+            <button type="submit" disabled={busy !== null || draft.name.trim() === "" || draft.backend === ""}>
+              {busy?.kind === "save" ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+      );
+    }
+    const profileName = PROFILE_NAMES[draft.profile] ?? PROFILE_NAMES[""];
+    const modelName = draft.model === "" ? "the provider's default" : modelLabel(draft.backend, draft.model);
+    const answersTo = others.find((agent) => agent.id === draft.orchestrator)?.name ?? "Nobody";
+    return (
+      <Wizard
+        formRef={formRef}
+        label="New agent"
+        submitLabel="Add agent"
+        busy={busy !== null}
+        canSubmit={draft.name.trim() !== "" && draft.backend !== ""}
+        onSubmit={save}
+        onCancel={() => { setDraft(null); setStartedFrom(""); setStartedPackage(""); clearPortrait(); }}
+        preview={
+          <div className="ap-preview">
+            <div className="ap-portrait">{portrait ? <img src={portrait} alt="" /> : <span aria-hidden="true">{draft.name.trim() ? agentInitials(draft.name) : ""}</span>}</div>
+            <strong>{draft.name.trim() || "Unnamed agent"}</strong>
+            <span>{draft.backend === "" ? "No provider yet" : `${draft.backend} · ${modelName}`}</span>
+            <span>{profileName}</span>
+            {draft.role.trim() ? <p>{draft.role.trim().slice(0, 140)}{draft.role.trim().length > 140 ? "…" : ""}</p> : null}
+          </div>
+        }
+        steps={[
+          {
+            id: "purpose", title: "Purpose", hint: "What is this agent for? Start from a role or a template, or write it yourself.",
+            content: <>{startFrom}{instructionsField}</>,
+            summary: [{ label: "Instructions", value: draft.role.trim() ? draft.role.trim().slice(0, 120) : "None yet" }]
+          },
+          {
+            id: "name", title: "Name", hint: "A short name the other agents and you will call it. The badge is made from the name unless you add an image.",
+            ready: draft.name.trim() !== "",
+            content: <>{nameField}{portraitBlock}</>,
+            summary: [{ label: "Name", value: draft.name.trim() || "None yet" }, { label: "Image", value: portrait ? "Your image" : "Made from the name" }]
+          },
+          {
+            id: "provider", title: "Provider", hint: "Which company's agent does the work, and which model. Pick a specific model, or follow the latest of a kind.",
+            ready: draft.backend !== "",
+            content: <>{providerFields}<ModelChips backend={draft.backend} model={draft.model} onPick={(model) => setDraft({ ...draft, model })} />{modelFields}</>,
+            summary: [{ label: "Provider", value: draft.backend || "None yet" }, { label: "Model", value: modelName }]
+          },
+          {
+            id: "skills", title: "Skills", hint: "Skills are written know-how the agent is given. Pick the ones it should start with. You can add more later.",
+            content: library.skills.length > 0 || (library.packages ?? []).length > 0 ? packageAndSkills : <p className="ap-note">There are no skills in this folder yet. Add some from Skills, and give them to this agent from its row.</p>,
+            summary: [{ label: "Skills", value: pendingSkills.length === 0 ? "None" : `${pendingSkills.length} chosen` }]
+          },
+          {
+            id: "permissions", title: "Permissions", hint: "What a session of this agent may do without asking you.",
+            content: <>{permissionFields}{orchestratorField}</>,
+            summary: [{ label: "Permissions", value: profileName }, { label: "Answers to", value: answersTo }]
+          }
+        ]}
+      />
+    );
+  };
+
   return (
     <section className="agents-panel" aria-label="Agents">
       <div className="ap-head">
@@ -645,146 +887,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
         </>
       )}
 
-      {draft !== null ? (
-        <form ref={formRef} className="ap-form" onSubmit={save} aria-label={draft.id === null ? "New agent" : "Edit agent"}>
-          {draft.id === null && library.templates.length > 0 ? (
-            <>
-              <label htmlFor="ap-template">Start from</label>
-              <select id="ap-template" value={library.templates.some((item) => item.id === startedFrom) ? startedFrom : ""} onChange={(event) => {
-                const chosen = event.target.value;
-                if (chosen === "") {
-                  setStartedFrom("");
-                  setStartedPackage("");
-                  setPendingSkills([]);
-                  setMoreOpen(false);
-                  clearPortrait();
-                  setDraft(blank(backends?.[0] ?? "claude"));
-                  return;
-                }
-                const template = library.templates.find((item) => item.id === chosen);
-                if (template) buildFrom(template, [], startedPackage);
-              }}>
-                <option value="">Blank agent</option>
-                {library.templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
-              </select>
-            </>
-          ) : null}
-          {draft.id === null ? (
-            <div className="ap-presets" role="group" aria-label="Start from a role">
-              <span>Start from a role:</span>
-              {ROLE_PRESETS.map((preset) => (
-                <button key={preset.id} type="button" onClick={() => setDraft({ ...draft, name: draft.name.trim() === "" ? preset.label : draft.name, role: preset.role, profile: preset.profile })}>{preset.label}</button>
-              ))}
-            </div>
-          ) : null}
-          <label htmlFor="ap-name">Name</label>
-          <input id="ap-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoFocus />
-          <label htmlFor="ap-backend">Provider</label>
-          <select
-            id="ap-backend"
-            value={draft.backend}
-            onChange={(e) => {
-              const backend = e.target.value;
-              const profile = draft.id === null && draft.profile === "" && backend === "grok" ? "builder" : draft.profile;
-              setDraft({ ...draft, backend, profile, model: modelFor(backend, draft.model) });
-            }}
-          >
-            {draft.backend === "" ? <option value="">Choose a provider</option> : null}
-            {offered.map((name) => (
-              <option key={name} value={name}>
-                {providerOption(name)}
-              </option>
-            ))}
-          </select>
-          {draft.backend !== "" && draft.backend !== "grok" && providerHealth.status[draft.backend] ? (
-            <>
-            <p className="ap-note"><ProviderHealth id={draft.backend} report={providerHealth.status[draft.backend]} pending={providerHealth.pending === draft.backend} onSignIn={() => { void providerHealth.signIn(draft.backend, draft.backend).catch((reason) => setActionError(words(reason))); }} /></p>
-          {providerHealth.note ? <SignInNote className="ap-note" text={providerHealth.note} tool={providerHealth.noteTool} signIn={providerHealth} /> : null}
-            </>
-          ) : null}
-          <p className="ap-note">{draft.backend === "grok" && grokSignedIn !== null ? (grokSignedIn ? "Grok is signed in for this account profile." : "Grok is not signed in for this account profile. Sign in from Connections.") : "Sign-in for this provider is in Connections. This form only knows whether Grok is signed in."}</p>
-          <label htmlFor="ap-role">Instructions</label>
-          <textarea
-            id="ap-role"
-            value={draft.role}
-            rows={7}
-            placeholder="What this agent is for and how it should work. It is given to the agent when its session starts."
-            onChange={(e) => setDraft({ ...draft, role: e.target.value })}
-          />
-          <details className="ap-more" open={moreOpen} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
-            <summary>More</summary>
-            <div className="ap-portrait">
-              {portrait ? <img src={portrait} alt="" /> : <span aria-hidden="true">{draft.name.trim() ? agentInitials(draft.name) : ""}</span>}
-              <button type="button" onClick={() => portraitInput.current?.click()}>{portrait ? "Change image" : "Add image"}</button>
-              {portrait ? <button type="button" onClick={() => { setPortrait(null); portraitDirty.current = true; setPortraitNote(null); }}>Remove image</button> : null}
-              <input ref={portraitInput} type="file" hidden accept="image/*" aria-label={draft.id === null ? "Image for the new agent" : `Image for ${draft.name || "this agent"}`} onChange={(event) => {
-                const file = event.target.files?.[0] ?? null;
-                event.target.value = "";
-                if (!file) return;
-                void readAgentImageFile(file).then((value) => {
-                  setPortrait(value);
-                  portraitDirty.current = true;
-                  setPortraitNote(null);
-                }).catch((error) => setPortraitNote(error instanceof Error ? error.message : "Use an image under 80 KB."));
-              }} />
-              {portraitNote ? <p className="ap-note">{portraitNote}</p> : null}
-            </div>
-            <label htmlFor="ap-model">Model</label>
-            <input id="ap-model" list="ap-models" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="the provider's default: pick one or type a name" spellCheck={false} autoComplete="off" />
-            <datalist id="ap-models">
-              {(fetchedModels && fetchedModels.length > 0 ? fetchedModels : modelsOf(draft.backend)).map((name) => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
-            <label htmlFor="ap-profile">Permissions</label>
-            <select id="ap-profile" value={draft.profile} onChange={(e) => setDraft({ ...draft, profile: e.target.value })}>
-              <option value="">The app's profile</option>
-              <option value="reviewer">Reviewer</option>
-              <option value="builder">Builder</option>
-              <option value="research">Research</option>
-              <option value="custom">Custom</option>
-            </select>
-            <p className="ap-note">{PROFILE_WORDS[draft.profile] ?? PROFILE_WORDS[""]} Permissions decide what a session may do. They are not the account profile.</p>
-            <ToolRulesEditor rules={draft.toolRules} onChange={(toolRules) => setDraft({ ...draft, toolRules })} />
-            {draft.backend === "grok" ? <p className="ap-note">A running session keeps the flags it started with. A profile change applies the next time that session starts.</p> : null}
-            {draft.id === null && (library.packages ?? []).length > 0 ? (
-              <>
-                <label htmlFor="ap-package">Package</label>
-                <select id="ap-package" value={(library.packages ?? []).some((item) => item.id === startedPackage) ? startedPackage : ""} onChange={(event) => {
-                  const pack = (library.packages ?? []).find((item) => item.id === event.target.value);
-                  if (!pack) { setStartedPackage(""); return; }
-                  const template = library.templates.find((item) => item.id === pack.templateId);
-                  if (!template) return;
-                  buildFrom(template, pack.skillIds, pack.id);
-                }}>
-                  <option value="">Choose a package</option>
-                  {(library.packages ?? []).map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
-                </select>
-              </>
-            ) : null}
-            {library.skills.length > 0 ? (
-              <SkillPicks library={library} draftId={draft.id} pendingSkills={pendingSkills} showAll={showAllSkills} onShowAll={() => setShowAllSkills(true)} setPendingSkills={setPendingSkills} writeLibrary={writeLibrary} />
-            ) : null}
-            <label htmlFor="ap-orchestrator">Answers to</label>
-            <select id="ap-orchestrator" value={draft.orchestrator} onChange={(e) => setDraft({ ...draft, orchestrator: e.target.value })}>
-              <option value="">Nobody (an orchestrator or on its own)</option>
-              {others.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.name}
-                </option>
-              ))}
-            </select>
-          </details>
-          <div className="ap-form-foot">
-            <button type="button" onClick={() => { setDraft(null); setStartedFrom(""); setStartedPackage(""); clearPortrait(); }} disabled={busy !== null}>
-              Cancel
-            </button>
-            <button type="submit" disabled={busy !== null || draft.name.trim() === "" || draft.backend === ""}>
-              {busy?.kind === "save" ? "Saving…" : draft.id === null ? "Add agent" : "Save"}
-            </button>
-          </div>
-        </form>
-      ) : null}
+      {renderDraftForm()}
 
       {folder === "" ? null : (
         <HandoffsSection handoffs={handoffs} handoffError={handoffError} opened={opened} detail={detail} agentName={agentName} onToggle={toggle} onRefresh={() => void refreshHandoffs()} onCancel={(id) => void controlHandoff(handoffsClient.cancel(id))} onRetry={(id) => void controlHandoff(handoffsClient.retry(id))} />
