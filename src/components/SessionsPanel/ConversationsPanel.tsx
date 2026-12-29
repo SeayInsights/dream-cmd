@@ -9,6 +9,7 @@ import { tauriSessionsClient } from "./tauriSessions";
 import { tauriThreadsClient } from "./tauriThreads";
 import type { ThreadEvent, ThreadMember, ThreadsClient, WorkspaceThread } from "./threads";
 import { addressDraft, findMention, insertMention, mentionMatches, messageTarget } from "./address";
+import { groupRows } from "./threadRows";
 import { ThreadWorkInspector } from "./ThreadWorkInspector";
 import type { PullRequestClient } from "./pullRequests";
 import type { WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
@@ -305,12 +306,18 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     setBusy("create");
     setError(null);
     try {
-      const made = await client.create(cwd, title.trim());
+      const text = title.trim();
+      const made = await client.create(cwd, text);
       if (scopeRef.current !== scope || folderRef.current !== cwd) return;
       setThreads((held) => [made, ...(held ?? [])]);
       setSelected(made.thread_id);
       setCreating(false);
       setTitle("");
+      // What was typed in the start box is the first message, as well as the name of the conversation: it goes to whoever it
+      // is addressed to (the orchestrator when there is no @). When nobody can take it, it waits in the message box.
+      const first = messageTarget(text, listedAgents).agent;
+      if (first && backends.includes(first.backend)) await client.send(made.thread_id, cwd, first.id, text);
+      else setDrafts((held) => ({ ...held, [draftKey(cwd, made.thread_id)]: text }));
     } catch (reason) { if (scopeRef.current === scope && folderRef.current === cwd) setError(errorWords(reason)); }
     finally { if (scopeRef.current === scope && folderRef.current === cwd) setBusy(null); }
   };
@@ -486,15 +493,21 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
           <div className="wc-log" role="log" aria-label="Workspace conversation" aria-live={historical ? "off" : "polite"} tabIndex={0}>
             {rows.length === 0 ? <p className="wc-empty">No messages in this conversation yet.</p> : shownRows.length === 0 ? <p className="wc-empty" role="status">Nothing here matches that search.</p> : null}
             {changedFiles.length > 0 ? <div className="wc-changed" role="group" aria-label="Files changed in this conversation"><span>Files changed:</span>{changedFiles.map((path) => onOpenFile ? <button key={path} type="button" title={path} onClick={() => onOpenFile(path)}>{baseName(path)}</button> : <code key={path} title={path}>{baseName(path)}</code>)}</div> : null}
-            {shownRows.map((row) => {
+            {groupRows(shownRows).map((group) => {
+              if (group.type === "tools") {
+                const first = group.rows[0];
+                const who = agentOfSession(first.event.session_id);
+                const used = group.rows.map((row) => row.event.kind).filter((kind) => kind.type === "tool_used");
+                const names = [...new Set(used.map((kind) => kind.tool))];
+                return <article key={first.id} className="wc-message wc-tool"><details><summary>{who} used {used.length === 1 ? `${used[0].tool}${used[0].file ? ` — ${baseName(used[0].file)}` : ""}` : `${used.length} tools: ${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""}`}</summary>
+                  <ul className="wc-tool-list">{used.map((kind, index) => <li key={index}><strong>{kind.tool}</strong>{kind.file ? <> <code>{kind.file}</code></> : null}{kind.summary ? <span> {kind.summary}</span> : null}</li>)}</ul></details></article>;
+              }
+              const row = group.row;
               const kind = row.event.kind;
               const replyAgent = kind.type === "agent_text" ? agentForSession(row.event.session_id) : null;
               const answered = kind.type === "approval_requested" && rows.some((other) => (other.event.kind.type === "approval_answered" || other.event.kind.type === "approval_decided") && other.event.kind.request_id === kind.request_id);
               const text = rowText(row);
               if (text === null) return null;
-              if (kind.type === "tool_used") {
-                return <article key={row.id} className="wc-message wc-tool"><details><summary>{agentOfSession(row.event.session_id)} used {kind.tool}{kind.file ? ` — ${baseName(kind.file)}` : ""}</summary>{kind.summary ? <p>{kind.summary}</p> : null}{kind.file ? <p><code>{kind.file}</code></p> : null}</details></article>;
-              }
               const who = whoOf(row);
               const time = timeOf(row.event.at_ms);
               return <article key={row.id} className={`wc-message ${kind.type === "message_sent" && kind.from === "owner" ? "wc-message-owner" : ""}`}>

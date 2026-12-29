@@ -104,8 +104,9 @@ it("keeps one workspace thread while a plain message goes to the orchestrator an
   expect(screen.getByText(`Sending to ${alpha.name}. Type @ to reach another agent.`)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await settle();
-  expect(threads.calls).toEqual([`${alpha.id}:Review this plan`]);
-  expect(within(screen.getByRole("log", { name: "Workspace conversation" })).getByText("You → Alpha")).toBeTruthy();
+  // the text typed in the start box is the first message as well as the title
+  expect(threads.calls).toEqual([`${alpha.id}:Build review`, `${alpha.id}:Review this plan`]);
+  expect(within(screen.getByRole("log", { name: "Workspace conversation" })).getAllByText("You → Alpha").length, "the first message and this one").toBe(2);
   fireEvent.change(message, { target: { value: "@" } });
   const choices = screen.getByRole("listbox", { name: "Agents in this workspace" });
   expect(within(choices).getByRole("option", { name: "Alpha" })).toBeTruthy();
@@ -115,9 +116,9 @@ it("keeps one workspace thread while a plain message goes to the orchestrator an
   fireEvent.change(message, { target: { value: "@Beta Now build it" } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await settle();
-  expect(threads.calls).toEqual([`${alpha.id}:Review this plan`, `${beta.id}:@Beta Now build it`]);
+  expect(threads.calls).toEqual([`${alpha.id}:Build review`, `${alpha.id}:Review this plan`, `${beta.id}:@Beta Now build it`]);
   expect(screen.getByRole("heading", { name: "Build review" })).toBeTruthy();
-  expect(within(screen.getByRole("log", { name: "Workspace conversation" })).getAllByText(/^You →/)).toHaveLength(2);
+  expect(within(screen.getByRole("log", { name: "Workspace conversation" })).getAllByText(/^You →/)).toHaveLength(3);
 });
 
 it("targets_an_agent_from_its_reply", async () => {
@@ -338,8 +339,9 @@ it("shows tool calls as collapsed rows and lists the files the agent changed, ea
   render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} onOpenFile={(path) => opened.push(path)} />);
   await settle();
   const log = screen.getByRole("log", { name: "Workspace conversation" });
-  expect(within(log).getByText("Alpha used Read")).toBeTruthy();
-  expect(within(log).getByText("Alpha used Edit — a.ts")).toBeTruthy();
+  // three calls in a row are one group that opens to the list
+  expect(within(log).getByText("Alpha used 3 tools: Read, Edit, Write")).toBeTruthy();
+  expect(log.querySelectorAll(".wc-tool-list li").length).toBe(3);
   const strip = within(screen.getByRole("group", { name: "Files changed in this conversation" }));
   expect(strip.getAllByRole("button").length, "one file edited twice is listed once").toBe(1);
   fireEvent.click(strip.getByRole("button", { name: "a.ts" }));
