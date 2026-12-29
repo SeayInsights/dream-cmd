@@ -19,6 +19,18 @@ const measured: AnalyticsResponse = {
 };
 
 describe("AnalyticsWorkspace", () => {
+  it("shows words on the navigation, how this period moved against the last, and outcomes with a mark and a word", async () => {
+    const read = vi.fn(async (_project: string | null, days: number): Promise<AnalyticsResponse> => days === 60
+      ? { ...measured, execution: { ...measured.execution, eventCount: 6 } }
+      : measured);
+    render(<AnalyticsWorkspace reader={{ read, readWork: vi.fn(() => new Promise<AnalyticsWorkResponse>(() => {})) }} projectId="project-1" projectName="One" />);
+    expect(screen.getByRole("button", { name: "Costs" }).textContent).toContain("Costs");
+    expect(await screen.findByText(/Up 100% vs the previous 30 days/)).toBeTruthy();
+    expect(screen.getByText("failed").textContent).toBe("✕ failed");
+    expect(screen.getByText("success").textContent).toBe("✓ success");
+    expect(read).toHaveBeenLastCalledWith("project-1", 30);
+  });
+
   it("drills into statuses and recorded work without losing its place on range or scope changes", async () => {
     const read = vi.fn(async () => measured);
     const readWork = vi.fn(async (selection: { projectId: string; days: number; milestoneId: string | null; workOrderId: string | null; taskId: string | null }): Promise<AnalyticsWorkResponse> => ({

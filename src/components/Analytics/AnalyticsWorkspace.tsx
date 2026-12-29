@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, Bot, CalendarDays, Clock, Coins, Play, RefreshCw } from "lucide-react";
+import { Activity, Bot, Coins, Play, RefreshCw } from "lucide-react";
 import type { AnalyticsReader, AnalyticsResponse } from "../../api/analytics";
 import { WorkInvestigation } from "./WorkInvestigation";
 import { ExportButton } from "../../shell/ExportButton";
@@ -77,14 +77,47 @@ function CountChart({ title, values, selected, onSelect }: {
   );
 }
 
-function Breakdown({ title, values }: { title: string; values: { label: string; count: number }[] }) {
+/** A small line of the numbers in order, with no axes: it shows the shape, and the figure beside it carries the value. */
+function Sparkline({ values, label }: { values: number[]; label: string }) {
+  if (values.length < 2) return null;
+  const width = 96;
+  const height = 24;
+  const top = Math.max(1, ...values);
+  const points = values.map((value, index) => `${((index / (values.length - 1)) * width).toFixed(1)},${(height - 2 - (value / top) * (height - 4)).toFixed(1)}`).join(" ");
+  return <svg className="analytics-spark" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}><polyline points={points} /></svg>;
+}
+
+/** How this period compares with the one before it, in words and a mark. A direction is not good or bad, so it is not coloured as either. */
+function Change({ now, before, days }: { now: number; before: number | null; days: number }) {
+  if (before === null) return <small className="analytics-change">No earlier period to compare.</small>;
+  if (before === 0) return <small className="analytics-change">{now === 0 ? "No change" : "New: none in the previous"} {days} days</small>;
+  const percent = Math.round(((now - before) / before) * 100);
+  if (percent === 0) return <small className="analytics-change">No change vs the previous {days} days</small>;
+  return <small className="analytics-change"><span aria-hidden="true">{percent > 0 ? "▲" : "▼"}</span> {percent > 0 ? "Up" : "Down"} {Math.abs(percent)}% vs the previous {days} days</small>;
+}
+
+const OUTCOME_MARK: Record<string, string> = { success: "✓", succeeded: "✓", completed: "✓", failed: "✕", error: "✕", cancelled: "–", canceled: "–" };
+
+/** Ranked horizontal bars: the largest first, the label and the count on each, so no legend is needed. */
+function RankedBars({ title, values, mark }: { title: string; values: { label: string; count: number }[]; mark?: boolean }) {
+  const sorted = [...values].sort((a, b) => b.count - a.count);
+  const top = Math.max(1, ...sorted.map((value) => value.count));
   return (
-    <section className="analytics-card">
+    <section className="analytics-card" aria-label={title}>
       <h3>{title}</h3>
-      {values.length ? (
-        <table><thead><tr><th scope="col">{title}</th><th scope="col">Events</th></tr></thead><tbody>
-          {values.map((value) => <tr key={value.label}><th scope="row">{value.label || "Unspecified"}</th><td>{number(value.count)}</td></tr>)}
-        </tbody></table>
+      {sorted.length ? (
+        <ul className="analytics-ranked">
+          {sorted.map((value) => {
+            const tone = mark ? (OUTCOME_MARK[value.label] === "✓" ? "good" : OUTCOME_MARK[value.label] === "✕" ? "bad" : "") : "";
+            return (
+              <li key={value.label} data-tone={tone || undefined}>
+                <span className="analytics-ranked-label">{mark && OUTCOME_MARK[value.label] ? <span aria-hidden="true">{OUTCOME_MARK[value.label]} </span> : null}{value.label || "Unspecified"}</span>
+                <span className="analytics-ranked-bar" aria-hidden="true"><i style={{ width: `${Math.max(2, (value.count / top) * 100)}%` }} /></span>
+                <span className="analytics-ranked-count">{number(value.count)}</span>
+              </li>
+            );
+          })}
+        </ul>
       ) : <p className="analytics-empty">No recorded events in this range.</p>}
     </section>
   );
@@ -98,6 +131,8 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
   const [section, setSection] = useState<"usage" | "agents" | "costs" | "runs">("usage");
   const [groupBy, setGroupBy] = useState<"hour" | "day" | "agent">("day");
   const [response, setResponse] = useState<AnalyticsResponse | null>(null);
+  /** What came before: a read of twice the range, less this range. Absent when twice the range is more than the reader gives. */
+  const [earlier, setEarlier] = useState<{ events: number; records: number; tokenRecords: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const scopedProject = scope === "project" ? projectId : null;
@@ -108,6 +143,13 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
     setLoading(true);
     setError(null);
     setResponse(null);
+    setEarlier(null);
+    if (range * 2 <= 365) {
+      void reader.read(scopedProject, range * 2).then((both) => {
+        if (!current) return;
+        setEarlier({ events: both.execution.eventCount, records: both.usage.recordCount, tokenRecords: both.usage.tokenRecordCount });
+      }).catch(() => { /* no comparison is shown */ });
+    }
     reader.read(scopedProject, range).then((result) => {
       if (current) setResponse(result);
     }).catch((reason) => {
@@ -144,7 +186,7 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
         {(["usage", "agents", "costs", "runs"] as const).map((id) => {
           const label = id === "usage" ? "Usage" : id === "agents" ? "Agents" : id === "costs" ? "Costs" : "Runs";
           const Icon = id === "usage" ? Activity : id === "agents" ? Bot : id === "costs" ? Coins : Play;
-          return <button key={id} type="button" className="icon-button" aria-label={label} title={label} aria-current={section === id ? "page" : undefined} onClick={() => showSection(id)}><Icon size={15} aria-hidden="true" /></button>;
+          return <button key={id} type="button" aria-label={label} title={label} aria-current={section === id ? "page" : undefined} onClick={() => showSection(id)}><Icon size={15} aria-hidden="true" /><b>{label}</b></button>;
         })}
       </nav>
       <div className="analytics-main">
@@ -187,23 +229,22 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
         <>
           <p className="analytics-period" id="analytics-usage">{date(data.scope.from)} – {date(data.scope.to)} · {data.scope.days} days · {data.scope.projectId ? projectName || "Selected project" : "All projects"}</p>
           <div className="analytics-stat-grid">
-            <div className="analytics-stat"><span>Execution events</span><strong>{number(execution!.eventCount)}</strong><small>Recorded events</small></div>
-            <div className="analytics-stat"><span>Usage records</span><strong>{number(usage!.recordCount)}</strong><small>{number(usage!.tokenRecordCount)} with tokens</small></div>
-            <div className="analytics-stat"><span>Cost records</span><strong>{number(usage!.costRecordCount)}</strong><small>By currency and provenance below</small></div>
+            <div className="analytics-stat"><span>Execution events</span><strong>{number(execution!.eventCount)}</strong><Change now={execution!.eventCount} before={earlier ? earlier.events - execution!.eventCount : null} days={data.scope.days} /><Sparkline values={execution!.byDay.map((day) => day.count)} label="Events by day, shape only" /></div>
+            <div className="analytics-stat"><span>Usage records</span><strong>{number(usage!.recordCount)}</strong><Change now={usage!.recordCount} before={earlier ? earlier.records - usage!.recordCount : null} days={data.scope.days} /><small>{number(usage!.tokenRecordCount)} with tokens</small></div>
+            <div className="analytics-stat"><span>Cost records</span><strong>{number(usage!.costRecordCount)}</strong><small>Kept apart by currency and source below, never added together</small></div>
           </div>
           <div className="analytics-section-heading" id="analytics-agents"><h3>Execution</h3><span>Source: {execution!.source}</span></div>
           <div className="analytics-legend" role="group" aria-label="Group by">
             {(["hour", "day", "agent"] as const).map((id) => {
               const label = id === "hour" ? "Hour" : id === "day" ? "Day" : "Agent";
-              const Icon = id === "hour" ? Clock : id === "day" ? CalendarDays : Bot;
-              return <button key={id} type="button" className="icon-button" aria-label={label} title={`Group by ${label.toLowerCase()}`} aria-pressed={groupBy === id} onClick={() => setGroupBy(id)}><Icon size={15} aria-hidden="true" /></button>;
+              return <button key={id} type="button" aria-label={label} title={`Group by ${label.toLowerCase()}`} aria-pressed={groupBy === id} onClick={() => setGroupBy(id)}>{label}</button>;
             })}
           </div>
           <div className="analytics-stage">
           <div className="analytics-execution-grid">
             {groupBy === "day" ? <CountChart title="Events by day" values={execution!.byDay} selected={selectedDay} onSelect={setSelectedDay} /> : <section className="analytics-card analytics-chart" aria-label="Events by day"><h3>Events by day</h3><p className="analytics-empty">This range has no {groupBy} series. Choose Day to see the recorded series.</p></section>}
-            <Breakdown title="Event type" values={execution!.byType} />
-            <Breakdown title="Outcome" values={execution!.byOutcome} />
+            <RankedBars title="Event type" values={execution!.byType} />
+            <RankedBars title="Outcome" values={execution!.byOutcome} mark />
           </div>
           <aside className="analytics-drill" aria-label="Drilldown">
             <h3>Drilldown</h3>
