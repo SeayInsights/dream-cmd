@@ -444,15 +444,15 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
           >
             <Save size={15} aria-hidden="true" />
           </button>
-          <button type="button" className="icon-button" aria-label="Save all" title="Save all" disabled={!anyDirty} onClick={() => void saveAll()}>
+          <button type="button" className="ed-tool icon-button" aria-label="Save all" title="Save all" disabled={!anyDirty} onClick={() => void saveAll()}>
             <SaveAll size={15} aria-hidden="true" />
           </button>
           <StatusCue text={cue} label="Editor activity" />
-          <button type="button" className="icon-button" aria-label="Wrap long lines" title="Wrap long lines" aria-pressed={wrap} onClick={chooseWrap}>
+          <button type="button" className="ed-tool icon-button" aria-label="Wrap long lines" title="Wrap long lines" aria-pressed={wrap} onClick={chooseWrap}>
             <WrapText size={15} aria-hidden="true" />
           </button>
-          <button type="button" className="icon-button ed-font" aria-label="Smaller text" title="Smaller text" disabled={fontSize <= FONT_MIN} onClick={() => chooseFont(fontSize - 1)}>A−</button>
-          <button type="button" className="icon-button ed-font" aria-label="Larger text" title="Larger text" disabled={fontSize >= FONT_MAX} onClick={() => chooseFont(fontSize + 1)}>A+</button>
+          <button type="button" className="ed-tool icon-button ed-font" aria-label="Smaller text" title="Smaller text" disabled={fontSize <= FONT_MIN} onClick={() => chooseFont(fontSize - 1)}>A−</button>
+          <button type="button" className="ed-tool icon-button ed-font" aria-label="Larger text" title="Larger text" disabled={fontSize >= FONT_MAX} onClick={() => chooseFont(fontSize + 1)}>A+</button>
         </div>
       ) : null}
 
