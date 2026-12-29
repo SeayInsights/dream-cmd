@@ -458,4 +458,13 @@ describe("fonts", () => {
     expect(block![1]).toMatch(/minmax\(160px, 200px\) minmax\(0, 1fr\) minmax\(160px, 200px\)/);
     expect(css.indexOf("max-width: 900px")).toBeLessThan(css.indexOf("@container threads (max-width: 720px)"));
   });
+
+  it("gives every icon button one default size, and every editor toolbar button the same quiet look", () => {
+    // seen in the running window: the editor's Save all, Wrap and A-/A+ had no size rule and showed as large grey browser buttons beside the outlined Save
+    expect(read("../styles.css")).toMatch(/:where\(button\.icon-button\) \{[^}]*width: 28px;[^}]*height: 28px;/);
+    const tsx = read("./Editor/Editor.tsx");
+    for (const label of ["Save all", "Wrap long lines", "Smaller text", "Larger text"]) {
+      expect(tsx, label).toMatch(new RegExp(`className="[^"]*ed-tool[^"]*"[^>]*aria-label="${label}"`));
+    }
+  });
 });
