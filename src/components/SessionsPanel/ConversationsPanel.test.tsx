@@ -136,6 +136,22 @@ it("keeps one workspace thread while a plain message goes to the orchestrator an
   expect(within(screen.getByRole("log", { name: "Workspace conversation" })).getAllByText(/^You →/)).toHaveLength(3);
 });
 
+it("shows_each_message_with_a_picture_a_name_and_a_time_and_replies_from_an_icon", async () => {
+  const { agents, sessions, threads, handoffs } = fixture();
+  threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:\\work", created_ms: 1 });
+  threads.memberRows.push({ session_id: "s-beta", attached_after_event_id: 0 });
+  threads.rows.push({ id: 1, event: { v: 1, session_id: "s-beta", seq: 2, at_ms: 60_000, kind: { type: "agent_text", text: "First finding" } } });
+  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  await screen.findByText("First finding");
+  const log = within(screen.getByRole("log", { name: "Workspace conversation" }));
+  const message = screen.getByText("First finding").closest("article") as HTMLElement;
+  expect(within(message).getByText("Beta"), "the name is the message's heading line").toBeTruthy();
+  expect(message.querySelector("time"), "and so is the time").toBeTruthy();
+  expect(message.querySelector(".wc-avatar")?.textContent, "the picture is the agent's initials").toBe("B");
+  const reply = log.getAllByRole("button", { name: "Reply to Beta" })[0];
+  expect(reply.textContent, "Reply is an icon with a name, not a text link").toBe("");
+});
+
 it("targets_an_agent_from_its_reply", async () => {
   const { agents, sessions, threads, handoffs, beta } = fixture();
   threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:\\work", created_ms: 1 });

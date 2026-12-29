@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ChevronUp, PanelRight, Send, Square, Trash2 } from "lucide-react";
+import { ChevronUp, PanelRight, Reply, Send, Square, Trash2 } from "lucide-react";
+import { agentInitials } from "../AgentsPanel/agentImage";
 import { AGENT_DRAFT_EVENT, type AgentDraftDetail } from "../AgentsPanel/choices";
 import type { AgentsClient, Agent } from "../AgentsPanel/agents";
 import type { HandoffsClient } from "../AgentsPanel/handoffs";
@@ -509,14 +510,21 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
               if (text === null) return null;
               const who = whoOf(row);
               const time = timeOf(row.event.at_ms);
-              return <article key={row.id} className={`wc-message ${kind.type === "message_sent" && kind.from === "owner" ? "wc-message-owner" : ""}`}>
-                <div className="wc-message-meta"><strong>{who}</strong><span className="wc-message-actions">{time ? <time dateTime={time.toISOString()}>{time.toLocaleTimeString()}</time> : null}{replyAgent && backends.includes(replyAgent.backend) ? <button type="button" disabled={busy !== null} onClick={() => chooseAgent(replyAgent.id)}>Reply to {replyAgent.name}</button> : null}</span></div>
-                <p>{text}</p>
-                {kind.type === "approval_requested" && !answered ? <ApprovalWhy client={sessionsClient} sessionId={row.event.session_id} requestId={kind.request_id} tool={kind.tool} /> : null}
-                {kind.type === "approval_requested" && !answered ? <span className="wc-approval">
-                  <button type="button" disabled={busy !== null} onClick={() => { void sessionsClient.answer(row.event.session_id, kind.request_id, true).catch((reason) => setError(errorWords(reason))); }}>Allow</button>
-                  <button type="button" disabled={busy !== null} onClick={() => { void sessionsClient.answer(row.event.session_id, kind.request_id, false).catch((reason) => setError(errorWords(reason))); }}>Deny</button>
-                </span> : null}
+              const owner = kind.type === "message_sent" && kind.from === "owner";
+              return <article key={row.id} className={`wc-message ${owner ? "wc-message-owner" : ""}`}>
+                <span className="wc-avatar" aria-hidden="true">{agentInitials(who.split(" → ")[0] ?? who)}</span>
+                <div className="wc-message-body">
+                  <div className="wc-message-meta"><strong>{who}</strong>{time ? <time dateTime={time.toISOString()}>{time.toLocaleTimeString()}</time> : null}</div>
+                  <p>{text}</p>
+                  {kind.type === "approval_requested" && !answered ? <ApprovalWhy client={sessionsClient} sessionId={row.event.session_id} requestId={kind.request_id} tool={kind.tool} /> : null}
+                  {kind.type === "approval_requested" && !answered ? <span className="wc-approval">
+                    <button type="button" disabled={busy !== null} onClick={() => { void sessionsClient.answer(row.event.session_id, kind.request_id, true).catch((reason) => setError(errorWords(reason))); }}>Allow</button>
+                    <button type="button" disabled={busy !== null} onClick={() => { void sessionsClient.answer(row.event.session_id, kind.request_id, false).catch((reason) => setError(errorWords(reason))); }}>Deny</button>
+                  </span> : null}
+                </div>
+                <span className="wc-message-actions">
+                  {replyAgent && backends.includes(replyAgent.backend) ? <button type="button" className="icon-button" disabled={busy !== null} title={`Reply to ${replyAgent.name}`} aria-label={`Reply to ${replyAgent.name}`} onClick={() => chooseAgent(replyAgent.id)}><Reply size={15} aria-hidden="true" /></button> : null}
+                </span>
               </article>;
             })}
           </div>
