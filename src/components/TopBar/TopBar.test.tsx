@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TopBar } from "./TopBar";
+import { openAccount } from "../AccountDialog/openAccount";
 
 afterEach(() => cleanup());
 
@@ -152,5 +153,13 @@ describe("TopBar", () => {
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Remove Alpha from this menu…" }));
     expect(screen.queryByRole("menu", { name: "Project actions" })).toBeNull();
     expect(screen.getByRole("dialog", { name: "Remove Alpha" })).toBeTruthy();
+  });
+
+  it("opens the profile dialog, the one place that signs in, when another panel asks for a sign-in", () => {
+    render(<TopBar panel={null} onToggle={() => {}} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(() => { openAccount(); });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Sign-in" }).getAttribute("aria-selected"), "it opens on the Sign-in page").toBe("true");
   });
 });

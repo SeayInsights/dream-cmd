@@ -7,7 +7,7 @@ import { tauriAgentsClient } from "./tauriAgents";
 import { AGENT_DRAFT_EVENT, modelFor, modelLabel, modelsOf, PROFILE_NAMES, PROFILE_WORDS, PROVIDERS, ROLE_PRESETS, type AgentDraftDetail } from "./choices";
 import { defaultProfilesClient, type ProfilesClient } from "./tauriProfiles";
 import { useSignIn } from "./useSignIn";
-import { SignInNote } from "./SignInNote";
+import { openAccount } from "../AccountDialog/openAccount";
 import { ProviderHealth } from "./ProviderHealth";
 import { browserSkillStore, type SkillStore } from "./skillStore";
 import { emptyLibrary, instructionBytes, MAX_ROLE_BYTES, normalizeLibrary, roleWithSkills, type AgentTemplate, type FolderLibrary } from "./skills";
@@ -645,11 +645,10 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
           </select>
           {draft.backend !== "" && draft.backend !== "grok" && providerHealth.status[draft.backend] ? (
             <>
-            <p className="ap-note"><ProviderHealth id={draft.backend} report={providerHealth.status[draft.backend]} pending={providerHealth.pending === draft.backend} onSignIn={() => { void providerHealth.signIn(draft.backend, draft.backend).catch((reason) => setActionError(words(reason))); }} /></p>
-          {providerHealth.note ? <SignInNote className="ap-note" text={providerHealth.note} tool={providerHealth.noteTool} signIn={providerHealth} /> : null}
+            <p className="ap-note"><ProviderHealth id={draft.backend} report={providerHealth.status[draft.backend]} onOpenProfile={openAccount} /></p>
             </>
           ) : null}
-          <p className="ap-note">{draft.backend === "grok" && grokSignedIn !== null ? (grokSignedIn ? "Grok is signed in for this account profile." : "Grok is not signed in for this account profile. Sign in from Connections.") : "Sign-in for this provider is in Connections. This form only knows whether Grok is signed in."}</p>
+          <p className="ap-note">{draft.backend === "grok" && grokSignedIn !== null ? (grokSignedIn ? "Grok is signed in for this account profile." : "Grok is not signed in for this account profile. Sign in from your profile (the person icon at the top right).") : "Sign-in for every provider is in your profile (the person icon at the top right)."}</p>
       </>
     );
     const instructionsField = (

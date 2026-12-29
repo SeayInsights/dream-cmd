@@ -13,9 +13,11 @@ export interface AccountDialogProps {
   /** Tests pass a stand-in. The desktop app is used when this is omitted. */
   profiles?: ProfilesClient;
   onClose: () => void;
+  /** The page to open on. Another panel that needs a sign-in opens it on "signin". */
+  initialPage?: Page;
 }
 
-type Page = "profile" | "signin" | "vaults" | "data" | "about";
+export type Page = "profile" | "signin" | "vaults" | "data" | "about";
 
 const SIGN_IN = [
   ["grok", "Grok"],
@@ -29,14 +31,14 @@ const SIGN_IN = [
 const words = (error: unknown) => (error instanceof SessionCallError ? `${error.message} (${error.code})` : error instanceof Error ? error.message : String(error));
 
 /** The account window: one profile's CLI logins and the vault tokens those connections can point at. */
-export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
+export function AccountDialog({ profiles, onClose, initialPage = "profile" }: AccountDialogProps) {
   const holder = useRef<ProfilesClient | null>(profiles ?? null);
   if (profiles) holder.current = profiles;
   else holder.current ??= defaultProfilesClient();
   const api = holder.current;
 
   const dialogRef = useRef<HTMLDivElement>(null);
-  const [page, setPage] = useState<Page>("profile");
+  const [page, setPage] = useState<Page>(initialPage);
   const [accounts, setAccounts] = useState<AccountProfileList | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [profileName, setProfileName] = useState("");
@@ -197,6 +199,7 @@ export function AccountDialog({ profiles, onClose }: AccountDialogProps) {
                 <span key={id} className="account-inline">
                   <button type="button" disabled={pendingSignIn === id} onClick={() => void accountRun(async () => {
                     await signInHook.signIn(id, label);
+                    window.dispatchEvent(new Event("dream-command-profile"));
                   })}>Sign in to {label}</button>
                   {api.toolStatus ? <span>{signInState(signInStatus[id])}</span> : null}
                 </span>
