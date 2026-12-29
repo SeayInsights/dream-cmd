@@ -4,6 +4,7 @@ import { AGENT_IMAGE_EVENT, agentImageOf, agentInitials, readAgentImageFile, sav
 import { SessionCallError } from "../SessionsPanel/sessions";
 import type { Agent, AgentsClient } from "./agents";
 import { tauriAgentsClient } from "./tauriAgents";
+import { suggestAgents } from "./suggestions";
 import { AGENT_DRAFT_EVENT, modelFor, modelLabel, modelsOf, PROFILE_NAMES, PROFILE_WORDS, PROVIDERS, ROLE_PRESETS, type AgentDraftDetail } from "./choices";
 import { defaultProfilesClient, type ProfilesClient } from "./tauriProfiles";
 import { useSignIn } from "./useSignIn";
@@ -584,6 +585,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
 
   const renderDraftForm = () => {
     if (draft === null) return null;
+    const suggestions = agents === null ? [] : suggestAgents(agents);
     const startFrom = (
       <>
           {draft.id === null && library.templates.length > 0 ? (
@@ -607,6 +609,19 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
                 {library.templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
               </select>
             </>
+          ) : null}
+          {draft.id === null && suggestions.length > 0 ? (
+            <div className="ap-suggest" role="group" aria-label="Suggested for you">
+              <strong>Suggested for you</strong>
+              <ul>
+                {suggestions.map(({ preset, reason }) => (
+                  <li key={preset.id}>
+                    <button type="button" aria-label={`Suggested: ${preset.label}`} onClick={() => setDraft({ ...draft, name: draft.name.trim() === "" ? preset.label : draft.name, role: preset.role, profile: preset.profile })}>{preset.label}</button>
+                    <small>{reason}</small>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
           {draft.id === null ? (
             <div className="ap-presets" role="group" aria-label="Start from a role">
