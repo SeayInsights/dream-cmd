@@ -11,9 +11,9 @@ mod vaults;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -394,6 +394,9 @@ struct LiveSignIn {
     /// Kept so the process and anything it starts end when this entry is dropped.
     _tree: ProcessTree,
     text: Arc<Mutex<String>>,
+    /// Open only for a CLI that asks for something it cannot get from a browser (Antigravity asks for the code the
+    /// browser shows). Every other sign-in gets no input, as before.
+    input: Arc<Mutex<Option<ChildStdin>>>,
 }
 
 fn live_sign_ins() -> &'static Mutex<HashMap<String, LiveSignIn>> {
@@ -410,7 +413,8 @@ fn sign_in_running(tool: &str) -> Result<bool, String> {
 
 fn start_hidden(plan: &SignInPlan, tool: &str) -> Result<(), String> {
     let mut command = Command::new(&plan.program);
-    command.args(&plan.args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let asks_for_a_code = takes_a_pasted_code(tool);
+    command.args(&plan.args).stdin(if asks_for_a_code { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some((key, path)) = &plan.home {
         command.env(key, path);
     }
@@ -431,14 +435,117 @@ fn start_hidden(plan: &SignInPlan, tool: &str) -> Result<(), String> {
     let mut child = command.spawn().map_err(|e| format!("sign-in could not be started: {e}"))?;
     let tree = ProcessTree::adopt(&child);
     let text = Arc::new(Mutex::new(String::new()));
+    let input = child.stdin.take();
     if let Some(stdout) = child.stdout.take() {
         pump(stdout, Arc::clone(&text));
     }
     if let Some(stderr) = child.stderr.take() {
         pump(stderr, Arc::clone(&text));
     }
-    live_sign_ins().lock().unwrap_or_else(|e| e.into_inner()).insert(tool.to_string(), LiveSignIn { child: Mutex::new(child), _tree: tree, text });
+    live_sign_ins().lock().unwrap_or_else(|e| e.into_inner()).insert(tool.to_string(), LiveSignIn { child: Mutex::new(child), _tree: tree, text, input: Arc::new(Mutex::new(input)) });
     Ok(())
+}
+
+/// Antigravity's login prints a link, then waits for the code the browser shows (or the address of the page it ends on)
+/// to be typed back. With no input it read the end of the input and said "login cancelled", so it could never finish.
+fn takes_a_pasted_code(tool: &str) -> bool {
+    tool == "antigravity"
+}
+
+/// The first `https` address in the CLI's text, without the punctuation around it. Any other kind of address is ignored:
+/// the app opens only a web page the CLI asked the person to visit.
+pub fn first_https_url(text: &str) -> Option<String> {
+    text.split_whitespace().find_map(|word| {
+        let at = word.find("https://")?;
+        let candidate = word[at..].trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ')' | ']' | '>' | '"' | '\''));
+        let parsed = url::Url::parse(candidate).ok()?;
+        (parsed.scheme() == "https" && parsed.host_str().is_some_and(|host| !host.is_empty()) && candidate.len() <= 4_000).then(|| candidate.to_string())
+    })
+}
+
+/// One line of at most 4,000 characters: what the person pasted, with the spaces around it removed.
+pub fn clean_sign_in_code(code: &str) -> Result<String, String> {
+    let code = code.trim();
+    if code.is_empty() {
+        return Err("paste the code the browser showed".to_string());
+    }
+    if code.chars().count() > 4_000 || code.chars().any(|c| c.is_control()) {
+        return Err("that is not a code: it must be one line of text".to_string());
+    }
+    Ok(code.to_string())
+}
+
+/// A glog line (`I1229 11:40:24.735214 1 browser.go:58] ...`) is the CLI's log for its author, not something to read or open.
+fn is_log_line(line: &str) -> bool {
+    let b = line.trim_start().as_bytes();
+    b.len() > 22 && matches!(b[0], b'I' | b'W' | b'E' | b'F') && b[1..5].iter().all(u8::is_ascii_digit) && b[5] == b' ' && b[8] == b':' && b[11] == b':' && b[14] == b'.'
+}
+
+fn without_log_lines(text: &str) -> String {
+    text.lines().filter(|line| !is_log_line(line)).collect::<Vec<_>>().join("\n")
+}
+
+/// The link the running sign-in printed, opened in the default browser.
+pub fn open_sign_in_link(tool: &str) -> Result<(), String> {
+    let link = {
+        let live = live_sign_ins().lock().unwrap_or_else(|e| e.into_inner());
+        let entry = live.get(tool).filter(|entry| entry.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait().map(|done| done.is_none()).unwrap_or(false));
+        let Some(entry) = entry else { return Err("a sign-in is not running".to_string()) };
+        // the same lines the person is shown: a link in the CLI's own log is not the sign-in link
+        let shown = without_log_lines(&public_text(&entry.text.lock().unwrap_or_else(|e| e.into_inner())));
+        first_https_url(&shown)
+    };
+    let link = link.ok_or_else(|| "the sign-in has not printed a link yet".to_string())?;
+    open_in_browser(&link)
+}
+
+fn open_in_browser(url: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    let mut command = {
+        use std::os::windows::process::CommandExt;
+        let mut command = Command::new("rundll32");
+        command.args(["url.dll,FileProtocolHandler", url]).creation_flags(0x0800_0000);
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("open");
+        command.arg(url);
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut command = Command::new("xdg-open");
+        command.arg(url);
+        command
+    };
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("the browser could not be opened: {e}"))?;
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// Gives the running sign-in the code the person pasted, as one line. The code is not kept or shown.
+pub fn submit_sign_in_code(tool: &str, code: &str) -> Result<SignInReport, String> {
+    if !takes_a_pasted_code(tool) {
+        return Err("this sign-in does not ask for a code".to_string());
+    }
+    let code = clean_sign_in_code(code)?;
+    // The pipe is taken out of the map's lock before it is written: a CLI that is not reading would otherwise hold every
+    // sign-in still. A second code while the first is still being taken is refused, not queued.
+    let input = {
+        let live = live_sign_ins().lock().unwrap_or_else(|e| e.into_inner());
+        let entry = live.get(tool).filter(|entry| entry.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait().map(|done| done.is_none()).unwrap_or(false));
+        let Some(entry) = entry else { return Err("a sign-in is not running".to_string()) };
+        Arc::clone(&entry.input)
+    };
+    {
+        let mut held = input.try_lock().map_err(|_| "the sign-in is still taking the last code".to_string())?;
+        let Some(pipe) = held.as_mut() else { return Err("a sign-in is not running".to_string()) };
+        pipe.write_all(code.as_bytes()).and_then(|()| pipe.write_all(b"\n")).and_then(|()| pipe.flush()).map_err(|e| format!("the code could not be sent: {e}"))?;
+    }
+    sign_in_read(tool)
 }
 
 fn pump(mut reader: impl Read + Send + 'static, text: Arc<Mutex<String>>) {
@@ -628,7 +735,11 @@ pub fn public_text(raw: &str) -> String {
 fn redact_word(word: &str) -> String {
     let lower = word.to_ascii_lowercase();
     const PREFIXES: &[&str] = &["ghp_", "github_pat_", "sk-", "ops_", "op_session"];
-    if PREFIXES.iter().any(|prefix| lower.contains(prefix) && word.len() > prefix.len() + 6) {
+    // A link keeps its random parts (`sk-` or `ops_` can turn up in a code challenge and hid the whole link): only the
+    // prefixes that name a token on their own count inside one.
+    const IN_A_LINK: &[&str] = &["ghp_", "github_pat_"];
+    let prefixes = if lower.contains("https://") { IN_A_LINK } else { PREFIXES };
+    if prefixes.iter().any(|prefix| lower.contains(prefix) && word.len() > prefix.len() + 6) {
         return "[hidden]".to_string();
     }
     let bare = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-');
@@ -881,5 +992,47 @@ mod tests {
         assert!(!shown.contains("ops_1234567890abcdefghij"));
         assert!(shown.contains("[hidden]"));
         assert_eq!(json_string_field(r#"{"loggedIn":true,"email":"ada@example.com"}"#, "email").as_deref(), Some("ada@example.com"));
+    }
+
+    #[test]
+    fn the_sign_in_link_is_the_first_https_address_and_nothing_else_is_opened() {
+        let printed = "I1229 11:40:24.735214 1 browser.go:58] consumerOAuth: starting OAuth flow\nOpen this link in a browser to log in with Google:\nhttps://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=1.apps.googleusercontent.com&scope=a+b\nThen paste the authorization code, or the full URL of the page you land on, and press Enter:";
+        assert_eq!(
+            first_https_url(printed).as_deref(),
+            Some("https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=1.apps.googleusercontent.com&scope=a+b")
+        );
+        assert_eq!(first_https_url("Visit (https://example.com/device).").as_deref(), Some("https://example.com/device"));
+        // a link the CLI prints that is not https, or not a web address at all, is never opened
+        assert_eq!(first_https_url("http://example.com/x"), None);
+        assert_eq!(first_https_url("file:///C:/Windows/System32/calc.exe"), None);
+        assert_eq!(first_https_url("javascript:alert(1)"), None);
+        assert_eq!(first_https_url("https://"), None);
+        assert_eq!(first_https_url("no link here"), None);
+        // a link in the CLI's own log lines is not the sign-in link
+        let logged = "I1229 11:40:24.735214 1 oauth.go:12] GET https://oauth2.googleapis.com/token\nhttps://accounts.google.com/o/oauth2/auth?x=1";
+        assert_eq!(first_https_url(&without_log_lines(logged)).as_deref(), Some("https://accounts.google.com/o/oauth2/auth?x=1"));
+        // and a link whose random part holds `sk-` or `ops_` is still shown, where a bare token of that kind is not
+        let tricky = public_text("https://accounts.google.com/o/oauth2/auth?code_challenge=ab12sk-Zq9XvLm03&state=ops_Kd83jQwe92\nsk-abcdefghijklmnop");
+        assert!(tricky.contains("code_challenge=ab12sk-Zq9XvLm03&state=ops_Kd83jQwe92"));
+        assert!(tricky.contains("[hidden]"));
+    }
+
+    #[test]
+    fn a_pasted_authorization_code_is_one_bounded_line() {
+        assert_eq!(clean_sign_in_code("  4/0AbCd-xyz  ").as_deref(), Ok("4/0AbCd-xyz"));
+        let page = "http://localhost:8085/?state=s&code=4/0AbCd&scope=email";
+        assert_eq!(clean_sign_in_code(page).as_deref(), Ok(page));
+        assert!(clean_sign_in_code("   ").is_err());
+        assert!(clean_sign_in_code("one\ntwo").is_err(), "a second line would answer a later prompt");
+        assert!(clean_sign_in_code("a\u{0}b").is_err());
+        assert!(clean_sign_in_code(&"x".repeat(4_001)).is_err());
+    }
+
+    #[test]
+    fn a_code_or_a_link_open_is_refused_when_no_sign_in_is_running() {
+        assert!(submit_sign_in_code("antigravity", "4/0AbCd").unwrap_err().contains("not running"));
+        assert!(open_sign_in_link("antigravity").unwrap_err().contains("not running"));
+        // only the CLI that asks for a code can be given one
+        assert!(submit_sign_in_code("github", "4/0AbCd").is_err());
     }
 }

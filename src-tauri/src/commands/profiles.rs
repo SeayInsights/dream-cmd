@@ -47,3 +47,15 @@ pub async fn profile_sign_in(tool: String) -> Result<SignInReport, CommandError>
 pub async fn profile_sign_in_read(tool: String) -> Result<SignInReport, CommandError> {
     run(move || profiles::sign_in_read(&tool)).await
 }
+
+/// Opens, in the default browser, the https link the running sign-in printed. The window does not choose the address.
+#[tauri::command]
+pub async fn profile_sign_in_open(tool: String) -> Result<(), CommandError> {
+    run(move || profiles::open_sign_in_link(&tool)).await
+}
+
+/// Gives a running sign-in that asks for a code the code the person pasted.
+#[tauri::command]
+pub async fn profile_sign_in_submit(tool: String, code: String) -> Result<SignInReport, CommandError> {
+    run(move || profiles::submit_sign_in_code(&tool, &code)).await
+}
