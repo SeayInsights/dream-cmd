@@ -29,6 +29,20 @@ describe("GatePanel", () => {
     expect(screen.getByText("Cannot be removed here")).toBeTruthy();
   });
 
+  it("says in plain words how it decides and what each kind of tool does", async () => {
+    const client: GateClient = { overview: async () => overview(), removeAllowRule: vi.fn() };
+    render(<GatePanel client={client} />);
+    const table = await screen.findByRole("table", { name: "What each kind of tool does" });
+    expect(table.textContent).toContain("Read files");
+    expect(table.textContent).toContain("Goes ahead");
+    expect(table.textContent).toContain("Run commands");
+    expect(table.textContent).toContain("Asks you");
+    expect(table.textContent).not.toContain("read_files");
+    const order = screen.getByRole("list", { name: "How the gate decides" });
+    expect(order.textContent).toContain("A rule that refuses always wins");
+    expect(order.textContent).toContain("can only turn an");
+  });
+
   it("removes an allow rule, reloads, and shows the gate's refusal in words", async () => {
     const removeAllowRule = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce("the audit log is unavailable, so nothing was changed");
     const client: GateClient = { overview: async () => overview(), removeAllowRule };

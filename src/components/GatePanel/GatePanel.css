@@ -17,5 +17,11 @@
 .gp-table { border-collapse: collapse; margin-top: var(--ui-space-2); }
 .gp-table th, .gp-table td { text-align: left; padding: var(--ui-space-half) var(--ui-space-3) var(--ui-space-half) 0; font-weight: normal; }
 .gp-table thead th { font-weight: 600; }
+.gp-table tbody th { display: flex; flex-direction: column; }
+.gp-order { margin: var(--ui-space-2) 0 0; padding-left: var(--ui-space-5); display: grid; gap: var(--ui-space-1); max-width: 65ch; }
+.gp-outcome { display: inline-flex; align-items: center; gap: var(--ui-space-1); font-weight: 600; }
+.gp-outcome[data-decision="allow"] { color: var(--ui-success); }
+.gp-outcome[data-decision="ask"] { color: var(--ui-warning); }
+.gp-outcome[data-decision="deny"] { color: var(--ui-danger); }
 .gp-rules { list-style: none; margin: var(--ui-space-2) 0 0; padding: 0; display: grid; gap: var(--ui-space-2); }
 .gp-rules li { display: flex; justify-content: space-between; align-items: center; gap: var(--ui-space-3); }
