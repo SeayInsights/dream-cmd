@@ -4,6 +4,7 @@ import type { Agent, AgentsClient } from "../AgentsPanel/agents";
 import { tauriAgentsClient } from "../AgentsPanel/tauriAgents";
 import { defaultProfilesClient, signInState, type ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import { useSignIn } from "../AgentsPanel/useSignIn";
+import { SignInNote } from "../AgentsPanel/SignInNote";
 import { SessionCallError } from "../SessionsPanel/sessions";
 import type { AddKind, Connection, ConnectionsClient, ToolState } from "./connections";
 import { tauriConnectionsClient } from "./tauriConnections";
@@ -365,7 +366,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
             </li>
           ))}
         </ul>
-        {signInNote !== null ? <p className="cp-note cp-signin-output" role="status">{signInNote}</p> : null}
+        {signInNote !== null ? <SignInNote className="cp-note cp-signin-output" role="status" text={signInNote} tool={signInHook.noteTool} signIn={signInHook} /> : null}
       </section>
 
       <div className="cp-setup" role="group" aria-label="Agent tool setup">

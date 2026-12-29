@@ -4,6 +4,7 @@ import { PURPOSE } from "../../shell/purpose";
 import { defaultProfilesClient, type ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import { ProviderHealth } from "../AgentsPanel/ProviderHealth";
 import { useSignIn } from "../AgentsPanel/useSignIn";
+import { SignInNote } from "../AgentsPanel/SignInNote";
 import "./OnboardingDialog.css";
 
 export const ONBOARDED_KEY = "dream-command.onboarded";
@@ -63,7 +64,7 @@ export function OnboardingDialog({ profiles, folder = "", onOpenAgents, onOpenFi
                 </li>
               ))}
             </ul>
-            {signIn.note ? <p className="ob-muted" role="status">{signIn.note}</p> : null}
+            {signIn.note ? <SignInNote className="ob-muted" role="status" text={signIn.note} tool={signIn.noteTool} signIn={signIn} /> : null}
           </li>
           <li>
             <h3>{mark(hasFolder)} Choose a project folder {hasFolder ? <span className="ob-sr">(done)</span> : null}</h3>
