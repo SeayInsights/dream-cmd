@@ -283,7 +283,9 @@
         "command:profile_list",
         "command:profile_select",
         "command:profile_sign_in",
+        "command:profile_sign_in_open",
         "command:profile_sign_in_read",
+        "command:profile_sign_in_submit",
         "command:profile_tool_status",
         "component:AccountDialog"
       ],

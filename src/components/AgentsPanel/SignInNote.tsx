@@ -38,6 +38,7 @@ export function SignInNote({ text, tool, signIn, className = "", role }: { text:
   const [code, setCode] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [sending, setSending] = useState(false);
   const running = tool !== null && signIn.pending === tool;
   // once it has ended the instructions are done with: what is left is what happened
   const asked = read.lines.findIndex((line) => ASKS_FOR_CODE.test(line));
@@ -58,15 +59,17 @@ export function SignInNote({ text, tool, signIn, className = "", role }: { text:
           className="signin-code"
           onSubmit={(event) => {
             event.preventDefault();
+            if (sending) return;
             setProblem(null);
-            signIn.submitCode(tool, code).then(() => setCode(""), fail);
+            setSending(true);
+            signIn.submitCode(tool, code).then(() => setCode(""), fail).finally(() => setSending(false));
           }}
         >
           <label>
             <span>Code from the browser</span>
             <input type="text" value={code} autoComplete="off" spellCheck={false} placeholder="Paste the code, or the address of the page you land on" onChange={(event) => setCode(event.target.value)} />
           </label>
-          <button type="submit" disabled={code.trim() === ""}>Send code</button>
+          <button type="submit" disabled={code.trim() === "" || sending}>Send code</button>
         </form>
       ) : null}
       {problem !== null ? <p className="signin-problem" role="alert">{problem}</p> : null}

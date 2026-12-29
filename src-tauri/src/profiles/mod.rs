@@ -396,7 +396,7 @@ struct LiveSignIn {
     text: Arc<Mutex<String>>,
     /// Open only for a CLI that asks for something it cannot get from a browser (Antigravity asks for the code the
     /// browser shows). Every other sign-in gets no input, as before.
-    input: Mutex<Option<ChildStdin>>,
+    input: Arc<Mutex<Option<ChildStdin>>>,
 }
 
 fn live_sign_ins() -> &'static Mutex<HashMap<String, LiveSignIn>> {
@@ -442,7 +442,7 @@ fn start_hidden(plan: &SignInPlan, tool: &str) -> Result<(), String> {
     if let Some(stderr) = child.stderr.take() {
         pump(stderr, Arc::clone(&text));
     }
-    live_sign_ins().lock().unwrap_or_else(|e| e.into_inner()).insert(tool.to_string(), LiveSignIn { child: Mutex::new(child), _tree: tree, text, input: Mutex::new(input) });
+    live_sign_ins().lock().unwrap_or_else(|e| e.into_inner()).insert(tool.to_string(), LiveSignIn { child: Mutex::new(child), _tree: tree, text, input: Arc::new(Mutex::new(input)) });
     Ok(())
 }
 
@@ -475,13 +475,24 @@ pub fn clean_sign_in_code(code: &str) -> Result<String, String> {
     Ok(code.to_string())
 }
 
+/// A glog line (`I1229 11:40:24.735214 1 browser.go:58] ...`) is the CLI's log for its author, not something to read or open.
+fn is_log_line(line: &str) -> bool {
+    let b = line.trim_start().as_bytes();
+    b.len() > 22 && matches!(b[0], b'I' | b'W' | b'E' | b'F') && b[1..5].iter().all(u8::is_ascii_digit) && b[5] == b' ' && b[8] == b':' && b[11] == b':' && b[14] == b'.'
+}
+
+fn without_log_lines(text: &str) -> String {
+    text.lines().filter(|line| !is_log_line(line)).collect::<Vec<_>>().join("\n")
+}
+
 /// The link the running sign-in printed, opened in the default browser.
 pub fn open_sign_in_link(tool: &str) -> Result<(), String> {
     let link = {
         let live = live_sign_ins().lock().unwrap_or_else(|e| e.into_inner());
         let entry = live.get(tool).filter(|entry| entry.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait().map(|done| done.is_none()).unwrap_or(false));
         let Some(entry) = entry else { return Err("a sign-in is not running".to_string()) };
-        let shown = public_text(&entry.text.lock().unwrap_or_else(|e| e.into_inner()));
+        // the same lines the person is shown: a link in the CLI's own log is not the sign-in link
+        let shown = without_log_lines(&public_text(&entry.text.lock().unwrap_or_else(|e| e.into_inner())));
         first_https_url(&shown)
     };
     let link = link.ok_or_else(|| "the sign-in has not printed a link yet".to_string())?;
@@ -521,12 +532,17 @@ pub fn submit_sign_in_code(tool: &str, code: &str) -> Result<SignInReport, Strin
         return Err("this sign-in does not ask for a code".to_string());
     }
     let code = clean_sign_in_code(code)?;
-    {
+    // The pipe is taken out of the map's lock before it is written: a CLI that is not reading would otherwise hold every
+    // sign-in still. A second code while the first is still being taken is refused, not queued.
+    let input = {
         let live = live_sign_ins().lock().unwrap_or_else(|e| e.into_inner());
         let entry = live.get(tool).filter(|entry| entry.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait().map(|done| done.is_none()).unwrap_or(false));
         let Some(entry) = entry else { return Err("a sign-in is not running".to_string()) };
-        let mut input = entry.input.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(pipe) = input.as_mut() else { return Err("a sign-in is not running".to_string()) };
+        Arc::clone(&entry.input)
+    };
+    {
+        let mut held = input.try_lock().map_err(|_| "the sign-in is still taking the last code".to_string())?;
+        let Some(pipe) = held.as_mut() else { return Err("a sign-in is not running".to_string()) };
         pipe.write_all(code.as_bytes()).and_then(|()| pipe.write_all(b"\n")).and_then(|()| pipe.flush()).map_err(|e| format!("the code could not be sent: {e}"))?;
     }
     sign_in_read(tool)
@@ -719,7 +735,11 @@ pub fn public_text(raw: &str) -> String {
 fn redact_word(word: &str) -> String {
     let lower = word.to_ascii_lowercase();
     const PREFIXES: &[&str] = &["ghp_", "github_pat_", "sk-", "ops_", "op_session"];
-    if PREFIXES.iter().any(|prefix| lower.contains(prefix) && word.len() > prefix.len() + 6) {
+    // A link keeps its random parts (`sk-` or `ops_` can turn up in a code challenge and hid the whole link): only the
+    // prefixes that name a token on their own count inside one.
+    const IN_A_LINK: &[&str] = &["ghp_", "github_pat_"];
+    let prefixes = if lower.contains("https://") { IN_A_LINK } else { PREFIXES };
+    if prefixes.iter().any(|prefix| lower.contains(prefix) && word.len() > prefix.len() + 6) {
         return "[hidden]".to_string();
     }
     let bare = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-');
@@ -988,6 +1008,13 @@ mod tests {
         assert_eq!(first_https_url("javascript:alert(1)"), None);
         assert_eq!(first_https_url("https://"), None);
         assert_eq!(first_https_url("no link here"), None);
+        // a link in the CLI's own log lines is not the sign-in link
+        let logged = "I1229 11:40:24.735214 1 oauth.go:12] GET https://oauth2.googleapis.com/token\nhttps://accounts.google.com/o/oauth2/auth?x=1";
+        assert_eq!(first_https_url(&without_log_lines(logged)).as_deref(), Some("https://accounts.google.com/o/oauth2/auth?x=1"));
+        // and a link whose random part holds `sk-` or `ops_` is still shown, where a bare token of that kind is not
+        let tricky = public_text("https://accounts.google.com/o/oauth2/auth?code_challenge=ab12sk-Zq9XvLm03&state=ops_Kd83jQwe92\nsk-abcdefghijklmnop");
+        assert!(tricky.contains("code_challenge=ab12sk-Zq9XvLm03&state=ops_Kd83jQwe92"));
+        assert!(tricky.contains("[hidden]"));
     }
 
     #[test]
