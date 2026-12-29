@@ -476,8 +476,10 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
           <ul className="wc-thread-list">{visibleThreads.map((item) => <li key={item.thread_id} className="wc-thread-row">
             <button type="button" aria-current={!creating && item.thread_id === thread?.thread_id ? "page" : undefined} onClick={() => { setSelected(item.thread_id); setCreating(false); setMenuThread(null); }}>{item.title}</button>
             <time className="wc-thread-time" dateTime={new Date(item.created_ms).toISOString()}>{relativeTime(item.created_ms)}</time>
-            <button type="button" className="wc-thread-menu" aria-label={`Actions for ${item.title}`} aria-expanded={menuThread === item.thread_id} onClick={() => setMenuThread((current) => current === item.thread_id ? null : item.thread_id)}>…</button>
-            <button type="button" className="wc-thread-delete icon-button" aria-label={`Delete ${item.title}`} title={busy === "delete" ? "Deleting…" : `Delete ${item.title}`} disabled={busy !== null} onClick={() => removeThread(item)}><Trash2 size={14} aria-hidden="true" /></button>
+            <button type="button" className="wc-thread-menu" aria-label={`Actions for ${item.title}`} aria-haspopup="menu" aria-expanded={menuThread === item.thread_id} onClick={() => setMenuThread((current) => current === item.thread_id ? null : item.thread_id)}>…</button>
+            {menuThread === item.thread_id ? <div className="wc-thread-menu-list" role="menu" aria-label={`Actions for ${item.title}`} onKeyDown={(event) => { if (event.key === "Escape") setMenuThread(null); }}>
+              <button type="button" role="menuitem" className="wc-thread-delete" aria-label={`Delete ${item.title}`} disabled={busy !== null} onClick={() => { setMenuThread(null); void removeThread(item); }}><Trash2 size={14} aria-hidden="true" /><span>{busy === "delete" ? "Deleting…" : "Delete thread"}</span></button>
+            </div> : null}
           </li>)}</ul>}
         {layout === "command" ? <OpenWork folder={folder} projectId={selectedProjectId} agents={listedAgents} sessions={sessions} client={workOrders} /> : null}
         {layout === "command" ? <PullRequests folder={folder} client={pullRequests} /> : null}

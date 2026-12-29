@@ -89,6 +89,21 @@ it("starts a workspace conversation from the main canvas and returns there from 
   expect(threads.threads).toHaveLength(1);
 });
 
+it("keeps Delete out of the thread row: it is the one item under the thread's More menu", async () => {
+  const { agents, sessions, threads, handoffs } = fixture();
+  render(<ConversationsPanel folder="C:\\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  await settle();
+  fireEvent.change(screen.getByRole("textbox", { name: "New conversation" }), { target: { value: "Build review" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await settle();
+  expect(screen.queryByRole("menuitem", { name: /Delete/ }), "no Delete beside More until it is opened").toBeNull();
+  expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Actions for Build review" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete Build review" }));
+  await settle();
+  expect(threads.threads).toHaveLength(0);
+});
+
 it("keeps one workspace thread while a plain message goes to the orchestrator and @ picks another agent", async () => {
   const { agents, sessions, threads, handoffs, alpha, beta } = fixture();
   render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} onBringIn={() => undefined} />);
