@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ChevronUp, PanelRight, Reply, Send, Square, Trash2 } from "lucide-react";
+import { ChevronUp, History, PanelRight, Plus, Reply, Send, Square, Trash2, X } from "lucide-react";
 import { agentInitials } from "../AgentsPanel/agentImage";
 import { AGENT_DRAFT_EVENT, type AgentDraftDetail } from "../AgentsPanel/choices";
 import type { AgentsClient, Agent } from "../AgentsPanel/agents";
@@ -71,6 +71,8 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<"create" | "send" | "interrupt" | "resume" | "older" | "newer" | "delete" | null>(null);
   const [menuThread, setMenuThread] = useState<string | null>(null);
+  const [openTabs, setOpenTabs] = useState<string[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [interruptRequestedId, setInterruptRequestedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasOlder, setHasOlder] = useState(false);
@@ -85,6 +87,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const scopeRef = useRef(0);
+  useEffect(() => { if (selected) setOpenTabs((held) => (held.includes(selected) ? held : [...held, selected])); }, [selected]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
   const visibleThreads = loadedFolder === folder ? threads : null;
@@ -185,6 +188,8 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     setThreads(null);
     setLoadedFolder("");
     setSelected(null);
+    setOpenTabs([]);
+    setHistoryOpen(false);
     setCreating(false);
     setTitle("");
     setRows([]);
@@ -413,6 +418,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
       await client.remove(item.thread_id, folder);
       if (scopeRef.current !== scope) return;
       setMenuThread(null);
+      setOpenTabs((held) => held.filter((id) => id !== item.thread_id));
       if (selectedRef.current === item.thread_id) {
         setSelected(null);
         setRows([]);
@@ -463,26 +469,46 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   };
 
   const showStart = visibleThreads !== null && (creating || !thread);
+  // The tabs are the conversations you have open; the history lists every one. Closing a tab never deletes anything.
+  const openThreads = openTabs.map((id) => visibleThreads?.find((item) => item.thread_id === id)).filter((item): item is WorkspaceThread => item !== undefined);
+  const closeTab = (id: string) => {
+    const at = openTabs.indexOf(id);
+    const rest = openTabs.filter((item) => item !== id);
+    setOpenTabs(rest);
+    if (selected === id) { setSelected(rest[Math.min(at, rest.length - 1)] ?? null); setCreating(false); }
+  };
 
   return <section className={`wc-panel${layout === "zen" ? " wc-layout-zen" : ""}${layout === "command" ? " wc-layout-command" : ""}`} aria-label="Workspace conversations">
     {!folder ? <p role="status">Open a project folder to start a conversation.</p> : null}
     {error ? <p className="wc-error" role="alert">{error}</p> : null}
     {folder ? <div className="wc-layout">
-      <aside className="wc-sidebar" aria-label="Conversation threads">
-        <div className="wc-sidebar-head"><span>Threads</span><button type="button" onClick={() => setCreating(true)} aria-label="New conversation" title="New conversation"><span aria-hidden="true">+</span><span className="wc-new-label"> New thread</span></button></div>
-        {visibleThreads === null ? <Skeleton label="Loading conversations…" /> :
-          <ul className="wc-thread-list">{visibleThreads.map((item) => <li key={item.thread_id} className="wc-thread-row">
-            <button type="button" aria-current={!creating && item.thread_id === thread?.thread_id ? "page" : undefined} onClick={() => { setSelected(item.thread_id); setCreating(false); setMenuThread(null); }}>{item.title}</button>
-            <time className="wc-thread-time" dateTime={new Date(item.created_ms).toISOString()}>{relativeTime(item.created_ms)}</time>
-            <button type="button" className="wc-thread-menu" aria-label={`Actions for ${item.title}`} aria-haspopup="menu" aria-expanded={menuThread === item.thread_id} onClick={() => setMenuThread((current) => current === item.thread_id ? null : item.thread_id)}>…</button>
-            {menuThread === item.thread_id ? <div className="wc-thread-menu-list" role="menu" aria-label={`Actions for ${item.title}`} onKeyDown={(event) => { if (event.key === "Escape") setMenuThread(null); }}>
-              <button type="button" role="menuitem" className="wc-thread-delete" aria-label={`Delete ${item.title}`} disabled={busy !== null} onClick={() => { setMenuThread(null); void removeThread(item); }}><Trash2 size={14} aria-hidden="true" /><span>{busy === "delete" ? "Deleting…" : "Delete thread"}</span></button>
-            </div> : null}
-          </li>)}</ul>}
-        {layout === "command" ? <OpenWork folder={folder} projectId={selectedProjectId} agents={listedAgents} sessions={sessions} client={workOrders} /> : null}
-        {layout === "command" ? <PullRequests folder={folder} client={pullRequests} /> : null}
-      </aside>
+      {layout === "command" ? <aside className="wc-sidebar" aria-label="Work and pull requests">
+        <OpenWork folder={folder} projectId={selectedProjectId} agents={listedAgents} sessions={sessions} client={workOrders} />
+        <PullRequests folder={folder} client={pullRequests} />
+      </aside> : null}
       <div className={`wc-main${showStart ? " is-start" : ""}`}>
+        <div className="wc-tabbar">
+          {visibleThreads === null ? <Skeleton label="Loading conversations…" /> : <>
+            <div className="wc-tabs" role="tablist" aria-label="Open conversations">
+              {openThreads.map((item) => <span key={item.thread_id} className="wc-tab" data-active={!creating && item.thread_id === thread?.thread_id ? "true" : undefined}>
+                <button type="button" role="tab" aria-selected={!creating && item.thread_id === thread?.thread_id} title={item.title} onClick={() => { setSelected(item.thread_id); setCreating(false); setHistoryOpen(false); }}>{item.title}</button>
+                <button type="button" className="wc-tab-close" aria-label={`Close ${item.title}`} title="Close this tab. The conversation stays in the history." onClick={() => closeTab(item.thread_id)}><X size={12} aria-hidden="true" /></button>
+              </span>)}
+            </div>
+            <button type="button" className="icon-button" onClick={() => { setCreating(true); setHistoryOpen(false); }} aria-label="New conversation" title="New conversation"><Plus size={15} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Conversation history" title="All conversations" aria-haspopup="menu" aria-expanded={historyOpen} onClick={() => { setHistoryOpen((open) => !open); setMenuThread(null); }}><History size={15} aria-hidden="true" /></button>
+            {historyOpen ? <div className="wc-history" role="menu" aria-label="All conversations" onKeyDown={(event) => { if (event.key === "Escape") { setHistoryOpen(false); setMenuThread(null); } }}>
+              {visibleThreads.length === 0 ? <p className="wc-history-empty">No conversations yet.</p> : <ul className="wc-thread-list">{visibleThreads.map((item) => <li key={item.thread_id} className="wc-thread-row">
+                <button type="button" role="menuitem" aria-current={!creating && item.thread_id === thread?.thread_id ? "page" : undefined} onClick={() => { setSelected(item.thread_id); setCreating(false); setMenuThread(null); setHistoryOpen(false); }}>{item.title}</button>
+                <time className="wc-thread-time" dateTime={new Date(item.created_ms).toISOString()}>{relativeTime(item.created_ms)}</time>
+                <button type="button" className="wc-thread-menu" aria-label={`Actions for ${item.title}`} aria-haspopup="menu" aria-expanded={menuThread === item.thread_id} onClick={() => setMenuThread((current) => current === item.thread_id ? null : item.thread_id)}>…</button>
+                {menuThread === item.thread_id ? <div className="wc-thread-menu-list" role="menu" aria-label={`Actions for ${item.title}`} onKeyDown={(event) => { if (event.key === "Escape") setMenuThread(null); }}>
+                  <button type="button" role="menuitem" className="wc-thread-delete" aria-label={`Delete ${item.title}`} disabled={busy !== null} onClick={() => { setMenuThread(null); void removeThread(item); }}><Trash2 size={14} aria-hidden="true" /><span>{busy === "delete" ? "Deleting…" : "Delete thread"}</span></button>
+                </div> : null}
+              </li>)}</ul>}
+            </div> : null}
+          </>}
+        </div>
         {thread && !creating ? <>
           <div className="wc-thread-head"><h3>{thread.title}</h3><span>{members.length} {members.length === 1 ? "session" : "sessions"}</span><input type="search" className="wc-find" aria-label="Search this conversation" placeholder="Search" value={find} onChange={(event) => setFind(event.target.value)} /><button type="button" aria-label="Export this conversation" title="Save this conversation as a Markdown file" onClick={exportThread} disabled={rows.length === 0}>Export</button>{layout === "command" ? null : <button type="button" className="icon-button" aria-label="Work & agents" title="Work & agents" aria-expanded={inspectorOpen} onClick={() => setInspectorOpen((open) => !open)}><PanelRight size={15} aria-hidden="true" /></button>}</div>
           <div className={`wc-thread-content${layout !== "command" && inspectorOpen ? " has-inspector" : ""}`}><div className="wc-thread-primary">
