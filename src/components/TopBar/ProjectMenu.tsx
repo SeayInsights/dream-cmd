@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FolderMinus, FolderPlus } from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import type { HiddenProject } from "./hiddenProjects";
 
 function parentOf(folder: string): string {
@@ -27,6 +27,7 @@ export function ProjectMenu({
   hiddenProjects?: HiddenProject[];
   onRestoreProject?: (id: string) => void;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [name, setName] = useState("");
@@ -36,6 +37,7 @@ export function ProjectMenu({
   const selected = projects.find((project) => project.id === selectedProjectId) ?? null;
   const hidden = hiddenProjects ?? [];
   const openAdd = () => {
+    setMenuOpen(false);
     setConfirming(false);
     setError(null);
     setName("");
@@ -56,8 +58,13 @@ export function ProjectMenu({
       <select className="tb-project" aria-label="Project" value={selectedProjectId ?? ""} onChange={(event) => onSelectProject(event.target.value)}>
         {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
       </select>
-      <button type="button" aria-label="Add project" onClick={openAdd} disabled={!onAddProject || busy} title={addTitle}><FolderPlus size={17} aria-hidden="true" /></button>
-      <button type="button" aria-label="Remove project" onClick={() => { setAdding(false); setError(null); setConfirming(true); }} disabled={!onRemoveProject || !selected || projects.length < 2 || busy} title={removeTitle}><FolderMinus size={17} aria-hidden="true" /></button>
+      <button type="button" aria-label="Project actions" aria-haspopup="menu" aria-expanded={menuOpen} title="Add a project folder or remove this project from the menu" onClick={() => setMenuOpen((open) => !open)}><Ellipsis size={17} aria-hidden="true" /></button>
+      {menuOpen ? (
+        <div className="tb-project-actions-menu" role="menu" aria-label="Project actions" onKeyDown={(event) => { if (event.key === "Escape") setMenuOpen(false); }}>
+          <button type="button" role="menuitem" onClick={openAdd} disabled={!onAddProject || busy} title={addTitle}>Add a project folder…</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setAdding(false); setError(null); setConfirming(true); }} disabled={!onRemoveProject || !selected || projects.length < 2 || busy} title={removeTitle}>{selected ? `Remove ${selected.name} from this menu…` : "Remove from this menu…"}</button>
+        </div>
+      ) : null}
       {adding ? (
         <form className="tb-project-form" aria-label="New project" onSubmit={(event) => {
           event.preventDefault();
