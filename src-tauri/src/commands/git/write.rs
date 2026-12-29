@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use super::{base_command, check_dir, check_path, execute, failure, run, toplevel, GitError, Output};
+use super::{base_command, check_dir, check_path, execute, failure, run, root_or_bare, toplevel, GitError, Output};
 
 const WRITE_LIMIT: usize = 256 * 1024;
 /// A push waits on the network, and a clone of the remote's work can be large.
@@ -265,17 +265,29 @@ pub struct WorktreeState {
 
 /// How many files have uncommitted changes in each worktree, so the list can say which are safe to remove.
 pub fn worktree_states(repo: &Path) -> Result<Vec<WorktreeState>, GitError> {
-    let root = toplevel(repo)?;
+    let root = root_or_bare(repo)?;
     let listed = super::worktrees(&root)?;
-    Ok(listed
-        .worktrees
-        .iter()
-        .filter(|w| !w.bare && !w.prunable)
-        .map(|w| match run(Path::new(&w.path), &["status", "--porcelain", "-z", "--untracked-files=normal"], WRITE_LIMIT) {
-            Ok(out) if out.code == Some(0) => WorktreeState { path: w.path.clone(), changed: out.stdout.split(|b| *b == 0).filter(|e| !e.is_empty()).count(), unreadable: false },
-            _ => WorktreeState { path: w.path.clone(), changed: 0, unreadable: true },
-        })
-        .collect())
+    let targets: Vec<_> = listed.worktrees.iter().filter(|w| !w.bare && !w.prunable).collect();
+    // Each worktree's status is its own git run, and an owner with many worktrees would wait for them one after another:
+    // a few run together, and the answers are put back in the order git listed the worktrees.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(Vec::with_capacity(targets.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..targets.len().clamp(1, 8) {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let Some(w) = targets.get(i) else { break };
+                let state = match run(Path::new(&w.path), &["status", "--porcelain", "-z", "--untracked-files=normal"], WRITE_LIMIT) {
+                    Ok(out) if out.code == Some(0) => WorktreeState { path: w.path.clone(), changed: out.stdout.split(|b| *b == 0).filter(|e| !e.is_empty()).count(), unreadable: false },
+                    _ => WorktreeState { path: w.path.clone(), changed: 0, unreadable: true },
+                };
+                done.lock().unwrap().push((i, state));
+            });
+        }
+    });
+    let mut done = done.into_inner().unwrap();
+    done.sort_by_key(|(i, _)| *i);
+    Ok(done.into_iter().map(|(_, state)| state).collect())
 }
 
 // ---- the commands the webview calls ------------------------------------------------------------------

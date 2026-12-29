@@ -9,8 +9,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * out of each other's files. This lists them with how many files each has changed, makes a new one, and removes one that is clean. A
  * worktree with changes is never removed from here: git refuses it and its words are shown.
  */
-export function WorktreeList({ repo, client, branches }: { repo: string; client: GitClient; branches: string[] }) {
-  const [open, setOpen] = useState(false);
+export function WorktreeList({ repo, client, branches, startOpen = false }: { repo: string; client: GitClient; branches: string[]; startOpen?: boolean }) {
+  const [open, setOpen] = useState(startOpen);
   const [rows, setRows] = useState<WorktreeRow[] | null>(null);
   const [branch, setBranch] = useState("");
   const [base, setBase] = useState("");

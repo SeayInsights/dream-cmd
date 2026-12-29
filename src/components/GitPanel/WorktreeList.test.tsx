@@ -34,6 +34,16 @@ describe("Worktrees in the Git panel", () => {
     expect(client.writes).toEqual(["worktree-add task-1 main"]);
   });
 
+  it("says a bare repository is one and lists its worktrees, instead of failing to read a status", async () => {
+    const client = new FakeGitClient(new Error("This folder is a bare repository: it has no working files of its own. Its worktrees are where the work is.")).withWrites();
+    client.worktreeRows = [row({ path: "C:/work/repo.git", branch: null, main: true }), row({ path: "C:/work/repo.worktrees/a", branch: "a", changed: 1 })];
+    render(<GitPanel repo="C:/work/repo.git" client={client} />);
+    await settle();
+    expect(screen.getByRole("status").textContent).toContain("This folder is a bare repository");
+    expect(screen.queryByText(/Could not read git status/)).toBeNull();
+    expect(screen.getByRole("list", { name: "Worktrees" }).textContent).toContain("C:/work/repo.worktrees/a");
+  });
+
   it("removes a worktree only after the owner confirms, never offers the repository itself, and forgets missing ones", async () => {
     const client = new FakeGitClient(status).withWrites();
     client.worktreeRows = [row({ path: "C:/work/repo", branch: "main", main: true }), row({ path: "C:/work/repo.worktrees/a", branch: "a" }), row({ path: "C:/gone", branch: "g", prunable: true })];

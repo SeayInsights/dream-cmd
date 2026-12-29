@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::{
-    check_dir, check_path, cut_text, failure, first_line, is_binary, run, status, toplevel, GitDiff, GitError, MAX_DIFF_BYTES,
+    check_dir, check_path, cut_text, failure, first_line, is_binary, run, root_or_bare, status, toplevel, GitDiff, GitError, MAX_DIFF_BYTES,
     MAX_FILES,
 };
 
@@ -291,7 +291,7 @@ pub fn is_unknown_switch(stderr: &str) -> bool {
 /// a notice, so a test can reach that fallback with a switch no git knows, and the cuts without hundreds of worktrees.
 pub fn worktrees_limited(repo: &Path, nul_switch: Option<&str>, max_worktrees: usize, max_branches: usize) -> Result<GitWorktrees, GitError> {
     check_dir(repo)?;
-    let root = toplevel(repo)?;
+    let root = root_or_bare(repo)?;
     let mut notices = Vec::new();
     let mut separator = if nul_switch.is_some() { b'\0' } else { b'\n' };
     let mut args = vec!["worktree", "list", "--porcelain"];

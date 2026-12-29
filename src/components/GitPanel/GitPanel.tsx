@@ -5,6 +5,7 @@ import { Diff } from "./Diff";
 import type { DiffArea, GitClient, GitDiff, GitFile, GitStatus } from "./gitClient";
 import { GitActions } from "./GitActions";
 import { Notices } from "./Notices";
+import { WorktreeList } from "./WorktreeList";
 import { tauriGitClient } from "./tauriGit";
 
 type Group = "staged" | "changes" | "conflicts" | "untracked";
@@ -40,6 +41,8 @@ const STATUS_NAMES: Record<string, string> = {
 };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** The start of what the Rust git commands say for a bare repository (commands/git.rs BARE_REPOSITORY): it has no working files, so the panel lists its worktrees in place of a status. */
+const BARE_REPOSITORY = "This folder is a bare repository";
 
 function inGroup(file: GitFile, group: Group): boolean {
   switch (group) {
@@ -290,10 +293,16 @@ export function GitPanel({ repo, client = tauriGitClient, onOpenFile }: GitPanel
       )}
 
       {status !== null && <Notices notices={status.notices} />}
-      {watchError !== null && <p className="git-note">{`Not updating automatically: ${watchError}`}</p>}
+      {watchError !== null && !error?.startsWith(BARE_REPOSITORY) && <p className="git-note">{`Not updating automatically: ${watchError}`}</p>}
 
       {status === null && error === null && <p className="git-note">Loading changes…</p>}
-      {status === null && error !== null && (
+      {status === null && error !== null && error.startsWith(BARE_REPOSITORY) && (
+        <div>
+          <p role="status" className="git-note">{error}</p>
+          <WorktreeList repo={repo} client={client} branches={[]} startOpen />
+        </div>
+      )}
+      {status === null && error !== null && !error.startsWith(BARE_REPOSITORY) && (
         <div>
           <p role="alert" className="git-note git-error">{`Could not read git status: ${error}`}</p>
           <button type="button" onClick={() => refresh.current()}>
