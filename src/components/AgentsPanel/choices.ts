@@ -25,6 +25,23 @@ export const MODEL_CHOICES: Readonly<Record<string, readonly string[]>> = {
   grok: ["grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"]
 };
 
+/**
+ * Specific models the wizard offers by name, for the providers whose CLI takes a full model id. The aliases above ("opus",
+ * "sonnet") follow the latest of a kind; these pin one. Any other id is typed into the model box.
+ */
+export const MODEL_DETAILS: Readonly<Record<string, ReadonlyArray<{ id: string; label: string }>>> = {
+  claude: [
+    { id: "claude-opus-5-6", label: "Opus 5.6" },
+    { id: "claude-sonnet-5-6", label: "Sonnet 5.6" },
+    { id: "claude-sonnet-5-5", label: "Sonnet 5.5" },
+    { id: "claude-haiku-5-5", label: "Haiku 5.5" }
+  ],
+  codex: [{ id: "gpt-6-astra", label: "GPT-6 Astra" }]
+};
+
+/** The words a model is shown under: "Sonnet 5.6" for a known id, and the id itself for anything typed. */
+export const modelLabel = (provider: string, model: string): string => MODEL_DETAILS[provider]?.find((item) => item.id === model)?.label ?? model;
+
 export const modelsOf = (provider: string): readonly string[] => MODEL_CHOICES[provider] ?? [];
 
 /** The model box follows the provider. A name that provider lists is kept. Anything else becomes that provider's first model, or empty when it has no list. */
@@ -57,6 +74,9 @@ export const ROLE_PRESETS: readonly RolePreset[] = [
   { id: "reviewer", label: "Reviewer", profile: "reviewer", role: "You are the reviewer. Read the change and report real problems with a file, a line and a failing case for each. Do not edit files." },
   { id: "researcher", label: "Researcher", profile: "research", role: "You are the researcher. Find out what the task needs to know from the code and the web, and report what you found with where you found it. Do not edit files." }
 ];
+
+/** The profile names as the review and preview show them. */
+export const PROFILE_NAMES: Record<string, string> = { "": "The app's profile", reviewer: "Reviewer", builder: "Builder", research: "Research", custom: "Custom" };
 
 /** What each permission profile lets a session do, in the words the form shows. Empty is the app's own profile. */
 export const PROFILE_WORDS: Record<string, string> = {
