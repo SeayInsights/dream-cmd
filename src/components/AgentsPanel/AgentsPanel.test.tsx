@@ -178,6 +178,16 @@ describe("AgentsPanel folder changes during an action", () => {
 });
 
 describe("AgentsPanel form", () => {
+  it("suggests the role nothing covers yet, says why, and picking it fills the form without adding anything", async () => {
+    const { client } = await open();
+    press("New agent");
+    const suggested = screen.getByRole("group", { name: "Suggested for you" });
+    expect(within(suggested).getByText(/no agents yet/)).toBeTruthy();
+    fireEvent.click(within(suggested).getByRole("button", { name: "Suggested: Builder" }));
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Builder");
+    expect(client.agents).toEqual([]);
+  });
+
   it("a role preset fills the name, instructions and permissions, and the form says what those permissions allow", async () => {
     const { client } = await open();
     press("New agent");

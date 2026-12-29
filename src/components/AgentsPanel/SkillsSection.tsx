@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Wizard } from "../Wizard/Wizard";
 import { draftSkill, SKILL_EXAMPLES } from "./skillDrafts";
+import { suggestSkills } from "./suggestions";
 import { blankSkill, blankTemplate, classifyImport, exportLibrary, filesFromDirectory, instructionBytes, MAX_ROLE_BYTES, type AgentTemplate, type ClassifiedImport, type FolderLibrary, type ImportDirectory, type ImportKind, type ImportSource, type SkillRecord } from "./skills";
 
 export function SkillsSection({
@@ -310,6 +311,19 @@ export function SkillsSection({
                 id: "start", title: "Start", hint: "Start from an example, describe what you want and get an outline, or skip this and write it yourself.",
                 content: (
                   <>
+                    {suggestSkills(skills.map((skill) => skill.name)).length > 0 ? (
+                      <div className="ap-suggest" role="group" aria-label="Suggested for you">
+                        <strong>Suggested for you</strong>
+                        <ul>
+                          {suggestSkills(skills.map((skill) => skill.name)).map(({ example, reason }) => (
+                            <li key={example.id}>
+                              <button type="button" aria-label={`Suggested: ${example.name}`} onClick={() => setEditing({ ...editing, name: example.name, description: example.description, body: example.body })}>{example.name}</button>
+                              <small>{reason}</small>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
                     <div className="ap-presets" role="group" aria-label="Start from an example">
                       <span>Examples:</span>
                       {SKILL_EXAMPLES.map((example) => (
