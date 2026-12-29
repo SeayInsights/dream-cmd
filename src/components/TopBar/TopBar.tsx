@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Compass, Ellipsis, Files, Library, ListChecks, Lock, MessageSquare, Monitor, Moon, Scan, ScrollText, ShieldCheck, Sun, Workflow, type LucideIcon } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
+import { OPEN_ACCOUNT_EVENT } from "../AccountDialog/openAccount";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import type { ThemeSetting } from "../../shell/storage";
 import { WorkspaceModes, modeLabel, type AvailableWorkspaceMode } from "../WorkspaceModes";
@@ -89,6 +90,12 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
   const [addAt, setAddAt] = useState<{ top: number; left: number } | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [accountPage, setAccountPage] = useState<"profile" | "signin">("profile");
+  useEffect(() => {
+    const open = (event: Event) => { setAccountPage((event as CustomEvent<"signin" | undefined>).detail ?? "profile"); setAccountOpen(true); };
+    window.addEventListener(OPEN_ACCOUNT_EVENT, open);
+    return () => window.removeEventListener(OPEN_ACCOUNT_EVENT, open);
+  }, []);
   const [moreOpen, setMoreOpen] = useState(false);
   // below this width the three daily tools collapse into the three-dots menu rather than being squeezed until they overlap (seen at 900px)
   const narrow = useNarrow(TOOLS_COLLAPSE_BELOW);
@@ -240,12 +247,12 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
         </div>
         <div className="tb-group" role="group" aria-label="Account">
           <span className="tb-group-label">Account</span>
-          <button type="button" aria-label="Account" aria-pressed={accountOpen} title="Account profile, sign-in, and vaults" onClick={() => setAccountOpen((open) => !open)}>
+          <button type="button" aria-label="Account" aria-pressed={accountOpen} title="Account profile, sign-in, and vaults" onClick={() => { setAccountPage("profile"); setAccountOpen((open) => !open); }}>
             <CircleUser size={17} aria-hidden="true" />
           </button>
         </div>
       </nav>
-      {accountOpen ? <AccountDialog profiles={profiles} onClose={() => setAccountOpen(false)} /> : null}
+      {accountOpen ? <AccountDialog profiles={profiles} initialPage={accountPage} onClose={() => setAccountOpen(false)} /> : null}
       {onThemeChange ? (
         <button type="button" className="tb-theme" onClick={onThemeChange} aria-label={`Use ${theme === "light" ? "system" : theme === "system" ? "dark" : "light"} theme`} title={`Theme: ${theme ?? "dark"}. Press for ${theme === "light" ? "system" : theme === "system" ? "dark" : "light"}. Ctrl+= and Ctrl+- change the text size, Ctrl+0 resets it.`}>
           {theme === "system" ? <Monitor size={17} aria-hidden="true" /> : (

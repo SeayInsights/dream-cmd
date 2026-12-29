@@ -4,7 +4,7 @@ import type { Agent, AgentsClient } from "../AgentsPanel/agents";
 import { tauriAgentsClient } from "../AgentsPanel/tauriAgents";
 import { defaultProfilesClient, signInState, type ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import { useSignIn } from "../AgentsPanel/useSignIn";
-import { SignInNote } from "../AgentsPanel/SignInNote";
+import { openAccount } from "../AccountDialog/openAccount";
 import { SessionCallError } from "../SessionsPanel/sessions";
 import type { AddKind, Connection, ConnectionsClient, ToolState } from "./connections";
 import { tauriConnectionsClient } from "./tauriConnections";
@@ -116,7 +116,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
   else profilesRef.current ??= defaultProfilesClient();
 
   const signInHook = useSignIn(profilesRef.current, SIGN_IN_APPS.map((app) => app.id));
-  const { status: signInStatus, note: signInNote, pending: pendingSignIn } = signInHook;
+  const { status: signInStatus } = signInHook;
 
   const alive = useRef(true);
   const readRound = useRef(0);
@@ -540,20 +540,17 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
       <p className="cp-note" role="note">Connection tools reach Claude agents only for now: an agent on another provider can chat but is not given them.</p>
       <p className="cp-note">Sign in to the apps you already use. A custom server is only for a tool that is not in that list. Keychain reads stay closed until you unlock them for this session. Another program running as you can still read Windows Credential Manager after that. Bitwarden and 1Password tokens are held in memory for this session and are not written to the keychain.</p>
       <section className="cp-apps" aria-label="Sign in to an app">
-        <span className="cp-step">Sign in</span>
-        <p className="cp-note">Each button shows whether that app is already signed in. Sign-in stays in this window: a code, a link, or an error from the app is shown here. Dream Command does not copy the token. Antigravity writes its login into this profile&apos;s folder and does not use the Gemini login already on this computer.</p>
+        <span className="cp-step">Signed in</span>
+        <p className="cp-note">Sign-in is in your profile (the person icon at the top right), for every app here. This shows who is signed in.</p>
         <ul className="cp-app-list">
           {SIGN_IN_APPS.map((app) => (
             <li key={app.id} className="cp-app">
               <strong>{app.label}</strong>
               <span>{signInState(signInStatus[app.id])}</span>
-              <button type="button" disabled={busy !== null || pendingSignIn === app.id} onClick={() => void run("signin", async () => {
-                await signInHook.signIn(app.id, app.label);
-              })}>Sign in to {app.label}</button>
             </li>
           ))}
         </ul>
-        {signInNote !== null ? <SignInNote className="cp-note cp-signin-output" role="status" text={signInNote} tool={signInHook.noteTool} signIn={signInHook} /> : null}
+        <div className="cp-actions"><button type="button" onClick={openAccount}>Sign in from your profile</button></div>
       </section>
 
       <div className="cp-setup" role="group" aria-label="Agent tool setup">
