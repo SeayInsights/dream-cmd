@@ -11,7 +11,7 @@ interface TerminalTab {
  * Several terminals in one dock, a tab each. Every tab keeps its shell running while another is in front (a hidden terminal is
  * not fitted, so its shell is not shrunk); closing a tab ends its shell. All start in the same folder.
  */
-export function TerminalTabs({ client, cwd, scrollback }: Pick<TerminalProps, "client" | "cwd" | "scrollback">) {
+export function TerminalTabs({ client, cwd, scrollback, onEmpty }: Pick<TerminalProps, "client" | "cwd" | "scrollback"> & { onEmpty?: () => void }) {
   const next = useRef(2);
   const [tabs, setTabs] = useState<TerminalTab[]>([{ id: 1, title: "Terminal 1" }]);
   const [active, setActive] = useState(1);
@@ -22,11 +22,11 @@ export function TerminalTabs({ client, cwd, scrollback }: Pick<TerminalProps, "c
     setActive(id);
   };
   const close = (id: number) => {
-    setTabs((list) => {
-      const rest = list.filter((t) => t.id !== id);
-      if (id === active && rest.length > 0) setActive(rest[Math.max(0, list.findIndex((t) => t.id === id) - 1)].id);
-      return rest;
-    });
+    const rest = tabs.filter((t) => t.id !== id);
+    if (id === active && rest.length > 0) setActive(rest[Math.max(0, tabs.findIndex((t) => t.id === id) - 1)].id);
+    setTabs(rest);
+    // the last shell is gone: the dock has nothing to show, so the panel closes it (opening Terminal again starts a fresh shell)
+    if (rest.length === 0) onEmpty?.();
   };
 
   return (

@@ -151,6 +151,21 @@ describe("WorkspacePanel", () => {
     expect(c.pty.spawns[0].options.cwd).toBe("C:/work");
   });
 
+  it("closes the whole terminal when its last tab is closed, and opening it again starts a fresh shell", async () => {
+    const c = clients();
+    render(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} initialRoot="C:/work" />);
+    fireEvent.click(tab(/^terminal$/i));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Close Terminal 1" }));
+    await settle();
+    expect(c.pty.handles[0].kills).toBe(1);
+    expect(screen.queryByText(/No terminal is open/)).toBeNull();
+    expect(tab(/^files$/i).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(tab(/^terminal$/i));
+    await settle();
+    expect(c.pty.spawns).toHaveLength(2);
+  });
+
   it("does not end the terminal's session when the folder changes afterwards", async () => {
     const c = clients();
     render(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} initialRoot="C:/one" />);
