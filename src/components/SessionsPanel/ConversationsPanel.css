@@ -25,7 +25,7 @@
 }
 .wc-head { padding: var(--ui-space-3) var(--ui-space-4); border-bottom: 1px solid var(--ui-border-faint); }
 .wc-error { margin: 0; padding: var(--ui-space-2); color: var(--ui-danger); background: var(--ui-danger-surface); border-radius: var(--ui-radius-sm); }
-.wc-layout { display: grid; grid-template-columns: minmax(150px, 184px) minmax(0, 1fr); gap: 0; flex: 1; min-height: 0; }
+.wc-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; flex: 1; min-height: 0; }
 .wc-layout.is-empty { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .wc-sidebar, .wc-main { min-width: 0; min-height: 0; background: transparent; }
 .wc-sidebar { display: flex; flex-direction: column; overflow: hidden; min-height: 48px; padding: var(--ui-space-2) var(--ui-space-3); gap: var(--ui-space-2); border-right: 1px solid var(--ui-border-faint); }
@@ -66,7 +66,7 @@
 .wc-layout-zen .wc-sidebar-head { flex-direction: column; align-items: stretch; gap: var(--ui-space-2); }
 .wc-layout-zen .wc-sidebar-head button { height: auto; min-height: 28px; justify-content: flex-start; border: 1px solid var(--ui-border-control); border-radius: 6px; }
 .wc-layout-zen .wc-thread-head h3 { font-size: var(--ui-type-display-small); font-weight: 650; }
-.wc-layout-zen .wc-layout { grid-template-columns: 240px minmax(0, 1fr); }
+.wc-layout-zen .wc-layout { grid-template-columns: minmax(0, 1fr); }
 .wc-layout-command .wc-layout { grid-template-columns: minmax(200px, 280px) minmax(0, 1fr) minmax(200px, 260px); gap: var(--ui-space-2); padding: var(--ui-space-2); }
 .wc-layout-command .wc-sidebar,
 .wc-layout-command .wc-main,
@@ -369,3 +369,19 @@
 .wc-tool summary { cursor: pointer; }
 .wc-changed { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); align-items: center; padding: var(--ui-space-2) 0; border-bottom: 1px solid var(--ui-border-faint); }
 .wc-tool-list { margin: var(--ui-space-2) 0 0; padding: 0 0 0 var(--ui-space-4); display: flex; flex-direction: column; gap: var(--ui-space-1); color: var(--ui-foreground-muted); overflow-wrap: anywhere; }
+
+/* Conversations are tabs along the top of the chat; the history button lists every one. */
+.wc-tabbar { position: relative; display: flex; flex: 0 0 auto; align-items: center; gap: var(--ui-space-1); min-height: 36px; padding: 0 var(--ui-space-2); border-bottom: 1px solid var(--ui-border-subtle); }
+.wc-tabs { display: flex; flex: 0 1 auto; align-items: center; gap: var(--ui-space-half); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.wc-tabs::-webkit-scrollbar { display: none; }
+.wc-tab { display: inline-flex; flex: 0 1 auto; align-items: center; min-width: 0; max-width: 200px; border-radius: var(--ui-radius-md); }
+.wc-tab:hover { background: var(--ui-hover); }
+.wc-tab[data-active="true"] { background: var(--ui-accent-surface); }
+.wc-panel .wc-tab button { height: 28px; border: 0; background: transparent; color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
+.wc-panel .wc-tab button[role="tab"] { min-width: 0; padding: 0 var(--ui-space-1) 0 var(--ui-space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wc-panel .wc-tab[data-active="true"] button[role="tab"] { color: var(--ui-foreground); font-weight: 600; }
+.wc-panel .wc-tab .wc-tab-close { display: grid; place-items: center; flex: none; width: 24px; padding: 0; color: var(--ui-foreground-muted); }
+.wc-panel .wc-tab .wc-tab-close:hover { color: var(--ui-foreground); }
+.wc-history { position: absolute; top: calc(100% + 4px); right: var(--ui-space-2); z-index: 8; width: min(340px, 92%); max-height: 60vh; overflow: auto; padding: var(--ui-space-1); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); background: var(--ui-surface); }
+.wc-history-empty { margin: 0; padding: var(--ui-space-2); color: var(--ui-foreground-muted); font-size: var(--ui-type-small); }
+.wc-history .wc-thread-list { overflow: visible; }

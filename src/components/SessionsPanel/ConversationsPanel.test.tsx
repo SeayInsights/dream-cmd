@@ -70,7 +70,7 @@ it("starts a workspace conversation from the main canvas and returns there from 
   await settle();
   const main = view.container.querySelector(".wc-main") as HTMLElement;
   expect(within(main).getByRole("heading", { name: "What would you like to work on?" })).toBeTruthy();
-  expect(screen.getByRole("complementary", { name: "Conversation threads" })).toBeTruthy();
+  expect(screen.getByRole("tablist", { name: "Open conversations" })).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "New conversation" }).length).toBeGreaterThan(0);
 
   fireEvent.change(within(main).getByRole("textbox", { name: "New conversation" }), { target: { value: "Build review" } });
@@ -78,15 +78,24 @@ it("starts a workspace conversation from the main canvas and returns there from 
   await settle();
   expect(threads.threads).toHaveLength(1);
   expect(within(main).getByRole("heading", { name: "Build review" })).toBeTruthy();
-  const sidebar = screen.getByRole("complementary", { name: "Conversation threads" });
-  expect(within(sidebar).getByRole("button", { name: "Build review" }).getAttribute("aria-current")).toBe("page");
+  const tabs = screen.getByRole("tablist", { name: "Open conversations" });
+  expect(within(tabs).getByRole("tab", { name: "Build review" }).getAttribute("aria-selected")).toBe("true");
 
-  fireEvent.click(within(sidebar).getByRole("button", { name: "New conversation" }));
+  fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
   expect(within(main).getByRole("heading", { name: "What would you like to work on?" })).toBeTruthy();
-  expect(within(sidebar).getByRole("button", { name: "Build review" }).getAttribute("aria-current")).toBeNull();
+  expect(within(tabs).getByRole("tab", { name: "Build review" }).getAttribute("aria-selected")).toBe("false");
   fireEvent.click(within(main).getByRole("button", { name: "Back to conversation" }));
   expect(within(main).getByRole("heading", { name: "Build review" })).toBeTruthy();
   expect(threads.threads).toHaveLength(1);
+
+  // closing the tab does not delete the conversation: the history still lists it and opens it again as a tab
+  fireEvent.click(screen.getByRole("button", { name: "Close Build review" }));
+  expect(within(tabs).queryByRole("tab", { name: "Build review" })).toBeNull();
+  expect(threads.threads).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Conversation history" }));
+  fireEvent.click(within(screen.getByRole("menu", { name: "All conversations" })).getByRole("menuitem", { name: "Build review" }));
+  await settle();
+  expect(within(screen.getByRole("tablist", { name: "Open conversations" })).getByRole("tab", { name: "Build review" }).getAttribute("aria-selected")).toBe("true");
 });
 
 it("keeps Delete out of the thread row: it is the one item under the thread's More menu", async () => {
@@ -96,6 +105,7 @@ it("keeps Delete out of the thread row: it is the one item under the thread's Mo
   fireEvent.change(screen.getByRole("textbox", { name: "New conversation" }), { target: { value: "Build review" } });
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Conversation history" }));
   expect(screen.queryByRole("menuitem", { name: /Delete/ }), "no Delete beside More until it is opened").toBeNull();
   expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Actions for Build review" }));
@@ -200,8 +210,8 @@ it("retains a failed send draft and scopes conversations to the selected folder"
   expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("Keep this draft");
   view.rerender(<ConversationsPanel folder="C:\other" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
   await settle();
-  expect(screen.queryByRole("button", { name: "Workspace A" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Workspace B" })).toBeTruthy();
+  expect(screen.queryByRole("tab", { name: "Workspace A" })).toBeNull();
+  expect(screen.getByRole("tab", { name: "Workspace B" })).toBeTruthy();
 });
 
 it("offers the shared view and keeps individual session controls accessible", async () => {
@@ -264,7 +274,8 @@ it("shows a hand-off only in its recorded conversation and keeps older work unli
   fireEvent.click(within(inspector).getByRole("button", { name: /Linked task/ }));
   await settle();
   expect(within(inspector).getByText("Linked reply")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Second conversation" }));
+  fireEvent.click(screen.getByRole("button", { name: "Conversation history" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Second conversation" }));
   await settle();
   expect(screen.queryByText("Linked task")).toBeNull();
   expect(screen.getByRole("button", { name: /Other thread task/ })).toBeTruthy();
@@ -285,7 +296,8 @@ it("drops old hand-off detail and list responses when the thread or folder chang
   await screen.findByRole("button", { name: /Alpha → Beta.*Project task/ });
   const releaseRead = handoffs.holdNext("read");
   fireEvent.click(screen.getByRole("button", { name: /Alpha → Beta.*Project task/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Second conversation" }));
+  fireEvent.click(screen.getByRole("button", { name: "Conversation history" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Second conversation" }));
   await settle();
   await act(async () => { releaseRead(); });
   expect(screen.queryByRole("region", { name: "Hand-off details" })).toBeNull();
@@ -296,7 +308,7 @@ it("drops old hand-off detail and list responses when the thread or folder chang
   await settle();
   await act(async () => { releaseList(); });
   await settle();
-  expect(screen.getByRole("button", { name: "Other folder" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "Other folder" })).toBeTruthy();
   expect(screen.queryByText("Project task")).toBeNull();
 });
 
@@ -415,7 +427,7 @@ it("lists only the open pull requests for the open folder and opens the one that
   };
   render(<ConversationsPanel folder="C:/work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} layout="command" pullRequests={pullRequests} />);
   await settle();
-  const prs = within(screen.getByRole("complementary", { name: "Conversation threads" })).getByRole("region", { name: "Pull requests" });
+  const prs = within(screen.getByRole("complementary", { name: "Work and pull requests" })).getByRole("region", { name: "Pull requests" });
   fireEvent.click(within(prs).getByRole("button", { name: "View pull request 4: Import chooser" }));
   await settle();
   const detail = within(prs).getByRole("article", { name: "Pull request 4" });
@@ -441,7 +453,7 @@ it("opens the work order that is chosen", async () => {
     }
   }} />);
   await settle();
-  const work = within(screen.getByRole("complementary", { name: "Conversation threads" })).getByRole("region", { name: "Open work" });
+  const work = within(screen.getByRole("complementary", { name: "Work and pull requests" })).getByRole("region", { name: "Open work" });
   fireEvent.click(within(work).getByRole("button", { name: "View work order Import folder" }));
   const detail = within(work).getByRole("article", { name: "Work order Import folder" });
   expect(detail.textContent).toContain("Launch");
