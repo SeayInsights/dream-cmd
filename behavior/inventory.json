@@ -367,6 +367,10 @@
   ],
   "excluded": [
     {
+      "target": "component:Wizard",
+      "reason": "The shared step-by-step shell; it has no screen of its own and is reached through the New agent, New skill and New connection flows. Covered by src/components/Wizard/Wizard.test.tsx and those panels' tests."
+    },
+    {
       "target": "command:diagnostics_report",
       "reason": "Reads folder sizes and versions for the Data and privacy page; covered by the unit tests in src-tauri/src/commands/diagnostics.rs and src/components/AccountDialog/DataPage.test.tsx."
     },

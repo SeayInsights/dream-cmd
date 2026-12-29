@@ -42,6 +42,12 @@ export function Wizard({ label, steps, preview, submitLabel, canSubmit = true, b
   const reviewIndex = steps.length;
   const body = useRef<HTMLDivElement>(null);
   const first = useRef(true);
+  const local = useRef<HTMLFormElement | null>(null);
+  const setRefs = (node: HTMLFormElement | null) => {
+    local.current = node;
+    if (typeof formRef === "function") formRef(node);
+    else if (formRef) (formRef as { current: HTMLFormElement | null }).current = node;
+  };
   const allReady = steps.every((step) => step.ready !== false);
 
   // A step is reachable once every step before it is ready.
@@ -49,14 +55,14 @@ export function Wizard({ label, steps, preview, submitLabel, canSubmit = true, b
   const go = (target: number) => { if (target >= 0 && target <= reviewIndex && reachable(target)) setIndex(target); };
 
   useEffect(() => {
-    if (first.current) { first.current = false; return; }
+    if (first.current) { first.current = false; local.current?.scrollIntoView?.({ block: "nearest" }); return; }
     body.current?.querySelector<HTMLElement>(`[data-wz-step="${index}"] input:not([type="hidden"]):not([type="file"]), [data-wz-step="${index}"] textarea, [data-wz-step="${index}"] select, [data-wz-review]`)?.focus();
   }, [index]);
 
   const onReview = index === reviewIndex;
   const current = steps[index];
   return (
-    <form ref={formRef} className={`ap-form wz ${className ?? ""}`.trim()} aria-label={label} onSubmit={(event) => { if (!onReview) { event.preventDefault(); go(index + 1); return; } onSubmit(event); }}>
+    <form ref={setRefs} className={`ap-form wz ${className ?? ""}`.trim()} aria-label={label} onSubmit={(event) => { if (!onReview) { event.preventDefault(); go(index + 1); return; } onSubmit(event); }}>
       <ol className="wz-rail" aria-label="Steps">
         {[...steps.map((step) => step.title), "Review"].map((title, position) => (
           <li key={title} className="wz-rail-item" data-state={position === index ? "current" : position < index ? "done" : "todo"}>
