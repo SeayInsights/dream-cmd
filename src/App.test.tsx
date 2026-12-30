@@ -1251,7 +1251,7 @@ describe("App shell", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /folder/i }), { target: { value: "C:/next" } });
     fireEvent.click(screen.getByRole("button", { name: /^open$/i }));
     await settle();
-    expect(storage.keys.filter((key) => key !== "dream-command.recent-folders")).toEqual(["dream-command.theme", "dream-command.place", "dream-command.workspace-root"]);
+    expect(storage.keys.filter((key) => key !== "dream-command.recent-folders")).toEqual(["dream-command.theme", "dream-command.place", "dream-command.workspace-root", "dream-command.thread-tabs"]);
     expect(workspace.fs.listCalls.at(-1)?.root).toBe("C:/next");
   });
 

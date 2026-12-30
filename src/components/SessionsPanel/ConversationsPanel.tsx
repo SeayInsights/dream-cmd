@@ -47,6 +47,30 @@ export interface ConversationsPanelProps {
 const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 /** A workspace thread is one view over several existing supervisor sessions. */
+/** One key for every folder, so the folder paths are values and no key names a folder or a project. */
+const TABS_KEY = "dream-command.thread-tabs";
+type SavedTabs = Record<string, { tabs?: unknown; selected?: unknown }>;
+const readSaved = (): SavedTabs => {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(TABS_KEY) ?? "{}") as unknown;
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as SavedTabs : {};
+  } catch {
+    return {};
+  }
+};
+
+/** The tabs that were open in this folder and still exist, and the one that was chosen if it is among them. */
+function savedTabs(folder: string, threads: WorkspaceThread[]): { tabs: string[]; selected: string | null } {
+  const saved = readSaved()[folder];
+  const known = new Set(threads.map((item) => item.thread_id));
+  const tabs = Array.isArray(saved?.tabs) ? [...new Set(saved.tabs.filter((id): id is string => typeof id === "string" && known.has(id)))] : [];
+  return { tabs, selected: typeof saved?.selected === "string" && tabs.includes(saved.selected) ? saved.selected : null };
+}
+
+function keepTabs(folder: string, tabs: string[], selected: string | null) {
+  try { window.localStorage.setItem(TABS_KEY, JSON.stringify({ ...readSaved(), [folder]: { tabs, selected } })); } catch { /* the tabs last for this window */ }
+}
+
 export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient, handoffsClient, selectedProjectId, layout = "workspace", prompt = "Message Dream Command...", pullRequests, workOrders, onBringIn, requestedThread = null, agentsVersion = 0, onOpenFile }: ConversationsPanelProps) {
   const [threads, setThreads] = useState<WorkspaceThread[] | null>(null);
   const [loadedFolder, setLoadedFolder] = useState("");
@@ -87,6 +111,8 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const scopeRef = useRef(0);
+  // The open tabs and the chosen one are kept per folder, and written only once this folder's conversations have been read, so a restart brings them back and an empty first render never overwrites them.
+  useEffect(() => { if (folder && loadedFolder === folder) keepTabs(folder, openTabs, selected); }, [folder, loadedFolder, openTabs, selected]);
   useEffect(() => { if (selected) setOpenTabs((held) => (held.includes(selected) ? held : [...held, selected])); }, [selected]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
@@ -203,7 +229,9 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
         if (!active) return;
         setThreads(threadList);
         setLoadedFolder(folder);
-        setSelected(threadList[0]?.thread_id ?? null);
+        const saved = savedTabs(folder, threadList);
+        setOpenTabs(saved.tabs);
+        setSelected(saved.selected ?? threadList[0]?.thread_id ?? null);
         setAgents(agentList);
         setSessions(sessionList);
         setBackends(backendList);
