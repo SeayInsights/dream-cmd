@@ -556,7 +556,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   );
 
   return <section className={`wc-panel${layout === "zen" ? " wc-layout-zen" : ""}${layout === "command" ? " wc-layout-command" : ""}`} aria-label="Workspace conversations">
-    {!folder ? <p role="status">Open a project folder to start a conversation.</p> : null}
+    {!folder ? <div className="wc-nofolder" role="status"><p>Open a project folder to start a conversation.</p>{onBringIn ? <Button variant="primary" onClick={onBringIn}>Bring in a folder</Button> : null}</div> : null}
     {error ? <p className="wc-error" role="alert">{error}</p> : null}
     {folder ? <div className="wc-layout" style={layout === "command" ? { "--wc-left": `${columns.left}px`, "--wc-right": `${columns.right}px` } as CSSProperties : undefined}>
       {layout === "command" ? <>

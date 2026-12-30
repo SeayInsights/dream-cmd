@@ -240,6 +240,16 @@ it("lists agents once in the Command layout: in the left panel, not again on the
   expect(screen.getByText(/Agent-to-agent work/)).toBeTruthy();
 });
 
+it("offers to bring in a folder when none is open, instead of a dead-end line", async () => {
+  const { agents, sessions, threads, handoffs } = fixture();
+  const onBringIn = vi.fn();
+  render(<ConversationsPanel folder="" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} layout="command" onBringIn={onBringIn} />);
+  await settle();
+  expect(screen.getByText("Open a project folder to start a conversation.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Bring in a folder" }));
+  expect(onBringIn).toHaveBeenCalledOnce();
+});
+
 it("retains a failed send draft and scopes conversations to the selected folder", async () => {
   const { agents, sessions, threads, handoffs } = fixture();
   threads.threads.push({ thread_id: "thread-1", title: "Workspace A", workspace_cwd: "C:\\work", created_ms: 1 });
