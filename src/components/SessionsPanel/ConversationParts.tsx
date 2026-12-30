@@ -9,6 +9,7 @@ import { tauriWorkOrderGraphClient } from "../TasksPanel/tauriWorkOrders";
 import { agentLine, agentsOnFolder, workIsComplete } from "../TasksPanel/workProgress";
 import type { GraphWorkOrder, WorkOrderGraph, WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
 import { Skeleton } from "../../shell/Skeleton";
+import { Button } from "../../ui";
 
 export type WorkState = "working" | "waiting" | "idle";
 export const STATE_WORDS: Record<WorkState, string> = { working: "Working", waiting: "Waiting for you", idle: "Ready" };
@@ -170,7 +171,7 @@ export function OpenWork({ folder, projectId, agents, sessions, client }: { fold
                 </button>
                 {order && graph && selected === item.id ? <WorkOrderDetail order={order} graph={graph} titleOf={titleOf} working={item.status === "in_progress" ? agentLine(working, progressCount === 1) : null} /> : null}
               </li>)}
-              {listed.length > 6 && !showAll ? <li><button type="button" onClick={() => setShowAll(true)}>Show the rest</button></li> : null}
+              {listed.length > 6 && !showAll ? <li><Button variant="quiet" onClick={() => setShowAll(true)}>Show the rest</Button></li> : null}
               </ul>}
   </section>;
 }

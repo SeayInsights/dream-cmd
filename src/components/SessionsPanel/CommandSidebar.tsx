@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { agentImageOf, agentInitials } from "../AgentsPanel/agentImage";
 import type { Agent } from "../AgentsPanel/agents";
-import { Tabs } from "../../ui";
+import { Button, Tabs } from "../../ui";
 import { Skeleton } from "../../shell/Skeleton";
 import type { PullRequestClient } from "./pullRequests";
 import type { SessionSummary } from "./sessions";
@@ -28,7 +28,7 @@ function owningWorktree(cwd: string, rows: WorktreeInfo[]): WorktreeInfo | null 
 export function AgentsList({ agents, sessions, selectedId, onChoose, onBringIn }: { agents: Agent[]; sessions: SessionSummary[]; selectedId?: string | null; onChoose?: (agentId: string) => void; onBringIn?: () => void }) {
   return <section className="wc-side-section wc-agents" aria-label="Agents in this folder">
     <div className="wc-sidebar-head"><span>Agents</span><span className="wc-side-count">{agents.length}</span></div>
-    {agents.length === 0 ? <p className="wc-empty">No agents are registered in this folder. {onBringIn ? <button type="button" className="wc-next" onClick={onBringIn}>Bring in a folder</button> : null}</p>
+    {agents.length === 0 ? <p className="wc-empty">No agents are registered in this folder. {onBringIn ? <Button className="wc-next" onClick={onBringIn}>Bring in a folder</Button> : null}</p>
       : <ul className="wc-agent-rows">{agents.map((agent) => {
         const state = agentWorkState(agent, sessions);
         const image = agentImageOf(agent.id);

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PURPOSE } from "../../shell/purpose";
 import { DataPage } from "./DataPage";
-import { Button, Dialog, Tabs } from "../../ui";
+import { Button, Dialog, Select, Tabs } from "../../ui";
 import { useSignIn } from "../AgentsPanel/useSignIn";
 import { SignInNote } from "../AgentsPanel/SignInNote";
 import { defaultProfilesClient, signInState, type AccountProfileList, type ProfilesClient, type ToolStatus } from "../AgentsPanel/tauriProfiles";
@@ -140,7 +140,7 @@ export function AccountDialog({ profiles, onClose, initialPage = "profile" }: Ac
             <p className="account-note">Each profile keeps its own Grok, Codex, Claude, GitHub, 1Password, and Antigravity logins, and its own connection secrets. This computer keeps the Grok, Codex, Claude, GitHub, and 1Password logins you already have. Antigravity uses the selected profile&apos;s own folder, including for This computer, and does not use the Gemini login already on this computer. A gate profile on an agent is separate: it only decides what a session is allowed to do.</p>
             <label className="account-field" htmlFor="account-profile">
               Account profile
-              <select
+              <Select
                 id="account-profile"
                 value={accounts?.active ?? ""}
                 onChange={(event) => {
@@ -156,7 +156,7 @@ export function AccountDialog({ profiles, onClose, initialPage = "profile" }: Ac
                     {profile.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <form className="account-field" onSubmit={submitCreate}>
               <label htmlFor="account-name">New profile name</label>

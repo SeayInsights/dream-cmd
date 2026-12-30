@@ -61,11 +61,6 @@
 }
 .tb-project:hover { background-color: var(--ui-sidebar); }
 .tb-projects { position: relative; display: flex; flex: 0 1 auto; align-items: center; gap: var(--ui-space-1); /* never narrower than its own buttons, or they spill over the tabs */ }
-.tb-projects > button { display: grid; place-items: center; box-sizing: border-box; width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; line-height: 0; border: 1px solid transparent; border-radius: var(--ui-radius-md); background: transparent; color: var(--ui-foreground-secondary); cursor: pointer; }
-.tb-projects > button svg { display: block; }
-.tb-projects > button:hover:not(:disabled) { color: var(--ui-foreground); background: var(--ui-hover); }
-.tb-projects > button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
-.tb-projects > button:disabled { color: var(--ui-foreground-muted); cursor: default; }
 .tb-project-actions-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 7; display: flex; flex-direction: column; min-width: 240px; padding: var(--ui-space-1); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); background: var(--ui-surface); }
 .tb-project-actions-menu button { height: 32px; padding: 0 var(--ui-space-2); border: 0; border-radius: var(--ui-radius-md); background: transparent; color: var(--ui-foreground); font: inherit; font-size: var(--ui-type-small); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .tb-project-actions-menu button:hover:not(:disabled) { background: var(--ui-hover); }

@@ -153,18 +153,7 @@
 }
 .wc-pr-list button.is-pulse { animation: ui-pulse var(--ui-duration-pulse) var(--ui-ease-standard); }
 .wc-pr-detail { animation: ui-reveal var(--ui-duration-slow) var(--ui-ease-standard); }
-.wc-panel .wc-next {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 32px;
-  min-height: 32px;
-  margin: var(--ui-space-2) 0 0;
-  border: 1px solid var(--ui-border-subtle);
-  border-radius: var(--ui-radius-md);
-  background: transparent;
-}
+.wc-panel .wc-next { display: flex; align-items: center; justify-content: center; width: 100%; margin: var(--ui-space-2) 0 0; }
 .wc-pr-list strong, .wc-pr-detail h3 { overflow: hidden; color: var(--ui-foreground); font-size: var(--ui-type-small); font-weight: 650; text-overflow: ellipsis; }
 .wc-pr-list strong { white-space: nowrap; max-width: 100%; }
 .wc-pr-list span, .wc-pr-detail p, .wc-pr-detail li { color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); }
@@ -197,7 +186,7 @@
 .wc-panel .wc-create-row input { flex: 1 1 0; height: 26px; min-height: 26px; padding-inline: var(--ui-space-2-5); border-radius: 13px; background: var(--ui-sidebar); font-size: var(--ui-type-small); }
 .wc-panel .wc-create-row button { display: inline-flex; flex: none; align-items: center; justify-content: center; align-self: center; width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--ui-accent-hover); color: var(--ui-foreground); }
 .wc-panel .wc-create-row button:hover:not(:disabled) { background: var(--ui-accent-hover); }
-.wc-panel .wc-start-cancel { justify-self: start; padding-inline: 0; border: 0; background: transparent; color: var(--ui-foreground-secondary); }
+.wc-panel .wc-start-cancel { justify-self: start; padding-inline: 0; }
 .wc-thread-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-2); flex: 1; min-height: 0; }
 .wc-thread-content.has-inspector { grid-template-columns: minmax(0, 1fr) minmax(230px, 30%); }
 .wc-thread-primary { display: flex; flex-direction: column; gap: var(--ui-space-2); min-width: 0; min-height: 0; }

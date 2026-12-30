@@ -649,7 +649,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
             <div className="wc-create-row"><textarea id="wc-title" value={title} maxLength={200} rows={1} onChange={(event) => setTitle(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={prompt} autoFocus={creating} />
               <button type="submit" disabled={!title.trim() || busy !== null}><span className="wc-send-label">{busy === "create" ? "Creating…" : "Create"}</span><Send size={16} aria-hidden="true" /></button></div>
           </form>
-          {creating && thread ? <button className="wc-start-cancel" type="button" onClick={() => setCreating(false)}>Back to conversation</button> : null}
+          {creating && thread ? <Button variant="quiet" className="wc-start-cancel" onClick={() => setCreating(false)}>Back to conversation</Button> : null}
         </div> : <p className="wc-empty" role="status">Opening conversations…</p>}
       </div>
       {layout === "command" ? <>
