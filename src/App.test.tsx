@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { EditorView } from "@codemirror/view";
 import { FakeFsClient } from "./fs/fakeFs";
 import { FsError } from "./fs/fsClient";
@@ -132,6 +132,8 @@ describe("App load wiring", () => {
       getStatus: () => { reads += 1; return Promise.reject(new Error("Dream Studio database not found at X")); }
     }) as DreamCommandClient;
     render(<App />);
+    // opening a workspace saves where the window was, and the tests after this one start from the default
+    onTestFinished(() => window.localStorage?.clear());
     await screen.findByRole("status", { name: "Dream Studio is not connected" });
     fireEvent.click(screen.getByRole("button", { name: "Open Analytics workspace" }));
     const analytics = await screen.findByRole("region", { name: "Analytics needs Dream Studio" });
