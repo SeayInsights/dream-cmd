@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Ellipsis } from "lucide-react";
 import type { HiddenProject } from "./hiddenProjects";
+import { Button, Select } from "../../ui";
 
 function parentOf(folder: string): string {
   const trimmed = folder.trim().replace(/[\\/]+$/, "");
@@ -55,9 +56,9 @@ export function ProjectMenu({
   const createTitle = !name.trim() ? "Enter a project name." : !parent.trim() ? "Enter the folder the new project should be created in." : busy ? "The folder is being created." : "Create the folder and register the project";
   return (
     <div className="tb-projects">
-      <select className="tb-project" aria-label="Project" value={selectedProjectId ?? ""} onChange={(event) => onSelectProject(event.target.value)}>
+      <Select className="tb-project" aria-label="Project" value={selectedProjectId ?? ""} onChange={(event) => onSelectProject(event.target.value)}>
         {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-      </select>
+      </Select>
       <button type="button" aria-label="Project actions" aria-haspopup="menu" aria-expanded={menuOpen} title="Add a project folder or remove this project from the menu" onClick={() => setMenuOpen((open) => !open)}><Ellipsis size={17} aria-hidden="true" /></button>
       {menuOpen ? (
         <div className="tb-project-actions-menu" role="menu" aria-label="Project actions" onKeyDown={(event) => { if (event.key === "Escape") setMenuOpen(false); }}>
@@ -83,8 +84,8 @@ export function ProjectMenu({
           <p>A new folder is created inside that location, using the project name. Dream Studio then registers it.</p>
           {error ? <p role="alert">{error}</p> : null}
           <div className="tb-project-actions">
-            <button type="submit" disabled={!name.trim() || !parent.trim() || busy} title={createTitle}>{busy ? "Creating…" : "Create folder"}</button>
-            <button type="button" onClick={() => setAdding(false)} disabled={busy} title={busy ? "The folder is being created." : "Close without creating a folder"}>Cancel</button>
+            <Button type="submit" disabled={!name.trim() || !parent.trim() || busy} title={createTitle} variant="primary">{busy ? "Creating…" : "Create folder"}</Button>
+            <Button onClick={() => setAdding(false)} disabled={busy} title={busy ? "The folder is being created." : "Close without creating a folder"}>Cancel</Button>
           </div>
         </form>
       ) : null}
@@ -92,8 +93,8 @@ export function ProjectMenu({
         <div className="tb-project-form" role="dialog" aria-label={`Remove ${selected.name}`}>
           <p>Remove {selected.name} from this menu? The folder stays on disk, and the Dream Studio record stays. Restore it from Hidden projects.</p>
           <div className="tb-project-actions">
-            <button type="button" onClick={() => { onRemoveProject?.(selected.id); setConfirming(false); }}>Remove {selected.name}</button>
-            <button type="button" onClick={() => setConfirming(false)}>Cancel</button>
+            <Button onClick={() => { onRemoveProject?.(selected.id); setConfirming(false); }}>Remove {selected.name}</Button>
+            <Button onClick={() => setConfirming(false)}>Cancel</Button>
           </div>
         </div>
       ) : null}
@@ -101,7 +102,7 @@ export function ProjectMenu({
         <details className="tb-project-hidden">
           <summary>Hidden projects</summary>
           <ul>
-            {hidden.map((project) => <li key={project.id}><span>{project.name}</span><button type="button" onClick={() => onRestoreProject(project.id)}>Restore {project.name}</button></li>)}
+            {hidden.map((project) => <li key={project.id}><span>{project.name}</span><Button onClick={() => onRestoreProject(project.id)}>Restore {project.name}</Button></li>)}
           </ul>
         </details>
       ) : null}

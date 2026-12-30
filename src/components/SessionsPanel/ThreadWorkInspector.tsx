@@ -7,6 +7,7 @@ import type { SessionSummary, SessionState } from "./sessions";
 import type { ThreadMember } from "./threads";
 import { Skeleton } from "../../shell/Skeleton";
 import "./ThreadWorkInspector.css";
+import { Button, IconButton } from "../../ui";
 
 const PAGE_SIZE = 20;
 const STATE_WORDS: Record<SessionState, string> = {
@@ -91,13 +92,13 @@ export function ThreadWorkInspector({ folder, threadId, members, agents, session
             <strong>{agent?.name ?? session?.backend ?? "Unknown session"}</strong>
             <span>{session ? STATE_WORDS[session.state] : "Session unavailable"}</span>
             {session ? <small>{session.backend}{session.model ? ` · ${session.model}` : ""}</small> : null}
-            {agent && availableBackends.includes(agent.backend) && onChooseAgent ? <button type="button" className="icon-button" aria-label={`Message ${agent.name}`} title={`Message ${agent.name}`} disabled={agentSelectionDisabled} onClick={() => onChooseAgent(agent.id)}><MessageSquare size={15} aria-hidden="true" /></button> : null}
+            {agent && availableBackends.includes(agent.backend) && onChooseAgent ? <IconButton label={`Message ${agent.name}`} disabled={agentSelectionDisabled} onClick={() => onChooseAgent(agent.id)}><MessageSquare size={15} aria-hidden="true" /></IconButton> : null}
           </li>;
         })}
       </ul>}
     </section>
     <section className="tw-section" aria-labelledby="tw-handoffs-heading">
-      <div className="tw-section-head"><h4 id="tw-handoffs-heading">Agent-to-agent work</h4><button type="button" className="icon-button" aria-label="Refresh" title="Read hand-offs again" onClick={() => setRefresh((value) => value + 1)}><RefreshCw size={15} aria-hidden="true" /></button></div>
+      <div className="tw-section-head"><h4 id="tw-handoffs-heading">Agent-to-agent work</h4><IconButton label="Refresh" hint="Read hand-offs again" onClick={() => setRefresh((value) => value + 1)}><RefreshCw size={15} aria-hidden="true" /></IconButton></div>
       <p className="tw-muted">Work from this conversation is linked by the sending agent's session. Older project hand-offs remain separate.</p>
       {currentError ? <p className="tw-error" role="alert">Hand-offs could not be read: {currentError}</p>
         : currentRows === null ? <Skeleton label="Loading hand-offs…" /> : linked.length + unlinked.length === 0 ? <p className="tw-muted">No hand-offs belong to this conversation or its agents.</p>
@@ -116,10 +117,10 @@ export function ThreadWorkInspector({ folder, threadId, members, agents, session
                 <span className="tw-preview">{item.task.length > 100 ? `${item.task.slice(0, 100)}…` : item.task}</span>
               </button>
             </li>)}</ul></> : null}
-            {shown < linked.length + unlinked.length ? <button type="button" onClick={() => setShown((value) => value + PAGE_SIZE)}>Show more hand-offs</button> : null}
+            {shown < linked.length + unlinked.length ? <Button onClick={() => setShown((value) => value + PAGE_SIZE)}>Show more hand-offs</Button> : null}
           </>}
       {selectedId ? <section className="tw-detail" aria-label="Hand-off details">
-        <div className="tw-section-head"><h5>Hand-off details</h5><button type="button" className="icon-button" onClick={() => setSelected(null)} aria-label="Close hand-off details" title="Close hand-off details"><X size={15} aria-hidden="true" /></button></div>
+        <div className="tw-section-head"><h5>Hand-off details</h5><IconButton onClick={() => setSelected(null)} label="Close hand-off details"><X size={15} aria-hidden="true" /></IconButton></div>
         {currentDetail?.error ? <p className="tw-error" role="alert">{currentDetail.error}</p> : currentDetail?.item ? <>
           <p><strong>{agentName(currentDetail.item.sender_id)} → {agentName(currentDetail.item.target_id)}</strong> · {currentDetail.item.status}</p>
           <h6>Task</h6><pre>{currentDetail.item.task}</pre>

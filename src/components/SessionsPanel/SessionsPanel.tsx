@@ -11,6 +11,7 @@ import { ConversationsPanel } from "./ConversationsPanel";
 import type { WorktreeReader } from "./CommandSidebar";
 import { contiguousThrough, mergeEvents, pendingApproval, STATE_WORDS, transcript } from "./transcript";
 import { Skeleton } from "../../shell/Skeleton";
+import { Button, IconButton, Select } from "../../ui";
 
 
 /** The connection a tool of the gateway belongs to (`mcp__dream-command__<connection>__<tool>`), or none: hand-off tools and the CLI's own have no second `__`. */
@@ -53,9 +54,9 @@ export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, wor
   useEffect(() => { if (requestedThread) setView("conversation"); }, [requestedThread?.nonce]);
   return <div className="sp-workspace">
     <nav className="sp-view-tabs" aria-label="Session views">
-      <button type="button" className="icon-button" aria-label="Workspace conversations" title="Workspace conversations" aria-pressed={view === "conversation"} onClick={() => setView("conversation")}><MessagesSquare size={15} aria-hidden="true" /></button>
-      <button type="button" className="icon-button" aria-label="Individual sessions" title="Individual sessions" aria-pressed={view === "individual"} onClick={() => setView("individual")}><Users size={15} aria-hidden="true" /></button>
-      {onOverview ? <button type="button" className="sp-overview icon-button" aria-label="Overview" title="Overview" onClick={onOverview}><LayoutDashboard size={15} aria-hidden="true" /></button> : null}
+      <button type="button" aria-label="Workspace conversations" title="Workspace conversations" aria-pressed={view === "conversation"} onClick={() => setView("conversation")}><MessagesSquare size={15} aria-hidden="true" /></button>
+      <button type="button" aria-label="Individual sessions" title="Individual sessions" aria-pressed={view === "individual"} onClick={() => setView("individual")}><Users size={15} aria-hidden="true" /></button>
+      {onOverview ? <button type="button" className="sp-overview" aria-label="Overview" title="Overview" onClick={onOverview}><LayoutDashboard size={15} aria-hidden="true" /></button> : null}
     </nav>
     {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} worktrees={worktrees} projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} layout={layout} prompt={prompt} onBringIn={onBringIn} requestedThread={requestedThread} agentsVersion={agentsVersion} onOpenFile={onOpenFile} /> : <IndividualSessionsPanel {...props} />}
   </div>;
@@ -366,16 +367,16 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
       <div className="sp-head">
         <h2>Sessions</h2>
         <label className="sp-provider" htmlFor="sp-start-backend">Provider
-          <select id="sp-start-backend" aria-label="Session provider" value={backendChoice} onChange={(event) => setBackendChoice(event.target.value)} disabled={availableBackends === null || availableBackends.length === 0 || busy !== null}>
+          <Select id="sp-start-backend" aria-label="Session provider" value={backendChoice} onChange={(event) => setBackendChoice(event.target.value)} disabled={availableBackends === null || availableBackends.length === 0 || busy !== null}>
             <option value="">Choose provider</option>
             {availableBackends?.map((backend) => <option key={backend} value={backend}>{backend}</option>)}
-          </select>
+          </Select>
         </label>
-        <button type="button" onClick={start} disabled={folder === "" || busy !== null || !availableBackends?.includes(backendChoice)} aria-describedby="sp-folder-note">
+        <Button onClick={start} disabled={folder === "" || busy !== null || !availableBackends?.includes(backendChoice)} aria-describedby="sp-folder-note">
           {busy === "start" ? "Starting…" : "Start session"}
-        </button>
+        </Button>
       </div>
-      {backendError ? <p className="sp-error" role="alert">Could not load providers: {backendError} <button type="button" onClick={() => setBackendTry((count) => count + 1)}>Retry</button></p> : null}
+      {backendError ? <p className="sp-error" role="alert">Could not load providers: {backendError} <Button onClick={() => setBackendTry((count) => count + 1)}>Retry</Button></p> : null}
       <p id="sp-folder-note" className="sp-note">
         {folder === "" ? "Open a folder in Files first: a session starts in the folder that is open." : <>Starts {backendChoice || "the provider you choose"} in <code>{folder}</code></>}
       </p>
@@ -390,7 +391,7 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
           <p className="sp-error" role="alert">
             {listError}
           </p>
-          <button type="button" onClick={refresh}>Retry</button>
+          <Button onClick={refresh}>Retry</Button>
         </div>
       ) : null}
       {suspended.length > 0 ? (
@@ -400,7 +401,7 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
             {suspended.map((session) => (
               <li key={session.session_id}>
                 <span title={session.cwd}>{session.backend} in {session.cwd}</span>
-                <button type="button" onClick={() => resumeSession(session.session_id)} disabled={busy !== null} aria-label={`Resume ${session.backend} in ${session.cwd}`}>Resume</button>
+                <Button onClick={() => resumeSession(session.session_id)} disabled={busy !== null} aria-label={`Resume ${session.backend} in ${session.cwd}`}>Resume</Button>
               </li>
             ))}
           </ul>
@@ -442,16 +443,16 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
             <label htmlFor="sp-new-message">Review message</label>
             <textarea id="sp-new-message" value={draft} rows={3} onChange={(event) => setDraft(event.target.value)} />
             <label htmlFor="sp-new-backend">Provider</label>
-            <select id="sp-new-backend" value={backendChoice} onChange={(event) => setBackendChoice(event.target.value)} disabled={availableBackends === null || availableBackends.length === 0}>
+            <Select id="sp-new-backend" value={backendChoice} onChange={(event) => setBackendChoice(event.target.value)} disabled={availableBackends === null || availableBackends.length === 0}>
               <option value="">Choose provider</option>
               {availableBackends?.map((backend) => <option key={backend} value={backend}>{backend}</option>)}
-            </select>
-            {backendError ? <p className="sp-error" role="alert">Could not load providers: {backendError} <button type="button" onClick={() => setBackendTry((count) => count + 1)}>Retry</button></p> : null}
+            </Select>
+            {backendError ? <p className="sp-error" role="alert">Could not load providers: {backendError} <Button onClick={() => setBackendTry((count) => count + 1)}>Retry</Button></p> : null}
             {availableBackends?.length === 0 ? <p className="sp-note">No session provider is available.</p> : null}
             {dispatchUncertain ? <p className="sp-note">A session may have started. Choose it from the session list before sending again.</p> : null}
             <div className="sp-compose-foot">
               <span className="sp-note">Starts a new session and sends this message when you press the button.</span>
-              <button type="submit" disabled={!draft.trim() || !folder || !availableBackends?.includes(backendChoice) || busy !== null || dispatchUncertain}>{busy === "dispatch" ? "Starting…" : "Start and send"}</button>
+              <Button type="submit" disabled={!draft.trim() || !folder || !availableBackends?.includes(backendChoice) || busy !== null || dispatchUncertain} variant="primary">{busy === "dispatch" ? "Starting…" : "Start and send"}</Button>
             </div>
           </form> : null}
         </>
@@ -462,15 +463,15 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
               {STATE_WORDS[current.state]} · {current.backend}
             </strong>
             <span className="sp-actions">
-              <button type="button" onClick={() => act("interrupt")} disabled={busy !== null || (current.state !== "running" && current.state !== "waiting_approval")}>
+              <Button onClick={() => act("interrupt")} disabled={busy !== null || (current.state !== "running" && current.state !== "waiting_approval")}>
                 Interrupt
-              </button>
-              <button type="button" onClick={() => act("resume")} disabled={busy !== null || current.state !== "suspended"}>
+              </Button>
+              <Button onClick={() => act("resume")} disabled={busy !== null || current.state !== "suspended"}>
                 Resume
-              </button>
-              <button type="button" onClick={() => act("end")} disabled={busy !== null || current.state === "ended"}>
+              </Button>
+              <Button onClick={() => act("end")} disabled={busy !== null || current.state === "ended"}>
                 End
-              </button>
+              </Button>
             </span>
           </div>
           {current.state === "waiting_approval" ? (
@@ -490,12 +491,12 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
                   ) : null}
                 </div>
                 <span className="sp-actions">
-                  <button type="button" className="sp-allow" onClick={() => answer(true)} disabled={busy !== null}>
+                  <Button className="sp-allow" onClick={() => answer(true)} disabled={busy !== null}>
                     Allow
-                  </button>
-                  <button type="button" onClick={() => answer(false)} disabled={busy !== null}>
+                  </Button>
+                  <Button onClick={() => answer(false)} disabled={busy !== null}>
                     Deny
-                  </button>
+                  </Button>
                 </span>
               </div>
             ) : (
@@ -543,9 +544,9 @@ export function IndividualSessionsPanel({ client = tauriSessionsClient, folder, 
             />
             <div className="sp-compose-foot">
               <span className="sp-note">{whyNoSend}</span>
-              <button type="submit" disabled={!canSend}>
+              <Button type="submit" disabled={!canSend} variant="primary">
                 {busy === "send" ? "Sending…" : "Send"}
-              </button>
+              </Button>
             </div>
           </form>
         </div>

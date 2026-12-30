@@ -76,13 +76,10 @@
 .tb-project-form input { height: 32px; padding: 0 var(--ui-space-2); border: 1px solid var(--ui-border-control); border-radius: 6px; background: var(--ui-canvas); color: var(--ui-foreground); font: inherit; }
 .tb-project-form p { max-width: 65ch; margin: 0 0 var(--ui-space-2); color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); font-weight: 400; line-height: 1.6; }
 .tb-project-actions { display: flex; gap: var(--ui-space-1-5); }
-.tb-project-actions button { height: 28px; min-height: 28px; padding: 0 var(--ui-space-2); border: 1px solid var(--ui-border-control); border-radius: 6px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: var(--ui-type-small); cursor: pointer; }
-.tb-project-actions button:disabled { color: var(--ui-foreground-muted); cursor: default; }
 .tb-project-hidden { position: absolute; top: calc(100% + 6px); left: 148px; z-index: 5; width: min(280px, 60vw); padding: var(--ui-space-2); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); background: var(--ui-surface); }
 .tb-project-hidden summary { cursor: pointer; font-size: var(--ui-type-small); }
 .tb-project-hidden ul { margin: var(--ui-space-2) 0 0; padding: 0; list-style: none; }
 .tb-project-hidden li { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); margin-top: var(--ui-space-1-5); }
-.tb-project-hidden button { height: 28px; padding: 0 var(--ui-space-2); border: 1px solid var(--ui-border-control); border-radius: 6px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: var(--ui-type-small); cursor: pointer; }
 
 /* The tabs scroll inside themselves; the + button is beside them, not in them, so a full strip cannot scroll it out of sight
    (and its menu is not cut off by the strip's overflow). Dream Studio ca9a5740. */

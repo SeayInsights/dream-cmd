@@ -1,3 +1,4 @@
+import { Button } from "../ui";
 /**
  * What a panel says when it has nothing to show: what happened, why when it is known, and the one thing to do next. A state that
  * only says "none" or "could not be loaded" leaves the owner at a dead end.
@@ -20,9 +21,9 @@ export function EmptyState({
       <p>{message}</p>
       {cause ? <p className="empty-state-cause">{cause}</p> : null}
       {action ? (
-        <button type="button" onClick={action.onClick}>
+        <Button onClick={action.onClick}>
           {action.label}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

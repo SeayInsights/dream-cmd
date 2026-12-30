@@ -1,3 +1,4 @@
+import { IconButton } from "../../ui";
 import { useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { Terminal, type TerminalProps } from "./Terminal";
@@ -38,7 +39,7 @@ export function TerminalTabs({ client, cwd, scrollback, onEmpty }: Pick<Terminal
             <button type="button" className="tt-close" aria-label={`Close ${tab.title}`} title={`Close ${tab.title} and end its shell`} onClick={() => close(tab.id)}><X size={12} aria-hidden="true" /></button>
           </span>
         ))}
-        <button type="button" className="tt-new icon-button" aria-label="New terminal" title="New terminal" onClick={add}><Plus size={14} aria-hidden="true" /></button>
+        <IconButton label="New terminal" onClick={add}><Plus size={15} aria-hidden="true" /></IconButton>
       </div>
       <div className="tt-stage">
         {tabs.length === 0 ? <p className="tt-empty">No terminal is open. Use New terminal to start one.</p> : null}

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { CommitLine, GitClient, GitStatus } from "./gitClient";
 import { WorktreeList } from "./WorktreeList";
 import { Skeleton } from "../../shell/Skeleton";
+import { Button } from "../../ui";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const DEFAULT_BRANCHES = ["main", "master"];
@@ -60,7 +61,7 @@ export function GitActions({ repo, client, status, onChanged, onOpenFolder }: { 
         <form className="git-commit" onSubmit={(event) => { event.preventDefault(); void run(() => client.commit!(repo, text), (hash) => `Committed ${hash}.`).then((ok) => { if (ok) setText(""); }); }}>
           <label htmlFor="git-message">Commit message</label>
           <textarea id="git-message" rows={2} value={text} onChange={(event) => setText(event.target.value)} placeholder={staged === 0 ? "Stage files first" : `Commit ${staged} staged ${staged === 1 ? "file" : "files"}`} />
-          <button type="submit" disabled={busy || staged === 0 || text.trim() === ""}>Commit</button>
+          <Button type="submit" disabled={busy || staged === 0 || text.trim() === ""} variant="primary">Commit</Button>
           <span className="git-note-inline">Git hooks do not run from here.</span>
         </form>
       ) : null}
@@ -68,13 +69,13 @@ export function GitActions({ repo, client, status, onChanged, onOpenFolder }: { 
         <form className="git-branch-form" onSubmit={(event) => { event.preventDefault(); void run(() => client.createBranch!(repo, branchName), () => `Switched to a new branch ${branchName.trim()}.`).then((ok) => { if (ok) setBranchName(""); }); }}>
           <label htmlFor="git-new-branch">New branch</label>
           <input id="git-new-branch" value={branchName} onChange={(event) => setBranchName(event.target.value)} spellCheck={false} />
-          <button type="submit" disabled={busy || branchName.trim() === ""}>Create and switch</button>
+          <Button type="submit" disabled={busy || branchName.trim() === ""} variant="primary">Create and switch</Button>
         </form>
       ) : null}
       {client.push && head !== null ? (
         <div className="git-share">
-          <button type="button" disabled={busy} onClick={() => setAsk({ kind: defaultBranch ? "push-default" : "push" })}>Push {head}</button>
-          {client.createPullRequest ? <button type="button" disabled={busy} onClick={() => { setTitle(log?.[0]?.subject ?? ""); setAsk({ kind: "pr" }); }}>Open pull request</button> : null}
+          <Button disabled={busy} onClick={() => setAsk({ kind: defaultBranch ? "push-default" : "push" })}>Push {head}</Button>
+          {client.createPullRequest ? <Button disabled={busy} onClick={() => { setTitle(log?.[0]?.subject ?? ""); setAsk({ kind: "pr" }); }}>Open pull request</Button> : null}
         </div>
       ) : null}
       {ask?.kind === "push" || ask?.kind === "push-default" ? (
@@ -84,8 +85,8 @@ export function GitActions({ repo, client, status, onChanged, onOpenFolder }: { 
             {ask.kind === "push-default" ? <strong>{head} is the default branch: other people may build on it. </strong> : null}
             This never overwrites work that is already there.
           </p>
-          <button type="button" disabled={busy} onClick={() => void run(() => client.push!(repo, head!, ask.kind === "push-default"), (words) => String(words ?? `Pushed ${head}.`))}>{ask.kind === "push-default" ? `Yes, push ${head}` : "Push"}</button>
-          <button type="button" onClick={() => setAsk(null)}>Cancel</button>
+          <Button disabled={busy} onClick={() => void run(() => client.push!(repo, head!, ask.kind === "push-default"), (words) => String(words ?? `Pushed ${head}.`))}>{ask.kind === "push-default" ? `Yes, push ${head}` : "Push"}</Button>
+          <Button onClick={() => setAsk(null)}>Cancel</Button>
         </div>
       ) : null}
       {ask?.kind === "pr" ? (
@@ -95,8 +96,8 @@ export function GitActions({ repo, client, status, onChanged, onOpenFolder }: { 
           <input id="git-pr-title" value={title} onChange={(event) => setTitle(event.target.value)} />
           <label htmlFor="git-pr-body">Description</label>
           <textarea id="git-pr-body" rows={3} value={body} onChange={(event) => setBody(event.target.value)} />
-          <button type="submit" disabled={busy || title.trim() === ""}>Open pull request</button>
-          <button type="button" onClick={() => setAsk(null)}>Cancel</button>
+          <Button type="submit" disabled={busy || title.trim() === ""} variant="primary">Open pull request</Button>
+          <Button onClick={() => setAsk(null)}>Cancel</Button>
         </form>
       ) : null}
       {said ? <p role={said.tone === "error" ? "alert" : "status"} className={`git-note ${said.tone === "error" ? "git-error" : ""}`}>{said.words}</p> : null}

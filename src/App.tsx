@@ -43,6 +43,7 @@ import { CommandSurface } from "./shell/CommandSurface";
 import { readDefaultMode, readPlace, readRoot, readTheme, writeRoot } from "./shell/storage";
 import { CommandPalette, type PaletteAction } from "./components/CommandPalette/CommandPalette";
 import { useSessionAttention, usePersistedPlace, useTextSize, useTheme, useUnsavedWorkGuard } from "./shell/effects";
+import { Button } from "./ui";
 
 const client = createDreamCommandClient();
 
@@ -204,7 +205,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       <div className="boot-screen">
         <strong>Dream Command could not load.</strong>
         <span>Something went wrong while reading its data. Try again; if it keeps failing, the details below say why.</span>
-        <button type="button" onClick={() => { setError(null); setAttempt((count) => count + 1); }}>Try again</button>
+        <Button onClick={() => { setError(null); setAttempt((count) => count + 1); }}>Try again</Button>
         <details className="boot-details"><summary>Details</summary><code>{error}</code></details>
       </div>
     );
@@ -449,7 +450,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     />
     <StatusBar folder={root} />
     {data.dreamStudio ? <FirstRunNotice detail={data.dreamStudio.detail} /> : null}
-    {projectSwitchError ? <div className="project-switch-error" role="alert">{projectSwitchError}<button type="button" onClick={() => setProjectSwitchError(null)} aria-label="Dismiss project folder error">×</button></div> : null}
+    {projectSwitchError ? <div className="project-switch-error" role="alert">{projectSwitchError}<Button onClick={() => setProjectSwitchError(null)} aria-label="Dismiss project folder error">×</Button></div> : null}
     {paletteOpen ? <CommandPalette actions={paletteActions} onClose={() => setPaletteOpen(false)} /> : null}
     {onboardingOpen ? <OnboardingDialog folder={root} onOpenAgents={() => openPanel("agents")} onOpenFiles={() => openPanel("files")} onOpenChat={() => openPanel("sessions")} onDismiss={() => setOnboardingOpen(false)} /> : null}
     </>

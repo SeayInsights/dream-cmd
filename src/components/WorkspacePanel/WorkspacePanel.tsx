@@ -158,7 +158,7 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
             aria-selected={active === tab.id}
             aria-controls={panelId(tab.id)}
             tabIndex={active === tab.id ? 0 : -1}
-            className={active === tab.id ? "wp-tab wp-active icon-button" : "wp-tab icon-button"}
+            className={active === tab.id ? "wp-tab wp-active" : "wp-tab"}
             title={tab.label}
             aria-label={tab.label}
             onClick={() => show(tab.id)}

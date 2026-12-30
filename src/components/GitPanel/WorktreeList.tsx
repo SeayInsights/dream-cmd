@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { GitClient, WorktreeRow } from "./gitClient";
 import { Skeleton } from "../../shell/Skeleton";
+import { Button, Select } from "../../ui";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -62,11 +63,11 @@ export function WorktreeList({ repo, client, branches, startOpen = false, onOpen
         <label htmlFor="git-wt-branch">Branch for a new worktree</label>
         <input id="git-wt-branch" value={branch} onChange={(event) => setBranch(event.target.value)} spellCheck={false} />
         <label htmlFor="git-wt-base">Start from</label>
-        <select id="git-wt-base" value={base} onChange={(event) => setBase(event.target.value)}>
+        <Select id="git-wt-base" value={base} onChange={(event) => setBase(event.target.value)}>
           <option value="">the current commit</option>
           {[...new Set([...branches, ...(rows ?? []).flatMap((row) => (row.branch ? [row.branch] : []))])].map((name) => <option key={name} value={name}>{name}</option>)}
-        </select>
-        <button type="submit" disabled={busy || branch.trim() === ""}>Make worktree</button>
+        </Select>
+        <Button type="submit" disabled={busy || branch.trim() === ""} variant="primary">Make worktree</Button>
       </form>
       {rows === null ? <Skeleton label="Reading the worktrees…" /> : (
         <ul aria-label="Worktrees">
@@ -77,21 +78,21 @@ export function WorktreeList({ repo, client, branches, startOpen = false, onOpen
                 {row.main ? "this repository" : row.prunable ? "folder is gone" : row.unreadable ? "could not be read" : row.changed === 0 ? "clean" : `${row.changed} changed ${row.changed === 1 ? "file" : "files"}`}
                 {row.locked ? ", locked" : ""}
               </span>
-              {onOpenFolder && !row.main && !row.prunable && !row.unreadable ? <button type="button" aria-label={`Open ${row.path} as the project folder`} onClick={() => onOpenFolder(row.path)}>Open folder</button> : null}
+              {onOpenFolder && !row.main && !row.prunable && !row.unreadable ? <Button aria-label={`Open ${row.path} as the project folder`} onClick={() => onOpenFolder(row.path)}>Open folder</Button> : null}
               {!row.main && !row.prunable && client.removeWorktree ? (
                 removing === row.path ? (
                   <span role="alertdialog" aria-label={`Confirm removing ${row.path}`}>
                     {" "}Remove this worktree folder? Its branch stays.{" "}
-                    <button type="button" disabled={busy} onClick={() => void run(() => client.removeWorktree!(repo, row.path), () => `Removed ${row.path}`)}>Remove</button>
-                    <button type="button" onClick={() => setRemoving(null)}>Cancel</button>
+                    <Button disabled={busy} onClick={() => void run(() => client.removeWorktree!(repo, row.path), () => `Removed ${row.path}`)}>Remove</Button>
+                    <Button onClick={() => setRemoving(null)}>Cancel</Button>
                   </span>
-                ) : <button type="button" disabled={busy} onClick={() => setRemoving(row.path)}>Remove</button>
+                ) : <Button disabled={busy} onClick={() => setRemoving(row.path)}>Remove</Button>
               ) : null}
             </li>
           ))}
         </ul>
       )}
-      {gone > 0 && client.pruneWorktrees ? <button type="button" disabled={busy} onClick={() => void run(() => client.pruneWorktrees!(repo).then((n) => `Forgot ${n} ${n === 1 ? "worktree" : "worktrees"} whose folder is gone.`), (words) => String(words))}>Forget {gone} missing</button> : null}
+      {gone > 0 && client.pruneWorktrees ? <Button disabled={busy} onClick={() => void run(() => client.pruneWorktrees!(repo).then((n) => `Forgot ${n} ${n === 1 ? "worktree" : "worktrees"} whose folder is gone.`), (words) => String(words))}>Forget {gone} missing</Button> : null}
       {said ? <p role={said.tone === "error" ? "alert" : "status"} className={`git-note ${said.tone === "error" ? "git-error" : ""}`}>{said.words}</p> : null}
     </details>
   );

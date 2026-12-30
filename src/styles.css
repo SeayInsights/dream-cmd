@@ -23,44 +23,6 @@ button {
   font: inherit;
 }
 
-/* One icon button: 28px square, the icon centred. This is the default only, with no weight of its own (:where), so a panel that
-   sets its own size still wins; a toolbar that sets none (the editor's) gets this one and not the browser's large button. */
-:where(button.icon-button) {
-  box-sizing: border-box;
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  line-height: 0;
-}
-:where(button.icon-button) svg { display: block; }
-
-/* The one place a panel's own generic button rule (side padding, a taller box) is told to leave an icon button alone. Every panel
-   that needs it is listed here instead of repeating the same eight declarations: add the panel's scope to this list. */
-:is(
-  button.git-refresh,
-  .wc-thread-head button,
-  .wc-pager button,
-  .wc-compose button,
-  .wc-attach button,
-  .tw-section-head button,
-  .tw-section button
-).icon-button {
-  box-sizing: border-box;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  line-height: 0;
-}
-:is(button.git-refresh, .wc-thread-head button, .wc-pager button, .wc-compose button, .wc-attach button, .tw-section-head button, .tw-section button).icon-button:not(:disabled) { cursor: pointer; }
-
 .app-shell {
   display: grid;
   position: relative;

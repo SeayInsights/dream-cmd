@@ -7,6 +7,7 @@ import { GitActions } from "./GitActions";
 import { Notices } from "./Notices";
 import { WorktreeList } from "./WorktreeList";
 import { tauriGitClient } from "./tauriGit";
+import { Button, IconButton } from "../../ui";
 
 type Group = "staged" | "changes" | "conflicts" | "untracked";
 
@@ -259,9 +260,9 @@ export function GitPanel({ repo, client = tauriGitClient, onOpenFile, onOpenFold
             )}
           </div>
         )}
-        <button type="button" className="git-refresh icon-button" aria-label="Refresh" title="Read this repository again" onClick={() => refresh.current()}>
+        <IconButton label="Refresh" hint="Read this repository again" onClick={() => refresh.current()}>
           <RefreshCw size={15} aria-hidden="true" />
-        </button>
+        </IconButton>
       </header>
 
       <details className="git-trust-details" open={trusted || asking}>
@@ -285,12 +286,12 @@ export function GitPanel({ repo, client = tauriGitClient, onOpenFile, onOpenFold
             ones, wherever the repository&apos;s attributes select them: git-lfs and keyword expansion are two). With this on,
             git runs them as you whenever the panel reads this repository. Turn it on only for a repository you trust.
           </p>
-          <button type="button" onClick={() => choose(true)}>
+          <Button onClick={() => choose(true)}>
             Trust this repository
-          </button>
-          <button type="button" onClick={() => setAsking(false)}>
+          </Button>
+          <Button onClick={() => setAsking(false)}>
             Cancel
-          </button>
+          </Button>
         </div>
       )}
 
@@ -307,9 +308,9 @@ export function GitPanel({ repo, client = tauriGitClient, onOpenFile, onOpenFold
       {status === null && error !== null && !error.startsWith(BARE_REPOSITORY) && (
         <div>
           <p role="alert" className="git-note git-error">{`Could not read git status: ${error}`}</p>
-          <button type="button" onClick={() => refresh.current()}>
+          <Button onClick={() => refresh.current()}>
             Try again
-          </button>
+          </Button>
         </div>
       )}
       {status !== null && error !== null && (
@@ -348,16 +349,16 @@ export function GitPanel({ repo, client = tauriGitClient, onOpenFile, onOpenFold
                             {file.origPath !== null && <span className="git-orig">{`← ${file.origPath}`}</span>}
                           </button>
                           <span className="git-file-actions">
-                            {group === "staged" && client.unstage ? <button type="button" aria-label={`Unstage ${file.path}`} onClick={() => act(() => client.unstage!(repo, [file.path]))}>Unstage</button> : null}
-                            {(group === "changes" || group === "untracked") && client.stage ? <button type="button" aria-label={`Stage ${file.path}`} onClick={() => act(() => client.stage!(repo, [file.path]))}>Stage</button> : null}
-                            {(group === "changes" || group === "untracked") && client.discard ? <button type="button" aria-label={`Discard changes to ${file.path}`} onClick={() => setDiscarding(file.path)}>Discard</button> : null}
-                            {onOpenFile && !(file.worktree === "D" && group !== "staged") ? <button type="button" aria-label={`Open ${file.path} in the editor`} onClick={() => onOpenFile(file.path)}>Open</button> : null}
+                            {group === "staged" && client.unstage ? <Button aria-label={`Unstage ${file.path}`} onClick={() => act(() => client.unstage!(repo, [file.path]))}>Unstage</Button> : null}
+                            {(group === "changes" || group === "untracked") && client.stage ? <Button aria-label={`Stage ${file.path}`} onClick={() => act(() => client.stage!(repo, [file.path]))}>Stage</Button> : null}
+                            {(group === "changes" || group === "untracked") && client.discard ? <Button aria-label={`Discard changes to ${file.path}`} onClick={() => setDiscarding(file.path)}>Discard</Button> : null}
+                            {onOpenFile && !(file.worktree === "D" && group !== "staged") ? <Button aria-label={`Open ${file.path} in the editor`} onClick={() => onOpenFile(file.path)}>Open</Button> : null}
                           </span>
                           {discarding === file.path ? (
                             <div role="alertdialog" aria-label="Confirm discard" className="git-ask">
                               <p>Throw away your changes to <code>{file.path}</code>? {group === "untracked" ? "The file is deleted." : "It goes back to the last commit."} This cannot be undone.</p>
-                              <button type="button" onClick={() => { setDiscarding(null); act(() => client.discard!(repo, file.path)); }}>Discard</button>
-                              <button type="button" onClick={() => setDiscarding(null)}>Keep</button>
+                              <Button onClick={() => { setDiscarding(null); act(() => client.discard!(repo, file.path)); }}>Discard</Button>
+                              <Button onClick={() => setDiscarding(null)}>Keep</Button>
                             </div>
                           ) : null}
                         </li>
