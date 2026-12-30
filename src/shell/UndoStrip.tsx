@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "../ui";
 
 type Commit = () => void | Promise<void>;
 type Waiting = { commit: Commit; timer: ReturnType<typeof setTimeout> };
@@ -67,7 +68,7 @@ export function UndoStrip({ undo }: { undo: Undo }) {
       {undo.held.map((item) => (
         <span className="undo-item" key={item.key}>
           {item.words}
-          <button type="button" onClick={() => undo.undo(item.key)}>Undo</button>
+          <Button onClick={() => undo.undo(item.key)}>Undo</Button>
         </span>
       ))}
     </div>

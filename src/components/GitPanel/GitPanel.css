@@ -42,16 +42,6 @@
   color: var(--ui-warning);
 }
 
-.git-refresh,
-.git-panel button:not(.git-file) {
-  background: var(--ui-sidebar);
-  color: var(--ui-foreground);
-  border: 1px solid var(--ui-border-control);
-  border-radius: var(--ui-radius-sm);
-  padding: var(--ui-space-1) var(--ui-space-2-5);
-  cursor: pointer;
-}
-
 .git-note {
   margin: var(--ui-space-2) var(--ui-space-3);
   color: var(--ui-foreground-secondary);
@@ -250,8 +240,7 @@
   accent-color: var(--ui-accent);
 }
 
-.git-trust input:focus-visible,
-.git-ask button:focus-visible {
+.git-trust input:focus-visible {
   outline: 2px solid var(--ui-accent);
   outline-offset: 2px;
 }
@@ -269,16 +258,6 @@
 .git-ask p {
   margin: 0;
   flex: 1 1 320px;
-}
-
-.git-ask button {
-  padding: var(--ui-space-1) var(--ui-space-3);
-  background: var(--ui-sidebar);
-  color: var(--ui-foreground);
-  border: 1px solid var(--ui-border-control);
-  border-radius: var(--ui-radius-sm);
-  font: inherit;
-  cursor: pointer;
 }
 
 .git-file-actions { display: inline-flex; gap: var(--ui-space-1); margin-left: var(--ui-space-2); }

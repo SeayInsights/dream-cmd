@@ -53,7 +53,6 @@ button:not(:disabled):active { animation: ui-pulse var(--ui-duration-pulse) var(
   background-repeat: no-repeat;
 }
 
-.board-toolbar > button,
 .analytics-nav button,
 .analytics-legend button,
 .zen-project-picker > button {

@@ -9,7 +9,7 @@
 .sp-head { display: flex; align-items: center; gap: var(--ui-space-2); }
 .sp-head h2 { margin-right: auto; }
 .sp-provider { display: flex; align-items: center; gap: var(--ui-space-1-5); color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); }
-.sp-provider select { height: 24px; max-width: 148px; border: 1px solid var(--ui-border-control); border-radius: 5px; background: transparent; color: var(--ui-foreground); font: inherit; font-size: var(--ui-type-caption); }
+.sp-provider select { max-width: 148px; }
 .sessions-panel {
   display: flex;
   flex-direction: column;
@@ -40,7 +40,7 @@
   color: var(--ui-foreground-secondary);
 }
 
-.sessions-panel button {
+:where(.sessions-panel button) {
   flex: none;
   height: 24px;
   padding: 0 var(--ui-space-2);
@@ -53,12 +53,12 @@
   cursor: pointer;
 }
 
-.sessions-panel button:disabled {
+:where(.sessions-panel button):disabled {
   color: var(--ui-foreground-quiet);
   cursor: default;
 }
 
-.sessions-panel button:focus-visible,
+:where(.sessions-panel button):focus-visible,
 .sessions-panel textarea:focus-visible,
 .sessions-panel select:focus-visible,
 .sp-log:focus-visible {
@@ -245,10 +245,6 @@
   font-family: var(--ui-font-code);
 }
 
-.sp-approval button {
-  background: var(--ui-surface);
-}
-
 .sp-approval .sp-allow:not(:disabled) {
   border-color: var(--ui-accent);
 }
@@ -378,8 +374,7 @@
   font-size: var(--ui-type-small);
 }
 
-.sp-compose textarea,
-.sp-compose select {
+.sp-compose textarea {
   resize: vertical;
   padding: var(--ui-space-1-5) var(--ui-space-2);
   background: var(--ui-sidebar);

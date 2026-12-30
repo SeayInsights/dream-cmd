@@ -61,7 +61,7 @@ export function CommandPalette({ actions, onClose }: { actions: PaletteAction[];
               <div key={item.keys}><dt><kbd>{item.keys}</kbd></dt><dd>{item.does}</dd></div>
             ))}
           </dl>
-          <button type="button" onClick={() => setPage("commands")}>Back to commands</button>
+          <Button onClick={() => setPage("commands")}>Back to commands</Button>
         </div>
       </div>
     );

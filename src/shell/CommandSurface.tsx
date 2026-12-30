@@ -6,6 +6,7 @@ import { postureClass } from "./ProjectSelector";
 import { CommandCenterOverview } from "../components/CommandCenterOverview/CommandCenterOverview";
 import { CommandInput } from "../components/CommandInput";
 import type { PanelId } from "../components/TopBar";
+import { Button } from "../ui";
 
 function frameIcon(frame: Capability["frame"]) {
   if (frame === "Observe") return <Radar size={16} aria-hidden="true" />;
@@ -46,15 +47,15 @@ export function CommandSurface({
               </li>
             ))}
           </ul>
-          {onRetry ? <button type="button" onClick={onRetry}>Retry</button> : null}
+          {onRetry ? <Button onClick={onRetry}>Retry</Button> : null}
         </section>
       )}
 
       {onOpenPanel ? (
         <section className="start-strip" aria-label="Get started">
           <span>Start here</span>
-          <button type="button" onClick={() => onOpenPanel("sessions")}>Chat</button>
-          <button type="button" onClick={() => onOpenPanel("agents")}>Create an agent</button>
+          <Button onClick={() => onOpenPanel("sessions")}>Chat</Button>
+          <Button onClick={() => onOpenPanel("agents")}>Create an agent</Button>
         </section>
       ) : null}
 
@@ -261,7 +262,7 @@ export function CommandBar({ data, draft, onDraftChange, onContinue, onOpenConve
       <span className="command-meta">{data.status.operator.environmentName}</span>
       <span className="command-meta">mode: {data.status.operator.dataMode}</span>
       <span className="command-meta">generated: {new Date(data.status.generatedAt).toLocaleString()}</span>
-      {onOpenConversation ? <button type="button" onClick={onOpenConversation}>Open agent conversation</button> : null}
+      {onOpenConversation ? <Button onClick={onOpenConversation}>Open agent conversation</Button> : null}
       {onDraftChange && onContinue ? <CommandInput draft={draft ?? ""} onDraftChange={onDraftChange} onContinue={onContinue} /> : null}
     </footer>
   );

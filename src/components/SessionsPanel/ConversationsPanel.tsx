@@ -13,7 +13,7 @@ import { addressDraft, findMention, insertMention, mentionMatches, messageTarget
 import { groupRows } from "./threadRows";
 import { ThreadWorkInspector } from "./ThreadWorkInspector";
 import { AgentsList, WorkPlaces, type WorktreeReader } from "./CommandSidebar";
-import { ResizeHandle } from "../../ui";
+import { Button, IconButton, ResizeHandle } from "../../ui";
 import type { PullRequestClient } from "./pullRequests";
 import type { WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
 import "./ConversationsPanel.css";
@@ -539,8 +539,8 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
           <button type="button" className="wc-tab-close" aria-label={`Close ${item.title}`} title="Close this tab. The conversation stays in the history." onClick={() => closeTab(item.thread_id)}><X size={12} aria-hidden="true" /></button>
         </span>)}
       </div>
-      <button type="button" className="icon-button" onClick={() => { setCreating(true); setHistoryOpen(false); }} aria-label="New conversation" title="New conversation"><Plus size={15} aria-hidden="true" /></button>
-      <button type="button" className="icon-button" aria-label="Conversation history" title="All conversations" aria-haspopup="menu" aria-expanded={historyOpen} onClick={() => { setHistoryOpen((open) => !open); setMenuThread(null); }}><History size={15} aria-hidden="true" /></button>
+      <IconButton className="wc-tabbar-action" onClick={() => { setCreating(true); setHistoryOpen(false); }} label="New conversation"><Plus size={15} aria-hidden="true" /></IconButton>
+      <IconButton className="wc-tabbar-action" label="Conversation history" hint="All conversations" aria-haspopup="menu" aria-expanded={historyOpen} onClick={() => { setHistoryOpen((open) => !open); setMenuThread(null); }}><History size={15} aria-hidden="true" /></IconButton>
       {historyOpen ? <div className="wc-history" role="menu" aria-label="All conversations" onKeyDown={(event) => { if (event.key === "Escape") { setHistoryOpen(false); setMenuThread(null); } }}>
         {visibleThreads.length === 0 ? <p className="wc-history-empty">No conversations yet.</p> : <ul className="wc-thread-list">{visibleThreads.map((item) => <li key={item.thread_id} className="wc-thread-row">
           <button type="button" role="menuitem" aria-current={!creating && item.thread_id === thread?.thread_id ? "page" : undefined} onClick={() => { setSelected(item.thread_id); setCreating(false); setMenuThread(null); setHistoryOpen(false); }}>{item.title}</button>
@@ -570,15 +570,15 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
       <div className={`wc-main${showStart ? " is-start" : ""}`}>
         {layout === "command" ? null : threadsBar}
         {thread && !creating ? <>
-          <div className="wc-thread-head"><h3>{thread.title}</h3><span>{members.length} {members.length === 1 ? "session" : "sessions"}</span><input type="search" className="wc-find" aria-label="Search this conversation" placeholder="Search" value={find} onChange={(event) => setFind(event.target.value)} /><button type="button" aria-label="Export this conversation" title="Save this conversation as a Markdown file" onClick={exportThread} disabled={rows.length === 0}>Export</button>{layout === "command" ? null : <button type="button" className="icon-button" aria-label="Work & agents" title="Work & agents" aria-expanded={inspectorOpen} onClick={() => setInspectorOpen((open) => !open)}><PanelRight size={15} aria-hidden="true" /></button>}</div>
+          <div className="wc-thread-head"><h3>{thread.title}</h3><span>{members.length} {members.length === 1 ? "session" : "sessions"}</span><input type="search" className="wc-find" aria-label="Search this conversation" placeholder="Search" value={find} onChange={(event) => setFind(event.target.value)} /><Button aria-label="Export this conversation" title="Save this conversation as a Markdown file" onClick={exportThread} disabled={rows.length === 0}>Export</Button>{layout === "command" ? null : <IconButton label="Work & agents" aria-expanded={inspectorOpen} onClick={() => setInspectorOpen((open) => !open)}><PanelRight size={15} aria-hidden="true" /></IconButton>}</div>
           <div className={`wc-thread-content${layout !== "command" && inspectorOpen ? " has-inspector" : ""}`}><div className="wc-thread-primary">
           {hasOlder || historical ? <div className="wc-pager">
-            <button type="button" className="icon-button" aria-label="Earlier messages" title="Earlier messages" onClick={older} disabled={!hasOlder || busy !== null}><ChevronUp size={15} aria-hidden="true" /></button>
-            {historical ? <button type="button" onClick={newer} disabled={busy !== null}>{newerAvailable ? "New messages · Next" : "Newer messages"}</button> : null}
+            <IconButton label="Earlier messages" onClick={older} disabled={!hasOlder || busy !== null}><ChevronUp size={15} aria-hidden="true" /></IconButton>
+            {historical ? <Button onClick={newer} disabled={busy !== null}>{newerAvailable ? "New messages · Next" : "Newer messages"}</Button> : null}
           </div> : null}
           <div className="wc-log" role="log" aria-label="Workspace conversation" aria-live={historical ? "off" : "polite"} tabIndex={0}>
             {rows.length === 0 ? <p className="wc-empty">No messages in this conversation yet.</p> : shownRows.length === 0 ? <p className="wc-empty" role="status">Nothing here matches that search.</p> : null}
-            {changedFiles.length > 0 ? <div className="wc-changed" role="group" aria-label="Files changed in this conversation"><span>Files changed:</span>{changedFiles.map((path) => onOpenFile ? <button key={path} type="button" title={path} onClick={() => onOpenFile(path)}>{baseName(path)}</button> : <code key={path} title={path}>{baseName(path)}</code>)}</div> : null}
+            {changedFiles.length > 0 ? <div className="wc-changed" role="group" aria-label="Files changed in this conversation"><span>Files changed:</span>{changedFiles.map((path) => onOpenFile ? <button type="button" key={path} title={path} onClick={() => onOpenFile(path)}>{baseName(path)}</button> : <code key={path} title={path}>{baseName(path)}</code>)}</div> : null}
             {groupRows(shownRows).map((group) => {
               if (group.type === "tools") {
                 const first = group.rows[0];
@@ -604,12 +604,12 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
                   <p>{text}</p>
                   {kind.type === "approval_requested" && !answered ? <ApprovalWhy client={sessionsClient} sessionId={row.event.session_id} requestId={kind.request_id} tool={kind.tool} /> : null}
                   {kind.type === "approval_requested" && !answered ? <span className="wc-approval">
-                    <button type="button" disabled={busy !== null} onClick={() => { void sessionsClient.answer(row.event.session_id, kind.request_id, true).catch((reason) => setError(errorWords(reason))); }}>Allow</button>
-                    <button type="button" disabled={busy !== null} onClick={() => { void sessionsClient.answer(row.event.session_id, kind.request_id, false).catch((reason) => setError(errorWords(reason))); }}>Deny</button>
+                    <Button disabled={busy !== null} onClick={() => { void sessionsClient.answer(row.event.session_id, kind.request_id, true).catch((reason) => setError(errorWords(reason))); }}>Allow</Button>
+                    <Button disabled={busy !== null} onClick={() => { void sessionsClient.answer(row.event.session_id, kind.request_id, false).catch((reason) => setError(errorWords(reason))); }}>Deny</Button>
                   </span> : null}
                 </div>
                 <span className="wc-message-actions">
-                  {replyAgent && backends.includes(replyAgent.backend) ? <button type="button" className="icon-button" disabled={busy !== null} title={`Reply to ${replyAgent.name}`} aria-label={`Reply to ${replyAgent.name}`} onClick={() => chooseAgent(replyAgent.id)}><Reply size={15} aria-hidden="true" /></button> : null}
+                  {replyAgent && backends.includes(replyAgent.backend) ? <IconButton disabled={busy !== null} label={`Reply to ${replyAgent.name}`} onClick={() => chooseAgent(replyAgent.id)}><Reply size={15} aria-hidden="true" /></IconButton> : null}
                 </span>
               </article>;
             })}
@@ -631,13 +631,13 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
               }} />
             </label>
             {attachNote ? <p className="wc-attach-note" role="status">{attachNote}</p> : null}
-            {queuedHere.length > 0 ? <ul className="wc-queued" aria-label="Queued messages">{queuedHere.map((item, index) => <li key={`${index}-${item.text}`}><span>Queued: {item.text.length > 80 ? `${item.text.slice(0, 80)}…` : item.text}</span><button type="button" onClick={() => setQueue((held) => ({ ...held, [key]: (held[key] ?? []).filter((_, at) => at !== index) }))}>Remove</button></li>)}</ul> : null}
+            {queuedHere.length > 0 ? <ul className="wc-queued" aria-label="Queued messages">{queuedHere.map((item, index) => <li key={`${index}-${item.text}`}><span>Queued: {item.text.length > 80 ? `${item.text.slice(0, 80)}…` : item.text}</span><Button onClick={() => setQueue((held) => ({ ...held, [key]: (held[key] ?? []).filter((_, at) => at !== index) }))}>Remove</Button></li>)}</ul> : null}
             <div className="wc-compose-foot"><span>{recipientSession?.state === "running" && interruptRequestedId === recipientSession.session_id
               ? "Interrupt requested. Your reply is still a draft; send it when this turn ends."
               : sendBlock ?? (recipientSession?.state === "running" ? `Working${workingSince ? ` for ${elapsedWords(Date.now() - workingSince)}` : ""}${recipientSession.model ? ` on ${recipientSession.model}` : ""}. A message you send now is queued until it finishes.` : recipientSession?.state === "suspended" ? `Sending to ${recipientAgent?.name ?? "this agent"}. Its session will resume when you send.` : recipientAgent ? (mention?.kind === "agent" ? `Sending to ${recipientAgent.name}.` : `Sending to ${recipientAgent.name}. Type @ to reach another agent.`) : "")}</span>
-              {recipientSession?.state === "running" && interruptRequestedId !== recipientSession.session_id ? <button type="button" className="icon-button" aria-label="Interrupt to reply" title={busy === "interrupt" ? "Interrupting…" : "Stops this agent's current turn. The reply remains a draft."} disabled={!draft.trim() || busy !== null} onClick={() => void interruptForReply()}><Square size={14} aria-hidden="true" /></button> : null}
-              {recipientSession && (recipientSession.state === "running" || recipientSession.state === "waiting_approval") ? <button type="button" aria-label="Stop this agent's turn" title="Stops this agent's current turn" disabled={busy !== null} onClick={() => void interruptForReply(true)}>Stop</button> : null}
-              {recipientSession?.state === "suspended" ? <button type="button" aria-label="Resume this agent's session" disabled={busy !== null} onClick={() => void resumeRecipient()}>Resume</button> : null}
+              {recipientSession?.state === "running" && interruptRequestedId !== recipientSession.session_id ? <IconButton label="Interrupt to reply" hint={busy === "interrupt" ? "Interrupting…" : "Stops this agent's current turn. The reply remains a draft."} disabled={!draft.trim() || busy !== null} onClick={() => void interruptForReply()}><Square size={14} aria-hidden="true" /></IconButton> : null}
+              {recipientSession && (recipientSession.state === "running" || recipientSession.state === "waiting_approval") ? <Button aria-label="Stop this agent's turn" title="Stops this agent's current turn" disabled={busy !== null} onClick={() => void interruptForReply(true)}>Stop</Button> : null}
+              {recipientSession?.state === "suspended" ? <Button aria-label="Resume this agent's session" disabled={busy !== null} onClick={() => void resumeRecipient()}>Resume</Button> : null}
               <button type="submit" disabled={!draft.trim() || !recipientAgent || busy !== null || !!sendBlock}><span className="wc-send-label">{busy === "send" ? "Sending…" : recipientSession?.state === "running" ? "Queue" : "Send"}</span><Send size={16} aria-hidden="true" /></button></div>
           </form>
           </div>{layout !== "command" && inspectorOpen ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={listedAgents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /> : null}</div>
