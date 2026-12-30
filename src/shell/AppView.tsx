@@ -3,7 +3,7 @@ import type { DreamCommandDashboardData } from "../api/types";
 import { ResizeHandle } from "../ui";
 import { ZenSurface } from "../components/Zen";
 import type { PanelId } from "../components/TopBar";
-import type { AvailableWorkspaceMode } from "../components/WorkspaceModes";
+import type { AvailableWorkspaceMode } from "./modes";
 import { CommandBar, CommandSurface, RightRail } from "./CommandSurface";
 import { IdeInspector } from "./IdeInspector";
 import { ProjectSelector } from "./ProjectSelector";

@@ -268,14 +268,18 @@ it("retains a failed send draft and scopes conversations to the selected folder"
   expect(screen.getByRole("tab", { name: "Workspace B" })).toBeTruthy();
 });
 
-it("offers the shared view and keeps individual session controls accessible", async () => {
+it("opens on the conversation, shows the raw agent sessions when asked for, and goes back", async () => {
   const { agents, sessions, threads, handoffs } = fixture();
-  render(<SessionsPanel folder="C:\work" client={sessions} agentsClient={agents} threadsClient={threads} handoffsClient={handoffs} />);
+  const view = render(<SessionsPanel folder="C:\work" client={sessions} agentsClient={agents} threadsClient={threads} handoffsClient={handoffs} />);
   await settle();
   expect(screen.getByRole("region", { name: "Workspace conversations" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Individual sessions" }));
+  expect(screen.queryByRole("navigation", { name: "Session views" })).toBeNull();
+  view.rerender(<SessionsPanel folder="C:\work" client={sessions} agentsClient={agents} threadsClient={threads} handoffsClient={handoffs} individualAsk={1} />);
   await settle();
   expect(screen.getByRole("region", { name: "Agent sessions" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Back to conversations" }));
+  await settle();
+  expect(screen.getByRole("region", { name: "Workspace conversations" })).toBeTruthy();
 });
 
 it("shows participant work and project hand-offs without claiming a thread link", async () => {

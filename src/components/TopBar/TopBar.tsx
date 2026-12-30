@@ -1,30 +1,25 @@
-import { useEffect, useRef, useState } from "react";
-import { Bot, Cable, ChartNoAxesCombined, CircleUser, Code2, Columns3, Compass, Ellipsis, Files, Library, ListChecks, Lock, MessageSquare, Monitor, Moon, Scan, ScrollText, ShieldCheck, Sun, Workflow, type LucideIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CircleUser, Compass, Lock, MessageSquare, Monitor, Moon, Sun } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
 import { OPEN_ACCOUNT_EVENT } from "../AccountDialog/openAccount";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import type { ThemeSetting } from "../../shell/storage";
-import { Button, IconButton } from "../../ui";
-import { WorkspaceModes, modeLabel, type AvailableWorkspaceMode } from "../WorkspaceModes";
+import { Button, IconButton, Menu } from "../../ui";
 import { FolderSearch, type SearchHit } from "./FolderSearch";
 import type { HiddenProject } from "./hiddenProjects";
 import { ProjectMenu } from "./ProjectMenu";
+import { PLACE_GROUPS, type Place } from "./places";
 import "./TopBar.css";
 
 export type PanelId = "overview" | "files" | "sessions" | "agents" | "templates" | "connections" | "workflows" | "studio-runs" | "tasks" | "audit" | "gate";
 
 export interface TopBarProps {
-  /** The panel that is open on the right, if any. */
-  panel: PanelId | null;
-  /** The owner pressed the button of this panel. Whether that opens or closes it is the caller's to say. */
-  onToggle: (panel: PanelId) => void;
   theme?: ThemeSetting;
   onThemeChange?: () => void;
-  mode?: AvailableWorkspaceMode;
-  onModeChange?: (mode: AvailableWorkspaceMode) => void;
-  /** Workspaces the owner has opened. Absent keeps the single title, for callers that do not host tabs. */
-  openTabs?: AvailableWorkspaceMode[];
-  onCloseTab?: (mode: AvailableWorkspaceMode) => void;
+  /** The page that is open. Its button, or its group's, is marked. */
+  place?: Place;
+  /** The owner chose a page from the bar. */
+  onGo?: (place: Place) => void;
   /** Registered projects. Absent leaves the header without a project menu. */
   projects?: { id: string; name: string }[];
   selectedProjectId?: string;
@@ -51,44 +46,8 @@ export interface TopBarProps {
   onOpenSetup?: () => void;
 }
 
-const tabModes: AvailableWorkspaceMode[] = ["command", "ide", "zen", "board", "analytics"];
-const tabIcon: Record<AvailableWorkspaceMode, LucideIcon> = {
-  command: MessageSquare,
-  ide: Code2,
-  zen: Scan,
-  board: Columns3,
-  analytics: ChartNoAxesCombined
-};
-
-/** The window is narrower than `px`: below it the bar's tools no longer fit beside their names, and they go into the three-dots menu. */
-/** Which panels the three-dots menu holds, so its button shows when one of them is the open panel. */
-function moreHolds(panel: PanelId | null, narrow: boolean): boolean {
-  return panel === "templates" || panel === "audit" || (narrow && (panel === "agents" || panel === "connections" || panel === "gate"));
-}
-
-const TOOLS_COLLAPSE_BELOW = 1000;
-
-function useNarrow(px: number): boolean {
-  const query = `(max-width: ${px - 1}px)`;
-  const [narrow, setNarrow] = useState(() => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia(query).matches : false));
-  useEffect(() => {
-    const list = typeof window !== "undefined" && window.matchMedia ? window.matchMedia(query) : null;
-    if (!list) return;
-    const sync = () => setNarrow(list.matches);
-    sync();
-    list.addEventListener("change", sync);
-    return () => list.removeEventListener("change", sync);
-  }, [query]);
-  return narrow;
-}
-
-/** Where the owner is. Files, conversations, and work orders are the workspace modes, not a second toolbar. */
-export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChange, openTabs, onCloseTab, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount, needsYou, onOpenSession, onOpenSetup }: TopBarProps) {
-  const tabs = (openTabs && openTabs.length > 0 ? openTabs : mode ? [mode] : []).slice().sort((a, b) => tabModes.indexOf(a) - tabModes.indexOf(b));
-  const [addOpen, setAddOpen] = useState(false);
-  // where the Add tab menu goes: the bar clips what hangs below it, so the menu is placed from its button, as the More menu is
-  const [addAt, setAddAt] = useState<{ top: number; left: number } | null>(null);
-  const addButton = useRef<HTMLButtonElement>(null);
+/** Where the owner is: the project, then the pages. The window opens on Messages; the other pages open from here, one at a time. */
+export function TopBar({ place, onGo, theme, onThemeChange, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount, needsYou, onOpenSession, onOpenSetup }: TopBarProps) {
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountPage, setAccountPage] = useState<"profile" | "signin">("profile");
   useEffect(() => {
@@ -96,161 +55,63 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
     window.addEventListener(OPEN_ACCOUNT_EVENT, open);
     return () => window.removeEventListener(OPEN_ACCOUNT_EVENT, open);
   }, []);
-  const [moreOpen, setMoreOpen] = useState(false);
-  // below this width the three daily tools collapse into the three-dots menu rather than being squeezed until they overlap (seen at 900px)
-  const narrow = useNarrow(TOOLS_COLLAPSE_BELOW);
-  const moreRef = useRef<HTMLDivElement>(null);
-  const moreButton = useRef<HTMLButtonElement>(null);
-  const tabStrip = useRef<HTMLDivElement>(null);
-  // the strip has no scrollbar of its own, so the tab for the layout that is open is always brought into view
-  useEffect(() => {
-    tabStrip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
-  }, [mode, tabs.length]);
-  // the bar clips what spills out of it, so the list is placed against the window, under the button that opened it
-  const [moreAt, setMoreAt] = useState<{ top: number; right: number } | null>(null);
-  // the tools that are not on the bar sit in More; it closes when the owner clicks elsewhere or presses Escape (which also gives the focus back)
-  useEffect(() => {
-    if (!moreOpen) return;
-    const away = (event: MouseEvent) => {
-      if (moreRef.current && !moreRef.current.contains(event.target as Node)) setMoreOpen(false);
-    };
-    document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
-  }, [moreOpen]);
-  const moreEntries: Partial<Record<PanelId, { label: string; shown: string; title: string; Icon: typeof Bot }>> = {
-    agents: { label: "Agents", shown: "Agents", title: "Agents, provider setup, and sign-in", Icon: Bot },
-    connections: { label: "Connections", shown: "Connections", title: "Tool connections and agent access", Icon: Cable },
-    gate: { label: "Approval gate", shown: "Approval gate", title: "Approval gate: the rules that decide what agents may do", Icon: Lock },
-    templates: { label: "Templates", shown: "Templates", title: "Agent templates, skill templates, and bringing files in", Icon: Library },
-    audit: { label: "Audit log", shown: "Audit log", title: "Audit log", Icon: ScrollText },
-  };
-  const inMore = (id: PanelId) => {
-    const entry = moreEntries[id]!;
-    return (
-      <Button variant="quiet" className="tb-more-item" aria-label={entry.label} aria-pressed={panel === id} title={entry.title} onClick={() => { setMoreOpen(false); onToggle(id); }}>
-        <entry.Icon size={17} aria-hidden="true" />
-        <span>{entry.shown}</span>
-      </Button>
-    );
-  };
+  const go = (next: Place) => onGo?.(next);
   return (
     <header className="top-bar">
-      {mode && !openTabs ? <p className="tb-title"><span>{modeLabel[mode]}</span></p> : null}
       {projects && projects.length > 0 && onSelectProject ? (
         <ProjectMenu projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} folder={folder} onAddProject={onAddProject} onRemoveProject={onRemoveProject} hiddenProjects={hiddenProjects} onRestoreProject={onRestoreProject} />
       ) : null}
-      {openTabs && mode ? (
-        <div className="tb-tabset">
-          <div className="tb-tabs" role="tablist" aria-label="Open tabs" ref={tabStrip}>
-            {tabs.map((id) => {
-              const Icon = tabIcon[id];
-              return (
-                <div className={id === mode ? "tb-tab is-active" : "tb-tab"} key={id} role="presentation">
-                  <button type="button" role="tab" aria-label={modeLabel[id]} title={modeLabel[id]} aria-selected={id === mode} onClick={() => onModeChange?.(id)}><Icon size={15} aria-hidden="true" /></button>
-                  <button type="button" aria-label={`Close ${modeLabel[id]} tab`} disabled={tabs.length < 2} onClick={() => onCloseTab?.(id)}>×</button>
-                </div>
-              );
-            })}
-          </div>
-          <div className="tb-add">
-            <button type="button" ref={addButton} aria-label="Add tab" aria-expanded={addOpen} onClick={() => {
-              const box = addButton.current?.getBoundingClientRect();
-              setAddAt(box ? { top: box.bottom + 4, left: box.left } : null);
-              setAddOpen((open) => !open);
-            }}>+</button>
-            {addOpen ? (
-              <div role="menu" aria-label="Tabs to open" style={addAt ? { top: addAt.top, left: addAt.left } : undefined}>
-                {tabModes.map((id) => (
-                  <button key={id} type="button" role="menuitem" onClick={() => { setAddOpen(false); onModeChange?.(id); }}>{modeLabel[id]}</button>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-      {mode && onModeChange ? (
-        <WorkspaceModes mode={mode} onChange={onModeChange} />
-      ) : null}
-      {folder && onOpenSearch ? <FolderSearch folder={folder} projectId={projectId} onOpen={onOpenSearch} /> : null}
-      {typeof liveSessionCount === "number" ? (
-        <span className="tb-live-sessions" aria-label={`${liveSessionCount} live local sessions`} title="Live local sessions">
-          {liveSessionCount} live
-        </span>
-      ) : null}
-      {needsYou && needsYou.length > 0 ? (
-        <details className="tb-needs-you">
-          <summary aria-label={`${needsYou.length} waiting for you`} title="Sessions waiting for your answer">{needsYou.length} need{needsYou.length === 1 ? "s" : ""} you</summary>
-          <ul aria-label="Sessions waiting for you">
-            {needsYou.map((item) => (
-              <li key={item.id}><button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onOpenSession?.(item.id); }}>{item.label}</button></li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-      <nav className="tb-buttons" aria-label="Workspace tools">
-        <div className="tb-mode-owned">
-          <IconButton label="Files" hint="Files, editor, changes and terminal" aria-pressed={panel === "files"} onClick={() => onToggle("files")}><Files size={17} aria-hidden="true" /></IconButton>
-          <IconButton label="Sessions" hint="Workspace conversations and agent sessions" aria-pressed={panel === "sessions"} onClick={() => onToggle("sessions")}><MessageSquare size={17} aria-hidden="true" /></IconButton>
-          <IconButton label="Tasks" hint="Work orders and tasks" aria-pressed={panel === "tasks"} onClick={() => onToggle("tasks")}><ListChecks size={17} aria-hidden="true" /></IconButton>
-          <IconButton label="Workflows" hint="Multi-step agent workflows" aria-pressed={panel === "workflows"} onClick={() => onToggle("workflows")}><Workflow size={17} aria-hidden="true" /></IconButton>
-          <IconButton label="Verified runs" hint="Dream Studio verified runs" aria-pressed={panel === "studio-runs"} onClick={() => onToggle("studio-runs")}><ShieldCheck size={17} aria-hidden="true" /></IconButton>
-        </div>
-        <div className="tb-group" role="group" aria-label="Daily tools">
-          <span className="tb-group-label">Daily tools</span>
-          {narrow ? null : (<>
-          <Button variant="quiet" className="tb-named" aria-label="Agents" aria-pressed={panel === "agents"} title="Agents, provider setup, and sign-in" onClick={() => onToggle("agents")}>
-            <Bot size={17} aria-hidden="true" />
-            <span aria-hidden="true">Agents</span>
-          </Button>
-          <Button variant="quiet" className="tb-named" aria-label="Connections" aria-pressed={panel === "connections"} title="Tool connections and agent access" onClick={() => onToggle("connections")}>
-            <Cable size={17} aria-hidden="true" />
-            <span aria-hidden="true">Connections</span>
-          </Button>
-          <Button variant="quiet" className="tb-named" aria-label="Approval gate" aria-pressed={panel === "gate"} title="Approval gate: the rules that decide what agents may do" onClick={() => onToggle("gate")}>
-            <Lock size={17} aria-hidden="true" />
-            <span aria-hidden="true">Gate</span>
-          </Button>
-          </>)}
-          <div className="tb-more" ref={moreRef} onKeyDown={(event) => { if (event.key === "Escape" && moreOpen) { event.stopPropagation(); setMoreOpen(false); moreButton.current?.focus(); } }}>
-            <Button variant="quiet" ref={moreButton} className={moreHolds(panel, narrow) ? "tb-named is-active" : "tb-named"} aria-label="More tools" aria-expanded={moreOpen} onClick={() => {
-              const box = moreButton.current?.getBoundingClientRect();
-              setMoreAt(box ? { top: box.bottom + 4, right: Math.max(0, window.innerWidth - box.right) } : null);
-              setMoreOpen((open) => !open);
-            }}>
-              <Ellipsis size={17} aria-hidden="true" />
-              {narrow ? null : <span aria-hidden="true">More</span>}
-            </Button>
-            {moreOpen ? (
-              <div role="group" aria-label="More tools" style={moreAt ? { top: moreAt.top, right: moreAt.right } : undefined}>
-                {narrow ? (<>{inMore("agents")}{inMore("connections")}{inMore("gate")}</>) : null}
-                {inMore("templates")}
-                {inMore("audit")}
-                {onOpenSetup ? (
-                  <Button variant="quiet" className="tb-more-item" aria-label="Setup guide" title="Setup guide: sign in, choose a folder, start" onClick={() => { setMoreOpen(false); onOpenSetup(); }}>
-                    <Compass size={17} aria-hidden="true" />
-                    <span>Setup guide</span>
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </div>
-        <div className="tb-group" role="group" aria-label="Account">
-          <span className="tb-group-label">Account</span>
-          <IconButton label="Account" hint="Account profile, sign-in, and vaults" aria-pressed={accountOpen} onClick={() => { setAccountPage("profile"); setAccountOpen((open) => !open); }}><CircleUser size={17} aria-hidden="true" /></IconButton>
-        </div>
+      <nav className="tb-pages" aria-label="Pages">
+        <Button variant="quiet" className="tb-named" aria-pressed={place === "messages"} title="Messages: talk with your agents" onClick={() => go("messages")}>
+          <MessageSquare size={16} aria-hidden="true" />
+          <span>Messages</span>
+        </Button>
+        <Button variant="quiet" className="tb-named" aria-pressed={place === "overview"} title="Overview of the open project" onClick={() => go("overview")}>Overview</Button>
+        {PLACE_GROUPS.map((group) => (
+          <Menu
+            key={group.id}
+            label={group.label}
+            text={group.label}
+            current={group.items.some((item) => item.place === place)}
+            items={group.items.map((item) => ({ id: item.place, label: item.label, current: item.place === place, onSelect: () => go(item.place) }))}
+          />
+        ))}
+        <Button variant="quiet" className="tb-named" aria-pressed={place === "gate"} title="Approval gate: the rules that decide what agents may do" onClick={() => go("gate")}>
+          <Lock size={15} aria-hidden="true" />
+          <span>Gate</span>
+        </Button>
       </nav>
+      <div className="tb-end">
+        {folder && onOpenSearch ? <FolderSearch folder={folder} projectId={projectId} onOpen={onOpenSearch} /> : null}
+        {typeof liveSessionCount === "number" ? (
+          <span className="tb-live-sessions" aria-label={`${liveSessionCount} live local sessions`} title="Live local sessions">
+            {liveSessionCount} live
+          </span>
+        ) : null}
+        {needsYou && needsYou.length > 0 ? (
+          <details className="tb-needs-you">
+            <summary aria-label={`${needsYou.length} waiting for you`} title="Sessions waiting for your answer">{needsYou.length} need{needsYou.length === 1 ? "s" : ""} you</summary>
+            <ul aria-label="Sessions waiting for you">
+              {needsYou.map((item) => (
+                <li key={item.id}><button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onOpenSession?.(item.id); }}>{item.label}</button></li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        {onOpenSetup ? <IconButton label="Setup guide" hint="Setup guide: sign in, choose a folder, start" onClick={onOpenSetup}><Compass size={17} aria-hidden="true" /></IconButton> : null}
+        <IconButton label="Account" hint="Account profile, sign-in, and vaults" aria-pressed={accountOpen} onClick={() => { setAccountPage("profile"); setAccountOpen((open) => !open); }}><CircleUser size={17} aria-hidden="true" /></IconButton>
+        {onThemeChange ? (
+          <IconButton className="tb-theme" onClick={onThemeChange} label={`Use ${theme === "light" ? "system" : theme === "system" ? "dark" : "light"} theme`} hint={`Theme: ${theme ?? "dark"}. Press for ${theme === "light" ? "system" : theme === "system" ? "dark" : "light"}. Ctrl+= and Ctrl+- change the text size, Ctrl+0 resets it.`}>
+            {theme === "system" ? <Monitor size={17} aria-hidden="true" /> : (
+              <span className={theme === "light" ? "tb-icon-swap is-moon" : "tb-icon-swap is-sun"}>
+                <Sun size={17} aria-hidden="true" />
+                <Moon size={17} aria-hidden="true" />
+              </span>
+            )}
+          </IconButton>
+        ) : null}
+      </div>
       {accountOpen ? <AccountDialog profiles={profiles} initialPage={accountPage} onClose={() => setAccountOpen(false)} /> : null}
-      {onThemeChange ? (
-        <IconButton className="tb-theme" onClick={onThemeChange} label={`Use ${theme === "light" ? "system" : theme === "system" ? "dark" : "light"} theme`} hint={`Theme: ${theme ?? "dark"}. Press for ${theme === "light" ? "system" : theme === "system" ? "dark" : "light"}. Ctrl+= and Ctrl+- change the text size, Ctrl+0 resets it.`}>
-          {theme === "system" ? <Monitor size={17} aria-hidden="true" /> : (
-            <span className={theme === "light" ? "tb-icon-swap is-moon" : "tb-icon-swap is-sun"}>
-              <Sun size={17} aria-hidden="true" />
-              <Moon size={17} aria-hidden="true" />
-            </span>
-          )}
-        </IconButton>
-      ) : null}
     </header>
   );
 }

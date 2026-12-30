@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { modeLabel, modeOrder } from "../WorkspaceModes";
+import { modeLabel, modeOrder } from "../../shell/modes";
 import { useModal } from "../../shell/useModal";
 import { Button } from "../../ui";
 import "./CommandPalette.css";

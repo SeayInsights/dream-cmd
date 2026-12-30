@@ -33,7 +33,7 @@ describe("Account dialog", () => {
         calls.push(`token ${entry} ${value.length}`);
       }
     };
-    render(<TopBar panel={null} onToggle={() => {}} profiles={profiles} />);
+    render(<TopBar profiles={profiles} />);
     const account = screen.getByRole("button", { name: "Account" });
     expect(account.textContent).toBe("");
     expect(account.getAttribute("aria-pressed")).toBe("false");

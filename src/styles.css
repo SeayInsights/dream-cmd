@@ -1142,11 +1142,11 @@ small,
   .app-shell.mode-command.has-conversation > .shell-handle-project { display: none; }
 }
 
-/* Modes occupy a persistent, narrow icon rail beside every workspace. */
-.app-shell.has-top-bar { padding: var(--ui-space-2) var(--ui-space-2) var(--ui-space-2) var(--ui-space-8); }
+/* The window is one screen under the top bar: no rail beside it. */
+.app-shell.has-top-bar { padding: var(--ui-space-2); }
 .app-shell.has-top-bar > .shell-handle-project,
 .app-shell.has-top-bar > .shell-handle-detail { top: 48px; }
-.app-shell.has-top-bar > .shell-handle-project { left: calc(64px + var(--shell-project-width) - 8px); }
+.app-shell.has-top-bar > .shell-handle-project { left: calc(var(--shell-project-width) - 8px); }
 .app-shell.mode-ide.has-top-bar { grid-template-columns: minmax(0, 1fr); }
 .app-shell.mode-ide .left-rail,
 .app-shell.mode-ide .ide-inspector { display: none; }
@@ -1172,7 +1172,7 @@ small,
 .app-shell.mode-zen .command-bar {
   position: fixed;
   z-index: 12;
-  left: 64px;
+  left: 0;
   right: 0;
   bottom: 0;
   display: grid;
@@ -1821,3 +1821,5 @@ html, body, #root {
   font-size: var(--ui-type-caption);
 }
 .status-path { min-width: 0; overflow: hidden; font-family: var(--ui-font-code); text-overflow: ellipsis; white-space: nowrap; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

@@ -143,7 +143,7 @@ describe("the files scenario", () => {
           if (!fileOpen) throw new Error("no editor to focus");
           focused = true;
         }
-        if (expression.includes(".top-bar button") && expression.includes(".map(")) return over.bar ?? ["Files", "Sessions", "Tasks", "Workflows", "Agents", "Connections", "Approval gate", "More tools"];
+        if (expression.includes(".top-bar button") && expression.includes(".map(")) return over.bar ?? ["Messages", "Overview", "Plan", "Agents", "Insights", "Gate"];
         if (expression.includes('getAttribute("data-name"))') && expression.includes(".map(")) return opened ? (over.tree ?? ["README.md", "package.json", "src"]) : [];
         if (expression.trim() === 'document.querySelector(".cm-content").innerText') return fileOpen ? (over.shown ?? ((d) => d))(readFileSync(project(), "utf8")) : "";
         if (panelText(expression, ".workspace-panel")) return over.panel ?? "Files\nsrc";
@@ -191,7 +191,7 @@ describe("the files scenario", () => {
   });
 
   it("fails the top-bar check, and only it, when the bar offers something else", async () => {
-    expect(failed(await play(files, app({ bar: ["Files", "Sessions", "Tasks", "Audit"] }), calls))).toEqual(["the top bar offers Files, Sessions, Tasks, Agents, Connections, the Approval gate and More tools, by name"]);
+    expect(failed(await play(files, app({ bar: ["Files", "Sessions", "Tasks", "Audit"] }), calls))).toEqual(["the top bar offers Messages, Overview, Plan, Agents, Insights and Gate, by name"]);
   });
 
   it("fails the tree check when an entry is missing or one too many is listed", async () => {

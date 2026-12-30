@@ -398,15 +398,6 @@ describe("fonts", () => {
     expect(read("../ui/Select.module.css")).toContain("border: 1px solid var(--ui-border-control)");
   });
 
-  it("keeps the top bar's tab strip to six icon tabs wide with no scrollbar of its own, so Search is not squeezed", () => {
-    // seen in the running window: six open layouts gave the strip a scrollbar inside the bar and Search shrank to about 140px
-    const rule = [...read("./TopBar/TopBar.css").matchAll(/([^{}]+)\{([^}]*)\}/g)].find((match) => match[1].trim() === ".tb-tabs");
-    expect(rule, "the .tb-tabs rule").toBeDefined();
-    expect(rule![2]).toMatch(/max-width: \d+px/);
-    expect(rule![2]).toContain("scrollbar-width: none");
-    expect(rule![2]).not.toContain("flex: 1");
-  });
-
   it("keeps the top bar usable in a narrow window: a shorter project name below 1000px, and a window that cannot be made narrower than 640px", () => {
     // seen in the running window: at 900px the project buttons overlapped the tabs, at 720px they overlapped Search, and at 560px More and Account were off the edge
     expect(read("./TopBar/TopBar.css")).toMatch(/@media \(max-width: 999px\) \{\s*\.tb-project \{[^}]*max-width: 96px/);
@@ -440,13 +431,6 @@ describe("fonts", () => {
     const rule = [...read("./CommandPalette/CommandPalette.css").matchAll(/([^{}]+)\{([^}]*)\}/g)].find((match) => match[1].trim() === ".cp-input");
     expect(rule, "the .cp-input rule").toBeDefined();
     for (const property of ["background-color", "color", "border", "font"]) expect(rule![2], property).toContain(property + ":");
-  });
-
-  it("places the top bar's Add tab menu with position: fixed, because the bar clips whatever hangs below it", () => {
-    // seen in the running window: the menu opened (it had a size and a place) and was not drawn at all; jsdom does not clip
-    const rule = [...read("./TopBar/TopBar.css").matchAll(/([^{}]+)\{([^}]*)\}/g)].find((match) => match[1].trim() === ".tb-add > div");
-    expect(rule, "the .tb-add > div rule").toBeDefined();
-    expect(rule![2]).toContain("position: fixed");
   });
 
   it("narrows the Command Center's side columns before it stacks them, so the chat column keeps room", () => {

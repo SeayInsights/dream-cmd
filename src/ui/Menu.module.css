@@ -29,3 +29,16 @@
 }
 .list .item:hover:not(:disabled), .list .item:focus-visible { background: var(--ui-hover); color: var(--ui-foreground); outline: none; }
 .list .item:disabled { color: var(--ui-foreground-quiet); cursor: default; }
+.fromStart { right: auto; left: 0; }
+/* A named trigger: the caret is a solid triangle, so it never reads as a letter v. */
+.named { gap: var(--ui-space-1-5); }
+.named[aria-expanded="true"], .named[aria-current="true"] { color: var(--ui-accent-strong); }
+.caret {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+}
+.list .item[aria-current="page"] { color: var(--ui-accent-strong); }

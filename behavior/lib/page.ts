@@ -269,10 +269,12 @@ export async function click(cdp: Cdp, expression: string): Promise<void> {
   await cdp.evaluate(`(() => { const el = (${expression}); if (!el) throw new Error("nothing to click: " + ${q(expression.slice(0, 120))}); el.click(); return true; })()`);
 }
 
-/** Opens a toolbar panel and leaves it open: the bar's buttons toggle, and the page keeps the open panel between scenarios, so pressing one that is already pressed would close it. */
+/** Opens a panel that the top bar has no button for, as a person would: Ctrl+K, then the command's name. A palette command opens a panel and never closes it, so asking twice is safe. */
 export async function openPanel(cdp: Cdp, name: string): Promise<void> {
-  const pressed = await cdp.evaluate<boolean>(`(${button(name)})?.getAttribute("aria-pressed") === "true"`);
-  if (!pressed) await click(cdp, button(name));
+  await cdp.evaluate(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))`);
+  const row = `[...document.querySelectorAll(".cp-row")].find((r) => r.querySelector(".cp-label")?.textContent === ${q(name)})`;
+  for (let look = 0; look < 30 && !(await cdp.evaluate<boolean>(`!!(${row})`)); look++) await new Promise((r) => setTimeout(r, 100));
+  await click(cdp, row);
 }
 
 /** The first-run dialog covers the page on a fresh data folder; press its own button, as a person would, so the scenario can reach what is behind it. */

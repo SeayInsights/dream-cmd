@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getConfiguredDataMode } from "../api/client";
 import type { PanelId } from "../components/TopBar";
-import type { AvailableWorkspaceMode } from "../components/WorkspaceModes";
+import type { AvailableWorkspaceMode } from "./modes";
 import type { SessionState, SessionsClient } from "../components/SessionsPanel/sessions";
 import { notifyOwner } from "../api/notifyOwner";
 import { setUnsavedWork } from "../api/unsavedWork";
