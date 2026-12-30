@@ -104,6 +104,27 @@ describe("App load wiring", () => {
     expect(shell.classList.contains("has-conversation")).toBe(true);
   });
 
+  it("keeps every side page in one right-hand container: pages are its tabs, and it can be hidden and shown", async () => {
+    current.client = new FixtureDreamCommandClient();
+    const { container } = render(<App />);
+    await screen.findByRole("region", { name: "Workspace conversations" });
+    const side = screen.getByRole("complementary", { name: "Side panel" });
+    const tab = (name: string) => within(side).getByRole("tab", { name });
+    expect(tab("Work").getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    expect(tab("Overview").getAttribute("aria-selected")).toBe("true");
+    expect(side.querySelector(".hero-strip h2")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Gate" }));
+    expect(tab("Gate").getAttribute("aria-selected")).toBe("true");
+    fromMenu("Agents", "Agents");
+    expect(side.querySelector(".agents-slot")).not.toBeNull();
+    expect(container.querySelectorAll("[aria-label='Side panel'][role='complementary']")).toHaveLength(1);
+    fireEvent.click(within(side).getByRole("button", { name: "Hide side panel" }));
+    expect(side.hidden).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Side panel" }));
+    expect(side.hidden).toBe(false);
+  });
+
   it("shows the loaded dashboard with the default project selected", async () => {
     const fixture = new FixtureDreamCommandClient();
     current.client = fixture;

@@ -31,6 +31,7 @@ import { WorkspacePanel, type WorkspacePanelProps } from "./components/Workspace
 import { modeLabel, modeOrder, type AvailableWorkspaceMode } from "./shell/modes";
 import type { TimelineReader } from "./components/Timeline";
 import { PlanWorkspace, type PlanView } from "./shell/PlanWorkspace";
+import { RightTabs } from "./shell/RightTabs";
 
 import { AppView } from "./shell/AppView";
 import { ConnectStudio } from "./shell/ConnectStudio";
@@ -115,6 +116,9 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   const [showSession, setShowSession] = useState<{ sessionId: string; ask: number } | null>(null);
   const [planView, setPlanView] = useState<{ view: PlanView; ask: number } | null>(null);
   const [individualAsk, setIndividualAsk] = useState(0);
+  // The one right-hand container: Work, Overview, Files, Gate and the other pages are its tabs. The conversation's own work panes are drawn into `workHost`.
+  const [containerOpen, setContainerOpen] = useState(true);
+  const [workHost, setWorkHost] = useState<HTMLDivElement | null>(null);
   const [planShown, setPlanShown] = useState<PlanView>("board");
   const [commandDraft, setCommandDraft] = useState("");
   const [sessionPrefill, setSessionPrefill] = useState<{ text: string; ask: number } | null>(null);
@@ -231,6 +235,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   };
   const toggle = (next: PanelId) => {
     preparePanel(next);
+    setContainerOpen(true);
     setModePanels((current) => ({
       ...current,
       [mode]: current[mode] === next ? null : next
@@ -238,6 +243,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   };
   const openPanel = (next: PanelId) => {
     preparePanel(next);
+    setContainerOpen(true);
     setModePanels((current) => ({ ...current, [mode]: next }));
   };
   const WORKSPACE_NAMES: Array<[AvailableWorkspaceMode, string]> = modeOrder.map((id) => [id, modeLabel[id]]);
@@ -246,7 +252,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     ...WORKSPACE_NAMES.map(([id, label], index): PaletteAction => ({ id: `mode-${id}`, group: "Workspace", label, keys: `Ctrl+Alt+${index + 1}`, run: () => changeMode(id) })),
     { id: "chat", group: "Go to", label: "Chat with an agent", run: () => { changeMode("command"); openPanel("sessions"); } },
     { id: "individual", group: "Go to", label: "Individual sessions", run: () => { changeMode("command"); setSessionsBuilt(true); setModePanels((current) => ({ ...current, command: "sessions" })); setIndividualAsk((count) => count + 1); } },
-    ...PANEL_NAMES.map(([id, label]): PaletteAction => ({ id: `panel-${id}`, group: "Open", label, run: () => { preparePanel(id); changeMode("command"); setModePanels((current) => ({ ...current, command: id })); } })),
+    ...PANEL_NAMES.map(([id, label]): PaletteAction => ({ id: `panel-${id}`, group: "Open", label, run: () => { preparePanel(id); setContainerOpen(true); changeMode("command"); setModePanels((current) => ({ ...current, command: id })); } })),
     { id: "theme", group: "Window", label: "Change theme (dark, light, system)", run: () => setTheme((current) => current === "dark" ? "light" : current === "light" ? "system" : "dark") },
     { id: "setup", group: "Window", label: "Show the setup guide", run: () => setOnboardingOpen(true) }
   ];
@@ -382,6 +388,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     const target = PANEL_PLACES[next];
     if (!target) return;
     preparePanel(target);
+    setContainerOpen(true);
     changeMode("command");
     setModePanels((current) => ({ ...current, command: target }));
   };
@@ -394,6 +401,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     if (hit.kind === "file") {
       // Files open beside the conversation, as a panel of the one screen.
       setWorkspaceBuilt(true);
+      setContainerOpen(true);
       changeMode("command");
       setModePanels((current) => ({ ...current, command: "files" }));
       setFileFocus({ path: hit.path, nonce });
@@ -421,18 +429,22 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       onOpenConversation={() => openPanel("sessions")}
       mode={mode}
       conversationActive={mode === "command" && shownProject !== null}
-      contextPanelOpen={mode === "command" && panel !== null && panel !== "sessions"}
+      contextPanelOpen={mode === "command" && shownProject !== null && containerOpen}
       analytics={analyticsBuilt ? data.dreamStudio ? <ConnectStudio screen="Analytics" gives="charts the events, usage and cost Dream Studio records." detail={data.dreamStudio.detail} onCheck={() => setAttempt((count) => count + 1)} /> : <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} /> : undefined}
       board={boardBuilt ? data.dreamStudio ? <ConnectStudio screen="Plan" gives="shows the milestones, work orders and tasks Dream Studio records." detail={data.dreamStudio.detail} onCheck={() => setAttempt((count) => count + 1)} /> : <PlanWorkspace timeline={timeline ?? client} onOpenProject={requestProject} onOpenTasks={openTimelineTasks} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} client={tasks} folder={root} sessionsClient={sessions} agentsClient={agents} onOpenChat={() => openPanel("sessions")} focusWork={workFocus} showView={planView} onViewChange={setPlanShown} /> : undefined}
-      topBar={<TopBar place={place} onGo={go} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : current === "light" ? "system" : "dark")} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} onAddProject={getConfiguredDataMode() === "tauri" ? addProject : undefined} onRemoveProject={removeProject} hiddenProjects={hiddenProjects} onRestoreProject={restoreProject} folder={root} projectId={scopedProject?.id ?? null} onOpenSearch={root ? openSearchHit : undefined} liveSessionCount={attention?.running} needsYou={attention?.needsYou} onOpenSession={openChat} onOpenSetup={() => setOnboardingOpen(true)} />}
+      topBar={<TopBar place={place} onGo={go} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : current === "light" ? "system" : "dark")} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} onAddProject={getConfiguredDataMode() === "tauri" ? addProject : undefined} onRemoveProject={removeProject} hiddenProjects={hiddenProjects} onRestoreProject={restoreProject} folder={root} projectId={scopedProject?.id ?? null} onOpenSearch={root ? openSearchHit : undefined} liveSessionCount={attention?.running} needsYou={attention?.needsYou} onOpenSession={openChat} onOpenSetup={() => setOnboardingOpen(true)} sideOpen={containerOpen} onToggleSide={mode === "command" ? () => setContainerOpen((open) => !open) : undefined} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || templatesBuilt || connectionsBuilt || panel === "workflows" || panel === "studio-runs" || panel === "tasks" || panel === "audit" || panel === "gate" ? (
           <>
+            <div className="sessions-slot" hidden={mode !== "command" && panel !== "sessions"}>
+              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} onOpenFile={(path) => openSearchHit({ kind: "file", path })} folder={root} show={showSession} prefill={sessionPrefill} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "command" ? "command" : "workspace"} workHost={mode === "command" ? workHost : undefined} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onBringIn={() => openPanel("templates")} individualAsk={individualAsk} requestedThread={threadFocus} agentsVersion={agentsVersion} worktrees={readWorktrees} /> : null}
+            </div>
+            <div className="right-container" role="complementary" aria-label="Side panel" hidden={!containerOpen}>
+              <RightTabs panel={panel} onSelect={(next) => { preparePanel(next); setModePanels((current) => ({ ...current, command: next })); }} onHide={() => setContainerOpen(false)} />
+              <div className="rc-body">
+                <div className="rc-work wc-panel wc-layout-command" ref={setWorkHost} hidden={panel !== null && panel !== "sessions"} />
             <div className="workspace-slot" hidden={panel !== "files"}>
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} requestedFile={fileFocus} /> : null}
-            </div>
-            <div className="sessions-slot" hidden={mode !== "command" && panel !== "sessions"}>
-              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} onOpenFile={(path) => openSearchHit({ kind: "file", path })} folder={root} show={showSession} prefill={sessionPrefill} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "command" ? "command" : "workspace"} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onBringIn={() => openPanel("templates")} individualAsk={individualAsk} requestedThread={threadFocus} agentsVersion={agentsVersion} worktrees={readWorktrees} /> : null}
             </div>
             {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={viewData} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} onRetry={() => setAttempt((count) => count + 1)} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>
@@ -449,6 +461,8 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
             {panel === "tasks" ? data.dreamStudio ? <ConnectStudio screen="Tasks" gives="lists the work orders Dream Studio records." detail={data.dreamStudio.detail} onCheck={() => setAttempt((count) => count + 1)} /> : <TasksPanel projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} client={tasks} /> : null}
             {panel === "audit" ? <AuditLogPanel client={audit} /> : null}
             {panel === "gate" ? <GatePanel client={gate} onOpenAudit={() => openPanel("audit")} /> : null}
+              </div>
+            </div>
           </>
         ) : undefined
       }

@@ -369,3 +369,9 @@
 .wc-layout-command .wc-handle { width: var(--ui-space-2); }
 .wc-layout-command .wc-handle::before { left: calc(50% - 0.5px); background: transparent; }
 .wc-layout-command .wc-handle::after { left: calc(50% - 3px); }
+
+/* The right-hand panes live in the shell's side container, so the conversation is the left panel and the main column. */
+.wc-layout-command.wc-hosted .wc-layout { grid-template-columns: clamp(160px, var(--wc-left, 260px), 26cqw) var(--ui-space-2) minmax(0, 1fr); }
+@container threads (max-width: 720px) {
+  .wc-layout-command.wc-hosted .wc-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: 72px minmax(0, 1fr); }
+}
