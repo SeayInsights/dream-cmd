@@ -375,3 +375,25 @@
 @container threads (max-width: 720px) {
   .wc-layout-command.wc-hosted .wc-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: 72px minmax(0, 1fr); }
 }
+
+/* Flat panes and compact messages. The panes are divided by one line each, not floated as bordered cards; a message is its sender in small type over its text, with no avatar tile; what the owner said is a quiet bubble; the box to write in sits along the foot of the conversation. */
+.wc-layout-command .wc-layout { padding: 0; }
+.wc-layout-command .wc-sidebar,
+.wc-layout-command .wc-main,
+.wc-layout-command .wc-right,
+.wc-layout-command .wc-command-context { border: 0; border-radius: 0; box-shadow: none; background: var(--ui-canvas); }
+.wc-layout-command .wc-sidebar { background: var(--ui-sidebar); }
+.wc-layout-command .wc-handle::before { background: var(--ui-border-faint); }
+.wc-layout-command .wc-handle::after { opacity: 0; }
+.wc-layout-command .wc-handle:hover::after, .wc-layout-command .wc-handle:focus-visible::after { opacity: 1; }
+.wc-layout-command .wc-sidebar-head, .wc-layout-command .wc-sidebar .wc-tabbar-title { color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.wc-thread-list button[aria-current="page"], .wc-layout-command .wc-sidebar .wc-tab[data-active="true"], .wc-panel button.wc-agent-row[aria-pressed="true"] { border-color: transparent; background: var(--ui-hover); color: var(--ui-foreground); box-shadow: inset 2px 0 0 var(--ui-accent); }
+.wc-avatar { display: none; }
+.wc-message { grid-template-columns: minmax(0, 1fr) auto; max-width: none; padding: var(--ui-space-1) 0; }
+.wc-tool { padding-left: 0; }
+.wc-message-meta strong { color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); font-weight: 600; }
+.wc-message-meta time { font-size: var(--ui-type-caption); }
+.wc-message-owner { align-self: flex-end; max-width: min(80%, 640px); padding: var(--ui-space-2) var(--ui-space-3); border-radius: var(--ui-radius-lg); background: var(--ui-hover); }
+.wc-message-owner .wc-message-meta { display: none; }
+.wc-compose { width: auto; margin: var(--ui-space-2) var(--ui-space-3) var(--ui-space-3); }
+.wc-tab[data-active="true"] { background: var(--ui-hover); box-shadow: inset 0 -2px 0 var(--ui-accent); border-radius: 0; }

@@ -41,7 +41,7 @@ export const THEME_KEY = "dream-command.theme";
 export const DEFAULT_MODE_KEY = "dream-command.default-workspace-mode";
 export const PLACE_KEY = "dream-command.place";
 export const PLACE_MODES = ["command", "analytics", "board"] as const;
-export const PLACE_PANELS = ["overview", "files", "sessions", "agents", "templates", "connections", "workflows", "studio-runs", "tasks", "audit", "gate"] as const;
+export const PLACE_PANELS = ["overview", "files", "sessions", "agents", "templates", "connections", "workflows", "tasks", "gate"] as const;
 
 export function readPlace(): { mode: AvailableWorkspaceMode; panel: PanelId | null } | null {
   try {
@@ -50,7 +50,7 @@ export function readPlace(): { mode: AvailableWorkspaceMode; panel: PanelId | nu
     const legacy = (value: unknown) => value === "timeline" ? "board" : value === "ide" || value === "zen" ? "command" : value;
     if (!raw || typeof legacy(raw.mode) !== "string" || !PLACE_MODES.includes(legacy(raw.mode) as AvailableWorkspaceMode)) return null;
     const mode = legacy(raw.mode) as AvailableWorkspaceMode;
-    const panel = raw.panel === null || raw.panel === undefined ? null : typeof raw.panel === "string" && PLACE_PANELS.includes(raw.panel as PanelId) ? raw.panel as PanelId : null;
+    const panel = raw.panel === null || raw.panel === undefined ? null : typeof raw.panel === "string" && (PLACE_PANELS as readonly string[]).includes(raw.panel) ? raw.panel as PanelId : null;
     return { mode, panel };
   } catch {
     return null;

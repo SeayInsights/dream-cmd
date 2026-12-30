@@ -965,26 +965,12 @@ small,
 }
 
 /* The window is one screen under the top bar: no rail beside it. */
-.app-shell.has-top-bar { padding: var(--ui-space-2); }
+.app-shell.has-top-bar { padding: 0; }
 .app-shell.has-top-bar > .shell-handle-project,
 .app-shell.has-top-bar > .shell-handle-detail { top: 48px; }
 .app-shell.has-top-bar > .shell-handle-project { left: calc(var(--shell-project-width) - 8px); }
 .app-shell.mode-board.has-top-bar,
-.app-shell.mode-analytics.has-top-bar { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 40px; }
-.app-shell.mode-analytics .command-bar,
-.app-shell.mode-board .command-bar {
-  position: fixed;
-  z-index: 12;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
-  min-height: 0;
-  height: auto;
-}
-.app-shell.mode-analytics .analytics-slot,
-.app-shell.mode-board .board-slot { padding-bottom: var(--ui-space-7); }
+.app-shell.mode-analytics.has-top-bar { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 .app-shell.mode-board .left-rail,
 .app-shell.mode-analytics .left-rail { display: none; }
 .app-shell.mode-board.has-top-bar .board-slot,
@@ -1374,10 +1360,20 @@ html, body, #root {
 .right-container { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--ui-canvas); }
 .right-container[hidden] { display: none; }
 .rc-tabs { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--ui-space-2); padding: var(--ui-space-1) var(--ui-space-2); border-bottom: 1px solid var(--ui-border-faint); }
-.rc-tabs > [role="tablist"] { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.rc-tabs { align-items: flex-start; }
+.rc-tabs > [role="tablist"] { min-width: 0; flex-wrap: wrap; overflow: visible; }
 .rc-body { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden; }
 .rc-body > * { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .rc-body > [hidden] { display: none; }
 .rc-work { display: flex; flex-direction: column; }
 .rc-work .wc-right { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--ui-space-3); min-height: 0; overflow-y: auto; padding: var(--ui-space-2) var(--ui-space-3); border: 0; background: transparent; }
 .app-shell.mode-command.has-conversation .panel-slot > .right-container { overflow: hidden; }
+
+/* Flat, dense panes in the manner of a code editor: the side panel is divided from the conversation by one line, its tabs are underlined, not boxed. */
+.right-container { border-left: 1px solid var(--ui-border-faint); }
+.rc-tabs { padding: 0 var(--ui-space-2); }
+.rc-tabs > [role="tablist"], .plan-header [role="tablist"] { gap: 0; padding: 0; background: transparent; border-radius: 0; }
+.rc-tabs [role="tab"], .plan-header [role="tab"] { min-height: 34px; padding: 0 var(--ui-space-2-5); border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--ui-foreground-secondary); }
+.rc-tabs [role="tab"]:hover, .plan-header [role="tab"]:hover { background: transparent; color: var(--ui-foreground); }
+.rc-tabs [role="tab"][aria-selected="true"], .plan-header [role="tab"][aria-selected="true"] { border-bottom-color: var(--ui-accent); background: transparent; color: var(--ui-foreground); font-weight: 600; }
+.rc-tabs [role="tab"]:focus-visible, .plan-header [role="tab"]:focus-visible { box-shadow: none; outline: 2px solid var(--ui-accent); outline-offset: -2px; }

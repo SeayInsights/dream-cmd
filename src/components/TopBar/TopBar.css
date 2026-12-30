@@ -81,7 +81,6 @@
 .tb-pages { display: flex; flex: none; align-items: center; gap: var(--ui-space-half); margin-left: var(--ui-space-2); }
 .tb-named { display: inline-flex; align-items: center; gap: var(--ui-space-1-5); white-space: nowrap; }
 .tb-named svg { display: block; }
-.tb-named[aria-pressed="true"] { color: var(--ui-accent-strong); background: var(--ui-accent-surface); }
 .tb-end { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: var(--ui-space-1-5); min-width: 0; }
 
 .tb-icon-swap { display: grid; place-items: center; }
@@ -186,3 +185,7 @@
   .tb-project { flex-basis: 96px; max-width: 96px; min-width: 56px; }
   .tb-named svg { display: none; }
 }
+
+/* The page that is open is marked as a tab is in a code editor: an underline, not a filled box. */
+.tb-pages .tb-named[aria-pressed="true"] { border-color: transparent; border-radius: 0; background: transparent; color: var(--ui-foreground); box-shadow: inset 0 -2px 0 var(--ui-accent); }
+.tb-pages .tb-named { min-height: 38px; }

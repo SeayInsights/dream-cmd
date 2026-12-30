@@ -28,8 +28,7 @@ const graph: WorkOrderGraph = {
 describe("BoardWorkspace", () => {
   it("shows real closed work separately from open work and drills from an order to its tasks", async () => {
     const client = { graph: vi.fn(async () => graph) };
-    const onOpenChat = vi.fn();
-    render(<BoardWorkspace projectId="p1" projectName="Dream Command" client={client} onOpenChat={onOpenChat} />);
+    render(<BoardWorkspace projectId="p1" projectName="Dream Command" client={client} />);
     const board = await screen.findByRole("region", { name: "Kanban board" });
     expect(within(board).getByText(/4 work orders · 2 cancelled/)).toBeTruthy();
     const done = board.querySelector('[aria-label="Foundation: Done"]') as HTMLElement;
@@ -44,8 +43,12 @@ describe("BoardWorkspace", () => {
     expect(within(inspector).getByText("Define interface")).toBeTruthy();
     expect(within(inspector).getByText("Build interface")).toBeTruthy();
     expect(within(inspector).getByText("1/2")).toBeTruthy();
-    fireEvent.click(within(board).getByRole("button", { name: "Open conversation" }));
-    expect(onOpenChat).toHaveBeenCalledOnce();
+    expect(within(board).queryByRole("button", { name: "Open conversation" })).toBeNull();
+    // the outline and the details can be resized
+    const outline = within(board).getByRole("separator", { name: "Resize the outline" });
+    fireEvent.keyDown(outline, { key: "ArrowRight" });
+    expect(Number(outline.getAttribute("aria-valuenow"))).toBe(232);
+    expect(within(board).getByRole("separator", { name: "Resize the details" })).toBeTruthy();
   });
 
   it("shows a milestone's five most recently closed work orders in Done, the rest on request, and keeps the true count in the header", async () => {
