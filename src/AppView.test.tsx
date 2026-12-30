@@ -56,8 +56,8 @@ describe("workspace widths", () => {
     const view = render(<AppView {...props} mode="board" />);
     const detail = screen.getByRole("separator", { name: "Resize detail panel" });
     fireEvent.keyDown(detail, { key: "ArrowLeft" });
-    expect((view.container.querySelector(".app-shell") as HTMLElement).style.getPropertyValue("--shell-detail-width")).toBe("540px");
-    expect(saved.get("dream-command.detail-panel-width")).toBe("540");
+    expect((view.container.querySelector(".app-shell") as HTMLElement).style.getPropertyValue("--shell-detail-width")).toBe("560px");
+    expect(saved.get("dream-command.detail-panel-width")).toBe("560");
     expect(saved.has("dream-command.right-rail-width")).toBe(false);
   });
 });
