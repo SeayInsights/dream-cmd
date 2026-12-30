@@ -44,6 +44,17 @@ describe("Worktrees in the Git panel", () => {
     expect(screen.getByRole("list", { name: "Worktrees" }).textContent).toContain("C:/work/repo.worktrees/a");
   });
 
+  it("opens a listed worktree as the project folder, but never offers it for the repository itself or a missing folder", async () => {
+    const client = new FakeGitClient(new Error("This folder is a bare repository: it has no working files of its own. Its worktrees are where the work is.")).withWrites();
+    client.worktreeRows = [row({ path: "C:/work/repo.git", branch: null, main: true }), row({ path: "C:/work/repo.worktrees/a", branch: "a" }), row({ path: "C:/gone", branch: "g", prunable: true })];
+    const opened: string[] = [];
+    render(<GitPanel repo="C:/work/repo.git" client={client} onOpenFolder={(path) => opened.push(path)} />);
+    await settle();
+    expect(screen.getAllByRole("button", { name: /as the project folder/ })).toHaveLength(1);
+    await press("Open C:/work/repo.worktrees/a as the project folder");
+    expect(opened).toEqual(["C:/work/repo.worktrees/a"]);
+  });
+
   it("removes a worktree only after the owner confirms, never offers the repository itself, and forgets missing ones", async () => {
     const client = new FakeGitClient(status).withWrites();
     client.worktreeRows = [row({ path: "C:/work/repo", branch: "main", main: true }), row({ path: "C:/work/repo.worktrees/a", branch: "a" }), row({ path: "C:/gone", branch: "g", prunable: true })];

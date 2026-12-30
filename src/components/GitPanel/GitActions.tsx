@@ -13,7 +13,7 @@ type Ask = null | { kind: "push" } | { kind: "push-default" } | { kind: "pr" };
  * the history. Every one that leaves the computer asks first, in words that name the branch; the default branch asks twice. What git
  * or gh said is shown as it said it.
  */
-export function GitActions({ repo, client, status, onChanged }: { repo: string; client: GitClient; status: GitStatus; onChanged: () => void }) {
+export function GitActions({ repo, client, status, onChanged, onOpenFolder }: { repo: string; client: GitClient; status: GitStatus; onChanged: () => void; onOpenFolder?: (path: string) => void }) {
   const [text, setText] = useState("");
   const [branchName, setBranchName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -110,7 +110,7 @@ export function GitActions({ repo, client, status, onChanged }: { repo: string; 
           )}
         </details>
       ) : null}
-      <WorktreeList repo={repo} client={client} branches={localBranches} />
+      <WorktreeList repo={repo} client={client} branches={localBranches} onOpenFolder={onOpenFolder} />
     </section>
   );
 }

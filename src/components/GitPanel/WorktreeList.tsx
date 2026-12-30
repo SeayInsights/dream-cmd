@@ -9,7 +9,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * out of each other's files. This lists them with how many files each has changed, makes a new one, and removes one that is clean. A
  * worktree with changes is never removed from here: git refuses it and its words are shown.
  */
-export function WorktreeList({ repo, client, branches, startOpen = false }: { repo: string; client: GitClient; branches: string[]; startOpen?: boolean }) {
+export function WorktreeList({ repo, client, branches, startOpen = false, onOpenFolder }: { repo: string; client: GitClient; branches: string[]; startOpen?: boolean; onOpenFolder?: (path: string) => void }) {
   const [open, setOpen] = useState(startOpen);
   const [rows, setRows] = useState<WorktreeRow[] | null>(null);
   const [branch, setBranch] = useState("");
@@ -77,6 +77,7 @@ export function WorktreeList({ repo, client, branches, startOpen = false }: { re
                 {row.main ? "this repository" : row.prunable ? "folder is gone" : row.unreadable ? "could not be read" : row.changed === 0 ? "clean" : `${row.changed} changed ${row.changed === 1 ? "file" : "files"}`}
                 {row.locked ? ", locked" : ""}
               </span>
+              {onOpenFolder && !row.main && !row.prunable && !row.unreadable ? <button type="button" aria-label={`Open ${row.path} as the project folder`} onClick={() => onOpenFolder(row.path)}>Open folder</button> : null}
               {!row.main && !row.prunable && client.removeWorktree ? (
                 removing === row.path ? (
                   <span role="alertdialog" aria-label={`Confirm removing ${row.path}`}>

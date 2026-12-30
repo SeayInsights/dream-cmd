@@ -100,11 +100,13 @@ export interface GitPanelProps {
   client?: GitClient;
   /** Show a file in the editor. Absent: no Open button. */
   onOpenFile?: (path: string) => void;
+  /** Open a worktree's folder as the project folder. Absent: no Open folder button. */
+  onOpenFolder?: (path: string) => void;
 }
 
 // The changed files of a repository, kept current while it is open, and the diff of the one selected. Everything
 // shown is what git returned; when a refresh fails the last list stays and is marked out of date.
-export function GitPanel({ repo, client = tauriGitClient, onOpenFile }: GitPanelProps) {
+export function GitPanel({ repo, client = tauriGitClient, onOpenFile, onOpenFolder }: GitPanelProps) {
   // a file waiting for the owner to confirm throwing its changes away, and the last thing a file action said
   const [discarding, setDiscarding] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -299,7 +301,7 @@ export function GitPanel({ repo, client = tauriGitClient, onOpenFile }: GitPanel
       {status === null && error !== null && error.startsWith(BARE_REPOSITORY) && (
         <div>
           <p role="status" className="git-note">{error}</p>
-          <WorktreeList repo={repo} client={client} branches={[]} startOpen />
+          <WorktreeList repo={repo} client={client} branches={[]} startOpen onOpenFolder={onOpenFolder} />
         </div>
       )}
       {status === null && error !== null && !error.startsWith(BARE_REPOSITORY) && (
@@ -315,7 +317,7 @@ export function GitPanel({ repo, client = tauriGitClient, onOpenFile }: GitPanel
       )}
 
       {actionError !== null && <p role="alert" className="git-note git-error">{actionError}</p>}
-      {status !== null && <GitActions repo={repo} client={client} status={status} onChanged={() => refresh.current()} />}
+      {status !== null && <GitActions repo={repo} client={client} status={status} onChanged={() => refresh.current()} onOpenFolder={onOpenFolder} />}
 
       {status !== null && (
         <div className="git-body">

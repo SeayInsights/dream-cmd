@@ -59,6 +59,9 @@ export interface WorkspacePanelProps {
 export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, review = tauriReviewClient, pty = tauriPtyClient, initialRoot = "", shown = true, onRootChange, requestedRoot = null, onRootRequestResult, onDirtyChange, requestedFile = null }: WorkspacePanelProps) {
   const [active, setActive] = useState<TabId>("files");
   const [root, setRoot] = useState(initialRoot.trim());
+  // A worktree the owner chose to open as the project folder. It goes to the Files panel as a folder request, like a project switch, so unsaved edits are respected; its numbers start high so they never meet the shell's.
+  const [worktreeRequest, setWorktreeRequest] = useState<{ path: string; sequence: number } | null>(null);
+  const [worktreeNote, setWorktreeNote] = useState<string | null>(null);
   // set the first time the Terminal tab is shown: the folder it starts in, or none for the shell's default
   // set the first time the Review tab is shown
   const [reviewOpened, setReviewOpened] = useState(false);
@@ -69,8 +72,17 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
   const tabs = useRef<Record<TabId, HTMLButtonElement | null>>({ files: null, changes: null, review: null, terminal: null });
 
   useEffect(() => {
-    if (requestedRoot) setActive("files");
+    if (requestedRoot) {
+      setActive("files");
+      setWorktreeRequest(null);
+    }
   }, [requestedRoot?.sequence]);
+
+  const openWorktree = (path: string) => {
+    setWorktreeNote(null);
+    setWorktreeRequest((current) => ({ path, sequence: (current?.sequence ?? 1_000_000_000) + 1 }));
+    setActive("files");
+  };
 
   useEffect(() => {
     if (requestedFile) setActive("files");
@@ -157,13 +169,18 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
         ))}
       </div>
       <div className="wp-stage">
+        {worktreeNote !== null ? <p className="wp-empty" role="alert">{worktreeNote}</p> : null}
         <div id={panelId("files")} role="tabpanel" aria-labelledby={tabId("files")} className="wp-panel" hidden={!filesWithTerminal}>
           <FilesPanel
             client={fs}
             initialRoot={initialRoot}
-            requestedRoot={requestedRoot}
+            requestedRoot={worktreeRequest ?? requestedRoot}
             requestedFile={fileToShow}
-            onRootRequestResult={onRootRequestResult}
+            onRootRequestResult={(...result) => {
+              const [sequence, accepted, reason] = result;
+              if (worktreeRequest && sequence === worktreeRequest.sequence) setWorktreeNote(accepted ? null : reason ?? "That folder could not be opened.");
+              else onRootRequestResult?.(...result);
+            }}
             onDirtyChange={onDirtyChange}
             onRootChange={(next) => {
               setRoot(next);
@@ -176,7 +193,7 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
           {active !== "changes" || !shown ? null : root === "" ? (
             <div className="wp-empty">Open a folder in Files first.</div>
           ) : (
-            <GitPanel repo={root} client={git} onOpenFile={openInEditor} />
+            <GitPanel repo={root} client={git} onOpenFile={openInEditor} onOpenFolder={openWorktree} />
           )}
         </div>
 
