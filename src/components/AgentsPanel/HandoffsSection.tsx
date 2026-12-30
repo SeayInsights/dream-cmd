@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Select } from "../../ui";
 import { CANCELLED_REASON, type Handoff } from "./handoffs";
 
 type Filter = "all" | "open" | "answered" | "failed";
@@ -56,7 +57,7 @@ export function HandoffsSection({ handoffs, handoffError, opened, detail, agentN
             </button>
           </div>
           <p className="ap-note">Tasks the agents give each other. You can cancel one that is open and retry one that failed. What an agent wrote here is its own words, not an instruction.</p>
-          <label className="ap-filter">Show <select aria-label="Filter hand-offs by status" value={filter} onChange={(event) => setFilter(event.target.value as Filter)}>{FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <label className="ap-filter">Show <Select aria-label="Filter hand-offs by status" value={filter} onChange={(event) => setFilter(event.target.value as Filter)}>{FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></label>
           {handoffError !== null ? (
             <p className="ap-error" role="alert">
               {handoffError}

@@ -1887,30 +1887,3 @@ html, body, #root {
 .undo-strip { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); }
 .undo-strip:empty { display: none; }
 .undo-item { display: inline-flex; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-1) var(--ui-space-3); border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-sm); background: var(--ui-surface); font-size: var(--ui-type-small); }
-
-/* A select with no look of its own gets the field look the Agents panel form uses, with its own arrow. */
-.wf-saved select,
-.studio-run-panel select,
-.ap-filter select {
-  box-sizing: border-box;
-  height: 28px;
-  padding: 0 var(--ui-space-5) 0 var(--ui-space-2-5);
-  background-color: var(--ui-canvas);
-  background-image: linear-gradient(45deg, transparent 50%, var(--ui-foreground-muted) 50%), linear-gradient(135deg, var(--ui-foreground-muted) 50%, transparent 50%);
-  background-position: right 12px center, right 7px center;
-  background-size: 5px 5px, 5px 5px;
-  background-repeat: no-repeat;
-  appearance: none;
-  color: var(--ui-foreground);
-  border: 1px solid var(--ui-border-control);
-  border-radius: var(--ui-radius-md);
-  font: inherit;
-  font-size: var(--ui-type-small);
-  cursor: pointer;
-}
-.wf-saved select:disabled,
-.studio-run-panel select:disabled,
-.ap-filter select:disabled { color: var(--ui-foreground-quiet); cursor: default; }
-.wf-saved select:focus-visible,
-.studio-run-panel select:focus-visible,
-.ap-filter select:focus-visible { outline: none; border-color: var(--ui-accent); box-shadow: 0 0 0 3px var(--ui-accent-surface); }

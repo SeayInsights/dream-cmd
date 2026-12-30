@@ -7,7 +7,7 @@ import type {
   VerifiedRunSummary,
 } from "./verifiedRun";
 import { describeItem } from "./describe";
-import { Button } from "../../ui";
+import { Button, Select } from "../../ui";
 import "./StudioRunPanel.css";
 
 export interface StudioRunPanelProps {
@@ -190,9 +190,9 @@ export function StudioRunPanel({ folder, client = tauriVerifiedRunClient }: Stud
               <label>
                 Provider
                 {providers.length > 0 ? (
-                  <select value={providers.includes(provider) ? provider : providers[0]} onChange={(e) => setProvider(e.target.value)} disabled={busy !== null}>
+                  <Select value={providers.includes(provider) ? provider : providers[0]} onChange={(e) => setProvider(e.target.value)} disabled={busy !== null}>
                     {providers.map((p) => <option key={p} value={p}>{p}</option>)}
-                  </select>
+                  </Select>
                 ) : (
                   <input value={provider} onChange={(e) => setProvider(e.target.value)} disabled={busy !== null} />
                 )}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Button } from "../../ui";
 import { formatBytes, tauriDiagnosticsClient, type DiagnosticsClient, type DiagnosticsReport } from "../../api/diagnostics";
 
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -43,7 +44,7 @@ export function DataPage({ client = tauriDiagnosticsClient }: { client?: Diagnos
         It talks to the services you set up yourself: the agent programs you signed in to, the connections you add, and GitHub when you open a pull request.
         Dream Studio's own database is only read.
       </p>
-      <button type="button" onClick={exportBundle}>Save diagnostics to a file</button>
+      <Button onClick={exportBundle}>Save diagnostics to a file</Button>
       <p className="account-note">The file has the versions, the folder sizes above and the end of the log. It is saved where you choose and is not sent anywhere. Read it before you share it: the log names folders and projects.</p>
       {saved ? <p className="account-note" role="status">Saved to {saved}</p> : null}
       {problem ? <p className="account-error" role="alert">{problem}</p> : null}

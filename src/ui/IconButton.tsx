@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { cx } from "./cx";
 import styles from "./IconButton.module.css";
 
@@ -7,6 +7,7 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   label: string;
   /** The icon, already sized (15px for the standard 28px button). It is hidden from assistive technology. */
   children: ReactNode;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 /** A square button holding one icon. */

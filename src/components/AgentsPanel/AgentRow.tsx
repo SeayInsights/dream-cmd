@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Menu } from "../../ui";
 import type { Agent } from "./agents";
 import { agentImageOf, agentInitials } from "./agentImage";
 import type { AgentDraft } from "./draft";
@@ -16,7 +16,6 @@ export function AgentRow({ agent, draft, grokSignedIn, imageTick, busy, nameOf, 
   onRemove: () => void;
   onOpenTools?: (agentId: string) => void;
 }) {
-            const [moreOpen, setMoreOpen] = useState(false);
             const editing = draft?.id === agent.id;
             const backend = editing ? draft.backend : agent.backend;
             const model = editing ? (draft.model === "" ? null : draft.model) : agent.model;
@@ -48,14 +47,7 @@ export function AgentRow({ agent, draft, grokSignedIn, imageTick, busy, nameOf, 
                   Edit
                 </button>
                 {onOpenTools ? <button type="button" onClick={() => onOpenTools(agent.id)} disabled={busy !== null} aria-label={`Configure tools for ${agent.name}`}>Tools</button> : null}
-                <span className="ap-more">
-                  <button type="button" aria-label={`More actions for ${agent.name}`} title="More" aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)} onKeyDown={(event) => { if (event.key === "Escape") setMoreOpen(false); }}>…</button>
-                  {moreOpen ? (
-                    <div className="ap-more-menu" role="menu" aria-label={`More actions for ${agent.name}`} onKeyDown={(event) => { if (event.key === "Escape") setMoreOpen(false); }}>
-                      <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); onRemove(); }} disabled={busy !== null} aria-label={`Remove ${agent.name}`}>Remove</button>
-                    </div>
-                  ) : null}
-                </span>
+                <Menu label={`More actions for ${agent.name}`} items={[{ id: "remove", label: "Remove", ariaLabel: `Remove ${agent.name}`, disabled: busy !== null, onSelect: onRemove }]} />
               </span>
             </li>
   );
