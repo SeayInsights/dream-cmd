@@ -405,3 +405,24 @@
   .wc-layout-command.wc-hosted .wc-sidebar .wc-side-section { display: flex; }
   .wc-layout-command.wc-hosted .wc-handle { display: block; }
 }
+
+/* The left panel is one list that fits what is in it: threads take what is left, agents and worktrees take only the room they need, and each is divided from the next by a line, as in Orca and VS Code. */
+.wc-layout-command .wc-sidebar { display: flex; flex-direction: column; gap: 0; padding: var(--ui-space-2) var(--ui-space-2); }
+.wc-layout-command .wc-sidebar > .wc-side-section { flex: 0 1 auto; max-height: 38%; padding: var(--ui-space-2) var(--ui-space-1); border-top: 1px solid var(--ui-border-faint); }
+.wc-layout-command .wc-sidebar > .wc-side-section.wc-threads { flex: 1 1 0; max-height: none; min-height: 96px; border-top: 0; padding-top: 0; }
+.wc-panel .wc-agent-row { min-height: 30px; }
+.wc-agent-row img, .wc-agent-row .wc-agent-initials { width: 22px; height: 22px; font-size: var(--ui-type-caption); }
+.wc-worktree-list li { padding: var(--ui-space-half) var(--ui-space-2); }
+.wc-worktree-copy strong { font-weight: 500; }
+
+/* The conversation is one column of readable width, centred, with its header on one line and the box to write in joined to the foot. */
+.wc-panel { --wc-column: 820px; }
+.wc-log { padding-inline: max(var(--ui-space-4), calc((100% - var(--wc-column)) / 2)); }
+.wc-layout-command .wc-thread-head { min-height: 36px; padding-block: 0; border-bottom: 1px solid var(--ui-border-faint); }
+.wc-layout-command .wc-thread-head h3 { font-size: var(--ui-type-body); font-weight: 600; }
+.wc-layout-command .wc-thread-head .wc-find { max-width: 140px; }
+.wc-compose { margin-inline: max(var(--ui-space-3), calc((100% - var(--wc-column)) / 2)); padding: var(--ui-space-2) var(--ui-space-3); border-color: var(--ui-border-faint); border-radius: var(--ui-radius-xl); background: var(--ui-sidebar); }
+.wc-compose:focus-within { border-color: var(--ui-accent-border); }
+.wc-compose textarea { min-height: 52px; }
+.wc-compose-foot span { color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); }
+.wc-panel .wc-compose-foot button[type="submit"] { width: 28px; min-width: 28px; height: 28px; min-height: 28px; }
