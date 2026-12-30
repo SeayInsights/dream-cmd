@@ -125,6 +125,22 @@ describe("App load wiring", () => {
     expect(container.querySelector(".app-shell")).not.toBeNull();
   });
 
+  it("says which screens need Dream Studio, and checks again, when it is not connected", async () => {
+    const base = new FixtureDreamCommandClient();
+    let reads = 0;
+    current.client = Object.assign(Object.create(base), {
+      getStatus: () => { reads += 1; return Promise.reject(new Error("Dream Studio database not found at X")); }
+    }) as DreamCommandClient;
+    render(<App />);
+    await screen.findByRole("status", { name: "Dream Studio is not connected" });
+    fireEvent.click(screen.getByRole("button", { name: "Open Analytics workspace" }));
+    const analytics = await screen.findByRole("region", { name: "Analytics needs Dream Studio" });
+    expect(within(analytics).getByText(/Folders, chats, agents, files and the terminal work without it/)).toBeTruthy();
+    const before = reads;
+    fireEvent.click(within(analytics).getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+  });
+
   it("shows the splash while loading", () => {
     current.client = {
       ...new FixtureDreamCommandClient(),
