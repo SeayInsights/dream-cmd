@@ -185,7 +185,7 @@
   min-width: 0;
   height: 32px;
   margin: 0;
-  padding: 0 28px 0 var(--ui-space-2-5);
+  padding: 0 var(--ui-space-5) 0 var(--ui-space-2-5);
   appearance: none;
   background-color: var(--ui-canvas);
   background-image: linear-gradient(45deg, transparent 50%, var(--ui-foreground-muted) 50%), linear-gradient(135deg, var(--ui-foreground-muted) 50%, transparent 50%);
@@ -262,7 +262,7 @@
 
 .cp-tool-description {
   flex-basis: 100%;
-  margin-left: 22px;
+  margin-left: var(--ui-space-5);
   color: var(--ui-foreground-quiet);
   font-size: var(--ui-type-small);
   overflow-wrap: anywhere;
@@ -312,7 +312,7 @@
 
 .cp-form select {
   appearance: none;
-  padding-right: 28px;
+  padding-right: var(--ui-space-5);
   background-image: linear-gradient(45deg, transparent 50%, var(--ui-foreground-muted) 50%), linear-gradient(135deg, var(--ui-foreground-muted) 50%, transparent 50%);
   background-position: right 12px center, right 7px center;
   background-size: 5px 5px, 5px 5px;

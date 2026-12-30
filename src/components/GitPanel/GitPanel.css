@@ -48,7 +48,7 @@
   color: var(--ui-foreground);
   border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-sm);
-  padding: 3px var(--ui-space-2-5);
+  padding: var(--ui-space-1) var(--ui-space-2-5);
   cursor: pointer;
 }
 
@@ -98,7 +98,7 @@
   align-items: baseline;
   gap: var(--ui-space-2);
   width: 100%;
-  padding: 3px var(--ui-space-3);
+  padding: var(--ui-space-1) var(--ui-space-3);
   background: transparent;
   color: inherit;
   border: 0;
@@ -213,7 +213,7 @@
 
 .git-notices {
   margin: var(--ui-space-2) var(--ui-space-3);
-  padding: var(--ui-space-1-5) var(--ui-space-2-5) var(--ui-space-1-5) 26px;
+  padding: var(--ui-space-1-5) var(--ui-space-2-5) var(--ui-space-1-5) var(--ui-space-5);
   color: var(--ui-warning);
   background: var(--ui-warning-surface);
   border-radius: var(--ui-radius-sm);
@@ -272,7 +272,7 @@
 }
 
 .git-ask button {
-  padding: 3px var(--ui-space-3);
+  padding: var(--ui-space-1) var(--ui-space-3);
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
   border: 1px solid var(--ui-border-control);

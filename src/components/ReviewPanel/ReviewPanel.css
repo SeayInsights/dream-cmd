@@ -32,7 +32,7 @@
 
 .rv-field select {
   min-width: 0;
-  padding: 3px var(--ui-space-1-5);
+  padding: var(--ui-space-1) var(--ui-space-1-5);
   background: var(--ui-sidebar);
   color: var(--ui-foreground);
   border: 1px solid var(--ui-border-control);
@@ -47,7 +47,7 @@
   color: var(--ui-foreground);
   border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-sm);
-  padding: 3px var(--ui-space-2-5);
+  padding: var(--ui-space-1) var(--ui-space-2-5);
   font: inherit;
   cursor: pointer;
 }
