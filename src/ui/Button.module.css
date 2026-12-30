@@ -19,6 +19,6 @@
 .secondary { }
 .primary { color: var(--ui-accent-strong); background: var(--ui-accent-surface); border-color: var(--ui-accent-border); }
 .primary:hover:not(:disabled) { color: var(--ui-accent-strong); background: var(--ui-accent-surface); border-color: var(--ui-accent-strong); }
-.danger { color: var(--ui-danger); }
+.danger { color: var(--ui-danger); border-color: var(--ui-danger); }
 .danger:hover:not(:disabled) { color: var(--ui-danger); }
 .quiet { border-color: transparent; }

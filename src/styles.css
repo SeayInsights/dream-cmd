@@ -1888,54 +1888,6 @@ html, body, #root {
 .undo-strip:empty { display: none; }
 .undo-item { display: inline-flex; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-1) var(--ui-space-3); border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-sm); background: var(--ui-surface); font-size: var(--ui-type-small); }
 
-/* Panels and dialogs not yet moved to the shared Button in src/ui: the same outlined button, until each moves over and drops its line here. */
-.workflows-panel button,
-.studio-run-panel button,
-.onboarding-dialog button,
-.cp-dialog button.cp-link {
-  flex: none;
-  min-height: 28px;
-  padding: 0 var(--ui-space-2-5);
-  background: transparent;
-  color: var(--ui-foreground-secondary);
-  border: 1px solid var(--ui-border-control);
-  border-radius: var(--ui-radius-md);
-  font: inherit;
-  font-size: var(--ui-type-small);
-  cursor: pointer;
-}
-.workflows-panel button:hover:not(:disabled),
-.studio-run-panel button:hover:not(:disabled),
-.onboarding-dialog button:hover:not(:disabled),
-.cp-dialog button.cp-link:hover:not(:disabled) {
-  background: var(--ui-hover);
-  color: var(--ui-foreground);
-}
-.workflows-panel button:disabled,
-.studio-run-panel button:disabled,
-.onboarding-dialog button:disabled,
-.cp-dialog button.cp-link:disabled {
-  color: var(--ui-foreground-quiet);
-  cursor: default;
-}
-.workflows-panel button:focus-visible,
-.studio-run-panel button:focus-visible,
-.onboarding-dialog button:focus-visible,
-.cp-dialog button.cp-link:focus-visible {
-  outline: none;
-  border-color: var(--ui-accent);
-  box-shadow: 0 0 0 3px var(--ui-accent-surface);
-}
-
-/* the one action a panel asks for, and the one that stops something */
-.workflows-panel button.wf-primary {
-  color: var(--ui-accent-strong);
-  background: var(--ui-accent-surface);
-  border-color: var(--ui-accent-border);
-}
-.workflows-panel button.wf-primary:hover:not(:disabled) { color: var(--ui-accent-strong); background: var(--ui-accent-surface); border-color: var(--ui-accent-strong); }
-.workflows-panel button.wf-danger { color: var(--ui-danger); border-color: var(--ui-danger); }
-
 /* A select with no look of its own gets the field look the Agents panel form uses, with its own arrow. */
 .wf-saved select,
 .studio-run-panel select,

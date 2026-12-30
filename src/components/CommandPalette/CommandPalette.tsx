@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { modeLabel, modeOrder } from "../WorkspaceModes";
 import { useModal } from "../../shell/useModal";
+import { Button } from "../../ui";
 import "./CommandPalette.css";
 
 export interface PaletteAction {
@@ -94,7 +95,7 @@ export function CommandPalette({ actions, onClose }: { actions: PaletteAction[];
           ))}
         </ul>
         {shown.length === 0 ? <p className="cp-note">No command matches that.</p> : null}
-        <button type="button" className="cp-link" onClick={() => setPage("shortcuts")}>Keyboard shortcuts</button>
+        <Button className="cp-link" onClick={() => setPage("shortcuts")}>Keyboard shortcuts</Button>
       </div>
     </div>
   );

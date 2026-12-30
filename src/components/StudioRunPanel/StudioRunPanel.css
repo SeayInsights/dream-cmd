@@ -82,6 +82,8 @@
   border-radius: 6px;
   background: var(--ui-canvas);
   color: var(--ui-foreground);
+  font: inherit;
+  font-size: var(--ui-type-small);
   cursor: pointer;
 }
 
