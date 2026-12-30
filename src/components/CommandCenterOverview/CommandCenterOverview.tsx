@@ -77,7 +77,6 @@ export function CommandCenterOverview({ data, selectedProjectId, onSelectProject
             </div>
           )}
         </section>
-      </div>
 
       <section className="command-overview-block command-overview-recent" aria-labelledby="command-recent-title">
         <div className="command-overview-block-heading"><h3 id="command-recent-title">Recent work order updates</h3><span>Recorded state</span></div>
@@ -85,6 +84,7 @@ export function CommandCenterOverview({ data, selectedProjectId, onSelectProject
           <div className="command-recent-list">{recent.map((work) => <Card className="command-recent-row" key={work.id} open={toPlan} label={`Open the Plan page: ${work.title}`}><strong>{work.title}</strong><span>{work.status} · {work.updatedAt}</span></Card>)}</div>
         )}
       </section>
+      </div>
 
       <p className="command-overview-readonly">Read only · {data.status.authority.canonicalSource}</p>
     </section>

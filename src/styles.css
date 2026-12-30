@@ -1382,10 +1382,8 @@ html, body, #root {
 .app-shell.mode-overview .left-rail { display: none; }
 .app-shell.mode-overview.has-top-bar .command-surface { grid-column: 1; grid-row: 2; }
 
-/* The Overview reads as one column of readable width, like the conversation does. */
-.app-shell.mode-overview { --overview-width: 1100px; }
-.app-shell.mode-overview .command-surface { display: flex; flex-direction: column; gap: var(--ui-space-5); align-items: center; }
-.app-shell.mode-overview .command-surface > * { width: 100%; max-width: var(--overview-width); }
+/* The Overview uses the whole window: its lists sit side by side and add a column as the window widens. */
+.app-shell.mode-overview .command-surface { display: flex; flex-direction: column; gap: var(--ui-space-5); }
 .app-shell.mode-overview .hero-strip { align-items: flex-start; }
 .app-shell.mode-overview .hero-strip h2 { font-size: var(--ui-type-lead); }
 .hero-strip .eyebrow { color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
