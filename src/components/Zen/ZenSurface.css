@@ -4,7 +4,7 @@
   justify-content: space-between;
   gap: var(--ui-space-4);
   min-width: 0;
-  padding: var(--ui-space-3) clamp(20px, 5vw, 72px);
+  padding: var(--ui-space-3) clamp(var(--ui-space-5), 5vw, var(--ui-space-9));
   border-bottom: 1px solid var(--ui-border-faint);
   background: var(--ui-canvas);
 }

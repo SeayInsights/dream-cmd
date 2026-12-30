@@ -266,7 +266,7 @@ describe("contrast", () => {
 
 // The type and spacing scales (work order 1e928738). A size or a gap that is not on the scale is one more value to remember and one more
 // way for two panels to differ by a pixel nobody chose. Sizes come from the tokens; spacing comes from the tokens too, apart from 0 and a
-// 1px hairline. The off-scale values still in the stylesheets are counted, and the count may only go down.
+// 1px hairline. The scale runs 2 to 24 in small steps, then 32, 48, 64 and 80 for gutters and clearances; nothing off it is left.
 describe("the type and spacing scales", () => {
   const sources = () =>
     cssFiles(fileURLToPath(new URL("../", import.meta.url)))
@@ -282,9 +282,9 @@ describe("the type and spacing scales", () => {
     }
   });
 
-  const ON_SCALE = new Set([2, 4, 6, 8, 10, 12, 16, 24]);
-  /** The ratchet: off-scale pixel values left in padding, margin and gap. Lower it when one is moved onto the scale; never raise it. */
-  const OFF_SCALE_LEFT = 66;
+  const ON_SCALE = new Set([2, 4, 6, 8, 10, 12, 16, 24, 32, 48, 64, 80]);
+  /** The ratchet: off-scale pixel values left in padding, margin and gap. None are left; a new one fails here, so a spacing is a token or a hairline. */
+  const OFF_SCALE_LEFT = 0;
   const pixelValues = (declaration: string): number[] =>
     [...declaration.replace(/var\([^)]*\)/g, "").matchAll(/(?<![-\w.])(\d+(?:\.\d+)?)px\b/g)].map((match) => Number(match[1]));
 

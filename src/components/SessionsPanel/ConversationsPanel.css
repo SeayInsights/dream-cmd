@@ -230,7 +230,7 @@
 .wc-panel button:focus-visible, .wc-panel input:focus-visible, .wc-panel select:focus-visible,
 .wc-panel textarea:focus-visible, .wc-log:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
 .wc-thread-list { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--ui-space-1); min-height: 0; margin: 0; padding: 0; overflow: auto; list-style: none; }
-.wc-thread-list button { width: 100%; height: auto; min-height: 26px; padding: 3px var(--ui-space-2); text-align: left; overflow-wrap: anywhere; border-color: transparent; background: transparent; font-size: var(--ui-type-small); }
+.wc-thread-list button { width: 100%; height: auto; min-height: 26px; padding: var(--ui-space-1) var(--ui-space-2); text-align: left; overflow-wrap: anywhere; border-color: transparent; background: transparent; font-size: var(--ui-type-small); }
 .wc-thread-list button:hover { background: var(--ui-hover); }
 .wc-thread-list button[aria-current="page"] { border-color: var(--ui-accent); color: var(--ui-accent); background: var(--ui-accent-surface); }
 .wc-pager { justify-content: flex-start; }
@@ -272,15 +272,15 @@
   .wc-panel .wc-create-row button { min-height: 24px; }
 }
 .wc-thread-list .wc-thread-menu,
-.wc-compose { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "box box" "mentions mentions" "foot foot"; align-items: end; gap: var(--ui-space-1-5); width: min(720px, calc(100% - 48px)); margin: var(--ui-space-3) auto 20px; }
+.wc-compose { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "box box" "mentions mentions" "foot foot"; align-items: end; gap: var(--ui-space-1-5); width: min(720px, calc(100% - 48px)); margin: var(--ui-space-3) auto var(--ui-space-5); }
 .wc-compose textarea { grid-area: box; min-height: 44px; max-height: 180px; field-sizing: content; overflow-y: auto; resize: none; }
 .wc-mentions { grid-area: mentions; display: flex; flex-wrap: wrap; gap: var(--ui-space-1-5); margin: 0; padding: 0; list-style: none; }
 .wc-mentions button { height: 28px; min-height: 28px; padding: 0 var(--ui-space-2-5); border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-md); background: var(--ui-sidebar); color: var(--ui-foreground); font-size: var(--ui-type-body); }
 .wc-start { justify-content: center; }
 .wc-start .wc-empty { align-self: center; margin-bottom: var(--ui-space-2); }
-.wc-start .wc-create { width: min(720px, calc(100% - 48px)); margin: 0 auto 20px; }
+.wc-start .wc-create { width: min(720px, calc(100% - 48px)); margin: 0 auto var(--ui-space-5); }
 .wc-create-row { align-items: center; }
-.wc-panel .wc-create-row textarea { flex: 1 1 0; width: auto; min-width: 0; field-sizing: content; min-height: 44px; max-height: 160px; overflow-y: auto; resize: none; border-radius: 16px; padding: var(--ui-space-2-5) 14px; background: var(--ui-sidebar); font-size: var(--ui-type-small); }
+.wc-panel .wc-create-row textarea { flex: 1 1 0; width: auto; min-width: 0; field-sizing: content; min-height: 44px; max-height: 160px; overflow-y: auto; resize: none; border-radius: 16px; padding: var(--ui-space-2-5) var(--ui-space-3); background: var(--ui-sidebar); font-size: var(--ui-type-small); }
 .wc-start .wc-create { box-sizing: border-box; padding: var(--ui-space-2) var(--ui-space-2) var(--ui-space-2) var(--ui-space-3); border: 1px solid var(--ui-border); border-radius: 12px; background: var(--ui-surface); }
 .wc-compose > p { grid-column: 1 / -1; margin: 0; color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); }
 .wc-compose-foot { grid-area: foot; }

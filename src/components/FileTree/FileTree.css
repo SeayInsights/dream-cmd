@@ -105,7 +105,7 @@
 }
 
 .ft-badge {
-  padding: 1px 5px;
+  padding: 1px var(--ui-space-1-5);
   border-radius: var(--ui-radius-xs);
   background: var(--ui-raised);
   color: var(--ui-foreground-secondary);

@@ -9,7 +9,7 @@
 
 .onboarding-dialog {
   width: min(460px, 92vw);
-  padding: 20px;
+  padding: var(--ui-space-5);
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-lg);
   background: var(--ui-surface);

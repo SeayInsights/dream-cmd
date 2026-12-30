@@ -217,7 +217,7 @@
 
 .cp-tool-description {
   flex-basis: 100%;
-  margin-left: 22px;
+  margin-left: var(--ui-space-5);
   color: var(--ui-foreground-quiet);
   font-size: var(--ui-type-small);
   overflow-wrap: anywhere;

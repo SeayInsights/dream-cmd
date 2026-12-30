@@ -7,7 +7,7 @@
 .analytics-project select{height:24px;padding:0 var(--ui-space-1-5);border:1px solid var(--ui-border-control);border-radius:6px;background:var(--ui-sidebar);color:var(--ui-foreground);font:inherit;font-size:var(--ui-type-caption)}
 .analytics-nav button[aria-current="page"]{background:var(--ui-accent-surface);color:var(--ui-accent-strong)}
 .analytics-nav button:hover{background:var(--ui-hover);color:var(--ui-foreground)}
-.analytics-main{min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:var(--ui-space-4);padding:var(--ui-space-4) 20px var(--ui-space-4);scrollbar-color:var(--ui-border) transparent;scrollbar-width:thin}
+.analytics-main{min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:var(--ui-space-4);padding:var(--ui-space-4) var(--ui-space-5) var(--ui-space-4);scrollbar-color:var(--ui-border) transparent;scrollbar-width:thin}
 .analytics-main::-webkit-scrollbar,.analytics-table-wrap::-webkit-scrollbar,.analytics-work-column::-webkit-scrollbar{width:8px;height:8px}
 .analytics-main::-webkit-scrollbar-thumb,.analytics-table-wrap::-webkit-scrollbar-thumb,.analytics-work-column::-webkit-scrollbar-thumb{background:var(--ui-border);border-radius:var(--ui-radius-lg)}
 .analytics-main::-webkit-scrollbar-track,.analytics-table-wrap::-webkit-scrollbar-track,.analytics-work-column::-webkit-scrollbar-track,.analytics-main::-webkit-scrollbar-corner,.analytics-table-wrap::-webkit-scrollbar-corner,.analytics-work-column::-webkit-scrollbar-corner{background:transparent}
@@ -60,7 +60,7 @@
 .analytics-card thead th{color:var(--ui-foreground-muted);font-weight:600;position:sticky;top:0;background:var(--ui-surface)}
 .analytics-card tbody th{font-weight:600}.analytics-card td{font-variant-numeric:tabular-nums}
 .analytics-card tbody th small{display:block;color:var(--ui-foreground-muted);font-weight:400;overflow-wrap:anywhere}
-.analytics-bars{height:174px;display:flex;align-items:end;gap:3px;overflow-x:auto;padding-top:var(--ui-space-2)}
+.analytics-bars{height:174px;display:flex;align-items:end;gap:var(--ui-space-1);overflow-x:auto;padding-top:var(--ui-space-2)}
 .analytics-bar-column{height:100%;min-width:16px;flex:1;display:flex;flex-direction:column;justify-content:end;align-items:center}
 .analytics-bar{width:100%;min-height:3px;border-radius:var(--ui-radius-sm) var(--ui-radius-sm) 0 0;background:var(--ui-accent)}
 .analytics-chart-range{display:flex;justify-content:space-between;gap:var(--ui-space-2);padding-top:var(--ui-space-2);font-size:var(--ui-type-small);color:var(--ui-foreground-muted)}

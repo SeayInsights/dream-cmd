@@ -23,7 +23,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: var(--ui-space-2) var(--ui-space-3) 72px;
+  padding: var(--ui-space-2) var(--ui-space-3) var(--ui-space-9);
 }
 
 .timeline-heading {
@@ -470,7 +470,7 @@
   position: absolute;
   top: -24px;
   left: var(--ui-space-1);
-  padding: var(--ui-space-half) 5px;
+  padding: var(--ui-space-half) var(--ui-space-1-5);
   border-radius: var(--ui-radius-sm);
   background: var(--ui-accent-surface);
   color: var(--ui-accent-strong);
