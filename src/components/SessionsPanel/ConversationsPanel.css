@@ -426,3 +426,8 @@
 .wc-compose textarea { min-height: 52px; }
 .wc-compose-foot span { color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); }
 .wc-panel .wc-compose-foot button[type="submit"] { width: 28px; min-width: 28px; height: 28px; min-height: 28px; }
+
+/* The conversation menu sits at the end of the header; the add menu starts the foot of the message box. */
+.wc-thread-head .wc-thread-menu { margin-left: auto; }
+.wc-thread-head .wc-find + .wc-thread-menu { margin-left: 0; }
+.wc-compose-foot .wc-add { flex: none; }

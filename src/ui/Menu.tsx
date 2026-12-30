@@ -27,11 +27,15 @@ export interface MenuProps {
   text?: string;
   /** Marks the trigger as the place the owner is in, for a menu whose items are pages. */
   current?: boolean;
+  /** Opens the list upward from the trigger, for a menu at the foot of the window. */
+  above?: boolean;
+  /** Opens the list from the trigger's left edge, for a menu at the start of a row. */
+  fromStart?: boolean;
   className?: string;
 }
 
 /** A button that opens a short list of actions. Escape, a click outside and Tab close it; the arrow keys move through it. */
-export function Menu({ label, items, icon, text, current, className }: MenuProps) {
+export function Menu({ label, items, icon, text, current, above, fromStart, className }: MenuProps) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -92,7 +96,7 @@ export function Menu({ label, items, icon, text, current, className }: MenuProps
       </IconButton>
       )}
       {open ? (
-        <div ref={list} role="menu" aria-label={label} className={cx(styles.list, text && styles.fromStart)} onKeyDown={onListKey}>
+        <div ref={list} role="menu" aria-label={label} className={cx(styles.list, (text || fromStart) && styles.fromStart, above && styles.above)} onKeyDown={onListKey}>
           {items.map((item) => (
             <button
               key={item.id}
