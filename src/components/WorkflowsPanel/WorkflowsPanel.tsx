@@ -6,6 +6,7 @@ import { tauriSessionsClient } from "../SessionsPanel/tauriSessions";
 import { executeWorkflow, type WorkflowRun, type WorkflowStep } from "./workflowEngine";
 import { deleteWorkflow, readHistory, readSaved, recordRun, saveWorkflow, type RunRecord, type SavedWorkflow } from "./workflowStore";
 import { UndoStrip, useUndo } from "../../shell/UndoStrip";
+import { Button } from "../../ui";
 import "./WorkflowsPanel.css";
 
 export interface WorkflowsPanelProps {
@@ -160,17 +161,17 @@ export function WorkflowsPanel({
       <div className="wf-head">
         <h2>Workflows</h2>
         <div className="wf-head-actions">
-          <button type="button" onClick={addStep} disabled={running}>
+          <Button onClick={addStep} disabled={running}>
             Add step
-          </button>
+          </Button>
           {running ? (
-            <button type="button" className="wf-danger" onClick={cancelRun}>
+            <Button variant="danger" onClick={cancelRun}>
               Cancel run
-            </button>
+            </Button>
           ) : (
-            <button type="button" className="wf-primary" onClick={() => void startRun()} disabled={!folder || steps.length === 0}>
+            <Button variant="primary" onClick={() => void startRun()} disabled={!folder || steps.length === 0}>
               Run workflow
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -185,9 +186,9 @@ export function WorkflowsPanel({
             {saved.filter((w) => !undo.isHeld(`wf:${w.name}`)).map((w) => <option key={w.name} value={w.name}>{w.name}</option>)}
           </select>
         </label>
-        <button type="button" onClick={loadChosen} disabled={running || chosen === ""}>Load</button>
-        <button type="button" onClick={saveCurrent} disabled={running || name.trim() === ""}>Save this workflow</button>
-        <button type="button" onClick={deleteChosen} disabled={running || chosen === ""}>Delete</button>
+        <Button onClick={loadChosen} disabled={running || chosen === ""}>Load</Button>
+        <Button onClick={saveCurrent} disabled={running || name.trim() === ""}>Save this workflow</Button>
+        <Button onClick={deleteChosen} disabled={running || chosen === ""}>Delete</Button>
       </div>
       <UndoStrip undo={undo} />
       {note ? <p role={note.tone === "error" ? "alert" : "status"} className={note.tone === "error" ? "wf-error" : "wf-muted"}>{note.words}</p> : null}
@@ -209,9 +210,9 @@ export function WorkflowsPanel({
               <strong>
                 {index + 1}. {step.title} <code className="wf-id">{step.id}</code>
               </strong>
-              <button type="button" onClick={() => removeStep(index)} disabled={running || steps.length <= 1}>
+              <Button onClick={() => removeStep(index)} disabled={running || steps.length <= 1}>
                 Remove
-              </button>
+              </Button>
             </div>
             <div className="wf-step-grid">
               <label>
@@ -260,8 +261,8 @@ export function WorkflowsPanel({
         <div role="alertdialog" aria-label="Approve this step" className="wf-ask">
           <p><strong>{ask.title}</strong> is about to start. This is the prompt it will send:</p>
           <pre className="wf-output">{ask.prompt}</pre>
-          <button type="button" className="wf-primary" onClick={() => ask.answer(true)}>Start this step</button>
-          <button type="button" className="wf-danger" onClick={() => ask.answer(false)}>Stop here</button>
+          <Button variant="primary" onClick={() => ask.answer(true)}>Start this step</Button>
+          <Button variant="danger" onClick={() => ask.answer(false)}>Stop here</Button>
         </div>
       ) : null}
 
@@ -279,9 +280,9 @@ export function WorkflowsPanel({
                   <strong>{s.title}</strong>
                   <span className="wf-status-pill">{s.status}</span>
                   {s.sessionId && onOpenSession ? (
-                    <button type="button" onClick={() => onOpenSession(s.sessionId!)}>
+                    <Button onClick={() => onOpenSession(s.sessionId!)}>
                       Open session
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
                 {s.error ? <p className="wf-error" role="alert">{s.error}</p> : null}
@@ -299,9 +300,9 @@ export function WorkflowsPanel({
               <li key={record.id}>
                 <strong>{record.run.name}</strong> <span className="wf-status-pill">{record.run.status}</span>{" "}
                 <time dateTime={new Date(record.at).toISOString()}>{new Date(record.at).toLocaleString()}</time>
-                <button type="button" onClick={() => setViewing(viewing?.id === record.id ? null : record)}>{viewing?.id === record.id ? "Hide" : "View"}</button>
+                <Button onClick={() => setViewing(viewing?.id === record.id ? null : record)}>{viewing?.id === record.id ? "Hide" : "View"}</Button>
                 {record.run.status === "failed" || record.run.status === "cancelled" ? (
-                  <button type="button" disabled={running || !folder || record.folder !== folder} title={record.folder !== folder ? "This run was in another folder" : "Go on from the first step that did not finish"} onClick={() => void startRun(record)}>Resume</button>
+                  <Button disabled={running || !folder || record.folder !== folder} title={record.folder !== folder ? "This run was in another folder" : "Go on from the first step that did not finish"} onClick={() => void startRun(record)}>Resume</Button>
                 ) : null}
                 {viewing?.id === record.id ? (
                   <ol className="wf-progress-list">

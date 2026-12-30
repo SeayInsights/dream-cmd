@@ -5,6 +5,7 @@ import { defaultProfilesClient, type ProfilesClient } from "../AgentsPanel/tauri
 import { ProviderHealth } from "../AgentsPanel/ProviderHealth";
 import { useSignIn } from "../AgentsPanel/useSignIn";
 import { openAccount } from "../AccountDialog/openAccount";
+import { Button } from "../../ui";
 import "./OnboardingDialog.css";
 
 export const ONBOARDED_KEY = "dream-command.onboarded";
@@ -69,19 +70,19 @@ export function OnboardingDialog({ profiles, folder = "", onOpenAgents, onOpenFi
           <li>
             <h3>{mark(hasFolder)} Choose a project folder {hasFolder ? <span className="ob-sr">(done)</span> : null}</h3>
             <p className="ob-muted">{hasFolder ? folder : "Agents work in a folder. Use Browse on the Files page."}</p>
-            {onOpenFiles && !hasFolder ? <button type="button" onClick={finishWith(onOpenFiles)}>Choose a folder</button> : null}
+            {onOpenFiles && !hasFolder ? <Button onClick={finishWith(onOpenFiles)}>Choose a folder</Button> : null}
           </li>
           <li>
             <h3>{mark(false)} Start a chat or create an agent</h3>
             <div className="ob-actions">
-              {onOpenChat ? <button type="button" onClick={finishWith(onOpenChat)}>Start a chat</button> : null}
-              {onOpenAgents ? <button type="button" onClick={finishWith(onOpenAgents)}>Create an agent</button> : null}
+              {onOpenChat ? <Button onClick={finishWith(onOpenChat)}>Start a chat</Button> : null}
+              {onOpenAgents ? <Button onClick={finishWith(onOpenAgents)}>Create an agent</Button> : null}
             </div>
           </li>
         </ol>
         <p className="ob-muted">You can open this again from Setup guide in the top bar.</p>
         <div className="ob-actions">
-          <button type="button" className="ob-primary" onClick={finish}>{signedIn ? "Get started" : "Skip for now"}</button>
+          <Button variant="primary" onClick={finish}>{signedIn ? "Get started" : "Skip for now"}</Button>
         </div>
       </div>
     </div>

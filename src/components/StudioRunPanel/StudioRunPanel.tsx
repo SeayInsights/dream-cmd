@@ -7,6 +7,7 @@ import type {
   VerifiedRunSummary,
 } from "./verifiedRun";
 import { describeItem } from "./describe";
+import { Button } from "../../ui";
 import "./StudioRunPanel.css";
 
 export interface StudioRunPanelProps {
@@ -136,9 +137,9 @@ export function StudioRunPanel({ folder, client = tauriVerifiedRunClient }: Stud
     <section className="studio-run-panel" aria-label="Studio verified runs">
       <div className="sr-head">
         <h2>Studio Verified Runs</h2>
-        <button type="button" onClick={() => void refresh()} disabled={busy !== null}>
+        <Button onClick={() => void refresh()} disabled={busy !== null}>
           Refresh
-        </button>
+        </Button>
       </div>
 
       {error ? <p className="sr-error" role="alert">{error}</p> : null}
@@ -218,14 +219,14 @@ export function StudioRunPanel({ folder, client = tauriVerifiedRunClient }: Stud
                     Command
                     <input value={check.command} onChange={(e) => setChecks((list) => list.map((c, i) => (i === index ? { ...c, command: e.target.value } : c)))} placeholder="npm test" disabled={busy !== null} />
                   </label>
-                  <button type="button" onClick={() => setChecks((list) => (list.length === 1 ? [{ id: "", command: "" }] : list.filter((_, i) => i !== index)))} disabled={busy !== null} aria-label={`Remove check ${index + 1}`}>Remove</button>
+                  <Button onClick={() => setChecks((list) => (list.length === 1 ? [{ id: "", command: "" }] : list.filter((_, i) => i !== index)))} disabled={busy !== null} aria-label={`Remove check ${index + 1}`}>Remove</Button>
                 </div>
               ))}
-              <button type="button" onClick={() => setChecks((list) => [...list, { id: "", command: "" }])} disabled={busy !== null}>Add a check</button>
+              <Button onClick={() => setChecks((list) => [...list, { id: "", command: "" }])} disabled={busy !== null}>Add a check</Button>
             </fieldset>
-            <button type="submit" disabled={!folder || !request.trim() || busy !== null}>
+            <Button type="submit" disabled={!folder || !request.trim() || busy !== null}>
               {busy === "start" ? "Starting…" : "Start verified run"}
-            </button>
+            </Button>
           </form>
 
           <div className="sr-card">
@@ -277,24 +278,23 @@ export function StudioRunPanel({ folder, client = tauriVerifiedRunClient }: Stud
                         {waiving === gate ? (
                           <span role="alertdialog" aria-label={`Confirm waiving ${gate}`}>
                             Waive <strong>{gate}</strong>? Dream Studio records that it was waived, by you, and the run goes on without it passing.{" "}
-                            <button type="button" onClick={() => void approveGate(gate)} disabled={busy !== null}>Waive {gate}</button>
-                            <button type="button" onClick={() => setWaiving(null)}>Keep it</button>
+                            <Button onClick={() => void approveGate(gate)} disabled={busy !== null}>Waive {gate}</Button>
+                            <Button onClick={() => setWaiving(null)}>Keep it</Button>
                           </span>
-                        ) : <button type="button" onClick={() => setWaiving(gate)} disabled={busy !== null}>Waive</button>}
+                        ) : <Button onClick={() => setWaiving(gate)} disabled={busy !== null}>Waive</Button>}
                       </li>
                     ))}
                   </ul>
                 )}
               </div>
               <div className="sr-row">
-                <button
-                  type="button"
+                <Button
                   onClick={() => void promoteRun()}
                   disabled={busy !== null || !canPromote}
                   title={canPromote ? "Promote via Dream Studio" : "Only a passing verdict can be promoted"}
                 >
                   Promote via Studio
-                </button>
+                </Button>
               </div>
               {(["checks", "events", "evidence"] as const).map((key) => {
                 const items = detail[key];
