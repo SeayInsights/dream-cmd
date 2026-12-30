@@ -78,6 +78,12 @@ button {
   min-height: 100%;
 }
 
+/* In the Command and Focus layouts the conversation panel is the screen. With no project it has no notice beside it to share the window with. */
+.app-shell.no-project.mode-command .empty-centre,
+.app-shell.no-project.mode-zen .empty-centre { display: none; }
+.app-shell.no-project.mode-command .panel-slot,
+.app-shell.no-project.mode-zen .panel-slot { grid-column: 1 / -1; border-left: 0; }
+
 /* The panel takes the place of the operational rail, wide enough for a tree beside an editor. */
 .app-shell.has-panel {
   grid-template-columns: var(--shell-project-width, 292px) minmax(0, 1fr) var(--shell-detail-width, 50%);

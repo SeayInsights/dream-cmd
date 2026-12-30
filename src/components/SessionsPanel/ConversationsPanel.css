@@ -255,6 +255,8 @@
 .wc-mentions { grid-area: mentions; display: flex; flex-wrap: wrap; gap: var(--ui-space-1-5); margin: 0; padding: 0; list-style: none; }
 .wc-mentions button { height: 28px; min-height: 28px; padding: 0 var(--ui-space-2-5); border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-md); background: var(--ui-sidebar); color: var(--ui-foreground); font-size: var(--ui-type-body); }
 .wc-start { justify-content: center; }
+.wc-nofolder { display: grid; flex: 1; align-content: center; justify-items: center; gap: var(--ui-space-3); min-height: 0; padding: var(--ui-space-6); color: var(--ui-foreground-secondary); text-align: center; }
+.wc-nofolder p { margin: 0; }
 .wc-start .wc-empty { align-self: center; margin-bottom: var(--ui-space-2); }
 .wc-start .wc-create { width: min(720px, calc(100% - 48px)); margin: 0 auto var(--ui-space-5); }
 .wc-create-row { align-items: center; }
