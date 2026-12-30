@@ -58,7 +58,7 @@ export function AppView({
   const [projectWidth, setProjectWidth] = useState(() => readShellWidth(SHELL_WIDTH_KEYS.project, 240));
   const [projectRailExpanded, setProjectRailExpanded] = useState(readProjectRailExpanded);
   const [railWidth, setRailWidth] = useState(() => readShellWidth(SHELL_WIDTH_KEYS.rail, 344));
-  const [panelWidth, setPanelWidth] = useState(() => readShellWidth(SHELL_WIDTH_KEYS.panel, Math.round((typeof window === "undefined" ? 1440 : window.innerWidth) / 2)));
+  const [panelWidth, setPanelWidth] = useState(() => readShellWidth(SHELL_WIDTH_KEYS.panel, Math.min(520, Math.round((typeof window === "undefined" ? 1440 : window.innerWidth) / 2))));
   useEffect(() => {
     const update = () => setViewportWidth(window.innerWidth);
     window.addEventListener("resize", update);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleUser, Compass, Lock, MessageSquare, Monitor, Moon, Sun } from "lucide-react";
+import { CircleUser, Compass, Lock, MessageSquare, Monitor, Moon, PanelRight, Sun } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
 import { OPEN_ACCOUNT_EVENT } from "../AccountDialog/openAccount";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
@@ -42,12 +42,15 @@ export interface TopBarProps {
   needsYou?: Array<{ id: string; label: string }>;
   /** Show one of those sessions. */
   onOpenSession?: (sessionId: string) => void;
+  /** Whether the right-hand container is showing, and the button that shows or hides it. Absent leaves the button out. */
+  sideOpen?: boolean;
+  onToggleSide?: () => void;
   /** Show the welcome checklist again. Absent leaves the button out. */
   onOpenSetup?: () => void;
 }
 
 /** Where the owner is: the project, then the pages. The window opens on Messages; the other pages open from here, one at a time. */
-export function TopBar({ place, onGo, theme, onThemeChange, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount, needsYou, onOpenSession, onOpenSetup }: TopBarProps) {
+export function TopBar({ place, onGo, theme, onThemeChange, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount, needsYou, onOpenSession, onOpenSetup, sideOpen, onToggleSide }: TopBarProps) {
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountPage, setAccountPage] = useState<"profile" | "signin">("profile");
   useEffect(() => {
@@ -100,6 +103,7 @@ export function TopBar({ place, onGo, theme, onThemeChange, projects, selectedPr
             </ul>
           </details>
         ) : null}
+        {onToggleSide ? <IconButton label="Side panel" hint="Show or hide the side panel: work, overview, files and gate" aria-pressed={sideOpen} onClick={onToggleSide}><PanelRight size={17} aria-hidden="true" /></IconButton> : null}
         {onOpenSetup ? <IconButton label="Setup guide" hint="Setup guide: sign in, choose a folder, start" onClick={onOpenSetup}><Compass size={17} aria-hidden="true" /></IconButton> : null}
         <IconButton label="Account" hint="Account profile, sign-in, and vaults" aria-pressed={accountOpen} onClick={() => { setAccountPage("profile"); setAccountOpen((open) => !open); }}><CircleUser size={17} aria-hidden="true" /></IconButton>
         {onThemeChange ? (

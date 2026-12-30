@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { ChevronUp, History, PanelRight, Plus, Reply, Send, Square, Trash2, X } from "lucide-react";
 import { agentInitials } from "../AgentsPanel/agentImage";
 import { AGENT_DRAFT_EVENT, type AgentDraftDetail } from "../AgentsPanel/choices";
@@ -31,6 +32,8 @@ export interface ConversationsPanelProps {
   selectedProjectId?: string;
   onSelectProject?: (id: string) => void;
   layout?: "command" | "workspace";
+  /** Where the command layout puts its right-hand panes. Absent keeps them in the panel itself; null waits for the host to exist. */
+  workHost?: HTMLElement | null;
   prompt?: string;
   /** Open pull requests for this folder. Tests pass a stand-in. */
   pullRequests?: PullRequestClient;
@@ -88,7 +91,7 @@ function keepTabs(folder: string, tabs: string[], selected: string | null) {
   try { window.localStorage.setItem(TABS_KEY, JSON.stringify({ ...readSaved(), [folder]: { tabs, selected } })); } catch { /* the tabs last for this window */ }
 }
 
-export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient, handoffsClient, selectedProjectId, layout = "workspace", prompt = "Message Dream Command...", pullRequests, workOrders, worktrees, onBringIn, requestedThread = null, agentsVersion = 0, onOpenFile }: ConversationsPanelProps) {
+export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient, handoffsClient, selectedProjectId, layout = "workspace", prompt = "Message Dream Command...", workHost, pullRequests, workOrders, worktrees, onBringIn, requestedThread = null, agentsVersion = 0, onOpenFile }: ConversationsPanelProps) {
   const [threads, setThreads] = useState<WorkspaceThread[] | null>(null);
   const [loadedFolder, setLoadedFolder] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -558,7 +561,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   </div>
   );
 
-  return <section className={`wc-panel${layout === "command" ? " wc-layout-command" : ""}`} aria-label="Workspace conversations">
+  return <section className={`wc-panel${layout === "command" ? " wc-layout-command" : ""}${layout === "command" && workHost !== undefined ? " wc-hosted" : ""}`} aria-label="Workspace conversations">
     {!folder ? <div className="wc-nofolder" role="status"><p>Open a project folder to start a conversation.</p>{onBringIn ? <Button variant="primary" onClick={onBringIn}>Bring in a folder</Button> : null}</div> : null}
     {error ? <p className="wc-error" role="alert">{error}</p> : null}
     {folder ? <div className="wc-layout" style={layout === "command" ? { "--wc-left": `${columns.left}px`, "--wc-right": `${columns.right}px` } as CSSProperties : undefined}>
@@ -655,10 +658,10 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
           {creating && thread ? <Button variant="quiet" className="wc-start-cancel" onClick={() => setCreating(false)}>Back to conversation</Button> : null}
         </div> : <p className="wc-empty" role="status">Opening conversations…</p>}
       </div>
-      {layout === "command" ? <>
+      {layout === "command" ? (workHost === undefined ? <>
         <ResizeHandle className="wc-handle" label="Resize the right panel" value={columns.right} min={COLUMN_LIMITS.right.min} max={COLUMN_LIMITS.right.max} onChange={sizeColumn("right")} reverse />
         <div className="wc-right"><OpenWork folder={folder} projectId={selectedProjectId} agents={listedAgents} sessions={sessions} client={workOrders} />{thread && !creating ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={listedAgents} sessions={sessions} showParticipants={false} client={handoffsClient} /> : null}</div>
-      </> : null}
+      </> : workHost ? createPortal(<div className="wc-right"><OpenWork folder={folder} projectId={selectedProjectId} agents={listedAgents} sessions={sessions} client={workOrders} />{thread && !creating ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={listedAgents} sessions={sessions} showParticipants={false} client={handoffsClient} /> : null}</div>, workHost) : null) : null}
     </div> : null}
   </section>;
 }
