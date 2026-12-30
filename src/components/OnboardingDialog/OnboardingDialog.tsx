@@ -4,7 +4,7 @@ import { PURPOSE } from "../../shell/purpose";
 import { defaultProfilesClient, type ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import { ProviderHealth } from "../AgentsPanel/ProviderHealth";
 import { useSignIn } from "../AgentsPanel/useSignIn";
-import { SignInNote } from "../AgentsPanel/SignInNote";
+import { openAccount } from "../AccountDialog/openAccount";
 import "./OnboardingDialog.css";
 
 export const ONBOARDED_KEY = "dream-command.onboarded";
@@ -60,11 +60,11 @@ export function OnboardingDialog({ profiles, folder = "", onOpenAgents, onOpenFi
             <ul className="ob-list">
               {PROVIDERS.map(([id, label]) => (
                 <li key={id} className="ob-item">
-                  <ProviderHealth id={id} label={label} report={signIn.status[id]} pending={signIn.pending === id} onSignIn={() => { void signIn.signIn(id, label).catch(() => undefined); }} />
+                  <ProviderHealth id={id} label={label} report={signIn.status[id]} onOpenProfile={() => { finish(); openAccount(); }} />
                 </li>
               ))}
             </ul>
-            {signIn.note ? <SignInNote className="ob-muted" role="status" text={signIn.note} tool={signIn.noteTool} signIn={signIn} /> : null}
+            <p className="ob-muted">Signing in is done once, from your profile. This list only shows who is ready.</p>
           </li>
           <li>
             <h3>{mark(hasFolder)} Choose a project folder {hasFolder ? <span className="ob-sr">(done)</span> : null}</h3>
