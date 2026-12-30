@@ -61,18 +61,12 @@
 }
 .tb-project:hover { background-color: var(--ui-sidebar); }
 .tb-projects { position: relative; display: flex; flex: 0 1 auto; align-items: center; gap: var(--ui-space-1); /* never narrower than its own buttons, or they spill over the tabs */ }
-.tb-project-actions-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 7; display: flex; flex-direction: column; min-width: 240px; padding: var(--ui-space-1); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); background: var(--ui-surface); }
-.tb-project-actions-menu button { height: 32px; padding: 0 var(--ui-space-2); border: 0; border-radius: var(--ui-radius-md); background: transparent; color: var(--ui-foreground); font: inherit; font-size: var(--ui-type-small); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-.tb-project-actions-menu button:hover:not(:disabled) { background: var(--ui-hover); }
-.tb-project-actions-menu button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
-.tb-project-actions-menu button:disabled { color: var(--ui-foreground-muted); cursor: default; }
 .tb-project-form { position: absolute; top: calc(100% + 6px); left: 0; z-index: 6; width: min(320px, 70vw); padding: var(--ui-space-3); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); background: var(--ui-surface); }
 .tb-project-form label { display: flex; flex-direction: column; gap: var(--ui-space-1); margin-bottom: var(--ui-space-2); color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); font-weight: 600; }
 .tb-project-form input { height: 32px; padding: 0 var(--ui-space-2); border: 1px solid var(--ui-border-control); border-radius: 6px; background: var(--ui-canvas); color: var(--ui-foreground); font: inherit; }
 .tb-project-form p { max-width: 65ch; margin: 0 0 var(--ui-space-2); color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); font-weight: 400; line-height: 1.6; }
 .tb-project-actions { display: flex; gap: var(--ui-space-1-5); }
-.tb-project-hidden { position: absolute; top: calc(100% + 6px); left: 148px; z-index: 5; width: min(280px, 60vw); padding: var(--ui-space-2); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); background: var(--ui-surface); }
-.tb-project-hidden summary { cursor: pointer; font-size: var(--ui-type-small); }
+.tb-project-hidden { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; width: min(280px, 60vw); padding: var(--ui-space-2); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); background: var(--ui-surface); }
 .tb-project-hidden ul { margin: var(--ui-space-2) 0 0; padding: 0; list-style: none; }
 .tb-project-hidden li { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); margin-top: var(--ui-space-1-5); }
 
