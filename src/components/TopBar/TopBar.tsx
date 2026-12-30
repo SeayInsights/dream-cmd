@@ -11,7 +11,7 @@ import { ProjectMenu } from "./ProjectMenu";
 import { PLACES, type Place } from "./places";
 import "./TopBar.css";
 
-export type PanelId = "overview" | "files" | "sessions" | "agents" | "templates" | "connections" | "workflows" | "studio-runs" | "tasks" | "audit" | "gate";
+export type PanelId = "overview" | "files" | "changes" | "review" | "terminal" | "handoffs" | "sessions" | "agents" | "templates" | "connections" | "workflows" | "studio-runs" | "tasks" | "audit" | "gate";
 
 export interface TopBarProps {
   theme?: ThemeSetting;
@@ -94,7 +94,7 @@ export function TopBar({ place, onGo, theme, onThemeChange, projects, selectedPr
             </ul>
           </details>
         ) : null}
-        {onToggleSide ? <IconButton label="Side panel" hint="Show or hide the side panel: work, overview, files, gate, agents, skills, workflows and connections" aria-pressed={sideOpen} onClick={onToggleSide}><PanelRight size={17} aria-hidden="true" /></IconButton> : null}
+        {onToggleSide ? <IconButton label="Side panel" hint="Show or hide the side panel: Dev (files, changes, terminal, work orders, gate) and Agentic (agents, skills, workflows, connections, hand-offs)" aria-pressed={sideOpen} onClick={onToggleSide}><PanelRight size={17} aria-hidden="true" /></IconButton> : null}
         {onOpenSetup ? <IconButton label="Setup guide" hint="Setup guide: sign in, choose a folder, start" onClick={onOpenSetup}><Compass size={17} aria-hidden="true" /></IconButton> : null}
         <IconButton label="Account" hint="Account profile, sign-in, and vaults" aria-pressed={accountOpen} onClick={() => { setAccountPage("profile"); setAccountOpen((open) => !open); }}><CircleUser size={17} aria-hidden="true" /></IconButton>
         {onThemeChange ? (

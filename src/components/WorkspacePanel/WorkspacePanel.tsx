@@ -14,7 +14,7 @@ import { tauriGitClient } from "../GitPanel";
 import type { PtyClient } from "../Terminal";
 import { tauriPtyClient } from "../Terminal/tauriPty";
 
-type TabId = "files" | "changes" | "review" | "terminal";
+export type TabId = "files" | "changes" | "review" | "terminal";
 
 const TABS: Array<{ id: TabId; label: string; icon: LucideIcon }> = [
   { id: "files", label: "Files", icon: Files },
@@ -41,6 +41,9 @@ export interface WorkspacePanelProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** A file to show in the editor. The Files tab opens it. */
   requestedFile?: { path: string; nonce: number } | null;
+  /** The tab to show, when the caller draws the tabs itself. The panel then has no tab strip of its own and asks for a change through onTabChange. */
+  tab?: TabId;
+  onTabChange?: (tab: TabId) => void;
 }
 
 /**
@@ -56,8 +59,14 @@ export interface WorkspacePanelProps {
  *   the folder that is open at that moment and does not follow a later change: a changed folder would end the
  *   session, which is the shell's to keep, not this panel's to throw away.
  */
-export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, review = tauriReviewClient, pty = tauriPtyClient, initialRoot = "", shown = true, onRootChange, requestedRoot = null, onRootRequestResult, onDirtyChange, requestedFile = null }: WorkspacePanelProps) {
-  const [active, setActive] = useState<TabId>("files");
+export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, review = tauriReviewClient, pty = tauriPtyClient, initialRoot = "", shown = true, onRootChange, requestedRoot = null, onRootRequestResult, onDirtyChange, requestedFile = null, tab, onTabChange }: WorkspacePanelProps) {
+  const [localActive, setLocalActive] = useState<TabId>("files");
+  const active = tab ?? localActive;
+  const setActive = (next: TabId | ((current: TabId) => TabId)) => {
+    const value = typeof next === "function" ? next(active) : next;
+    setLocalActive(value);
+    if (value !== active) onTabChange?.(value);
+  };
   const [root, setRoot] = useState(initialRoot.trim());
   // A worktree the owner chose to open as the project folder. It goes to the Files panel as a folder request, like a project switch, so unsaved edits are respected; its numbers start high so they never meet the shell's.
   const [worktreeRequest, setWorktreeRequest] = useState<{ path: string; sequence: number } | null>(null);
@@ -107,6 +116,12 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
     if (id === "terminal") setTerminalStart((started) => started ?? { cwd: root === "" ? undefined : root });
   };
 
+  // With the tabs drawn by the caller, what choosing a tab starts happens when the tab prop arrives.
+  useEffect(() => {
+    if (tab === "review") setReviewOpened(true);
+    if (tab === "terminal") setTerminalStart((started) => started ?? { cwd: root === "" ? undefined : root });
+  }, [tab]);
+
   const onKeyDown = (event: KeyboardEvent, index: number) => {
     const last = TABS.length - 1;
     const target =
@@ -123,7 +138,9 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
 
   const tabId = (id: TabId) => `${ids}-tab-${id}`;
   const panelId = (id: TabId) => `${ids}-panel-${id}`;
-  const filesWithTerminal = active === "files" || active === "terminal";
+  // With the tabs drawn by the caller, Terminal is a tab of its own and fills the panel; with the built-in tabs it is a dock under Files.
+  const terminalAlone = tab !== undefined && active === "terminal";
+  const filesWithTerminal = active === "files" || (active === "terminal" && !terminalAlone);
 
   const resizeTerminal = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -144,8 +161,8 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
   };
 
   return (
-    <div className="workspace-panel" ref={bodyRef} style={active === "terminal" ? { ["--dock-height" as string]: `${dockHeight}px` } : undefined}>
-      <div className="wp-tabs" role="tablist" aria-label="Workspace">
+    <div className={terminalAlone ? "workspace-panel wp-terminal-alone" : "workspace-panel"} ref={bodyRef} style={active === "terminal" ? { ["--dock-height" as string]: `${dockHeight}px` } : undefined}>
+      {tab !== undefined ? null : <div className="wp-tabs" role="tablist" aria-label="Workspace">
         {TABS.map((tab, index) => (
           <button
             key={tab.id}
@@ -167,7 +184,7 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
             <tab.icon size={15} aria-hidden="true" />
           </button>
         ))}
-      </div>
+      </div>}
       <div className="wp-stage">
         {worktreeNote !== null ? <p className="wp-empty" role="alert">{worktreeNote}</p> : null}
         <div id={panelId("files")} role="tabpanel" aria-labelledby={tabId("files")} className="wp-panel" hidden={!filesWithTerminal}>
@@ -206,7 +223,7 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
         </div>
       </div>
 
-      {active === "terminal" ? (
+      {active === "terminal" && !terminalAlone ? (
         <div
           className="wp-resize"
           role="separator"
