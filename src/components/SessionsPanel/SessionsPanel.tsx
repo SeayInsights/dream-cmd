@@ -37,8 +37,8 @@ export interface SessionsPanelProps {
   projects?: { id: string; name: string }[];
   selectedProjectId?: string;
   onSelectProject?: (id: string) => void;
-  /** Command and Zen share the conversation, with different chrome. */
-  layout?: "command" | "zen" | "workspace";
+  /** The conversation screen draws the three-band left panel; any other host gets the plain list. */
+  layout?: "command" | "workspace";
   prompt?: string;
   /** A conversation the owner picked from search. */
   requestedThread?: { id: string; nonce: number } | null;

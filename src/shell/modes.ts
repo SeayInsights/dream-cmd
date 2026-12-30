@@ -1,4 +1,4 @@
-export type WorkspaceMode = "command" | "ide" | "analytics" | "zen" | "board";
+export type WorkspaceMode = "command" | "analytics" | "board";
 export type AvailableWorkspaceMode = WorkspaceMode;
 
 /**
@@ -6,9 +6,7 @@ export type AvailableWorkspaceMode = WorkspaceMode;
  */
 export const modeLabel: Record<WorkspaceMode, string> = {
   command: "Command Center",
-  ide: "Code & files",
-  zen: "Focus chat",
   board: "Plan",
   analytics: "Analytics"
 };
-export const modeOrder: WorkspaceMode[] = ["command", "ide", "zen", "board", "analytics"];
+export const modeOrder: WorkspaceMode[] = ["command", "board", "analytics"];

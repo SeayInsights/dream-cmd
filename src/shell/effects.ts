@@ -28,14 +28,14 @@ export function useUnsavedWorkGuard(dirty: boolean): void {
 }
 
 /** Remember which screen is open so the next launch comes back to it. */
-export function usePersistedPlace(mode: AvailableWorkspaceMode, openTabs: AvailableWorkspaceMode[], modePanels: Record<AvailableWorkspaceMode, PanelId | null>): void {
+export function usePersistedPlace(mode: AvailableWorkspaceMode, modePanels: Record<AvailableWorkspaceMode, PanelId | null>): void {
   useEffect(() => {
     try {
-      window.localStorage.setItem(PLACE_KEY, JSON.stringify({ mode, tabs: openTabs, panel: modePanels[mode] }));
+      window.localStorage.setItem(PLACE_KEY, JSON.stringify({ mode, panel: modePanels[mode] }));
     } catch {
       // the open screen lasts for this window when storage is unavailable
     }
-  }, [mode, openTabs, modePanels]);
+  }, [mode, modePanels]);
 }
 
 /** The theme the page shows for a setting. "system" follows the operating system and is dark where the window cannot tell. */

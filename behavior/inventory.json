@@ -12,16 +12,6 @@
       "scenario": "files"
     },
     {
-      "id": "zen-focus-workspace",
-      "area": "Shell",
-      "covers": ["component:Zen"],
-      "reached": "Choose Focus chat; select a project, draft a request and continue it in the existing Sessions composer without sending automatically; switch modes while the draft and live panels are retained",
-      "fixture": null,
-      "evidence": ["screenshot", "text", "a11y"],
-      "risk": "medium",
-      "scenario": null
-    },
-    {
       "id": "command-center-overview",
       "area": "Command Center",
       "covers": ["component:CommandCenterOverview"],

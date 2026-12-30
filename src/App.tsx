@@ -78,7 +78,6 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   const [restored] = useState(readPlace);
   const startingMode = restored?.mode ?? readDefaultMode();
   const [mode, setMode] = useState(startingMode);
-  const [openTabs, setOpenTabs] = useState<AvailableWorkspaceMode[]>(() => restored && restored.tabs.length > 0 ? restored.tabs : [startingMode]);
   const changeModeRef = useRef<(next: AvailableWorkspaceMode) => void>(() => {});
   const [theme, setTheme] = useState(readTheme);
   const [data, setData] = useState<DreamCommandDashboardData | null>(null);
@@ -88,14 +87,14 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [modePanels, setModePanels] = useState<Record<AvailableWorkspaceMode, PanelId | null>>(() => {
-    const panels: Record<AvailableWorkspaceMode, PanelId | null> = { command: "sessions", ide: "files", analytics: null, zen: "sessions", board: null };
+    const panels: Record<AvailableWorkspaceMode, PanelId | null> = { command: "sessions", analytics: null, board: null };
     if (restored) panels[restored.mode] = restored.panel;
     return panels;
   });
   const panel = modePanels[mode];
   // The workspace is built the first time it is opened and kept after, shown or not: closing the panel must not end
   // the shell session or drop a file's unsaved text. Until then it costs nothing: no folder is read, nothing runs.
-  const [workspaceBuilt, setWorkspaceBuilt] = useState(startingMode === "ide" || restored?.panel === "files");
+  const [workspaceBuilt, setWorkspaceBuilt] = useState(restored?.panel === "files");
   const [analyticsBuilt, setAnalyticsBuilt] = useState(startingMode === "analytics");
   const [boardBuilt, setBoardBuilt] = useState(startingMode === "board");
   const [initialRoot, setInitialRoot] = useState(readRoot);
@@ -104,7 +103,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   const [root, setRoot] = useState(initialRoot);
   const [hiddenProjects, setHiddenProjects] = useState<HiddenProject[]>(readHiddenProjects);
   // Built the first time it is opened and kept after, shown or not: the chat, its unsent text and the live feed stay.
-  const [sessionsBuilt, setSessionsBuilt] = useState(startingMode === "command" || startingMode === "zen" || startingMode === "ide");
+  const [sessionsBuilt, setSessionsBuilt] = useState(startingMode === "command");
   // Built the first time it is opened and kept after: a form half filled in is not lost by closing the panel.
   const [agentsBuilt, setAgentsBuilt] = useState(restored?.panel === "agents");
   const [templatesBuilt, setTemplatesBuilt] = useState(restored?.panel === "templates");
@@ -133,7 +132,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   const focusNonce = useRef(0);
 
   useUnsavedWorkGuard(workspaceDirty);
-  usePersistedPlace(mode, openTabs, modePanels);
+  usePersistedPlace(mode, modePanels);
   useTheme(theme);
   useTextSize();
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -153,11 +152,10 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       if (!event.ctrlKey || !event.altKey || event.shiftKey || event.repeat || event.defaultPrevented) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']"))) return;
-      const next = event.key === "1" ? "command" : event.key === "2" ? "ide" : event.key === "3" ? "zen" : event.key === "4" ? "board" : event.key === "5" ? "analytics" : null;
+      const next = event.key === "1" ? "command" : event.key === "2" ? "board" : event.key === "3" ? "analytics" : null;
       if (!next) return;
       event.preventDefault();
-      if (next === "ide") setWorkspaceBuilt(true);
-      if (next === "command" || next === "zen") setSessionsBuilt(true);
+      if (next === "command") setSessionsBuilt(true);
       if (next === "analytics") setAnalyticsBuilt(true);
       if (next === "board") setBoardBuilt(true);
       changeModeRef.current(next);
@@ -235,7 +233,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     preparePanel(next);
     setModePanels((current) => ({
       ...current,
-      [mode]: current[mode] === next ? (mode === "ide" ? "files" : mode === "zen" ? "sessions" : null) : next
+      [mode]: current[mode] === next ? null : next
     }));
   };
   const openPanel = (next: PanelId) => {
@@ -248,7 +246,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     ...WORKSPACE_NAMES.map(([id, label], index): PaletteAction => ({ id: `mode-${id}`, group: "Workspace", label, keys: `Ctrl+Alt+${index + 1}`, run: () => changeMode(id) })),
     { id: "chat", group: "Go to", label: "Chat with an agent", run: () => { changeMode("command"); openPanel("sessions"); } },
     { id: "individual", group: "Go to", label: "Individual sessions", run: () => { changeMode("command"); setSessionsBuilt(true); setModePanels((current) => ({ ...current, command: "sessions" })); setIndividualAsk((count) => count + 1); } },
-    ...PANEL_NAMES.map(([id, label]): PaletteAction => ({ id: `panel-${id}`, group: "Open", label, run: () => openPanel(id) })),
+    ...PANEL_NAMES.map(([id, label]): PaletteAction => ({ id: `panel-${id}`, group: "Open", label, run: () => { preparePanel(id); changeMode("command"); setModePanels((current) => ({ ...current, command: id })); } })),
     { id: "theme", group: "Window", label: "Change theme (dark, light, system)", run: () => setTheme((current) => current === "dark" ? "light" : current === "light" ? "system" : "dark") },
     { id: "setup", group: "Window", label: "Show the setup guide", run: () => setOnboardingOpen(true) }
   ];
@@ -363,14 +361,11 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     setWorkspaceBuilt(true);
   };
   const changeMode = (next: AvailableWorkspaceMode) => {
-    if (next === "command" || next === "zen" || next === "ide") setSessionsBuilt(true);
-    if (next === "ide") setWorkspaceBuilt(true);
+    if (next === "command") setSessionsBuilt(true);
     if (next === "analytics") setAnalyticsBuilt(true);
     if (next === "board") setBoardBuilt(true);
     setMode(next);
-    setOpenTabs((tabs) => tabs.includes(next) ? tabs : [...tabs, next]);
-    if (next === "command" || next === "zen") setModePanels((current) => ({ ...current, [next]: "sessions" }));
-    if (next === "ide") setModePanels((current) => ({ ...current, ide: "files" }));
+    if (next === "command") setModePanels((current) => ({ ...current, command: "sessions" }));
   };
   changeModeRef.current = changeMode;
   // The pages of the top bar. Every one but Plan and Analytics is a panel of the conversation view; going to one is going to that view with that panel open.
@@ -397,7 +392,10 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   const openSearchHit = (hit: SearchHit) => {
     const nonce = ++focusNonce.current;
     if (hit.kind === "file") {
-      changeMode("ide");
+      // Files open beside the conversation, as a panel of the one screen.
+      setWorkspaceBuilt(true);
+      changeMode("command");
+      setModePanels((current) => ({ ...current, command: "files" }));
       setFileFocus({ path: hit.path, nonce });
     } else if (hit.kind === "thread") {
       changeMode("command");
@@ -422,21 +420,19 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       onCommandContinue={continueCommand}
       onOpenConversation={() => openPanel("sessions")}
       mode={mode}
-      ideSidecar={mode === "ide" && panel !== null && panel !== "files"}
       conversationActive={mode === "command" && shownProject !== null}
       contextPanelOpen={mode === "command" && panel !== null && panel !== "sessions"}
-      zenContextOpen={mode === "zen" && panel !== "sessions"}
       analytics={analyticsBuilt ? data.dreamStudio ? <ConnectStudio screen="Analytics" gives="charts the events, usage and cost Dream Studio records." detail={data.dreamStudio.detail} onCheck={() => setAttempt((count) => count + 1)} /> : <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} /> : undefined}
       board={boardBuilt ? data.dreamStudio ? <ConnectStudio screen="Plan" gives="shows the milestones, work orders and tasks Dream Studio records." detail={data.dreamStudio.detail} onCheck={() => setAttempt((count) => count + 1)} /> : <PlanWorkspace timeline={timeline ?? client} onOpenProject={requestProject} onOpenTasks={openTimelineTasks} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} client={tasks} folder={root} sessionsClient={sessions} agentsClient={agents} onOpenChat={() => openPanel("sessions")} focusWork={workFocus} showView={planView} onViewChange={setPlanShown} /> : undefined}
       topBar={<TopBar place={place} onGo={go} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : current === "light" ? "system" : "dark")} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} onAddProject={getConfiguredDataMode() === "tauri" ? addProject : undefined} onRemoveProject={removeProject} hiddenProjects={hiddenProjects} onRestoreProject={restoreProject} folder={root} projectId={scopedProject?.id ?? null} onOpenSearch={root ? openSearchHit : undefined} liveSessionCount={attention?.running} needsYou={attention?.needsYou} onOpenSession={openChat} onOpenSetup={() => setOnboardingOpen(true)} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || templatesBuilt || connectionsBuilt || panel === "workflows" || panel === "studio-runs" || panel === "tasks" || panel === "audit" || panel === "gate" ? (
           <>
-            <div className="workspace-slot" hidden={panel !== "files" && mode !== "ide"}>
-              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} requestedFile={fileFocus} /> : null}
+            <div className="workspace-slot" hidden={panel !== "files"}>
+              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} requestedFile={fileFocus} /> : null}
             </div>
-            <div className="sessions-slot" hidden={mode !== "command" && mode !== "zen" && mode !== "ide" && panel !== "sessions"}>
-              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} onOpenFile={(path) => openSearchHit({ kind: "file", path })} folder={root} show={showSession} prefill={sessionPrefill} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "zen" ? "zen" : mode === "command" ? "command" : "workspace"} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onBringIn={() => openPanel("templates")} individualAsk={individualAsk} requestedThread={threadFocus} agentsVersion={agentsVersion} worktrees={readWorktrees} /> : null}
+            <div className="sessions-slot" hidden={mode !== "command" && panel !== "sessions"}>
+              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} onOpenFile={(path) => openSearchHit({ kind: "file", path })} folder={root} show={showSession} prefill={sessionPrefill} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "command" ? "command" : "workspace"} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onBringIn={() => openPanel("templates")} individualAsk={individualAsk} requestedThread={threadFocus} agentsVersion={agentsVersion} worktrees={readWorktrees} /> : null}
             </div>
             {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={viewData} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} onRetry={() => setAttempt((count) => count + 1)} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>

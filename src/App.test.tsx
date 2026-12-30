@@ -58,7 +58,7 @@ const press = (name: RegExp) => {
   if (direct.length === 1) { fireEvent.click(direct[0]); return; }
   runPalette(name);
 };
-const workspaceNames = { command: "Command Center", ide: "Code & files", analytics: "Analytics", zen: "Focus chat", board: "Plan" } as const;
+const workspaceNames = { command: "Command Center", analytics: "Analytics", board: "Plan" } as const;
 // Always the palette: the bar's own "Plan" button only opens a menu.
 const switchWorkspace = (mode: keyof typeof workspaceNames) => runPalette(new RegExp(`^${workspaceNames[mode]}$`, "i"));
 // A page of the bar's Plan, Agents or Insights menu.
@@ -346,7 +346,7 @@ describe("App shell", () => {
     expect(await screen.findByRole("region", { name: "Kanban board" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Build the board/ })).toBeTruthy();
     switchWorkspace("command");
-    fireEvent.keyDown(window, { key: "4", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "2", ctrlKey: true, altKey: true });
     expect(document.querySelector(".app-shell.mode-board")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Build the board/ })).toBeTruthy();
   });
@@ -396,14 +396,16 @@ describe("App shell", () => {
     expect(storage.getItem("dream-command.workspace-root")).toBe(selected.path);
   });
 
-  it("uses the registered folder when the app starts directly in the IDE", async () => {
+  it("opens the Command Center on the registered folder when a saved default workspace is the removed Code & files", async () => {
     current.mode = "tauri";
     storage.setItem("dream-command.default-workspace-mode", "ide");
     storage.setItem("dream-command.workspace-root", "C:/unregistered");
     const projects = (await new FixtureDreamCommandClient().getProjects()).projects;
     const selected = projects.find((project) => project.id === pickDefaultProjectId(projects))!;
     const { container } = render(<App workspace={stands()} />);
-    await waitFor(() => expect(container.querySelector(".app-shell.mode-ide")).toBeTruthy());
+    await waitFor(() => expect(container.querySelector(".app-shell.mode-command")).toBeTruthy());
+    expect(container.querySelector(".app-shell.mode-ide")).toBeNull();
+    press(/^files$/i);
     expect((screen.getByRole("textbox", { name: "Folder" }) as HTMLInputElement).value).toBe(selected.path);
   });
 
@@ -457,15 +459,8 @@ describe("App shell", () => {
     expect((container.querySelector("#timeline-scope option[value='project']") as HTMLOptionElement).disabled).toBe(true);
     switchWorkspace("command");
     await waitFor(() => expect(container.querySelector(".status-path")?.getAttribute("title")).toContain("C:/custom-worktree"));
-    switchWorkspace("zen");
-    expect(container.querySelector(".zen-surface h2")?.textContent).toBe("Custom folder");
-    expect(container.querySelector(".zen-surface .zen-summary")?.textContent).toBe("C:/custom-worktree");
-    fireEvent.click(screen.getByRole("button", { name: "Choose project" }));
-    expect(container.querySelector(".zen-project-list [aria-current='page']")).toBeNull();
-    expect(container.querySelector(".zen-work")).toBeNull();
-    expect(container.querySelector(".zen-context")).toBeNull();
-    switchWorkspace("ide");
-    expect(container.querySelector(".ide-inspector")).toBeNull();
+    press(/^files$/i);
+    expect(container.querySelector("button.room-button[aria-current='page']")).toBeNull();
     expect((screen.getByRole("textbox", { name: "Folder" }) as HTMLInputElement).value).toBe("C:/custom-worktree");
   });
 
@@ -600,56 +595,39 @@ describe("App shell", () => {
   it("opens in Command Center by default and restores a chosen default workspace", async () => {
     const { unmount } = await loaded();
     expect(document.querySelector(".app-shell")?.classList.contains("mode-command")).toBe(true);
-    switchWorkspace("ide");
-    expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
+    switchWorkspace("board");
+    expect(document.querySelector(".app-shell")?.classList.contains("mode-board")).toBe(true);
     expect(storage.getItem("dream-command.default-workspace-mode")).toBeNull();
     expect(screen.queryByRole("button", { name: /default workspace/i })).toBeNull();
-    storage.setItem("dream-command.default-workspace-mode", "ide");
+    storage.setItem("dream-command.default-workspace-mode", "board");
+    // A saved place wins over the default, so clear it to see the default itself.
+    storage.removeItem("dream-command.place");
 
     unmount();
     const view = render(<App workspace={stands()} />);
-    await waitFor(() => expect(view.container.querySelector(".ide-inspector h2")).not.toBeNull());
-    expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
+    await waitFor(() => expect(view.container.querySelector(".app-shell.mode-board")).not.toBeNull());
     expect(screen.queryByRole("button", { name: /default workspace/i })).toBeNull();
-  });
-
-  it("resizes and hides IDE project context while saving the layout across mode switches", async () => {
-    await loaded();
-    switchWorkspace("ide");
-    const inspector = screen.getByRole("complementary", { name: "Project inspector" });
-    const separator = screen.getByRole("separator", { name: "Resize project inspector" });
-    fireEvent.keyDown(separator, { key: "ArrowLeft" });
-    expect(separator.getAttribute("aria-valuenow")).toBe("300");
-    fireEvent.click(screen.getByRole("button", { name: "Hide project inspector" }));
-    expect(inspector.querySelector("#ide-inspector-content")?.hasAttribute("hidden")).toBe(true);
-    expect(screen.getByRole("button", { name: "Show project inspector" }).getAttribute("aria-expanded")).toBe("false");
-    expect(JSON.parse(storage.getItem("dream-command.ide.project-inspector") ?? "null")).toEqual({ width: 300, collapsed: true });
-    switchWorkspace("command");
-    switchWorkspace("ide");
-    fireEvent.click(screen.getByRole("button", { name: "Show project inspector" }));
-    expect(screen.getByRole("separator", { name: "Resize project inspector" }).getAttribute("aria-valuenow")).toBe("300");
   });
 
   it("does not offer a default-workspace star on the rail", async () => {
     await loaded();
-    switchWorkspace("ide");
-    expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
+    switchWorkspace("board");
+    expect(document.querySelector(".app-shell")?.classList.contains("mode-board")).toBe(true);
     expect(screen.queryByRole("button", { name: /default workspace/i })).toBeNull();
     expect(screen.getByRole("button", { name: /use light theme/i })).toBeTruthy();
   });
 
   it("switches available workspaces by shortcut without taking keys from a text field", async () => {
     await loaded();
-    fireEvent.keyDown(window, { key: "2", ctrlKey: true, altKey: true });
-    expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
+    press(/^files$/i);
     const folder = screen.getByRole("textbox", { name: /folder/i });
-    fireEvent.keyDown(folder, { key: "1", ctrlKey: true, altKey: true });
-    expect(document.querySelector(".app-shell")?.classList.contains("mode-ide")).toBe(true);
-    fireEvent.keyDown(window, { key: "1", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(folder, { key: "2", ctrlKey: true, altKey: true });
     expect(document.querySelector(".app-shell")?.classList.contains("mode-command")).toBe(true);
-    fireEvent.keyDown(window, { key: "4", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "2", ctrlKey: true, altKey: true });
     expect(document.querySelector(".app-shell")?.classList.contains("mode-board")).toBe(true);
     expect(screen.getByRole("region", { name: "Plan" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "1", ctrlKey: true, altKey: true });
+    expect(document.querySelector(".app-shell")?.classList.contains("mode-command")).toBe(true);
   });
 
   it("keeps the Timeline time range when switching to another workspace and back", async () => {
@@ -676,7 +654,7 @@ describe("App shell", () => {
     const reader = { read: vi.fn(async () => result) };
     const view = render(<App analytics={reader} />);
     await showOverview(view.container);
-    fireEvent.keyDown(window, { key: "5", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "3", ctrlKey: true, altKey: true });
     await screen.findByRole("main", { name: "Analytics workspace" });
     expect(view.container.querySelector(".app-shell")?.classList.contains("mode-analytics")).toBe(true);
     const range = screen.getByRole("combobox", { name: "Range" }) as HTMLSelectElement;
@@ -706,9 +684,23 @@ describe("App shell", () => {
     await settle();
     expect(workspace.pty.spawns).toHaveLength(1);
     const slot = container.querySelector(".workspace-slot");
-    const project = container.querySelector(".room-button.is-active .room-copy strong")?.textContent;
 
-    switchWorkspace("ide");
+    switchWorkspace("board");
+    await settle();
+    expect(container.querySelector(".workspace-slot")).toBe(slot);
+    expect((EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement) as EditorView)).toBe(editor);
+    expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
+    expect(workspace.pty.spawns).toHaveLength(1);
+    expect(workspace.pty.handles[0].kills).toBe(0);
+
+    switchWorkspace("command");
+    await settle();
+    expect(container.querySelector(".workspace-slot")).toBe(slot);
+    expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
+    expect(workspace.pty.handles[0].kills).toBe(0);
+
+    // Back in the Command Center the conversation is showing and Files is closed, not unmounted.
+    press(/^files$/i);
     await settle();
     expect(container.querySelector(".workspace-slot")).toBe(slot);
     expect((slot as HTMLElement).hidden).toBe(false);
@@ -716,32 +708,24 @@ describe("App shell", () => {
     expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
     expect(workspace.pty.spawns).toHaveLength(1);
     expect(workspace.pty.handles[0].kills).toBe(0);
-    expect(screen.getByRole("main", { name: "Development workspace" })).toBeTruthy();
-    expect(screen.getByRole("complementary", { name: "Project inspector" }).textContent).toContain(project);
-
-    switchWorkspace("command");
-    await settle();
-    expect(container.querySelector(".workspace-slot")).toBe(slot);
-    expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
-    expect(workspace.pty.handles[0].kills).toBe(0);
   });
 
-  it("keeps the IDE editor visible beside sessions without replacing its unsaved file", async () => {
+  it("keeps the Files editor beside the conversation without replacing its unsaved file", async () => {
     storage.setItem("dream-command.workspace-root", "C:/last");
     const sessions = new FakeSessionsClient();
     const workspace = stands();
     const { container } = render(<App workspace={workspace} sessions={sessions} />);
     await showOverview(container);
-    switchWorkspace("ide");
+    press(/^files$/i);
     await settle();
     fireEvent.click(screen.getAllByRole("treeitem").find((el) => el.getAttribute("data-name") === "README.md")!);
     await settle();
     const editor = EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement) as EditorView;
     act(() => editor.dispatch({ changes: { from: 0, insert: "UNSAVED " } }));
+    expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
+    expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
     press(/^sessions$/i);
     await settle();
-    expect(container.querySelector(".app-shell")?.classList.contains("has-sidecar")).toBe(true);
-    expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
     expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
     expect(EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement)).toBe(editor);
     expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
@@ -764,10 +748,8 @@ describe("App shell", () => {
     await settle();
     expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
 
-    switchWorkspace("ide");
-    expect(container.querySelector(".ide-inspector h2")?.textContent).toBe(selected);
-    expect(sessionSlot.hidden).toBe(false);
-    expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
+    switchWorkspace("board");
+    expect(container.querySelector(".room-button.is-active .room-copy strong")?.textContent).toBe(selected);
 
     switchWorkspace("command");
     expect(container.querySelector(".app-shell")?.classList.contains("has-conversation")).toBe(true);
@@ -777,67 +759,18 @@ describe("App shell", () => {
     expect(sessions.calls.filter((call) => call === "subscribe")).toHaveLength(1);
   });
 
-  it("opens Zen on the shared conversation and keeps its project context across mode changes", async () => {
-    const sessions = new FakeSessionsClient();
-    const { container } = render(<App workspace={stands()} sessions={sessions} />);
-    await showOverview(container);
-    const other = [...container.querySelectorAll(".room-button")].find((room) => !room.classList.contains("is-active")) as HTMLButtonElement;
-    fireEvent.click(other);
-    await waitFor(() => expect(other.classList.contains("is-active")).toBe(true));
-    const name = other.querySelector(".room-copy strong")?.textContent;
-    switchWorkspace("zen");
-    await settle();
-    expect(screen.getByRole("banner", { name: "Zen workspace context" }).querySelector("h2")?.textContent).toBe(name);
-    expect(screen.getByRole("region", { name: "Workspace conversations" })).toBeTruthy();
-    expect(container.querySelectorAll(".zen-surface textarea")).toHaveLength(0);
-    expect(screen.queryByRole("textbox", { name: "What would you like to work on?" })).toBeNull();
-    const first = (await new FixtureDreamCommandClient().getProjects()).projects[0];
-    fireEvent.click(screen.getByRole("button", { name: "Choose project" }));
-    fireEvent.click(within(screen.getByRole("group", { name: "Projects" })).getByRole("button", { name: first.name }));
-    await waitFor(() => expect(screen.getByRole("banner", { name: "Zen workspace context" }).querySelector("h2")?.textContent).toBe(first.name));
-    const slot = container.querySelector(".sessions-slot") as HTMLElement;
-    expect(slot.hidden).toBe(false);
-    switchWorkspace("command");
-    expect(slot.hidden).toBe(false);
-    switchWorkspace("zen");
-    expect(container.querySelector(".sessions-slot")).toBe(slot);
-    expect(slot.hidden).toBe(false);
-    expect(sessions.calls.some((call) => call.startsWith("send"))).toBe(false);
-  });
-
-  it("keeps the Zen conversation visible beside a tool and persists Zen as the default", async () => {
-    const { container, unmount } = await loaded();
-    fireEvent.keyDown(window, { key: "3", ctrlKey: true, altKey: true });
-    expect(container.querySelector(".app-shell")?.classList.contains("mode-zen")).toBe(true);
-    const conversation = container.querySelector(".sessions-slot") as HTMLElement;
-    expect(conversation.hidden).toBe(false);
-    press(/^files$/i);
-    expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
-    expect(conversation.hidden).toBe(false);
-    expect(container.querySelector(".app-shell")?.classList.contains("has-zen-context")).toBe(true);
-    press(/^sessions$/i);
-    expect(conversation.hidden).toBe(false);
-    expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
-    storage.setItem("dream-command.default-workspace-mode", "zen");
-    expect(storage.getItem("dream-command.default-workspace-mode")).toBe("zen");
-    unmount();
-    const reopened = render(<App workspace={stands()} sessions={new FakeSessionsClient()} />);
-    await waitFor(() => expect(reopened.container.querySelector(".zen-surface h2")).not.toBeNull());
-    expect((reopened.container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
-  });
-
-  it("keeps an unsent session draft when switching away from and back to Zen", async () => {
+  it("keeps an unsent session draft when switching away from and back to the Command Center", async () => {
     const sessions = new FakeSessionsClient();
     sessions.seed("a", "idle");
     const { container } = render(<App workspace={stands()} sessions={sessions} />);
     await showOverview(container);
-    switchWorkspace("zen");
+    press(/^sessions$/i);
     press(/individual sessions/i);
     fireEvent.click(await screen.findByRole("button", { name: /idle/i }));
     const composer = await screen.findByRole("textbox", { name: "Message" });
     fireEvent.change(composer, { target: { value: "Investigate the failing build" } });
+    switchWorkspace("board");
     switchWorkspace("command");
-    switchWorkspace("zen");
     expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("Investigate the failing build");
     expect(sessions.calls.some((call) => call.startsWith("send"))).toBe(false);
   });
@@ -847,7 +780,7 @@ describe("App shell", () => {
     sessions.seed("a", "idle");
     const { container } = render(<App workspace={stands()} sessions={sessions} />);
     await showOverview(container);
-    switchWorkspace("ide");
+    switchWorkspace("board");
     const input = screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement;
     const continueButton = screen.getByRole("button", { name: "Continue in Sessions" });
     expect(continueButton.hasAttribute("disabled")).toBe(true);
@@ -855,7 +788,7 @@ describe("App shell", () => {
     expect(continueButton.hasAttribute("disabled")).toBe(false);
     switchWorkspace("command");
     expect(screen.queryByRole("textbox", { name: "Command" })).toBeNull();
-    switchWorkspace("ide");
+    switchWorkspace("board");
     expect((screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement).value).toBe("  Investigate the failing build  ");
     fireEvent.submit(screen.getByRole("textbox", { name: "Command" }).closest("form")!);
     expect((screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement).value).toBe("");

@@ -40,19 +40,18 @@ export const ROOT_KEY = "dream-command.workspace-root";
 export const THEME_KEY = "dream-command.theme";
 export const DEFAULT_MODE_KEY = "dream-command.default-workspace-mode";
 export const PLACE_KEY = "dream-command.place";
-export const PLACE_MODES = ["command", "ide", "analytics", "zen", "board"] as const;
+export const PLACE_MODES = ["command", "analytics", "board"] as const;
 export const PLACE_PANELS = ["overview", "files", "sessions", "agents", "templates", "connections", "workflows", "studio-runs", "tasks", "audit", "gate"] as const;
 
-export function readPlace(): { mode: AvailableWorkspaceMode; tabs: AvailableWorkspaceMode[]; panel: PanelId | null } | null {
+export function readPlace(): { mode: AvailableWorkspaceMode; panel: PanelId | null } | null {
   try {
-    const raw = JSON.parse(window.localStorage.getItem(PLACE_KEY) ?? "null") as { mode?: unknown; tabs?: unknown; panel?: unknown } | null;
-    // The Timeline tab became a view inside Plan, so a place saved on it reopens Plan.
-    const legacy = (value: unknown) => value === "timeline" ? "board" : value;
+    const raw = JSON.parse(window.localStorage.getItem(PLACE_KEY) ?? "null") as { mode?: unknown; panel?: unknown } | null;
+    // The Timeline tab became a view inside Plan, and Code & files and Focus chat were folded into the one conversation screen, so a place saved on any of them reopens Plan or the conversation.
+    const legacy = (value: unknown) => value === "timeline" ? "board" : value === "ide" || value === "zen" ? "command" : value;
     if (!raw || typeof legacy(raw.mode) !== "string" || !PLACE_MODES.includes(legacy(raw.mode) as AvailableWorkspaceMode)) return null;
     const mode = legacy(raw.mode) as AvailableWorkspaceMode;
-    const tabs = Array.isArray(raw.tabs) ? [...new Set(raw.tabs.map(legacy))].filter((item): item is AvailableWorkspaceMode => typeof item === "string" && PLACE_MODES.includes(item as AvailableWorkspaceMode)) : [];
     const panel = raw.panel === null || raw.panel === undefined ? null : typeof raw.panel === "string" && PLACE_PANELS.includes(raw.panel as PanelId) ? raw.panel as PanelId : null;
-    return { mode, tabs: tabs.includes(mode) ? tabs : [mode, ...tabs], panel };
+    return { mode, panel };
   } catch {
     return null;
   }
@@ -61,7 +60,7 @@ export function readPlace(): { mode: AvailableWorkspaceMode; tabs: AvailableWork
 export function readDefaultMode(): AvailableWorkspaceMode {
   try {
     const saved = window.localStorage.getItem(DEFAULT_MODE_KEY);
-    return saved === "ide" || saved === "analytics" || saved === "zen" || saved === "board" ? saved : saved === "timeline" ? "board" : "command";
+    return saved === "analytics" || saved === "board" ? saved : saved === "timeline" ? "board" : "command";
   } catch {
     return "command";
   }
