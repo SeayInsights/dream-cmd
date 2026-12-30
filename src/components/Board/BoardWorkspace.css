@@ -156,6 +156,7 @@
 .board-cell { min-height: 52px; padding: var(--ui-space-1); border-right: 1px solid var(--ui-border-faint); }
 .board-work-row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   box-sizing: border-box;
   min-width: 0;
   width: 100%;
@@ -177,7 +178,8 @@
 .board-agent,
 .board-held { color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); overflow-wrap: anywhere; }
 .board-held { color: var(--ui-foreground-secondary); }
-.board-work-top { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); }
+.board-work-top { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); min-width: 0; }
+.board-work-top > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-work-type { padding: 0 var(--ui-space-1-5); border-radius: var(--ui-radius-sm); background: var(--ui-rail); color: var(--ui-foreground-secondary); font-size: var(--ui-type-caption); }
 .board-work-row { border-left: 3px solid var(--ui-border-control); gap: var(--ui-space-1); }
 .board-work-row[data-status="in_progress"] { border-left-color: var(--ui-accent); }

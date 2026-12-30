@@ -51,6 +51,9 @@ export interface BoardWorkspaceProps {
   focusWork?: { id: string; nonce: number } | null;
 }
 
+/** A milestone's Done column shows this many of its most recently closed work orders; the rest wait behind a button. */
+const RECENT_DONE_PER_MILESTONE = 5;
+
 function columnFor(work: GraphWorkOrder, ready: Set<string>): Column {
   if (work.status === "closed") return "done";
   if (work.status === "blocked" || (work.status === "created" && !ready.has(work.id))) return "waiting";
@@ -90,6 +93,7 @@ export function BoardWorkspace({ projectId, projectName, view = "board", client 
   const [focusBlock, setFocusBlock] = useState(false);
   const blockInputRef = useRef<HTMLInputElement>(null);
   const [statusFilter, setStatusFilter] = useState<"" | Column>("");
+  const [showOlder, setShowOlder] = useState(false);
   const [pendingDoneId, setPendingDoneId] = useState<string | null>(null);
   const [closeReason, setCloseReason] = useState("");
   const [writeError, setWriteError] = useState<string | null>(null);
@@ -202,7 +206,12 @@ export function BoardWorkspace({ projectId, projectName, view = "board", client 
     const withoutMilestone = active.filter((work) => !known.has(work.milestoneId)).sort(ordered);
     const cancelledWithoutMilestone = cancelled.filter((work) => !known.has(work.milestoneId));
     if (!milestoneId && (withoutMilestone.length > 0 || cancelledWithoutMilestone.length > 0)) lanes.push({ id: "", title: "No milestone", status: "", work: withoutMilestone, cancelled: cancelledWithoutMilestone });
-    return { all, tasksByWork, ready, lanes, cancelled, visibleCount: active.length };
+    const olderDone = new Set<string>();
+    for (const lane of lanes) {
+      const closed = lane.work.filter((work) => work.status === "closed").sort((a, b) => (Date.parse(b.closedAt ?? b.updatedAt) || 0) - (Date.parse(a.closedAt ?? a.updatedAt) || 0));
+      for (const work of closed.slice(RECENT_DONE_PER_MILESTONE)) olderDone.add(work.id);
+    }
+    return { all, tasksByWork, ready, lanes, cancelled, visibleCount: active.length, olderDone };
   }, [boardReady, graph, milestoneId, query, workType]);
 
   const selectedWork = model?.all.find((work) => work.id === selectedWorkId) ?? null;
@@ -251,7 +260,8 @@ export function BoardWorkspace({ projectId, projectName, view = "board", client 
     setFocusBlock(false);
   }, [focusBlock, selectedWorkId]);
   const gantt = useMemo(() => model && graph ? ganttRows(graph.milestones.filter((item) => !milestoneId || item.id === milestoneId), model.lanes.flatMap((lane) => lane.work), subject, Date.now()) : null, [model, graph, milestoneId, subject]);
-  const shownInColumn = (work: GraphWorkOrder, column: Column) => columnFor(work, model?.ready ?? new Set()) === column && (statusFilter === "" || statusFilter === column);
+  const hiddenAsOlder = (work: GraphWorkOrder) => !showOlder && query.trim() === "" && work.id !== selectedWorkId && (model?.olderDone.has(work.id) ?? false);
+  const shownInColumn = (work: GraphWorkOrder, column: Column) => columnFor(work, model?.ready ?? new Set()) === column && (statusFilter === "" || statusFilter === column) && !hiddenAsOlder(work);
   const pendingDone = model?.all.find((work) => work.id === pendingDoneId) ?? null;
 
   const requestTransition = async (work: GraphWorkOrder, action: BoardTransitionAction) => {
@@ -364,6 +374,7 @@ export function BoardWorkspace({ projectId, projectName, view = "board", client 
             <option value="">All types</option>
             {workTypes.map((type) => <option key={type} value={type}>{type}</option>)}
           </Select></label>
+          {view === "board" && subject === "orders" && model.olderDone.size > 0 ? <Button aria-pressed={showOlder} onClick={() => setShowOlder((on) => !on)}>{showOlder ? "Hide older done work" : `Show ${model.olderDone.size} older done`}</Button> : null}
           <IconButton label="Refresh" hint={reading ? "The board is still loading." : "Read the board again"} onClick={() => setRefreshKey((value) => value + 1)} disabled={projectId === null || reading}><RefreshCw size={15} aria-hidden="true" /></IconButton>
           {onOpenChat ? <IconButton label="Open conversation" onClick={onOpenChat}><MessageSquare size={15} aria-hidden="true" /></IconButton> : null}
         </div>

@@ -18,7 +18,7 @@ fn db(name: &str, extra: &str) -> Connection {
          CREATE TABLE business_milestones (milestone_id TEXT, project_id TEXT, title TEXT, status TEXT, order_index INTEGER);
          CREATE TABLE business_work_orders (work_order_id TEXT, project_id TEXT, milestone_id TEXT, title TEXT, status TEXT,
                                             work_order_type TEXT, block_reason TEXT, sequence_order INTEGER,
-                                            updated_at TEXT, last_updated_at TEXT, created_at TEXT);
+                                            updated_at TEXT, last_updated_at TEXT, created_at TEXT, closed_at TEXT);
          CREATE TABLE business_tasks (task_id TEXT, project_id TEXT, work_order_id TEXT, title TEXT, status TEXT, created_at TEXT);
          CREATE TABLE work_order_dependencies (work_order_id TEXT, depends_on_id TEXT, created_at TEXT);
          INSERT INTO business_projects VALUES ('p1','Alpha','active'), ('p2','Beta','active');
@@ -92,6 +92,22 @@ fn board_tasks_keep_their_stored_status_and_order_without_leaking_another_projec
     let graph = work_order_graph(&conn, "p1").expect("graph");
     let tasks = graph.tasks.iter().map(|task| (task.id.as_str(), task.work_order_id.as_str(), task.status.as_str())).collect::<Vec<_>>();
     assert_eq!(tasks, [("t1", "a", "complete"), ("t2", "a", "in_progress"), ("t3", "c", "complete")]);
+}
+
+#[test]
+fn sends_when_closed_work_was_closed_apart_from_when_it_was_last_edited() {
+    let conn = db(
+        "closed_at",
+        &format!(
+            "{}\nUPDATE business_work_orders SET closed_at = '2026-01-05T10:00:00Z', last_updated_at = '2026-12-29T10:00:00Z' WHERE work_order_id = 'g';",
+            seed(&[wo("g", "p1", "m1", "Old close", "closed", None, None), wo("o", "p1", "m1", "Open", "created", None, None)])
+        ),
+    );
+    let graph = work_order_graph(&conn, "p1").expect("graph");
+    let closed = &graph.closed_work_orders[0];
+    assert_eq!(closed.closed_at.as_deref(), Some("2026-01-05T10:00:00Z"));
+    assert_eq!(closed.updated_at, "2026-12-29T10:00:00Z", "the later edit moves updated_at, not closed_at");
+    assert_eq!(graph.work_orders[0].closed_at, None);
 }
 
 #[test]
