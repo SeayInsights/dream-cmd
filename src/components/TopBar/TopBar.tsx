@@ -4,6 +4,7 @@ import { AccountDialog } from "../AccountDialog/AccountDialog";
 import { OPEN_ACCOUNT_EVENT } from "../AccountDialog/openAccount";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import type { ThemeSetting } from "../../shell/storage";
+import { Button, IconButton } from "../../ui";
 import { WorkspaceModes, modeLabel, type AvailableWorkspaceMode } from "../WorkspaceModes";
 import { FolderSearch, type SearchHit } from "./FolderSearch";
 import type { HiddenProject } from "./hiddenProjects";
@@ -126,10 +127,10 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
   const inMore = (id: PanelId) => {
     const entry = moreEntries[id]!;
     return (
-      <button type="button" aria-label={entry.label} aria-pressed={panel === id} title={entry.title} onClick={() => { setMoreOpen(false); onToggle(id); }}>
+      <Button variant="quiet" className="tb-more-item" aria-label={entry.label} aria-pressed={panel === id} title={entry.title} onClick={() => { setMoreOpen(false); onToggle(id); }}>
         <entry.Icon size={17} aria-hidden="true" />
         <span>{entry.shown}</span>
-      </button>
+      </Button>
     );
   };
   return (
@@ -188,57 +189,47 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
       ) : null}
       <nav className="tb-buttons" aria-label="Workspace tools">
         <div className="tb-mode-owned">
-          <button type="button" aria-label="Files" aria-pressed={panel === "files"} title="Files, editor, changes and terminal" onClick={() => onToggle("files")}>
-            <Files size={17} aria-hidden="true" />
-          </button>
-          <button type="button" aria-label="Sessions" aria-pressed={panel === "sessions"} title="Workspace conversations and agent sessions" onClick={() => onToggle("sessions")}>
-            <MessageSquare size={17} aria-hidden="true" />
-          </button>
-          <button type="button" aria-label="Tasks" aria-pressed={panel === "tasks"} title="Work orders and tasks" onClick={() => onToggle("tasks")}>
-            <ListChecks size={17} aria-hidden="true" />
-          </button>
-          <button type="button" aria-label="Workflows" aria-pressed={panel === "workflows"} title="Multi-step agent workflows" onClick={() => onToggle("workflows")}>
-            <Workflow size={17} aria-hidden="true" />
-          </button>
-          <button type="button" aria-label="Verified runs" aria-pressed={panel === "studio-runs"} title="Dream Studio verified runs" onClick={() => onToggle("studio-runs")}>
-            <ShieldCheck size={17} aria-hidden="true" />
-          </button>
+          <IconButton label="Files" hint="Files, editor, changes and terminal" aria-pressed={panel === "files"} onClick={() => onToggle("files")}><Files size={17} aria-hidden="true" /></IconButton>
+          <IconButton label="Sessions" hint="Workspace conversations and agent sessions" aria-pressed={panel === "sessions"} onClick={() => onToggle("sessions")}><MessageSquare size={17} aria-hidden="true" /></IconButton>
+          <IconButton label="Tasks" hint="Work orders and tasks" aria-pressed={panel === "tasks"} onClick={() => onToggle("tasks")}><ListChecks size={17} aria-hidden="true" /></IconButton>
+          <IconButton label="Workflows" hint="Multi-step agent workflows" aria-pressed={panel === "workflows"} onClick={() => onToggle("workflows")}><Workflow size={17} aria-hidden="true" /></IconButton>
+          <IconButton label="Verified runs" hint="Dream Studio verified runs" aria-pressed={panel === "studio-runs"} onClick={() => onToggle("studio-runs")}><ShieldCheck size={17} aria-hidden="true" /></IconButton>
         </div>
         <div className="tb-group" role="group" aria-label="Daily tools">
           <span className="tb-group-label">Daily tools</span>
           {narrow ? null : (<>
-          <button type="button" className="tb-named" aria-label="Agents" aria-pressed={panel === "agents"} title="Agents, provider setup, and sign-in" onClick={() => onToggle("agents")}>
+          <Button variant="quiet" className="tb-named" aria-label="Agents" aria-pressed={panel === "agents"} title="Agents, provider setup, and sign-in" onClick={() => onToggle("agents")}>
             <Bot size={17} aria-hidden="true" />
             <span aria-hidden="true">Agents</span>
-          </button>
-          <button type="button" className="tb-named" aria-label="Connections" aria-pressed={panel === "connections"} title="Tool connections and agent access" onClick={() => onToggle("connections")}>
+          </Button>
+          <Button variant="quiet" className="tb-named" aria-label="Connections" aria-pressed={panel === "connections"} title="Tool connections and agent access" onClick={() => onToggle("connections")}>
             <Cable size={17} aria-hidden="true" />
             <span aria-hidden="true">Connections</span>
-          </button>
-          <button type="button" className="tb-named" aria-label="Approval gate" aria-pressed={panel === "gate"} title="Approval gate: the rules that decide what agents may do" onClick={() => onToggle("gate")}>
+          </Button>
+          <Button variant="quiet" className="tb-named" aria-label="Approval gate" aria-pressed={panel === "gate"} title="Approval gate: the rules that decide what agents may do" onClick={() => onToggle("gate")}>
             <Lock size={17} aria-hidden="true" />
             <span aria-hidden="true">Gate</span>
-          </button>
+          </Button>
           </>)}
           <div className="tb-more" ref={moreRef} onKeyDown={(event) => { if (event.key === "Escape" && moreOpen) { event.stopPropagation(); setMoreOpen(false); moreButton.current?.focus(); } }}>
-            <button type="button" ref={moreButton} className={moreHolds(panel, narrow) ? "tb-named is-active" : "tb-named"} aria-label="More tools" aria-expanded={moreOpen} onClick={() => {
+            <Button variant="quiet" ref={moreButton} className={moreHolds(panel, narrow) ? "tb-named is-active" : "tb-named"} aria-label="More tools" aria-expanded={moreOpen} onClick={() => {
               const box = moreButton.current?.getBoundingClientRect();
               setMoreAt(box ? { top: box.bottom + 4, right: Math.max(0, window.innerWidth - box.right) } : null);
               setMoreOpen((open) => !open);
             }}>
               <Ellipsis size={17} aria-hidden="true" />
               {narrow ? null : <span aria-hidden="true">More</span>}
-            </button>
+            </Button>
             {moreOpen ? (
               <div role="group" aria-label="More tools" style={moreAt ? { top: moreAt.top, right: moreAt.right } : undefined}>
                 {narrow ? (<>{inMore("agents")}{inMore("connections")}{inMore("gate")}</>) : null}
                 {inMore("templates")}
                 {inMore("audit")}
                 {onOpenSetup ? (
-                  <button type="button" aria-label="Setup guide" title="Setup guide: sign in, choose a folder, start" onClick={() => { setMoreOpen(false); onOpenSetup(); }}>
+                  <Button variant="quiet" className="tb-more-item" aria-label="Setup guide" title="Setup guide: sign in, choose a folder, start" onClick={() => { setMoreOpen(false); onOpenSetup(); }}>
                     <Compass size={17} aria-hidden="true" />
                     <span>Setup guide</span>
-                  </button>
+                  </Button>
                 ) : null}
               </div>
             ) : null}
@@ -246,21 +237,19 @@ export function TopBar({ panel, onToggle, theme, onThemeChange, mode, onModeChan
         </div>
         <div className="tb-group" role="group" aria-label="Account">
           <span className="tb-group-label">Account</span>
-          <button type="button" aria-label="Account" aria-pressed={accountOpen} title="Account profile, sign-in, and vaults" onClick={() => { setAccountPage("profile"); setAccountOpen((open) => !open); }}>
-            <CircleUser size={17} aria-hidden="true" />
-          </button>
+          <IconButton label="Account" hint="Account profile, sign-in, and vaults" aria-pressed={accountOpen} onClick={() => { setAccountPage("profile"); setAccountOpen((open) => !open); }}><CircleUser size={17} aria-hidden="true" /></IconButton>
         </div>
       </nav>
       {accountOpen ? <AccountDialog profiles={profiles} initialPage={accountPage} onClose={() => setAccountOpen(false)} /> : null}
       {onThemeChange ? (
-        <button type="button" className="tb-theme" onClick={onThemeChange} aria-label={`Use ${theme === "light" ? "system" : theme === "system" ? "dark" : "light"} theme`} title={`Theme: ${theme ?? "dark"}. Press for ${theme === "light" ? "system" : theme === "system" ? "dark" : "light"}. Ctrl+= and Ctrl+- change the text size, Ctrl+0 resets it.`}>
+        <IconButton className="tb-theme" onClick={onThemeChange} label={`Use ${theme === "light" ? "system" : theme === "system" ? "dark" : "light"} theme`} hint={`Theme: ${theme ?? "dark"}. Press for ${theme === "light" ? "system" : theme === "system" ? "dark" : "light"}. Ctrl+= and Ctrl+- change the text size, Ctrl+0 resets it.`}>
           {theme === "system" ? <Monitor size={17} aria-hidden="true" /> : (
             <span className={theme === "light" ? "tb-icon-swap is-moon" : "tb-icon-swap is-sun"}>
               <Sun size={17} aria-hidden="true" />
               <Moon size={17} aria-hidden="true" />
             </span>
           )}
-        </button>
+        </IconButton>
       ) : null}
     </header>
   );

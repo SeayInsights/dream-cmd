@@ -14,6 +14,7 @@
   cursor: pointer;
 }
 .icon:hover:not(:disabled) { background: var(--ui-hover); color: var(--ui-foreground); }
+.icon[aria-pressed="true"]:not(:disabled) { color: var(--ui-accent-strong); background: var(--ui-accent-surface); border-color: var(--ui-accent-border); }
 .icon:disabled { color: var(--ui-foreground-quiet); cursor: default; }
 .icon:focus-visible { outline: none; border-color: var(--ui-accent); box-shadow: 0 0 0 3px var(--ui-accent-surface); }
 .glyph { display: grid; place-items: center; }
