@@ -113,7 +113,6 @@ export function OpenWork({ folder, projectId, agents, sessions, client }: { fold
   const reader = client ?? (desktop ? tauriWorkOrderGraphClient : null);
   const [loaded, setLoaded] = useState<{ projectId: string; graph: WorkOrderGraph | null; error: string | null } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [sessionId, setSessionId] = useState<string | null>(null);
   const [pulsed, setPulsed] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   useEffect(() => {
@@ -137,7 +136,6 @@ export function OpenWork({ folder, projectId, agents, sessions, client }: { fold
   const orders = loaded?.projectId === projectId ? loaded : null;
   const graph = orders?.graph ?? null;
   const order = graph?.workOrders.find((item) => item.id === selected) ?? null;
-  const session = live.find((item) => item.session_id === sessionId) ?? null;
   const titleOf = (id: string) => graph?.workOrders.find((item) => item.id === id)?.title
     ?? graph?.closedWorkOrders?.find((item) => item.id === id)?.title
     ?? graph?.referenced.find((item) => item.id === id)?.title
@@ -155,7 +153,6 @@ export function OpenWork({ folder, projectId, agents, sessions, client }: { fold
             : !graph || listed.length === 0 ? <p className="wc-empty">No open work orders for this project.</p>
               : <ul className="wc-pr-list">{shownOrders.map((item) => <li key={item.id}>
                 <button type="button" className={pulsed === item.id ? "is-pulse" : undefined} aria-pressed={selected === item.id} aria-label={`View work order ${item.title}`} onAnimationEnd={() => setPulsed((current) => current === item.id ? null : current)} onClick={() => {
-                  setSessionId(null);
                   setPulsed(item.id);
                   setSelected((current) => {
                     const next = current === item.id ? null : item.id;
@@ -175,26 +172,6 @@ export function OpenWork({ folder, projectId, agents, sessions, client }: { fold
               </li>)}
               {listed.length > 6 && !showAll ? <li><button type="button" onClick={() => setShowAll(true)}>Show the rest</button></li> : null}
               </ul>}
-    <div className="wc-sidebar-head"><span>Working now</span></div>
-    {live.length === 0 ? <p className="wc-empty">No live session is editing this folder.</p> : <ul className="wc-pr-list">{live.map((item) => {
-      const agent = agents.find((known) => known.id === item.agent_id);
-      const directory = item.cwd.replace(/\\/g, "/");
-      const root = folder.replace(/\\/g, "/").replace(/\/+$/, "");
-      const where = directory.toLowerCase() === root.toLowerCase() ? "Project folder" : directory.slice(root.length).replace(/^\//, "");
-      const name = agent?.name ?? item.backend;
-      return <li key={item.session_id}>
-        <button type="button" className={pulsed === item.session_id ? "is-pulse" : undefined} aria-pressed={sessionId === item.session_id} aria-label={`View session ${name}`} onAnimationEnd={() => setPulsed((current) => current === item.session_id ? null : current)} onClick={() => { setSessionId((current) => current === item.session_id ? null : item.session_id); setSelected(null); setPulsed(item.session_id); try { if (projectId) window.localStorage.removeItem(`dream-command.open-work:${projectId}`); } catch { /* the choice lasts for this window */ } }}>
-          <strong>{name}</strong>
-          <span>{item.state} · {where}</span>
-        </button>
-        {session && sessionId === item.session_id ? <article className="wc-pr-detail" aria-label={`Session ${name}`}>
-          <h3>{name}</h3>
-          <p>{item.state} · {item.backend}</p>
-          <p>{item.cwd}</p>
-        </article> : null}
-      </li>;
-    })}</ul>}
-    <p className="wc-empty">A session's directory is where it is editing. The app does not store which work order that session was started for.</p>
   </section>;
 }
 

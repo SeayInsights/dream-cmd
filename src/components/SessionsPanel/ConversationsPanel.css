@@ -362,18 +362,20 @@
 .wc-history-empty { margin: 0; padding: var(--ui-space-2); color: var(--ui-foreground-muted); font-size: var(--ui-type-small); }
 .wc-history .wc-thread-list { overflow: visible; }
 
-/* The left panel of the command layout: threads, then agents, then worktrees and pull requests. */
+/* The left panel of the command layout: three equal bands, threads, then agents, then worktrees and pull requests. Each band scrolls on its own, so one never pushes into the next. */
 .wc-tabbar-title { display: none; }
-.wc-layout-command .wc-sidebar { gap: var(--ui-space-3); overflow-y: auto; }
+.wc-layout-command .wc-sidebar { display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: var(--ui-space-3); overflow: hidden; }
 .wc-side-section { display: flex; flex-direction: column; gap: var(--ui-space-1); min-height: 0; }
+.wc-layout-command .wc-sidebar > .wc-side-section { overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
+.wc-layout-command .wc-sidebar > .wc-side-section > .wc-sidebar-head { position: sticky; top: 0; z-index: 1; background: var(--ui-surface); }
 .wc-side-count { color: var(--ui-foreground-muted); font-weight: 400; }
 .wc-layout-command .wc-sidebar .wc-tabbar { flex-wrap: wrap; padding: 0; min-height: 0; gap: var(--ui-space-1); border-bottom: 0; }
 .wc-layout-command .wc-sidebar .wc-tabbar-title { display: block; order: 0; flex: 1 1 0; min-width: 0; color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); font-weight: 700; }
 .wc-layout-command .wc-sidebar .wc-tabbar > .wc-tabbar-action { order: 1; }
-.wc-layout-command .wc-sidebar .wc-tabs { order: 2; flex: 1 0 100%; flex-direction: column; align-items: stretch; gap: var(--ui-space-half); max-height: 30vh; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
+.wc-layout-command .wc-sidebar .wc-tabs { order: 2; flex: 1 0 100%; flex-direction: column; align-items: stretch; gap: var(--ui-space-half); overflow: visible; }
 .wc-layout-command .wc-sidebar .wc-tab { display: flex; max-width: none; }
 .wc-layout-command .wc-sidebar .wc-tab button[role="tab"] { flex: 1 1 0; text-align: left; }
-.wc-layout-command .wc-sidebar .wc-history { order: 3; position: static; flex: 1 0 100%; width: auto; max-height: 30vh; margin-top: var(--ui-space-1); }
+.wc-layout-command .wc-sidebar .wc-history { order: 3; position: static; flex: 1 0 100%; width: auto; margin-top: var(--ui-space-1); }
 .wc-agent-rows, .wc-worktree-list { display: flex; flex-direction: column; gap: var(--ui-space-half); margin: 0; padding: 0; list-style: none; }
 .wc-panel .wc-agent-row { display: flex; align-items: center; gap: var(--ui-space-2); width: 100%; height: auto; min-height: 36px; padding: var(--ui-space-1) var(--ui-space-2); border: 0; border-radius: var(--ui-radius-md); background: transparent; color: var(--ui-foreground); text-align: left; }
 .wc-panel button.wc-agent-row:hover { background: var(--ui-hover); }

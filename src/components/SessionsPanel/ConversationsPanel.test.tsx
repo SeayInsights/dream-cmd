@@ -226,6 +226,20 @@ it("targets_a_thread_participant", async () => {
   expect(threads.calls).toEqual([]);
 });
 
+it("lists agents once in the Command layout: in the left panel, not again on the right", async () => {
+  const { agents, sessions, threads, handoffs } = fixture();
+  threads.threads.push({ thread_id: "thread-1", title: "Build review", workspace_cwd: "C:/work", created_ms: 1 });
+  threads.memberRows.push({ session_id: "s-alpha", attached_after_event_id: 0 });
+  render(<ConversationsPanel folder="C:/work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} layout="command" />);
+  await settle();
+  await settle();
+  const left = screen.getByRole("complementary", { name: /Threads, agents, worktrees and pull requests/ });
+  expect(within(left).getByRole("region", { name: "Agents in this folder" })).toBeTruthy();
+  expect(screen.queryByText("Agents in this conversation")).toBeNull();
+  expect(screen.queryByText("Working now")).toBeNull();
+  expect(screen.getByText(/Agent-to-agent work/)).toBeTruthy();
+});
+
 it("retains a failed send draft and scopes conversations to the selected folder", async () => {
   const { agents, sessions, threads, handoffs } = fixture();
   threads.threads.push({ thread_id: "thread-1", title: "Workspace A", workspace_cwd: "C:\\work", created_ms: 1 });

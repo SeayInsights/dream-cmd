@@ -27,11 +27,13 @@ export interface ThreadWorkInspectorProps {
   availableBackends?: string[];
   onChooseAgent?: (agentId: string) => void;
   agentSelectionDisabled?: boolean;
+  /** The Command layout lists agents in its left panel, so it hides this second list. The other layouts have no left panel and keep it. */
+  showParticipants?: boolean;
   client?: HandoffsClient;
 }
 
 /** Project hand-offs are shown near a conversation, but are never presented as thread messages without a thread link. */
-export function ThreadWorkInspector({ folder, threadId, members, agents, sessions, availableBackends = [], onChooseAgent, agentSelectionDisabled = false, client = tauriHandoffsClient }: ThreadWorkInspectorProps) {
+export function ThreadWorkInspector({ folder, threadId, members, agents, sessions, availableBackends = [], onChooseAgent, agentSelectionDisabled = false, showParticipants = true, client = tauriHandoffsClient }: ThreadWorkInspectorProps) {
   const scope = `${folder}\u0000${threadId}`;
   const [loaded, setLoaded] = useState<ScopedHandoffs | null>(null);
   const [selected, setSelected] = useState<{ scope: string; id: string } | null>(null);
@@ -82,7 +84,7 @@ export function ThreadWorkInspector({ folder, threadId, members, agents, session
   const currentDetail = detail?.scope === scope && detail.id === selectedId ? detail : null;
 
   return <aside className="tw-inspector" aria-label="Agent work and hand-offs">
-    <section className="tw-section" aria-labelledby="tw-participants-heading">
+    {showParticipants ? <section className="tw-section" aria-labelledby="tw-participants-heading">
       <h4 id="tw-participants-heading">Agents in this conversation</h4>
       {members.length === 0 ? <p className="tw-muted">No agent sessions have joined yet.</p> : <ul className="tw-participants">
         {members.map((member) => {
@@ -96,7 +98,7 @@ export function ThreadWorkInspector({ folder, threadId, members, agents, session
           </li>;
         })}
       </ul>}
-    </section>
+    </section> : null}
     <section className="tw-section" aria-labelledby="tw-handoffs-heading">
       <div className="tw-section-head"><h4 id="tw-handoffs-heading">Agent-to-agent work</h4><IconButton label="Refresh" hint="Read hand-offs again" onClick={() => setRefresh((value) => value + 1)}><RefreshCw size={15} aria-hidden="true" /></IconButton></div>
       <p className="tw-muted">Work from this conversation is linked by the sending agent's session. Older project hand-offs remain separate.</p>

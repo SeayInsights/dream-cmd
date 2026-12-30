@@ -654,7 +654,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
       </div>
       {layout === "command" ? <>
         <ResizeHandle className="wc-handle" label="Resize the right panel" value={columns.right} min={COLUMN_LIMITS.right.min} max={COLUMN_LIMITS.right.max} onChange={sizeColumn("right")} reverse />
-        <div className="wc-right"><OpenWork folder={folder} projectId={selectedProjectId} agents={listedAgents} sessions={sessions} client={workOrders} />{thread && !creating ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={listedAgents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /> : null}</div>
+        <div className="wc-right"><OpenWork folder={folder} projectId={selectedProjectId} agents={listedAgents} sessions={sessions} client={workOrders} />{thread && !creating ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={listedAgents} sessions={sessions} showParticipants={false} client={handoffsClient} /> : null}</div>
       </> : null}
     </div> : null}
   </section>;
