@@ -25,6 +25,13 @@ const add = () => {
   while (!screen.queryByRole("button", { name: "Add agent" })) press("Next");
   press("Add agent");
 };
+/** Goes to a step of the wizard by its name in the step rail. */
+const toStep = (title: string) => fireEvent.click(within(screen.getByRole("list", { name: "Steps" })).getByRole("button", { name: title }));
+/** Walks the Edit agent wizard to its Review step and saves the agent. */
+const save = () => {
+  toStep("Review");
+  press("Save");
+};
 /** Opens the row's More menu and chooses Remove. */
 const removeAgent = (name: string) => {
   press(`More actions for ${name}`);
@@ -367,7 +374,7 @@ describe("AgentsPanel form", () => {
     press("Edit scout");
     expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe(AWKWARD);
     field("Name", "scout two");
-    press("Save");
+    save();
     await settle();
     expect(client.agents[0]).toMatchObject({ name: "scout two", role: AWKWARD });
   });
@@ -378,7 +385,7 @@ describe("AgentsPanel form", () => {
     expect(within(screen.getByLabelText("Provider")).getAllByRole("option", { hidden: true }).map((o) => o.textContent)).toEqual(["claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)", "gemini (not available yet)"]);
     expect((screen.getByLabelText("Provider") as HTMLSelectElement).value).toBe("gemini");
     field("Instructions", "looks around");
-    press("Save");
+    save();
     await settle();
     expect(client.agents[0]).toMatchObject({ backend: "gemini", role: "looks around" });
   });
@@ -390,6 +397,16 @@ describe("AgentsPanel form", () => {
     });
     press("Edit scout");
     expect(within(screen.getByLabelText("Provider")).getAllByRole("option", { hidden: true }).map((o) => o.textContent)).toEqual(["claude"]);
+  });
+
+  it("opens an existing agent in the same step-by-step wizard as a new one, ending in Save", async () => {
+    await open((c) => void c.seed({ name: "scout" }));
+    press("Edit scout");
+    const form = screen.getByRole("form", { name: "Edit agent" });
+    expect(within(form).getByRole("list", { name: "Steps" })).toBeTruthy();
+    expect(within(form).queryByRole("button", { name: "Save" })).toBeNull();
+    toStep("Review");
+    expect(within(form).getByRole("button", { name: "Save" })).toBeTruthy();
   });
 
   it("lists the models of the chosen provider to pick from, keeps the box open to a typed name, and saves a picked one", async () => {
@@ -421,7 +438,7 @@ describe("AgentsPanel form", () => {
     expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe(long);
     expect(screen.getByLabelText("Instructions").getAttribute("rows")).toBe("7");
     field("Instructions", `${long}\nline six`);
-    press("Save");
+    save();
     await settle();
     expect(client.agents[0].role).toBe(`${long}\nline six`);
   });
@@ -493,11 +510,12 @@ describe("AgentsPanel form", () => {
       c.seed({ name: "worker" });
     });
     press("Edit worker");
+    toStep("Permissions");
     expect(within(screen.getByLabelText("Answers to")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Nobody (an orchestrator or on its own)", "lead"]);
     field("Name", "builder");
     field("Model", "claude-opus-5-5");
     field("Answers to", client.agents[0].id);
-    press("Save");
+    save();
     await settle();
     expect(client.agents[1]).toMatchObject({ name: "builder", model: "claude-opus-5-5", orchestrator_id: client.agents[0].id });
   });
@@ -509,7 +527,7 @@ describe("AgentsPanel form", () => {
     press("Edit reviewer");
     expect(within(screen.getByLabelText("Provider")).getAllByRole("option", { hidden: true }).map((o) => o.textContent)).toEqual(["claude", "antigravity (not available yet)", "codex (not available yet)", "grok (not available yet)"]);
     field("Instructions", "reads the diff");
-    press("Save");
+    save();
     await settle();
     expect(client.agents[0]).toMatchObject({ backend: "codex", role: "reads the diff" });
   });
@@ -618,13 +636,13 @@ describe("AgentsPanel edits that leave things as they are", () => {
     press("Edit worker");
     expect((screen.getByLabelText("Answers to") as HTMLSelectElement).value).toBe(lead.id);
     field("Instructions", "new role");
-    press("Save");
+    save();
     await settle();
     expect(client.agents[1]).toMatchObject({ role: "new role", orchestrator_id: lead.id });
     expect(client.calls.some((call) => call.startsWith("setOrchestrator"))).toBe(false);
     press("Edit worker");
     field("Answers to", "");
-    press("Save");
+    save();
     await settle();
     expect(client.agents[1].orchestrator_id).toBeNull();
   });
@@ -1219,6 +1237,7 @@ describe("AgentsPanel imported skills", () => {
     expect(screen.queryByRole("region", { name: "Agent templates" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Bring in" })).toBeNull();
     press("Edit writer");
+    toStep("Skills");
     const review = screen.getByRole("checkbox", { name: "Attach Review" });
     expect(review.closest("label")?.querySelector("strong")?.textContent).toBe("Review");
     expect(review.closest("label")?.querySelector("small")?.textContent).toBe("Looks at a diff");
@@ -1256,6 +1275,7 @@ describe("AgentsPanel imported skills", () => {
     const custom = client.seed({ name: "custom", backend: "ollama", role: "Local." });
     render(<AgentsPanel client={client} handoffs={none} folder={custom.project} onOpenChat={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Edit custom" }));
+    toStep("Provider");
     const provider = (await screen.findByRole("combobox", { name: "Provider" })) as HTMLSelectElement;
     expect(provider.value).toBe("ollama");
     const model = screen.getByRole("combobox", { name: "Model" }) as HTMLInputElement;

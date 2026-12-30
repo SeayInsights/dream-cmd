@@ -761,39 +761,14 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             </Select>
       </>
     );
-    if (draft.id !== null) {
-      return (
-        <form ref={formRef} className="ap-form" onSubmit={save} aria-label="Edit agent">
-          {nameField}
-          {providerFields}
-          {instructionsField}
-          <details className="ap-more" open={moreOpen} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
-            <summary>More</summary>
-            {portraitBlock}
-            {modelFields}
-            {permissionFields}
-            {packageAndSkills}
-            {orchestratorField}
-          </details>
-          <div className="ap-form-foot">
-            <Button onClick={() => { setDraft(null); setStartedFrom(""); setStartedPackage(""); clearPortrait(); }} disabled={busy !== null}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy !== null || draft.name.trim() === "" || draft.backend === ""} variant="primary">
-              {busy?.kind === "save" ? "Saving…" : "Save"}
-            </Button>
-          </div>
-        </form>
-      );
-    }
     const profileName = PROFILE_NAMES[draft.profile] ?? PROFILE_NAMES[""];
     const modelName = draft.model === "" ? "the provider's default" : modelLabel(draft.backend, draft.model);
     const answersTo = others.find((agent) => agent.id === draft.orchestrator)?.name ?? "Nobody";
     return (
       <Wizard
         formRef={formRef}
-        label="New agent"
-        submitLabel="Add agent"
+        label={draft.id === null ? "New agent" : "Edit agent"}
+        submitLabel={draft.id === null ? "Add agent" : "Save"}
         busy={busy !== null}
         canSubmit={draft.name.trim() !== "" && draft.backend !== ""}
         onSubmit={save}
@@ -810,7 +785,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
         steps={[
           {
             id: "purpose", title: "Purpose", hint: "What is this agent for? Start from a role or a template, or write it yourself.",
-            content: <>{startFrom}{instructionsField}</>,
+            content: <>{draft.id === null ? startFrom : null}{instructionsField}</>,
             summary: [{ label: "Instructions", value: draft.role.trim() ? draft.role.trim().slice(0, 120) : "None yet" }]
           },
           {
