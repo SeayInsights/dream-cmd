@@ -88,6 +88,10 @@
   --ui-space-3: 12px;
   --ui-space-4: 16px;
   --ui-space-5: 24px;
+  --ui-space-6: 32px;
+  --ui-space-7: 48px;
+  --ui-space-8: 64px;
+  --ui-space-9: 80px;
   --ui-control-height: 28px;
   --ui-control-padding-x: var(--ui-space-2-5);
 }

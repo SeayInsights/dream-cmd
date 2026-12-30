@@ -31,10 +31,10 @@
   background: var(--ui-canvas);
 }
 
-.board-context { padding: 14px var(--ui-space-3); border-right: 1px solid var(--ui-border-subtle); }
+.board-context { padding: var(--ui-space-3) var(--ui-space-3); border-right: 1px solid var(--ui-border-subtle); }
 .board-context h2,
 .board-context h3 { margin: 0; font-size: var(--ui-type-small); font-weight: 650; }
-.board-context h3 { margin-top: 18px; }
+.board-context h3 { margin-top: var(--ui-space-4); }
 .board-project { display: flex; flex-direction: column; gap: var(--ui-space-1); color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); }
 .board-toolbar label { display: flex; flex-direction: column; gap: 0; color: transparent; font-size: 0; }
 .board-toolbar input {
@@ -56,7 +56,7 @@
   align-items: flex-start;
   gap: var(--ui-space-half);
   min-height: 0;
-  padding: 3px var(--ui-space-2);
+  padding: var(--ui-space-1) var(--ui-space-2);
   border-radius: 6px;
   color: var(--ui-foreground-secondary);
 }
@@ -214,7 +214,7 @@
 .board-milestone-card { display: grid; gap: var(--ui-space-1-5); width: 100%; padding: var(--ui-space-3); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-md); background: var(--ui-surface); text-align: left; cursor: pointer; }
 .board-milestone-card:hover { background: var(--ui-hover); }
 .board-milestone-card[aria-pressed="true"] { background: var(--ui-selection); }
-.board-breadcrumb { display: flex; flex-wrap: wrap; align-items: baseline; }
+.board-breadcrumb { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ui-space-1); }
 .board-breadcrumb button { padding: 0; border: 0; background: transparent; color: var(--ui-accent-strong); cursor: pointer; }
 .board-breadcrumb button:hover { text-decoration: underline; }
 .board-gantt { padding: var(--ui-space-3); }
@@ -253,7 +253,7 @@
 .board-cancelled-list button[aria-pressed="true"] { background: var(--ui-selection); }
 .board-cancelled-list small { margin-left: auto; color: var(--ui-foreground-muted); }
 
-.board-inspector { padding: 14px 14px var(--ui-space-5); border-left: 1px solid var(--ui-border-subtle); }
+.board-inspector { padding: var(--ui-space-3) var(--ui-space-3) var(--ui-space-5); border-left: 1px solid var(--ui-border-subtle); }
 .board-breadcrumb { color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); }
 .board-inspector h3 { margin: var(--ui-space-1-5) 0 var(--ui-space-2); font-size: var(--ui-type-subtitle); line-height: 1.25; }
 .board-status {
@@ -272,7 +272,7 @@
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);
   gap: var(--ui-space-2);
-  padding: 7px 0;
+  padding: var(--ui-space-2) 0;
   border-bottom: 1px solid var(--ui-border-faint);
 }
 .board-inspector dt { color: var(--ui-foreground-muted); }
