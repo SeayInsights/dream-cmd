@@ -38,6 +38,19 @@ describe("TopBar", () => {
     expect(screen.getByRole("button", { name: /Messages/ }).getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("closes the project actions and the sessions waiting for you when the owner presses elsewhere", () => {
+    const projects = [{ id: "a", name: "Alpha" }, { id: "b", name: "Beta" }] as never;
+    render(<TopBar projects={projects} selectedProjectId="a" onSelectProject={() => {}} onRemoveProject={() => {}} liveSessionCount={1} needsYou={[{ id: "s1", label: "claude in app" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Project actions" }));
+    expect(screen.getByRole("menu", { name: "Project actions" })).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu", { name: "Project actions" })).toBeNull();
+    const waiting = document.querySelector(".tb-needs-you") as HTMLDetailsElement;
+    waiting.open = true;
+    fireEvent.pointerDown(document.body);
+    expect(waiting.open).toBe(false);
+  });
+
   it("lists the sessions that wait for the owner and opens the one chosen", () => {
     const open = vi.fn();
     render(<TopBar liveSessionCount={1} needsYou={[{ id: "s1", label: "claude in app" }, { id: "s2", label: "codex in api" }]} onOpenSession={open} />);

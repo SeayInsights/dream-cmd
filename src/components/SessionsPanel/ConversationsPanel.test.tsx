@@ -107,6 +107,16 @@ it("starts a workspace conversation from the main canvas and returns there from 
   expect(within(screen.getByRole("tablist", { name: "Open conversations" })).getByRole("tab", { name: "Build review" }).getAttribute("aria-selected")).toBe("true");
 });
 
+it("closes the conversation history when the owner presses elsewhere", async () => {
+  const { agents, sessions, threads, handoffs } = fixture();
+  render(<ConversationsPanel folder="C:\\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />);
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Conversation history" }));
+  expect(screen.getByRole("menu", { name: "All conversations" })).toBeTruthy();
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole("menu", { name: "All conversations" })).toBeNull();
+});
+
 it("brings the open tabs and the chosen one back after a restart, and drops a tab whose conversation is gone", async () => {
   const { agents, sessions, threads, handoffs } = fixture();
   const cwd = "C:\\\\work";

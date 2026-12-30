@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleUser, Compass, Lock, MessageSquare, Monitor, Moon, Sun } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
 import { OPEN_ACCOUNT_EVENT } from "../AccountDialog/openAccount";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import type { ThemeSetting } from "../../shell/storage";
-import { Button, IconButton, Menu } from "../../ui";
+import { Button, IconButton, Menu, useDismiss } from "../../ui";
 import { FolderSearch, type SearchHit } from "./FolderSearch";
 import type { HiddenProject } from "./hiddenProjects";
 import { ProjectMenu } from "./ProjectMenu";
@@ -55,6 +55,8 @@ export function TopBar({ place, onGo, theme, onThemeChange, projects, selectedPr
     window.addEventListener(OPEN_ACCOUNT_EVENT, open);
     return () => window.removeEventListener(OPEN_ACCOUNT_EVENT, open);
   }, []);
+  const needsYouList = useRef<HTMLDetailsElement>(null);
+  useDismiss(needsYouList, true, () => needsYouList.current?.removeAttribute("open"));
   const go = (next: Place) => onGo?.(next);
   return (
     <header className="top-bar">
@@ -89,7 +91,7 @@ export function TopBar({ place, onGo, theme, onThemeChange, projects, selectedPr
           </span>
         ) : null}
         {needsYou && needsYou.length > 0 ? (
-          <details className="tb-needs-you">
+          <details className="tb-needs-you" ref={needsYouList}>
             <summary aria-label={`${needsYou.length} waiting for you`} title="Sessions waiting for your answer">{needsYou.length} need{needsYou.length === 1 ? "s" : ""} you</summary>
             <ul aria-label="Sessions waiting for you">
               {needsYou.map((item) => (

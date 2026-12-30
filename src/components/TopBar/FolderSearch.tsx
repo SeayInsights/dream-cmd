@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useDismiss } from "../../ui";
 import type { FsClient } from "../../fs/fsClient";
 import { tauriFsClient } from "../../fs/tauriFs";
 import type { ThreadsClient } from "../SessionsPanel/threads";
@@ -89,6 +90,8 @@ export function FolderSearch({
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [status, setStatus] = useState<"idle" | "searching" | "done" | "error">("idle");
   const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useDismiss(root, open, () => setOpen(false));
 
   useEffect(() => {
     const needle = query.trim().toLowerCase();
@@ -125,7 +128,7 @@ export function FolderSearch({
   };
 
   return (
-    <div className="tb-search">
+    <div className="tb-search" ref={root}>
       <input
         type="search"
         aria-label="Search files, work orders, and threads"

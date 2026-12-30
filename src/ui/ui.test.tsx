@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { Button, Dialog, Field, IconButton, Menu, Section, Select, Stack, Tabs } from ".";
@@ -43,6 +43,19 @@ describe("the shared controls", () => {
     expect(region.querySelector("h3")?.textContent).toBe("Rules");
     expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
     expect((screen.getByText("a").parentElement as HTMLElement).style.gap).toBe("var(--ui-space-3)");
+  });
+
+  it("a Menu closes when the focus moves outside it or the window loses focus, and opening a second menu closes the first", () => {
+    render(<div><Menu label="First" items={[{ id: "a", label: "One", onSelect: () => {} }]} /><Menu label="Second" items={[{ id: "b", label: "Two", onSelect: () => {} }]} /><button>elsewhere</button></div>);
+    fireEvent.click(screen.getByRole("button", { name: "First" }));
+    act(() => screen.getByRole("button", { name: "elsewhere" }).focus());
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "First" }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Second" }));
+    fireEvent.click(screen.getByRole("button", { name: "Second" }));
+    expect(screen.getAllByRole("menu").map((menu) => menu.getAttribute("aria-label"))).toEqual(["Second"]);
+    act(() => { window.dispatchEvent(new Event("blur")); });
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("a Menu opens on click, moves with the arrow keys, runs the chosen item and closes, and Escape or a click outside closes it and Escape gives focus back", () => {
