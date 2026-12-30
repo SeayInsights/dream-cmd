@@ -1,7 +1,7 @@
-import { ChartNoAxesCombined, Clock3, Code2, Columns3, MessageSquare, Scan, type LucideIcon } from "lucide-react";
+import { ChartNoAxesCombined, Code2, Columns3, MessageSquare, Scan, type LucideIcon } from "lucide-react";
 import "./WorkspaceModes.css";
 
-export type WorkspaceMode = "command" | "ide" | "analytics" | "zen" | "timeline" | "board";
+export type WorkspaceMode = "command" | "ide" | "analytics" | "zen" | "board";
 export type AvailableWorkspaceMode = WorkspaceMode;
 
 /**
@@ -12,17 +12,15 @@ export const modeLabel: Record<WorkspaceMode, string> = {
   command: "Command Center",
   ide: "Code & files",
   zen: "Focus chat",
-  timeline: "Timeline",
-  board: "Board",
+  board: "Plan",
   analytics: "Analytics"
 };
-export const modeOrder: WorkspaceMode[] = ["command", "ide", "zen", "timeline", "board", "analytics"];
+export const modeOrder: WorkspaceMode[] = ["command", "ide", "zen", "board", "analytics"];
 
 const modes: { id: WorkspaceMode; label: string; icon: LucideIcon }[] = [
   { id: "command", label: modeLabel.command, icon: MessageSquare },
   { id: "ide", label: modeLabel.ide, icon: Code2 },
   { id: "zen", label: modeLabel.zen, icon: Scan },
-  { id: "timeline", label: modeLabel.timeline, icon: Clock3 },
   { id: "board", label: modeLabel.board, icon: Columns3 },
   { id: "analytics", label: modeLabel.analytics, icon: ChartNoAxesCombined }
 ];

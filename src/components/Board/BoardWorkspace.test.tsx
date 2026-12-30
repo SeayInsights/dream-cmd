@@ -163,6 +163,45 @@ describe("BoardWorkspace", () => {
     expect(screen.getByRole("dialog", { name: /Move Work ready toward Done/ })).toBeTruthy();
   });
 
+  const drag = (card: HTMLElement, cell: HTMLElement) => {
+    let id = "";
+    const dataTransfer = { setData: (_type: string, value: string) => { id = value; }, getData: () => id };
+    fireEvent.dragStart(card, { dataTransfer });
+    fireEvent.drop(cell, { dataTransfer });
+  };
+
+  it("sends finished in-progress work to review when it is dropped on Review, and says why when a drop is refused", async () => {
+    const writer = { transition: vi.fn(async () => ({ status: "in_review" })), change: vi.fn() };
+    const finished = { ...graph, tasks: [...(graph.tasks ?? []), { id: "t-active", workOrderId: "active", title: "Finish the work", status: "complete" }] };
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => finished }} writer={writer} />);
+    const card = await screen.findByRole("button", { name: /Work active/ });
+    drag(card, document.querySelector('[aria-label="Foundation: In Progress"]') as HTMLElement);
+    expect(writer.transition).not.toHaveBeenCalled();
+    drag(await screen.findByRole("button", { name: /Work ready/ }), document.querySelector('[aria-label="Foundation: In Progress"]') as HTMLElement);
+    expect(screen.getByRole("status").textContent).toMatch(/Work ready: Work moves to In Progress when an agent session starts it/);
+    drag(card, document.querySelector('[aria-label="Foundation: Review"]') as HTMLElement);
+    expect(writer.transition).toHaveBeenCalledWith({ projectId: "p1", workOrderId: "active", expectedStatus: "in_progress", expectedUpdatedAt: "2026-10-02", action: "readyForReview" });
+  });
+
+  it("drills from a milestone to its work orders to a task, and back up by the breadcrumb", async () => {
+    render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Milestones" }));
+    fireEvent.click(within(screen.getByLabelText("Milestones")).getByRole("button", { name: /Foundation/ }));
+    const inspector = screen.getByRole("complementary", { name: "Board details" });
+    expect(within(inspector).getByText(/1 of 4 work orders closed/)).toBeTruthy();
+    fireEvent.click(within(inspector).getByRole("button", { name: /Work ready/ }));
+    expect(within(inspector).getByText("Define interface")).toBeTruthy();
+    fireEvent.click(within(inspector).getByRole("button", { name: "Foundation" }));
+    expect(within(inspector).getByText(/1 of 4 work orders closed/)).toBeTruthy();
+  });
+
+  it("draws the same work as bars over time and opens the same panel from a bar", async () => {
+    render(<BoardWorkspace projectId="p1" view="gantt" client={{ graph: async () => graph }} />);
+    const bars = await screen.findByRole("group", { name: "Work over time" });
+    fireEvent.click(within(bars).getByRole("button", { name: /Work ready/ }));
+    expect(within(screen.getByRole("complementary", { name: "Board details" })).getByText("Define interface")).toBeTruthy();
+  });
+
   it("sends order, blocker and dependency edits through the governed write contract", async () => {
     const writer = { transition: vi.fn(), change: vi.fn(async () => ({ status: "in_progress", updatedAt: "new" })) };
     render(<BoardWorkspace projectId="p1" client={{ graph: async () => graph }} writer={writer} />);

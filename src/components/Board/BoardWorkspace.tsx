@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ClipboardList, Columns3, Flag, LayoutList, ListChecks, MessageSquare, RefreshCw } from "lucide-react";
+import { MessageSquare, RefreshCw } from "lucide-react";
 import type { AgentsClient } from "../AgentsPanel/agents";
 import { tauriAgentsClient } from "../AgentsPanel/tauriAgents";
 import type { SessionsClient } from "../SessionsPanel/sessions";
 import { tauriSessionsClient } from "../SessionsPanel/tauriSessions";
 import { planWorkOrders } from "../TasksPanel/plan";
 import { tauriWorkOrderGraphClient } from "../TasksPanel/tauriWorkOrders";
-import { agentLine, agentsOnFolder, workIsComplete, type WorkingAgent } from "../TasksPanel/workProgress";
+import { agentLine, agentsOnFolder, taskFinished, workIsComplete, type WorkingAgent } from "../TasksPanel/workProgress";
+import { Select, Tabs } from "../../ui";
 import type { GraphTask, GraphWorkOrder, WorkOrderGraph, WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
 import { tauriBoardWriteClient, type BoardChangeAction, type BoardTransitionAction, type BoardWriteClient } from "./boardWrites";
+import { dropOutcome, type Column } from "./dropRules";
+import { ganttRows } from "./ganttRows";
+import { MilestoneInspector } from "./MilestoneInspector";
+import { WorkGantt } from "./WorkGantt";
 import "./BoardWorkspace.css";
 
-type Column = "ready" | "progress" | "review" | "waiting" | "done";
 const columns: { id: Column; title: string }[] = [
   { id: "ready", title: "Ready" },
   { id: "progress", title: "In Progress" },
@@ -34,6 +38,8 @@ export interface BoardWorkspaceProps {
   projectName?: string;
   projects?: { id: string; name: string }[];
   onSelectProject?: (id: string) => void;
+  /** Cards on a board, or the same work drawn over time. Both open the same drill-down panel. */
+  view?: "board" | "gantt";
   client?: WorkOrderGraphClient;
   writer?: BoardWriteClient;
   onOpenChat?: () => void;
@@ -63,7 +69,7 @@ function completedTasks(tasks: GraphTask[]): number {
   return tasks.filter((task) => task.status === "complete" || task.status === "done").length;
 }
 
-export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrderGraphClient, writer = tauriBoardWriteClient, onOpenChat, folder = null, sessionsClient, agentsClient, focusWork = null }: BoardWorkspaceProps) {
+export function BoardWorkspace({ projectId, projectName, view = "board", client = tauriWorkOrderGraphClient, writer = tauriBoardWriteClient, onOpenChat, folder = null, sessionsClient, agentsClient, focusWork = null }: BoardWorkspaceProps) {
   const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const sessionsReader = sessionsClient ?? (desktop ? tauriSessionsClient : null);
   const agentsReader = agentsClient ?? (desktop ? tauriAgentsClient : null);
@@ -77,8 +83,12 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
   const [pulsed, setPulsed] = useState<string | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [level, setLevel] = useState<"milestones" | "orders" | "tasks">("orders");
-  const [layout, setLayout] = useState<"board" | "list">("board");
+  const [subject, setSubject] = useState<"milestones" | "orders">("orders");
+  const [selectedMilestoneId, setSelectedMilestoneId] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [dropNote, setDropNote] = useState<string | null>(null);
+  const [focusBlock, setFocusBlock] = useState(false);
+  const blockInputRef = useRef<HTMLInputElement>(null);
   const [statusFilter, setStatusFilter] = useState<"" | Column>("");
   const [pendingDoneId, setPendingDoneId] = useState<string | null>(null);
   const [closeReason, setCloseReason] = useState("");
@@ -99,10 +109,12 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
     setMilestoneId("");
     setWorkType("");
     setSelectedWorkId(null);
+    setSelectedMilestoneId(null);
     setSelectedTaskId(null);
     setPendingDoneId(null);
     setCloseReason("");
     setWriteError(null);
+    setDropNote(null);
     setPendingEvent(null);
     setPendingReadError(null);
   }, [projectId]);
@@ -110,7 +122,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
   useEffect(() => {
     if (!focusWork) return;
     setSelectedWorkId(focusWork.id);
-    setLevel("orders");
+    setSubject("orders");
     setQuery("");
     setStatusFilter("");
     setMilestoneId("");
@@ -217,7 +229,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
   const boardWriteBlocked = writing || checkingPending || pendingReadError !== null || pendingEvent !== null;
   const selectedTasks = selectedWork ? model?.tasksByWork.get(selectedWork.id) ?? [] : [];
   const selectedTask = selectedTasks.find((task) => task.id === selectedTaskId) ?? null;
-  const selectedMilestone = graph?.milestones.find((item) => item.id === selectedWork?.milestoneId);
+  const selectedMilestone = graph?.milestones.find((item) => item.id === (selectedWork ? selectedWork.milestoneId : selectedMilestoneId)) ?? null;
   const workTypes = useMemo(() => {
     if (!graph) return [];
     const values = new Set<string>();
@@ -231,7 +243,14 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
   const heldWork = (work: GraphWorkOrder) => work.status === "in_progress" && !workIsComplete(model?.tasksByWork.get(work.id) ?? []);
   const workingLine = activity && activity.folder === folder ? agentLine(activity.agents, inProgressCount === 1) : null;
 
-  const selectWork = (id: string) => { setSelectedWorkId(id); setSelectedTaskId(null); };
+  const selectWork = (id: string) => { setSelectedWorkId(id); setSelectedTaskId(null); setSelectedMilestoneId(null); };
+  const selectMilestone = (id: string) => { setSelectedMilestoneId(id); setSelectedWorkId(null); setSelectedTaskId(null); };
+  useEffect(() => {
+    if (!focusBlock) return;
+    blockInputRef.current?.focus();
+    setFocusBlock(false);
+  }, [focusBlock, selectedWorkId]);
+  const gantt = useMemo(() => model && graph ? ganttRows(graph.milestones.filter((item) => !milestoneId || item.id === milestoneId), model.lanes.flatMap((lane) => lane.work), subject, Date.now()) : null, [model, graph, milestoneId, subject]);
   const shownInColumn = (work: GraphWorkOrder, column: Column) => columnFor(work, model?.ready ?? new Set()) === column && (statusFilter === "" || statusFilter === column);
   const pendingDone = model?.all.find((work) => work.id === pendingDoneId) ?? null;
 
@@ -287,6 +306,24 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
     }
   };
 
+  const dropOn = (work: GraphWorkOrder, column: Column) => {
+    if (!model) return;
+    setDropNote(null);
+    const outcome = dropOutcome(work, column, { governed: governedSupported === true, held: heldWork(work), column: columnFor(work, model.ready) });
+    if (outcome.kind === "refused") setDropNote(`${work.title}: ${outcome.why}`);
+    else if (outcome.kind === "done") openDoneDecision(work);
+    else if (outcome.kind === "review") void requestTransition(work, "readyForReview");
+    else if (outcome.kind === "unblock") void requestChange(work, "unblock");
+    else if (outcome.kind === "block") { selectWork(work.id); setFocusBlock(true); setDropNote(`Write why ${work.title} is blocked in the panel on the right, then choose Block.`); }
+  };
+
+  const draggedWork = dragging && model ? model.all.find((item) => item.id === dragging) ?? null : null;
+  const dropState = (column: Column): string => {
+    if (!draggedWork || !model) return "";
+    const kind = dropOutcome(draggedWork, column, { governed: governedSupported === true, held: heldWork(draggedWork), column: columnFor(draggedWork, model.ready) }).kind;
+    return kind === "same" ? "" : kind === "refused" ? " is-refused" : " is-allowed";
+  };
+
   const openDoneDecision = (work: GraphWorkOrder) => {
     if (work.status === "closed" || work.status === "cancelled" || work.status === "deleted") return;
     setSelectedWorkId(work.id);
@@ -301,7 +338,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
     {reading ? <p className="board-message" role="status">{graph ? "Refreshing board…" : "Reading board…"}</p> : null}
     {error ? <p className="board-message board-error" role="alert">{graph ? `Could not refresh: ${error}. Showing the last read.` : `Could not read the board: ${error}`}</p> : null}
     {graph && !boardReady ? <p className="board-message" role="status">This Dream Command runtime does not provide complete board data yet.</p> : null}
-    {model && graph ? <div className={`board-body is-${layout} is-level-${level}`}>
+    {model && graph ? <div className={`board-body is-${view} is-subject-${subject}`}>
       <aside className="board-context" aria-label="Board filters">
         <h2>Context</h2>
         <div className="board-filter-list">
@@ -315,61 +352,70 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
       </aside>
       <div className="board-stage">
         <div className="board-toolbar">
-          <div className="board-levels" role="group" aria-label="Level">
-            {(["milestones", "orders", "tasks"] as const).map((id) => {
-              const label = id === "orders" ? "Work orders" : id === "tasks" ? "Tasks" : "Milestones";
-              const Icon = id === "orders" ? ClipboardList : id === "tasks" ? ListChecks : Flag;
-              return <button type="button" className="icon-button" key={id} aria-label={label} title={label} aria-pressed={level === id} onClick={() => setLevel(id)}><Icon size={15} aria-hidden="true" /></button>;
-            })}
-          </div>
+          <Tabs label="Show" items={[{ id: "orders", label: "Work orders" }, { id: "milestones", label: "Milestones" }]} value={subject} onChange={(id) => setSubject(id as "orders" | "milestones")} />
           <label className="board-search">Find work
             <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search work orders, tasks, or ID..." />
           </label>
-          <label>Status <select aria-label="Status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "" | Column)}>
+          {view === "board" && subject === "orders" ? <label>Status <Select aria-label="Status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "" | Column)}>
             <option value="">All statuses</option>
             {columns.map((column) => <option key={column.id} value={column.id}>{column.title}</option>)}
-          </select></label>
-          <label>Type <select aria-label="Type" value={workType} onChange={(event) => setWorkType(event.target.value)}>
+          </Select></label> : null}
+          <label>Type <Select aria-label="Type" value={workType} onChange={(event) => setWorkType(event.target.value)}>
             <option value="">All types</option>
             {workTypes.map((type) => <option key={type} value={type}>{type}</option>)}
-          </select></label>
-          <div className="board-layout" role="group" aria-label="Board layout">
-            <button type="button" className="icon-button" aria-label="Board" title="Board" aria-pressed={layout === "board"} onClick={() => setLayout("board")}><Columns3 size={15} aria-hidden="true" /></button>
-            <button type="button" className="icon-button" aria-label="List" title="List" aria-pressed={layout === "list"} onClick={() => setLayout("list")}><LayoutList size={15} aria-hidden="true" /></button>
-          </div>
+          </Select></label>
           <button type="button" className="icon-button" aria-label="Refresh" title={reading ? "The board is still loading." : "Read the board again"} onClick={() => setRefreshKey((value) => value + 1)} disabled={projectId === null || reading}><RefreshCw size={15} aria-hidden="true" /></button>
           {onOpenChat ? <button type="button" className="icon-button" aria-label="Open conversation" title="Open conversation" onClick={onOpenChat}><MessageSquare size={15} aria-hidden="true" /></button> : null}
         </div>
-        <div className="board-scroller" tabIndex={0} aria-label="Milestone status board">
+        {dropNote ? <p className="board-drop-note" role="status">{dropNote}<button type="button" onClick={() => setDropNote(null)}>Dismiss</button></p> : null}
+        {view === "gantt" ? <div className="board-scroller" tabIndex={0} aria-label="Work over time">
+          {gantt ? <WorkGantt rows={gantt.rows} undated={gantt.undated} from={gantt.from} to={gantt.to}
+            isSelected={(row) => row.kind === "milestone" ? !selectedWork && row.id === selectedMilestone?.id : row.id === selectedWorkId}
+            onSelect={(row) => row.kind === "milestone" ? selectMilestone(row.id) : selectWork(row.id)} /> : null}
+        </div> : subject === "milestones" ? <div className="board-scroller" tabIndex={0} aria-label="Milestones">
+          <ul className="board-milestones">{model.lanes.filter((lane) => lane.id).map((lane) => {
+            const closed = lane.work.filter((work) => work.status === "closed").length;
+            const percent = lane.work.length ? Math.round((closed / lane.work.length) * 100) : 0;
+            return <li key={lane.id}><button type="button" className="board-milestone-card" aria-pressed={!selectedWork && lane.id === selectedMilestone?.id} onClick={() => selectMilestone(lane.id)}>
+              <strong>{lane.title}</strong>
+              <span className="board-work-meta">{lane.status || "No status"} · {closed} of {lane.work.length} work orders closed</span>
+              <span className="board-progress" role="img" aria-label={`${percent}% closed`}><span style={{ width: `${percent}%` }} /></span>
+            </button></li>;
+          })}</ul>
+          {model.lanes.every((lane) => !lane.id) ? <p className="board-message">No milestones match this filter.</p> : null}
+        </div> : <div className="board-scroller" tabIndex={0} aria-label="Milestone status board">
           <div className="board-column-heads" aria-hidden="true">{columns.map((column) => <span key={column.id}>{column.title} ({columnCount(column.id)})</span>)}</div>
           {model.lanes.map((lane) => {
             const closed = lane.work.filter((work) => work.status === "closed").length;
             const ratio = lane.work.length ? Math.round((closed / lane.work.length) * 100) : 0;
             return <section className="board-lane" key={lane.id || "unassigned"} aria-label={`Milestone ${lane.title}`}>
-              <h3><span>{lane.title}</span><small>{closed} / {lane.work.length} ({ratio}%){lane.status ? ` · ${lane.status}` : ""}</small></h3>
+              <h3>{lane.id ? <button type="button" className="board-lane-title" aria-pressed={!selectedWork && lane.id === selectedMilestone?.id} onClick={() => selectMilestone(lane.id)}>{lane.title}</button> : <span>{lane.title}</span>}<small>{closed} / {lane.work.length} ({ratio}%){lane.status ? ` · ${lane.status}` : ""}</small></h3>
               <div className="board-lane-columns">
-                {columns.map((column) => <div className="board-cell" key={column.id} aria-label={`${lane.title}: ${column.title}`}
-                  onDragOver={column.id === "done" ? (event) => event.preventDefault() : undefined}
-                  onDrop={column.id === "done" ? (event) => {
+                {columns.map((column) => <div className={`board-cell${dropState(column.id)}`} key={column.id} aria-label={`${lane.title}: ${column.title}`}
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={(event) => {
                     event.preventDefault();
+                    setDragging(null);
                     const work = model.all.find((item) => item.id === event.dataTransfer.getData("text/plain"));
-                    if (work && !heldWork(work)) openDoneDecision(work);
-                  } : undefined}>
-                  {level !== "milestones" ? lane.work.filter((work) => shownInColumn(work, column.id)).map((work) => {
+                    if (work) dropOn(work, column.id);
+                  }}>
+                  {lane.work.filter((work) => shownInColumn(work, column.id)).map((work) => {
                     const workTasks = model.tasksByWork.get(work.id) ?? [];
                     const taskLine = workTasks.length ? `${completedTasks(workTasks)}/${workTasks.length}` : "0/0";
                     const held = heldWork(work);
-                    return <button type="button" className={["board-work-row", held ? "is-held" : "", pulsed === work.id ? "is-pulse" : ""].filter(Boolean).join(" ")} key={work.id} aria-pressed={work.id === selectedWorkId}
-                      draggable={work.status !== "closed" && work.status !== "cancelled" && !held} onDragStart={(event) => { if (!held) event.dataTransfer.setData("text/plain", work.id); }}
+                    return <button type="button" className={["board-work-row", held ? "is-held" : "", pulsed === work.id ? "is-pulse" : ""].filter(Boolean).join(" ")} key={work.id} data-status={work.status} aria-pressed={work.id === selectedWorkId}
+                      draggable={work.status !== "closed" && work.status !== "cancelled" && !held} onDragStart={(event) => { if (!held) { event.dataTransfer.setData("text/plain", work.id); setDragging(work.id); } }} onDragEnd={() => setDragging(null)}
                       onAnimationEnd={() => setPulsed((current) => current === work.id ? null : current)}
                       onClick={() => { selectWork(work.id); setPulsed(work.id); }}>
-                      <span className="board-work-id">{work.id.slice(0, 8)}</span>
+                      <span className="board-work-top"><span className="board-work-type">{work.workOrderType || "work"}</span><span className="board-work-id">{work.id.slice(0, 8)}</span></span>
                       <strong>{work.title}</strong>
-                      <span className="board-work-meta">{work.status} · {taskLine}{level === "tasks" && workTasks.length ? ` · ${workTasks.map((task) => task.title).join(", ")}` : ""}</span>
+                      {workTasks.length ? <span className="board-progress" role="img" aria-label={`${completedTasks(workTasks)} of ${workTasks.length} tasks done`}><span style={{ width: `${Math.round((completedTasks(workTasks) / workTasks.length) * 100)}%` }} /></span> : null}
+                      <span className="board-work-meta">{work.status} · {taskLine}</span>
+                      {work.status === "blocked" && work.blockReason ? <span className="board-flag">Blocked: {work.blockReason}</span> : null}
                       {work.status === "in_progress" ? <span className="board-agent">{workingLine ?? (activity ? "No agent is editing this folder." : "Agent is not recorded on a work order.")}</span> : null}
                       {held ? <span className="board-held">Held until every task is finished</span> : null}
                     </button>;
-                  }) : null}
+                  })}
                 </div>)}
               </div>
               {lane.cancelled.length > 0 ? <details className="board-cancelled">
@@ -379,12 +425,17 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
             </section>;
           })}
           {model.lanes.length === 0 ? <p className="board-message">No milestones match this filter.</p> : null}
-        </div>
+        </div>}
       </div>
       <aside className="board-inspector" aria-label="Board details">
         {selectedWork ? <>
           <div className="board-inspector-head">
-            <div className="board-breadcrumb">{selectedMilestone?.title ?? "No milestone"} <span aria-hidden="true">›</span> {selectedWork.id.slice(0, 8)}{selectedTask ? ` › ${selectedTask.id.slice(0, 8)}` : ""}</div>
+            <nav className="board-breadcrumb" aria-label="Where you are">
+              {selectedMilestone ? <button type="button" onClick={() => selectMilestone(selectedMilestone.id)}>{selectedMilestone.title}</button> : <span>No milestone</span>}
+              <span aria-hidden="true"> › </span>
+              {selectedTask ? <button type="button" onClick={() => setSelectedTaskId(null)}>{selectedWork.id.slice(0, 8)}</button> : <span>{selectedWork.id.slice(0, 8)}</span>}
+              {selectedTask ? <><span aria-hidden="true"> › </span><span>{selectedTask.id.slice(0, 8)}</span></> : null}
+            </nav>
             <h3>{selectedTask?.title ?? selectedWork.title}</h3>
             <span className="board-status">{selectedTask?.status ?? selectedWork.status}</span>
           </div>
@@ -413,7 +464,7 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
               <button type="submit" disabled={governedSupported !== true || boardWriteBlocked || !/^-?\d+$/.test(orderDraft)}>Save order</button>
             </form>
             {selectedWork.status === "blocked" ? <button type="button" disabled={governedSupported !== true || boardWriteBlocked} onClick={() => void requestChange(selectedWork, "unblock")}>Unblock</button> : <form onSubmit={(event) => { event.preventDefault(); void requestChange(selectedWork, "block", blockDraft.trim()); }}>
-              <label>Block reason <input value={blockDraft} disabled={governedSupported !== true || boardWriteBlocked} onChange={(event) => setBlockDraft(event.target.value)} /></label>
+              <label>Block reason <input ref={blockInputRef} value={blockDraft} disabled={governedSupported !== true || boardWriteBlocked} onChange={(event) => setBlockDraft(event.target.value)} /></label>
               <button type="submit" disabled={governedSupported !== true || boardWriteBlocked || !blockDraft.trim()}>Block</button>
             </form>}
             <form onSubmit={(event) => { event.preventDefault(); void requestChange(selectedWork, "addDep", dependencyDraft); }}>
@@ -425,7 +476,8 @@ export function BoardWorkspace({ projectId, projectName, client = tauriWorkOrder
             </form>
             {selectedWork.dependsOn.map((id) => <div className="board-dependency" key={id}><span>{model.all.find((item) => item.id === id)?.title ?? id.slice(0, 8)}</span><button type="button" disabled={governedSupported !== true || boardWriteBlocked} onClick={() => void requestChange(selectedWork, "removeDep", id)}>Remove</button></div>)}
           </section> : null}
-        </> : <p className="board-muted">Choose a work order to see its tasks and dependencies.</p>}
+        </> : selectedMilestone ? <MilestoneInspector milestone={selectedMilestone} work={model.all.filter((item) => item.milestoneId === selectedMilestone.id)} onSelectWork={selectWork} />
+          : <p className="board-muted">Choose a milestone or a work order to see what is inside it.</p>}
       </aside>
     </div> : null}
     {pendingDone ? <div className="board-decision-backdrop"><div className="board-decision" role="dialog" aria-modal="true" aria-labelledby="board-decision-title" tabIndex={-1} ref={decisionRef}
