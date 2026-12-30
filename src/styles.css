@@ -71,7 +71,7 @@ button {
   position: relative;
   grid-template-columns: var(--shell-project-width, 292px) minmax(0, 1fr) var(--shell-detail-width, 344px);
   grid-template-rows: minmax(0, 1fr) 58px;
-  height: 100vh;
+  height: var(--app-height, 100vh);
 }
 
 .project-switch-error {
@@ -871,7 +871,7 @@ small,
 
   .app-shell.no-project.has-top-bar {
     grid-template-rows: auto minmax(0, 1fr);
-    height: 100vh;
+    height: var(--app-height, 100vh);
     min-height: 0;
   }
 
@@ -918,7 +918,7 @@ small,
 
   .app-shell.has-panel {
     grid-template-rows: auto minmax(0, 1fr) 58px;
-    height: 100vh;
+    height: var(--app-height, 100vh);
     min-height: 0;
   }
 
@@ -1001,14 +1001,14 @@ small,
   .app-shell.no-project.has-top-bar {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
-    height: 100vh;
+    height: var(--app-height, 100vh);
   }
 
   /* The panel takes whatever the top bar and command bar leave, however tall the command bar wraps. */
   .app-shell.has-panel {
     display: flex;
     flex-direction: column;
-    height: 100vh;
+    height: var(--app-height, 100vh);
     min-height: 0;
   }
 
@@ -1422,7 +1422,7 @@ small,
 /* A condensed window stays one screen. These follow the pinned media blocks and win on equal selectors by source order. */
 body { overflow: hidden; }
 .app-shell.has-top-bar {
-  height: 100dvh;
+  height: var(--app-height, 100dvh);
   min-height: 0;
   overflow: hidden;
 }
@@ -1599,6 +1599,7 @@ html, body, #root {
   min-height: 0;
   overflow: hidden;
 }
+#root { height: var(--app-height, 100%); }
 .app-shell.has-top-bar,
 .app-shell.has-panel,
 .app-shell.no-project.has-top-bar {
@@ -1887,3 +1888,22 @@ html, body, #root {
 .undo-strip { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); }
 .undo-strip:empty { display: none; }
 .undo-item { display: inline-flex; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-1) var(--ui-space-3); border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-sm); background: var(--ui-surface); font-size: var(--ui-type-small); }
+
+/* A thin bar along the bottom of the window. The shell is as tall as what is left above it. */
+:root { --status-bar-height: var(--ui-space-5); --app-height: calc(100vh - var(--status-bar-height)); }
+.status-bar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  height: var(--status-bar-height);
+  padding: 0 var(--ui-space-3);
+  background: var(--ui-canvas);
+  color: var(--ui-foreground-secondary);
+  font-size: var(--ui-type-caption);
+}
+.status-path { min-width: 0; overflow: hidden; font-family: var(--ui-font-code); text-overflow: ellipsis; white-space: nowrap; }

@@ -3,7 +3,7 @@ import { PanelRightClose, PanelRightOpen } from "lucide-react";
 import type { DreamCommandDashboardData, DreamProject } from "../api/types";
 import { latestOpenWork } from "../api/nextAction";
 import { roomQueue } from "../api/roomQueue";
-import { ResizeHandle } from "../components/ResizeHandle/ResizeHandle";
+import { ResizeHandle } from "../ui";
 
 export const IDE_INSPECTOR_KEY = "dream-command.ide.project-inspector";
 export interface IdeInspectorLayout { width: number; collapsed: boolean }

@@ -49,8 +49,8 @@ export const DEFECTS: Defect[] = [
     history:
       "Happened: work order 1edabe29 (commit d6102ae). With only a minimum height the page grew to 5203 px under a body that cannot scroll, so the sidebar sat below the window.",
     file: "src/styles.css",
-    find: "  grid-template-rows: minmax(0, 1fr) 58px;\n  height: 100vh;\n}",
-    replace: "  grid-template-rows: minmax(0, 1fr) 58px;\n  min-height: 100vh;\n}",
+    find: "  grid-template-rows: minmax(0, 1fr) 58px;\n  height: var(--app-height, 100vh);\n}",
+    replace: "  grid-template-rows: minmax(0, 1fr) 58px;\n  min-height: var(--app-height, 100vh);\n}",
     expect: { scenario: "files" }
   },
   {

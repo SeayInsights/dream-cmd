@@ -51,9 +51,10 @@
 .wc-layout-zen .wc-sidebar-head button { height: auto; min-height: 28px; justify-content: flex-start; border: 1px solid var(--ui-border-control); border-radius: 6px; }
 .wc-layout-zen .wc-thread-head h3 { font-size: var(--ui-type-display-small); font-weight: 650; }
 .wc-layout-zen .wc-layout { grid-template-columns: minmax(0, 1fr); }
-.wc-layout-command .wc-layout { grid-template-columns: minmax(200px, 280px) minmax(0, 1fr) minmax(200px, 260px); gap: var(--ui-space-2); padding: var(--ui-space-2); }
+.wc-layout-command .wc-layout { grid-template-columns: clamp(160px, var(--wc-left, 260px), 26cqw) var(--ui-space-2) minmax(0, 1fr) var(--ui-space-2) clamp(160px, var(--wc-right, 300px), 26cqw); gap: 0; padding: var(--ui-space-2); }
 .wc-layout-command .wc-sidebar,
 .wc-layout-command .wc-main,
+.wc-layout-command .wc-right,
 .wc-layout-command .wc-command-context {
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-lg);
@@ -291,16 +292,18 @@
 .wc-panel { container-type: inline-size; container-name: threads; }
 /* Between stacking (720px) and the full three columns, the two side columns give up width: at 728px they took 280px and
    260px and left the chat about 155px, with the message box drawn as a tall oval. */
-@container threads (max-width: 900px) {
-  .wc-layout-command .wc-layout { grid-template-columns: minmax(160px, 200px) minmax(0, 1fr) minmax(160px, 200px); }
-}
 @container threads (max-width: 720px) {
   .wc-layout,
   .wc-layout-zen .wc-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: 72px minmax(0, 1fr); }
   .wc-layout-command .wc-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: 72px minmax(0, 1fr) minmax(140px, 32%); }
   .wc-sidebar { height: 72px; min-height: 72px; max-height: 72px; overflow: hidden; border-right: 0; border-bottom: 1px solid var(--ui-border-faint); }
   .wc-layout-command > .tw-inspector,
+  .wc-layout-command > .wc-right,
   .wc-command-context { grid-column: 1; grid-row: 3; border-left: 0; border-top: 1px solid var(--ui-border-faint); }
+  /* Stacked, the left panel is a strip: only the thread tabs stay, and nothing can be dragged. */
+  .wc-layout-command .wc-sidebar .wc-agents,
+  .wc-layout-command .wc-sidebar .wc-places,
+  .wc-layout-command .wc-handle { display: none; }
 }
 @media (max-width: 1100px) {
   .wc-panel { height: 100%; min-height: 0; overflow: hidden; }
@@ -369,3 +372,42 @@
 .wc-history { position: absolute; top: calc(100% + 4px); right: var(--ui-space-2); z-index: 8; width: min(340px, 92%); max-height: 60vh; overflow: auto; padding: var(--ui-space-1); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); background: var(--ui-surface); }
 .wc-history-empty { margin: 0; padding: var(--ui-space-2); color: var(--ui-foreground-muted); font-size: var(--ui-type-small); }
 .wc-history .wc-thread-list { overflow: visible; }
+
+/* The left panel of the command layout: threads, then agents, then worktrees and pull requests. */
+.wc-tabbar-title { display: none; }
+.wc-layout-command .wc-sidebar { gap: var(--ui-space-3); overflow-y: auto; }
+.wc-side-section { display: flex; flex-direction: column; gap: var(--ui-space-1); min-height: 0; }
+.wc-side-count { color: var(--ui-foreground-muted); font-weight: 400; }
+.wc-layout-command .wc-sidebar .wc-tabbar { flex-wrap: wrap; padding: 0; min-height: 0; gap: var(--ui-space-1); border-bottom: 0; }
+.wc-layout-command .wc-sidebar .wc-tabbar-title { display: block; order: 0; flex: 1 1 0; min-width: 0; color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); font-weight: 700; }
+.wc-layout-command .wc-sidebar .wc-tabbar > .icon-button { order: 1; }
+.wc-layout-command .wc-sidebar .wc-tabs { order: 2; flex: 1 0 100%; flex-direction: column; align-items: stretch; gap: var(--ui-space-half); max-height: 30vh; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
+.wc-layout-command .wc-sidebar .wc-tab { display: flex; max-width: none; }
+.wc-layout-command .wc-sidebar .wc-tab button[role="tab"] { flex: 1 1 0; text-align: left; }
+.wc-layout-command .wc-sidebar .wc-history { order: 3; position: static; flex: 1 0 100%; width: auto; max-height: 30vh; margin-top: var(--ui-space-1); }
+.wc-agent-rows, .wc-worktree-list { display: flex; flex-direction: column; gap: var(--ui-space-half); margin: 0; padding: 0; list-style: none; }
+.wc-panel .wc-agent-row { display: flex; align-items: center; gap: var(--ui-space-2); width: 100%; height: auto; min-height: 36px; padding: var(--ui-space-1) var(--ui-space-2); border: 0; border-radius: var(--ui-radius-md); background: transparent; color: var(--ui-foreground); text-align: left; }
+.wc-panel button.wc-agent-row:hover { background: var(--ui-hover); }
+.wc-panel button.wc-agent-row[aria-pressed="true"] { background: var(--ui-accent-surface); }
+.wc-agent-row img, .wc-agent-row .wc-agent-initials { width: 28px; height: 28px; flex: none; border-radius: 50%; }
+.wc-agent-row .wc-agent-copy { flex: 1 1 0; }
+.wc-worktree-list li { display: flex; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-1) var(--ui-space-2); border-radius: var(--ui-radius-md); }
+.wc-worktree-copy { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
+.wc-worktree-copy strong, .wc-worktree-copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wc-worktree-copy strong { color: var(--ui-foreground); font-size: var(--ui-type-small); font-weight: 650; }
+.wc-worktree-copy span { color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); }
+.wc-places .wc-pr-pane { padding: 0; }
+.wc-pr-list li { position: relative; }
+.wc-pr-list .wc-dot { position: absolute; top: var(--ui-space-2); right: var(--ui-space-2); }
+.wc-dot { flex: none; width: var(--ui-space-2); height: var(--ui-space-2); border-radius: 50%; background: var(--ui-border-control); }
+.wc-dot.is-working { background: var(--ui-success); animation: wc-working var(--ui-duration-working) var(--ui-ease-standard) infinite; }
+.wc-dot.is-waiting { background: var(--ui-warning); }
+@keyframes wc-working {
+  from { box-shadow: 0 0 0 0 var(--ui-success); }
+  to { box-shadow: 0 0 0 var(--ui-space-2) transparent; }
+}
+.wc-layout-command .wc-right { display: flex; flex-direction: column; gap: var(--ui-space-3); min-height: 0; overflow-y: auto; padding: var(--ui-space-2) var(--ui-space-3); }
+.wc-layout-command .wc-right .tw-inspector.wc-command-context { border: 0; box-shadow: none; border-radius: 0; padding: 0; flex: none; overflow: visible; }
+.wc-layout-command .wc-handle { width: var(--ui-space-2); }
+.wc-layout-command .wc-handle::before { left: calc(50% - 0.5px); background: transparent; }
+.wc-layout-command .wc-handle::after { left: calc(50% - 3px); }

@@ -6,8 +6,6 @@
 .sp-view-tabs button[aria-pressed="true"] { color: var(--ui-foreground); border-color: var(--ui-border-control); border-top: 2px solid var(--ui-accent); }
 .sp-view-tabs button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
 .sp-view-tabs .sp-overview { margin-left: var(--ui-space-2); }
-.sp-path { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ui-font-code); font-size: var(--ui-type-small); color: var(--ui-foreground-secondary); }
-@container (max-width: 520px) { .sp-path { display: none; } }
 .sp-head { display: flex; align-items: center; gap: var(--ui-space-2); }
 .sp-head h2 { margin-right: auto; }
 .sp-provider { display: flex; align-items: center; gap: var(--ui-space-1-5); color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); }
