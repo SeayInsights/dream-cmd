@@ -436,8 +436,10 @@ mod shape_tests {
     use policy::ProfileName;
 
     fn opened(profile: ProfileName) -> Gate {
+        // The clock alone is not unique: on macOS two parallel tests can read the same instant and then share (and race over) one folder.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir().join(format!("dream-cmd-gate-{nanos}"));
+        let dir = std::env::temp_dir().join(format!("dream-cmd-gate-{}-{nanos}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         std::fs::create_dir_all(&dir).unwrap();
         let rules_path = dir.join("rules.json");
         let mut rules = store::Rules::default();
