@@ -6,16 +6,16 @@ import { BoardWorkspace } from "./BoardWorkspace";
 
 afterEach(cleanup);
 
-function work(id: string, status: string, milestoneId = "m1", dependsOn: string[] = []): GraphWorkOrder {
+function work(id: string, status: string, milestoneId = "m1", dependsOn: string[] = [], updatedAt = "2026-10-02"): GraphWorkOrder {
   return { id, title: `Work ${id}`, status, workOrderType: "ui_page", milestoneId, sequenceOrder: null,
-    blockReason: null, createdAt: "2026-10-01", updatedAt: "2026-10-02", dependsOn };
+    blockReason: null, createdAt: "2026-10-01", updatedAt, dependsOn };
 }
 
 const graph: WorkOrderGraph = {
   route: "/api/dream-command/work-order-graph", projectId: "p1",
   milestones: [{ id: "m1", title: "Foundation", status: "active", orderIndex: 0 }],
   workOrders: [work("ready", "created"), work("waiting", "created", "m1", ["ready"]), work("active", "in_progress")],
-  closedWorkOrders: [work("finished", "closed")],
+  closedWorkOrders: [work("finished", "closed", "m1", [], new Date().toISOString())],
   cancelledWorkOrders: [work("cancelled-a", "cancelled"), work("cancelled-b", "cancelled")],
   tasks: [
     { id: "t1", workOrderId: "ready", title: "Define interface", status: "complete" },
@@ -46,6 +46,24 @@ describe("BoardWorkspace", () => {
     expect(within(inspector).getByText("1/2")).toBeTruthy();
     fireEvent.click(within(board).getByRole("button", { name: "Open conversation" }));
     expect(onOpenChat).toHaveBeenCalledOnce();
+  });
+
+  it("shows a milestone's five most recently closed work orders in Done, the rest on request, and keeps the true count in the header", async () => {
+    const closedAt = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
+    const recent = [1, 2, 3, 4, 5].map((n) => ({ ...work(`recent-${n}`, "closed"), closedAt: closedAt(n) }));
+    const old = { ...work("ancient", "closed", "m1", [], closedAt(1)), closedAt: "2026-01-05T10:00:00Z" };
+    const client = { graph: vi.fn(async () => ({ ...graph, closedWorkOrders: [old, ...recent] })) };
+    render(<BoardWorkspace projectId="p1" client={client} />);
+    const board = await screen.findByRole("region", { name: "Kanban board" });
+    const done = board.querySelector('[aria-label="Foundation: Done"]') as HTMLElement;
+    expect(within(done).getByRole("button", { name: /Work recent-1/ })).toBeTruthy();
+    expect(within(done).getByRole("button", { name: /Work recent-5/ })).toBeTruthy();
+    expect(within(done).queryByRole("button", { name: /Work ancient/ })).toBeNull();
+    expect(within(board).getByText("Done (6)")).toBeTruthy();
+    fireEvent.click(within(board).getByRole("button", { name: "Show 1 older done" }));
+    expect(within(done).getByRole("button", { name: /Work ancient/ })).toBeTruthy();
+    fireEvent.click(within(board).getByRole("button", { name: "Hide older done work" }));
+    expect(within(done).queryByRole("button", { name: /Work ancient/ })).toBeNull();
   });
 
   it("does not show partial board data as a complete board when the runtime lacks the new read fields", async () => {

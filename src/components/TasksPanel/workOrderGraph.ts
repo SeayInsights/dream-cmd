@@ -21,6 +21,8 @@ export interface GraphWorkOrder {
   /** As stored, empty when there is none. Dream Studio's own queue breaks ties by it, compared as text. */
   createdAt: string;
   updatedAt: string;
+  /** When Dream Studio recorded the close. Absent or null for work that is not closed, or from a runtime that does not send it. */
+  closedAt?: string | null;
   /** The ids this work order waits on, as stored: sorted, without repeats; a self-dependency is left in. */
   dependsOn: string[];
 }
