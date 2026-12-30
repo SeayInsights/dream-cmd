@@ -54,8 +54,7 @@ button:not(:disabled):active { animation: ui-pulse var(--ui-duration-pulse) var(
 }
 
 .analytics-nav button,
-.analytics-legend button,
-.zen-project-picker > button {
+.analytics-legend button {
   box-sizing: border-box;
   height: 28px;
   min-height: 28px;

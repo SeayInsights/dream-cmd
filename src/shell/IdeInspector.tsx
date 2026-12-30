@@ -3,7 +3,7 @@ import { PanelRightClose, PanelRightOpen } from "lucide-react";
 import type { DreamCommandDashboardData, DreamProject } from "../api/types";
 import { latestOpenWork } from "../api/nextAction";
 import { roomQueue } from "../api/roomQueue";
-import { ResizeHandle } from "../ui";
+import { IconButton, ResizeHandle } from "../ui";
 
 export const IDE_INSPECTOR_KEY = "dream-command.ide.project-inspector";
 export interface IdeInspectorLayout { width: number; collapsed: boolean }
@@ -36,9 +36,9 @@ export function IdeInspector({ data, selectedProject }: { data: DreamCommandDash
   return (
     <aside className={`ide-inspector${layout.collapsed ? " is-collapsed" : ""}`} aria-label="Project inspector" style={{ width: layout.collapsed ? 48 : layout.width }}>
       {!layout.collapsed ? <ResizeHandle label="Resize project inspector" value={layout.width} min={220} max={420} reverse onChange={(width) => changeLayout({ ...layout, width })} /> : null}
-      <button className="ide-inspector-toggle" type="button" aria-expanded={!layout.collapsed} aria-controls="ide-inspector-content" aria-label={layout.collapsed ? "Show project inspector" : "Hide project inspector"} title={layout.collapsed ? "Show project inspector" : "Hide project inspector"} onClick={() => changeLayout({ ...layout, collapsed: !layout.collapsed })}>
+      <IconButton className="ide-inspector-toggle" aria-expanded={!layout.collapsed} aria-controls="ide-inspector-content" label={layout.collapsed ? "Show project inspector" : "Hide project inspector"} onClick={() => changeLayout({ ...layout, collapsed: !layout.collapsed })}>
         {layout.collapsed ? <PanelRightOpen size={18} aria-hidden="true" /> : <PanelRightClose size={18} aria-hidden="true" />}
-      </button>
+      </IconButton>
       {saveError ? <p role="alert" className="ide-inspector-save-error">This inspector layout could not be saved for next time.</p> : null}
       <div id="ide-inspector-content" className="ide-inspector-content" hidden={layout.collapsed}>
       <span className="section-label">Project context</span>

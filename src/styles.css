@@ -596,24 +596,8 @@ small,
 }
 
 .ide-inspector-toggle {
-  flex: none;
   align-self: flex-end;
-  display: grid;
-  width: 36px;
-  height: 36px;
   margin-right: var(--ui-space-2);
-  padding: 0;
-  place-items: center;
-  border: 1px solid var(--ui-border-subtle);
-  border-radius: var(--ui-radius-md);
-  background: var(--ui-surface);
-  color: var(--ui-foreground-secondary);
-  cursor: pointer;
-}
-
-.ide-inspector-toggle:focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
 }
 
 .ide-inspector.is-collapsed .ide-inspector-toggle {
@@ -1776,7 +1760,6 @@ html, body, #root {
 }
 .first-run-note p { margin: var(--ui-space-1) 0; color: var(--ui-foreground-secondary); }
 .first-run-note code { overflow-wrap: anywhere; font-size: var(--ui-type-caption); }
-.first-run-note button { color: inherit; background: none; border: 0; cursor: pointer; }
 
 .boot-screen button { cursor: pointer; }
 .boot-details { max-width: min(560px, 90vw); color: var(--ui-foreground-secondary); }

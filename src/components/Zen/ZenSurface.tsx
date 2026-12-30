@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { DashboardRouteError, DreamProject } from "../../api/types";
+import { Button } from "../../ui";
 import "./ZenSurface.css";
 
 export function ZenSurface({ project, customFolder = null, projects, onSelectProject, errors }: {
@@ -19,9 +20,9 @@ export function ZenSurface({ project, customFolder = null, projects, onSelectPro
         <p className="zen-summary">{customFolder ?? project.summary}</p>
       </div>
       {projects.length > 1 || customFolder ? <div className="zen-project-picker">
-        <button type="button" aria-expanded={projectsOpen} aria-controls="zen-project-list" aria-label="Choose project" onClick={() => setProjectsOpen((open) => !open)}>
+        <Button aria-expanded={projectsOpen} aria-controls="zen-project-list" aria-label="Choose project" onClick={() => setProjectsOpen((open) => !open)}>
           Switch project
-        </button>
+        </Button>
         {projectsOpen ? <div id="zen-project-list" className="zen-project-list" role="group" aria-label="Projects">
           {projects.map((item) => <button type="button" key={item.id} aria-current={!customFolder && item.id === project.id ? "page" : undefined} onClick={() => { setProjectsOpen(false); onSelectProject(item.id); }}>{item.name}</button>)}
         </div> : null}

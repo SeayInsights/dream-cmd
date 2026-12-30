@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Ellipsis } from "lucide-react";
 import type { HiddenProject } from "./hiddenProjects";
-import { Button, Select } from "../../ui";
+import { Button, IconButton, Select } from "../../ui";
 
 function parentOf(folder: string): string {
   const trimmed = folder.trim().replace(/[\\/]+$/, "");
@@ -59,7 +59,7 @@ export function ProjectMenu({
       <Select className="tb-project" aria-label="Project" value={selectedProjectId ?? ""} onChange={(event) => onSelectProject(event.target.value)}>
         {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
       </Select>
-      <button type="button" aria-label="Project actions" aria-haspopup="menu" aria-expanded={menuOpen} title="Add a project folder or remove this project from the menu" onClick={() => setMenuOpen((open) => !open)}><Ellipsis size={17} aria-hidden="true" /></button>
+      <IconButton label="Project actions" hint="Add a project folder or remove this project from the menu" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}><Ellipsis size={17} /></IconButton>
       {menuOpen ? (
         <div className="tb-project-actions-menu" role="menu" aria-label="Project actions" onKeyDown={(event) => { if (event.key === "Escape") setMenuOpen(false); }}>
           <button type="button" role="menuitem" onClick={openAdd} disabled={!onAddProject || busy} title={addTitle}>Add a project folder…</button>
