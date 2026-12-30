@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { DreamCommandDashboardData } from "../api/types";
 import { ResizeHandle } from "../ui";
-import type { PanelId } from "../components/TopBar";
+import type { PanelId, Place } from "../components/TopBar";
 import type { AvailableWorkspaceMode } from "./modes";
 import { CommandBar, CommandSurface, RightRail } from "./CommandSurface";
 import { ProjectSelector } from "./ProjectSelector";
@@ -13,6 +13,7 @@ export function AppView({
   customFolder = null,
   onSelect,
   onOpenPanel,
+  onGo,
   onRetry,
   commandDraft = "",
   onCommandDraftChange,
@@ -32,6 +33,8 @@ export function AppView({
   customFolder?: string | null;
   onSelect: (id: string) => void;
   onOpenPanel?: (panel: PanelId) => void;
+  /** Opens one of the top bar's pages, for the Overview cards that lead there. */
+  onGo?: (place: Place) => void;
   /** Reads the dashboard again, offered where a source failed to load. */
   onRetry?: () => void;
   commandDraft?: string;
@@ -129,11 +132,11 @@ export function AppView({
     <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${conversationActive ? " has-conversation" : ""}${contextPanelOpen ? " has-context-panel" : ""}${!projectRailExpanded ? " project-rail-compact" : ""}`} style={shellWidthStyle}>
       {topBar}
       <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} customFolder={customFolder} onSelect={onSelect} expanded={projectRailExpanded} onToggleExpanded={toggleProjectRail} />
-      {mode === "analytics" || mode === "board" || conversationActive ? null : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} onRetry={onRetry} />}
+      {mode === "analytics" || mode === "board" || conversationActive ? null : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} onGo={onGo} onRetry={onRetry} />}
       {analytics ? <div className="analytics-slot" hidden={mode !== "analytics"}>{analytics}</div> : null}
       {board ? <div className="board-slot" hidden={mode !== "board"}>{board}</div> : null}
       {slot}
-      {panelShown || mode === "analytics" || mode === "board" ? null : <RightRail data={data} selectedProject={selectedProject} />}
+      {panelShown || mode !== "command" ? null : <RightRail data={data} selectedProject={selectedProject} />}
       {handles}
       {conversationActive || mode !== "command" ? null : <CommandBar data={data} draft={commandDraft} onDraftChange={onCommandDraftChange} onContinue={onCommandContinue} onOpenConversation={onOpenConversation} />}
     </div>

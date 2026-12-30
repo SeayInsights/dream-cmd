@@ -5,7 +5,7 @@ import { roomQueue } from "../api/roomQueue";
 import { postureClass } from "./ProjectSelector";
 import { CommandCenterOverview } from "../components/CommandCenterOverview/CommandCenterOverview";
 import { CommandInput } from "../components/CommandInput";
-import type { PanelId } from "../components/TopBar";
+import type { PanelId, Place } from "../components/TopBar";
 import { Button } from "../ui";
 
 function frameIcon(frame: Capability["frame"]) {
@@ -19,6 +19,7 @@ export function CommandSurface({
   selectedProject,
   onSelectProject,
   onOpenPanel,
+  onGo,
   onRetry,
   embedded = false
 }: {
@@ -26,6 +27,7 @@ export function CommandSurface({
   selectedProject: DreamProject;
   onSelectProject: (id: string) => void;
   onOpenPanel?: (panel: PanelId) => void;
+  onGo?: (place: Place) => void;
   /** Reads the dashboard again. */
   onRetry?: () => void;
   embedded?: boolean;
@@ -36,7 +38,7 @@ export function CommandSurface({
   const Surface = embedded ? "section" : "main";
   return (
     <Surface className="command-surface" aria-label={embedded ? "Workspace overview" : undefined}>
-      <CommandCenterOverview data={data} selectedProjectId={selectedProject.id} onSelectProject={onSelectProject} onOpenPanel={onOpenPanel} onRetry={onRetry} />
+      <CommandCenterOverview data={data} selectedProjectId={selectedProject.id} onSelectProject={onSelectProject} onOpenPanel={onOpenPanel} onGo={onGo} onRetry={onRetry} />
       {data.errors.length > 0 && (
         <section className="load-errors" role="alert">
           <strong>Some Dream Studio data could not be loaded</strong>
@@ -50,14 +52,6 @@ export function CommandSurface({
           {onRetry ? <Button onClick={onRetry}>Retry</Button> : null}
         </section>
       )}
-
-      {onOpenPanel ? (
-        <section className="start-strip" aria-label="Get started">
-          <span>Start here</span>
-          <Button onClick={() => onOpenPanel("sessions")}>Chat</Button>
-          <Button onClick={() => onOpenPanel("agents")}>Create an agent</Button>
-        </section>
-      ) : null}
 
       <section className="hero-strip">
         <div>

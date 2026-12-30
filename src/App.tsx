@@ -78,7 +78,8 @@ export interface AppProps {
 
 export function App({ workspace, tasks, audit, gate, sessions, agents, connections, timeline, analytics }: AppProps = {}) {
   const [restored] = useState(readPlace);
-  const startingMode = restored?.mode ?? readDefaultMode();
+  // The window opens on Overview, unless the owner chose another starting page.
+  const startingMode = readDefaultMode();
   const [mode, setMode] = useState(startingMode);
   const changeModeRef = useRef<(next: AvailableWorkspaceMode) => void>(() => {});
   const [theme, setTheme] = useState(readTheme);
@@ -89,7 +90,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [modePanels, setModePanels] = useState<Record<AvailableWorkspaceMode, PanelId | null>>(() => {
-    const panels: Record<AvailableWorkspaceMode, PanelId | null> = { command: "sessions", analytics: null, board: null };
+    const panels: Record<AvailableWorkspaceMode, PanelId | null> = { overview: null, command: "sessions", analytics: null, board: null };
     if (restored) panels[restored.mode] = restored.panel;
     return panels;
   });
@@ -156,7 +157,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       if (!event.ctrlKey || !event.altKey || event.shiftKey || event.repeat || event.defaultPrevented) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']"))) return;
-      const next = event.key === "1" ? "command" : event.key === "2" ? "board" : event.key === "3" ? "analytics" : null;
+      const next = event.key === "1" ? "overview" : event.key === "2" ? "command" : event.key === "3" ? "board" : event.key === "4" ? "analytics" : null;
       if (!next) return;
       event.preventDefault();
       if (next === "command") setSessionsBuilt(true);
@@ -307,13 +308,13 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   const customFolder = getConfiguredDataMode() === "tauri" && root.trim() && !projectForFolder(data.projects.projects, root) ? root.trim() : null;
   // An unregistered folder has a conversation but no Dream Studio project scope.
   const scopedProject = customFolder ? null : shownProject;
-  const requestProject = (projectId: string, afterPanel?: PanelId) => {
+  const requestProject = (projectId: string, afterPanel?: PanelId, inMode: AvailableWorkspaceMode = mode) => {
     const project = data.projects.projects.find((candidate) => candidate.id === projectId);
     if (!project) return;
     // Browser fixtures and API projections have no local file-system bridge.
     if (getConfiguredDataMode() !== "tauri") {
       setSelectedId(projectId);
-      if (afterPanel) setModePanels((current) => ({ ...current, [mode]: afterPanel }));
+      if (afterPanel) setModePanels((current) => ({ ...current, [inMode]: afterPanel }));
       return;
     }
     const path = project.path?.trim();
@@ -324,8 +325,8 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     }
     setProjectSwitchError(null);
     setWorkspaceBuilt(true);
-    setModePanels((current) => ({ ...current, [mode]: "files" }));
-    setProjectRequest((current) => ({ projectId, path, sequence: (current?.sequence ?? 0) + 1, mode, returnPanel: panel, afterPanel }));
+    setModePanels((current) => ({ ...current, [inMode]: "files" }));
+    setProjectRequest((current) => ({ projectId, path, sequence: (current?.sequence ?? 0) + 1, mode: inMode, returnPanel: modePanels[inMode], afterPanel }));
   };
   const finishProjectRequest = (sequence: number, accepted: boolean, reason?: string) => {
     if (!projectRequest || projectRequest.sequence !== sequence) return;
@@ -382,8 +383,20 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   };
   changeModeRef.current = changeMode;
   // The three pages of the top bar. Overview, Gate, Agents and the rest are tabs of the side panel on Messages; Plan and Insights choose their own views inside the page.
-  const go = (next: Place) => changeMode(next === "messages" ? "command" : next === "plan" ? "board" : "analytics");
-  const place: Place = mode === "board" ? "plan" : mode === "analytics" ? "insights" : "messages";
+  const go = (next: Place) => changeMode(next === "overview" ? "overview" : next === "messages" ? "command" : next === "plan" ? "board" : "analytics");
+  const place: Place = mode === "overview" ? "overview" : mode === "board" ? "plan" : mode === "analytics" ? "insights" : "messages";
+  // The cards of the Overview open the page, or the side panel tab, they come from.
+  const openFromOverview = (next: PanelId) => {
+    if (next === "audit" || next === "studio-runs") { openInsights(next); return; }
+    preparePanel(next);
+    setContainerOpen(true);
+    changeMode("command");
+    setModePanels((current) => ({ ...current, command: next }));
+  };
+  const selectFromOverview = (projectId: string) => {
+    changeMode("command");
+    requestProject(projectId, "sessions", "command");
+  };
   const openTimelineTasks = (projectId: string) => {
     requestProject(projectId, "tasks");
   };
@@ -412,8 +425,9 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       selectedId={selectedId}
       customFolder={customFolder}
       onRetry={() => setAttempt((count) => count + 1)}
-      onSelect={requestProject}
-      onOpenPanel={toggle}
+      onSelect={mode === "overview" ? selectFromOverview : requestProject}
+      onOpenPanel={mode === "overview" ? openFromOverview : toggle}
+      onGo={go}
       commandDraft={commandDraft}
       onCommandDraftChange={setCommandDraft}
       onCommandContinue={continueCommand}
@@ -437,7 +451,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
             <div className="workspace-slot" hidden={panel !== "files"}>
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} requestedFile={fileFocus} /> : null}
             </div>
-            {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={viewData} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} onRetry={() => setAttempt((count) => count + 1)} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
+            {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={viewData} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} onGo={go} onRetry={() => setAttempt((count) => count + 1)} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>
               {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} reviewWaiting={data.dreamStudio ? null : data.workOrders.workOrders.filter((item) => item.projectId === scopedProject?.id && item.status === "in_review").length} shown={panel === "agents"} onAgentsChange={() => setAgentsVersion((v) => v + 1)} /> : null}
             </div>

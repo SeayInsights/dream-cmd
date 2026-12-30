@@ -40,7 +40,7 @@ export const ROOT_KEY = "dream-command.workspace-root";
 export const THEME_KEY = "dream-command.theme";
 export const DEFAULT_MODE_KEY = "dream-command.default-workspace-mode";
 export const PLACE_KEY = "dream-command.place";
-export const PLACE_MODES = ["command", "analytics", "board"] as const;
+export const PLACE_MODES = ["overview", "command", "analytics", "board"] as const;
 export const PLACE_PANELS = ["overview", "files", "sessions", "agents", "templates", "connections", "workflows", "tasks", "gate"] as const;
 
 export function readPlace(): { mode: AvailableWorkspaceMode; panel: PanelId | null } | null {
@@ -60,9 +60,9 @@ export function readPlace(): { mode: AvailableWorkspaceMode; panel: PanelId | nu
 export function readDefaultMode(): AvailableWorkspaceMode {
   try {
     const saved = window.localStorage.getItem(DEFAULT_MODE_KEY);
-    return saved === "analytics" || saved === "board" ? saved : saved === "timeline" ? "board" : "command";
+    return saved === "analytics" || saved === "board" || saved === "command" ? saved : saved === "timeline" ? "board" : saved === "ide" || saved === "zen" ? "command" : "overview";
   } catch {
-    return "command";
+    return "overview";
   }
 }
 

@@ -17,7 +17,7 @@ export interface PaletteAction {
 /** Every key the window answers to. The palette's "Keyboard shortcuts" page lists these, so a new shortcut belongs here too. */
 export const SHORTCUTS: Array<{ keys: string; does: string }> = [
   { keys: "Ctrl+K", does: "Open this command palette" },
-  { keys: "Ctrl+Alt+1 … 3", does: `Switch workspace: ${modeOrder.map((id) => modeLabel[id]).join(", ")}` },
+  { keys: "Ctrl+Alt+1 … 4", does: `Switch workspace: ${modeOrder.map((id) => modeLabel[id]).join(", ")}` },
   { keys: "Ctrl+P", does: "Go to a file by name (in the editor)" },
   { keys: "Ctrl+Shift+F", does: "Search the text of the files (in the editor)" },
   { keys: "Ctrl+S", does: "Save the open file" },

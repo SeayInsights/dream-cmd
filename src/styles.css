@@ -1316,8 +1316,6 @@ html, body, #root {
 }
 @keyframes boot-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
-.start-strip { display: flex; align-items: center; gap: var(--ui-space-3); padding: var(--ui-space-3) var(--ui-space-4); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); }
-.start-strip span { color: var(--ui-foreground-secondary); margin-right: auto; }
 .advanced-details { grid-column: 1 / -1; }
 .advanced-details > summary { cursor: pointer; color: var(--ui-foreground-secondary); padding: var(--ui-space-2) 0; }
 
@@ -1380,3 +1378,8 @@ html, body, #root {
 .rc-tabs [role="tab"]:hover, .plan-header [role="tab"]:hover { background: transparent; color: var(--ui-foreground); }
 .rc-tabs [role="tab"][aria-selected="true"], .plan-header [role="tab"][aria-selected="true"] { border-bottom-color: var(--ui-accent); background: transparent; color: var(--ui-foreground); font-weight: 600; }
 .rc-tabs [role="tab"]:focus-visible, .plan-header [role="tab"]:focus-visible { box-shadow: none; outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+
+/* Overview is a whole-window page: no project rail, no side panel, no command bar. */
+.app-shell.mode-overview.has-top-bar { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.app-shell.mode-overview .left-rail { display: none; }
+.app-shell.mode-overview.has-top-bar .command-surface { grid-column: 1; grid-row: 2; }

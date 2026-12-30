@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChartNoAxesColumn, CircleUser, Compass, ChartGantt, MessageSquare, Monitor, Moon, PanelRight, Sun } from "lucide-react";
+import { ChartNoAxesColumn, CircleUser, Compass, ChartGantt, LayoutDashboard, MessageSquare, Monitor, Moon, PanelRight, Sun } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
 import { OPEN_ACCOUNT_EVENT } from "../AccountDialog/openAccount";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
@@ -49,7 +49,7 @@ export interface TopBarProps {
   onOpenSetup?: () => void;
 }
 
-/** Where the owner is: the project, then the three pages. The window opens on Messages; Plan and Insights each replace the whole page under the bar. */
+/** Where the owner is: the project, then the four pages. The window opens on Overview; Plan and Insights each replace the whole page under the bar. */
 export function TopBar({ place, onGo, theme, onThemeChange, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount, needsYou, onOpenSession, onOpenSetup, sideOpen, onToggleSide }: TopBarProps) {
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountPage, setAccountPage] = useState<"profile" | "signin">("profile");
@@ -68,7 +68,7 @@ export function TopBar({ place, onGo, theme, onThemeChange, projects, selectedPr
       ) : null}
       <nav className="tb-pages" aria-label="Pages">
         {PLACES.map((item) => {
-          const Icon = item.place === "messages" ? MessageSquare : item.place === "plan" ? ChartGantt : ChartNoAxesColumn;
+          const Icon = item.place === "overview" ? LayoutDashboard : item.place === "messages" ? MessageSquare : item.place === "plan" ? ChartGantt : ChartNoAxesColumn;
           return (
             <Button key={item.place} variant="quiet" className="tb-named" aria-pressed={place === item.place} title={item.hint} onClick={() => go(item.place)}>
               <Icon size={16} aria-hidden="true" />

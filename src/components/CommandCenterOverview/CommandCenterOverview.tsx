@@ -1,8 +1,9 @@
+import type { ReactNode } from "react";
 import { Activity, ArrowUpRight, Bot, Cable, ClipboardCheck, ScrollText } from "lucide-react";
 import { newestFirst } from "../../api/time";
 import type { DreamCommandDashboardData } from "../../api/types";
 import { EmptyState } from "../../shell/EmptyState";
-import type { PanelId } from "../TopBar";
+import type { PanelId, Place } from "../TopBar";
 import { IconButton } from "../../ui";
 import "./CommandCenterOverview.css";
 
@@ -11,11 +12,21 @@ interface Props {
   selectedProjectId: string;
   onSelectProject: (id: string) => void;
   onOpenPanel?: (panel: PanelId) => void;
+  /** Opens a page of the top bar. With it, and onOpenPanel, the totals and rows open the page they come from. */
+  onGo?: (place: Place) => void;
   /** Reads the dashboard again; offered beside every failed source. */
   onRetry?: () => void;
 }
 
-export function CommandCenterOverview({ data, selectedProjectId, onSelectProject, onOpenPanel, onRetry }: Props) {
+/** A card that opens the page it comes from, or a plain one where nothing can be opened. */
+function Card({ className, open, label, children }: { className: string; open?: () => void; label: string; children: ReactNode }) {
+  return open ? <button type="button" className={`${className} is-link`} onClick={open} aria-label={label} title={label}>{children}</button> : <div className={className}>{children}</div>;
+}
+
+export function CommandCenterOverview({ data, selectedProjectId, onSelectProject, onOpenPanel, onGo, onRetry }: Props) {
+  const toPlan = onGo ? () => onGo("plan") : undefined;
+  const toGate = onOpenPanel ? () => onOpenPanel("gate") : undefined;
+  const toConnections = onOpenPanel ? () => onOpenPanel("connections") : undefined;
   const failed = (route: string) => data.errors.some((error) => error.route === route);
   const cause = (...routes: string[]) => routes.map((route) => data.errors.find((error) => error.route === route)?.message).find(Boolean);
   const retry = onRetry ? { label: "Retry", onClick: onRetry } : undefined;
@@ -47,10 +58,10 @@ export function CommandCenterOverview({ data, selectedProjectId, onSelectProject
 
       <div className="command-overview-metrics" role="region" aria-label="Operational totals">
         <div className="command-overview-metric"><span>Projects</span><strong>{failed("projects") ? "Unavailable" : projects.length}</strong></div>
-        <div className="command-overview-metric"><span>Open work orders</span><strong>{failed("work-orders") ? "Unavailable" : openWork.length}</strong></div>
-        <div className="command-overview-metric"><span>Blocked work orders</span><strong>{failed("work-orders") ? "Unavailable" : blocked.length}</strong></div>
-        <div className="command-overview-metric"><span>Pending or held approvals</span><strong>{failed("approvals") ? "Unavailable" : approvals.length}</strong></div>
-        <div className="command-overview-metric"><span>Online adapters</span><strong>{failed("adapters") ? "Unavailable" : `${onlineAdapters} / ${data.adapters.length}`}</strong></div>
+        <Card className="command-overview-metric" open={toPlan} label="Open the Plan page"><span>Open work orders</span><strong>{failed("work-orders") ? "Unavailable" : openWork.length}</strong></Card>
+        <Card className="command-overview-metric" open={toPlan} label="Open the Plan page"><span>Blocked work orders</span><strong>{failed("work-orders") ? "Unavailable" : blocked.length}</strong></Card>
+        <Card className="command-overview-metric" open={toGate} label="Open the approval gate"><span>Pending or held approvals</span><strong>{failed("approvals") ? "Unavailable" : approvals.length}</strong></Card>
+        <Card className="command-overview-metric" open={toConnections} label="Open Connections"><span>Online adapters</span><strong>{failed("adapters") ? "Unavailable" : `${onlineAdapters} / ${data.adapters.length}`}</strong></Card>
       </div>
 
       <div className="command-overview-sections">
@@ -73,8 +84,8 @@ export function CommandCenterOverview({ data, selectedProjectId, onSelectProject
           <div className="command-overview-block-heading"><h3 id="command-attention-title">Needs attention</h3><span>Across projects</span></div>
           {failed("work-orders") || failed("approvals") ? <EmptyState kind="error" message="Some attention sources could not be loaded. See the data warning below." cause={cause("work-orders", "approvals")} action={retry} /> : blocked.length === 0 && approvals.length === 0 ? <EmptyState message="No blocked work orders or pending approvals recorded." /> : (
             <div className="command-attention-list">
-              {blocked.slice(0, 3).map((work) => <div key={work.id} className="command-attention-row"><span className="state state-blocked">Blocked</span><div><strong>{work.title}</strong><small>{work.nextAction}</small></div></div>)}
-              {approvals.slice(0, 3).map((approval) => <div key={approval.id} className="command-attention-row"><span className="state state-watch">{approval.state}</span><div><strong>{approval.title}</strong><small>{approval.note || `Work order ${approval.workOrderId}`}</small></div></div>)}
+              {blocked.slice(0, 3).map((work) => <Card key={work.id} className="command-attention-row" open={toPlan} label={`Open the Plan page: ${work.title}`}><span className="state state-blocked">Blocked</span><div><strong>{work.title}</strong><small>{work.nextAction}</small></div></Card>)}
+              {approvals.slice(0, 3).map((approval) => <Card key={approval.id} className="command-attention-row" open={toGate} label={`Open the approval gate: ${approval.title}`}><span className="state state-watch">{approval.state}</span><div><strong>{approval.title}</strong><small>{approval.note || `Work order ${approval.workOrderId}`}</small></div></Card>)}
               {hiddenAttention > 0 ? <p className="command-overview-more">{hiddenAttention} more attention items</p> : null}
             </div>
           )}
@@ -83,7 +94,7 @@ export function CommandCenterOverview({ data, selectedProjectId, onSelectProject
         <section className="command-overview-block command-overview-recent" aria-labelledby="command-recent-title">
           <div className="command-overview-block-heading"><h3 id="command-recent-title">Recent work order updates</h3><span>Recorded state</span></div>
           {failed("work-orders") ? <EmptyState kind="error" message="Work order updates could not be loaded." cause={cause("work-orders")} action={retry} /> : recent.length === 0 ? <EmptyState message="No open work orders recorded." /> : (
-            <div className="command-recent-list">{recent.map((work) => <div className="command-recent-row" key={work.id}><strong>{work.title}</strong><span>{work.status} · {work.updatedAt}</span></div>)}</div>
+            <div className="command-recent-list">{recent.map((work) => <Card className="command-recent-row" key={work.id} open={toPlan} label={`Open the Plan page: ${work.title}`}><strong>{work.title}</strong><span>{work.status} · {work.updatedAt}</span></Card>)}</div>
           )}
         </section>
 
