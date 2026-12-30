@@ -48,7 +48,10 @@ describe("TemplatesPanel", () => {
     expect(store.library.templates[0]?.role).toBe("Reads carefully.");
     fireEvent.click(screen.getByRole("tab", { name: "Skill templates" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit Review" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Skill text" }), { target: { value: "Name the new risk." } });
+    // editing a skill opens the same wizard as making one, without its Start step
+    expect(screen.getByRole("form", { name: "Edit Review" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Skill text", hidden: true }), { target: { value: "Name the new risk." } });
+    while (!screen.queryByRole("button", { name: "Save skill" })) fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("button", { name: "Save skill" }));
     expect(store.library.skills[0]?.body).toBe("Name the new risk.");
   });

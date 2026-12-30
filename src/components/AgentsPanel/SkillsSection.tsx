@@ -158,6 +158,81 @@ export function SkillsSection({
     if (openSkill === skill.id) setOpenSkill(null);
   };
 
+  const skillWizard = (editing: SkillRecord, isNew: boolean) => (
+  <Wizard
+    label={isNew ? "New skill" : `Edit ${editing.name}`}
+    submitLabel="Save skill"
+    canSubmit={editing.name.trim() !== "" && editing.body.trim() !== ""}
+    onSubmit={saveSkill}
+    onCancel={() => { setEditing(null); setAbout(""); }}
+    preview={
+      <div className="ap-preview">
+        <strong>{editing.name.trim() || "Unnamed skill"}</strong>
+        <span>{editing.description.trim() || "No \"use this when\" line yet"}</span>
+        {editing.body.trim() ? <p>{editing.body.trim().slice(0, 160)}{editing.body.trim().length > 160 ? "…" : ""}</p> : null}
+      </div>
+    }
+    steps={[
+      ...(isNew ? [{
+        id: "start", title: "Start", hint: "Start from an example, describe what you want and get an outline, or skip this and write it yourself.",
+        content: (
+          <>
+            {suggestSkills(skills.map((skill) => skill.name)).length > 0 ? (
+              <div className="ap-suggest" role="group" aria-label="Suggested for you">
+                <strong>Suggested for you</strong>
+                <ul>
+                  {suggestSkills(skills.map((skill) => skill.name)).map(({ example, reason }) => (
+                    <li key={example.id}>
+                      <Button aria-label={`Suggested: ${example.name}`} onClick={() => setEditing({ ...editing, name: example.name, description: example.description, body: example.body })}>{example.name}</Button>
+                      <small>{reason}</small>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            <div className="ap-presets" role="group" aria-label="Start from an example">
+              <span>Examples:</span>
+              {SKILL_EXAMPLES.map((example) => (
+                <Button key={example.id} onClick={() => setEditing({ ...editing, name: example.name, description: example.description, body: example.body })}>{example.name}</Button>
+              ))}
+            </div>
+            <label htmlFor="new-skill-about">What should this skill do?</label>
+            <textarea id="new-skill-about" rows={3} value={about} placeholder="For example: check that every new endpoint has a test" onChange={(event) => setAbout(event.target.value)} />
+            <div className="ap-actions">
+              <Button disabled={about.trim() === ""} onClick={() => setEditing({ ...editing, ...draftSkill(about) })}>Draft an outline</Button>
+            </div>
+          </>
+        ),
+        summary: []
+      }] : []),
+      {
+        id: "name", title: "Name", hint: "A short name, and one line saying when an agent should reach for it.",
+        ready: editing.name.trim() !== "",
+        content: (
+          <>
+            <label htmlFor="new-skill-name">Skill name</label>
+            <input id="new-skill-name" value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} />
+            <label htmlFor="new-skill-description">Use this when</label>
+            <input id="new-skill-description" value={editing.description} maxLength={400} onChange={(event) => setEditing({ ...editing, description: event.target.value })} />
+          </>
+        ),
+        summary: [{ label: "Name", value: editing.name.trim() || "None yet" }, { label: "Use this when", value: editing.description.trim() || "Not said" }]
+      },
+      {
+        id: "text", title: "Instructions", hint: "What the agent should do, in the order it should do it.",
+        ready: editing.body.trim() !== "",
+        content: (
+          <>
+            <label htmlFor="new-skill-body">Skill text</label>
+            <textarea id="new-skill-body" rows={8} value={editing.body} onChange={(event) => setEditing({ ...editing, body: event.target.value })} />
+          </>
+        ),
+        summary: [{ label: "Instructions", value: editing.body.trim().slice(0, 120) || "None yet" }]
+      }
+    ]}
+  />
+  );
+
   return (
     <div className="ap-library" role="region" aria-label="Imported agents and skills">
       <div className="ap-head">
@@ -293,80 +368,7 @@ export function SkillsSection({
           <Button onClick={() => { const fresh = blankSkill(); setEditing(fresh); }} disabled={busy}>New skill</Button>
           <Button onClick={exportFile} disabled={busy || (templates.length === 0 && skills.length === 0)}>Export agents and skills</Button>
         </span>
-        {editing && !skills.some((item) => item.id === editing.id) ? (
-          <Wizard
-            label="New skill"
-            submitLabel="Save skill"
-            canSubmit={editing.name.trim() !== "" && editing.body.trim() !== ""}
-            onSubmit={saveSkill}
-            onCancel={() => { setEditing(null); setAbout(""); }}
-            preview={
-              <div className="ap-preview">
-                <strong>{editing.name.trim() || "Unnamed skill"}</strong>
-                <span>{editing.description.trim() || "No \"use this when\" line yet"}</span>
-                {editing.body.trim() ? <p>{editing.body.trim().slice(0, 160)}{editing.body.trim().length > 160 ? "…" : ""}</p> : null}
-              </div>
-            }
-            steps={[
-              {
-                id: "start", title: "Start", hint: "Start from an example, describe what you want and get an outline, or skip this and write it yourself.",
-                content: (
-                  <>
-                    {suggestSkills(skills.map((skill) => skill.name)).length > 0 ? (
-                      <div className="ap-suggest" role="group" aria-label="Suggested for you">
-                        <strong>Suggested for you</strong>
-                        <ul>
-                          {suggestSkills(skills.map((skill) => skill.name)).map(({ example, reason }) => (
-                            <li key={example.id}>
-                              <Button aria-label={`Suggested: ${example.name}`} onClick={() => setEditing({ ...editing, name: example.name, description: example.description, body: example.body })}>{example.name}</Button>
-                              <small>{reason}</small>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : null}
-                    <div className="ap-presets" role="group" aria-label="Start from an example">
-                      <span>Examples:</span>
-                      {SKILL_EXAMPLES.map((example) => (
-                        <Button key={example.id} onClick={() => setEditing({ ...editing, name: example.name, description: example.description, body: example.body })}>{example.name}</Button>
-                      ))}
-                    </div>
-                    <label htmlFor="new-skill-about">What should this skill do?</label>
-                    <textarea id="new-skill-about" rows={3} value={about} placeholder="For example: check that every new endpoint has a test" onChange={(event) => setAbout(event.target.value)} />
-                    <div className="ap-actions">
-                      <Button disabled={about.trim() === ""} onClick={() => setEditing({ ...editing, ...draftSkill(about) })}>Draft an outline</Button>
-                    </div>
-                  </>
-                ),
-                summary: []
-              },
-              {
-                id: "name", title: "Name", hint: "A short name, and one line saying when an agent should reach for it.",
-                ready: editing.name.trim() !== "",
-                content: (
-                  <>
-                    <label htmlFor="new-skill-name">Skill name</label>
-                    <input id="new-skill-name" value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} />
-                    <label htmlFor="new-skill-description">Use this when</label>
-                    <input id="new-skill-description" value={editing.description} maxLength={400} onChange={(event) => setEditing({ ...editing, description: event.target.value })} />
-                  </>
-                ),
-                summary: [{ label: "Name", value: editing.name.trim() || "None yet" }, { label: "Use this when", value: editing.description.trim() || "Not said" }]
-              },
-              {
-                id: "text", title: "Instructions", hint: "What the agent should do, in the order it should do it.",
-                ready: editing.body.trim() !== "",
-                content: (
-                  <>
-                    <label htmlFor="new-skill-body">Skill text</label>
-                    <textarea id="new-skill-body" rows={8} value={editing.body} onChange={(event) => setEditing({ ...editing, body: event.target.value })} />
-                  </>
-                ),
-                summary: [{ label: "Instructions", value: editing.body.trim().slice(0, 120) || "None yet" }]
-              }
-            ]}
-          />
-        ) : null}
+        {editing && !skills.some((item) => item.id === editing.id) ? skillWizard(editing, true) : null}
         {skills.length === 0 ? <p className="ap-note">No skills yet.</p> : (
           <ul className="ap-list" aria-label="Imported skills">
             {(showSkills || skills.length <= 8 ? skills : skills.slice(0, 8).concat(skills.slice(8).filter((item) => item.id === openSkill || item.id === editing?.id))).map((skill) => {
@@ -383,20 +385,7 @@ export function SkillsSection({
                     <Button onClick={() => removeSkill(skill)} disabled={busy}>Remove {skill.name}</Button>
                   </span>
                   {open && editing?.id !== skill.id ? <pre className="ap-text">{skill.body}</pre> : null}
-                  {editing?.id === skill.id ? (
-                    <form className="ap-form" onSubmit={saveSkill} aria-label={`Edit ${editing.name}`}>
-                      <label htmlFor="skill-name">Skill name</label>
-                      <input id="skill-name" value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} />
-                      <label htmlFor="skill-description">Description</label>
-                      <input id="skill-description" value={editing.description} onChange={(event) => setEditing({ ...editing, description: event.target.value })} />
-                      <label htmlFor="skill-body">Skill text</label>
-                      <textarea id="skill-body" rows={8} value={editing.body} onChange={(event) => setEditing({ ...editing, body: event.target.value })} />
-                      <div className="ap-form-foot">
-                        <Button onClick={() => setEditing(null)}>Cancel</Button>
-                        <Button type="submit" disabled={editing.name.trim() === "" || editing.body.trim() === ""} variant="primary">Save skill</Button>
-                      </div>
-                    </form>
-                  ) : null}
+                  {editing?.id === skill.id ? skillWizard(editing, false) : null}
                 </li>
               );
             })}

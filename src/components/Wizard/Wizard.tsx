@@ -36,7 +36,7 @@ export interface WizardProps {
 /**
  * One question at a time, a step list that shows where you are, a Review step that lists every choice with a Change link,
  * and Back / Next at the foot. Agents, skills and connections are all made with this one shell, so a person learns it once.
- * Wizards are for making a thing; changing one that exists is a plain form.
+ * Changing something that exists opens the same wizard with its values filled in, so a person never meets a second, different form.
  */
 export function Wizard({ label, steps, preview, submitLabel, canSubmit = true, busy = false, error, className, onSubmit, onCancel, formRef }: WizardProps) {
   const [index, setIndex] = useState(0);
