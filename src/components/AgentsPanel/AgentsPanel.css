@@ -581,7 +581,5 @@
 .ap-suggest li{display:grid;grid-template-columns:8rem minmax(0,1fr);align-items:center;gap:var(--ui-space-3)}
 .ap-suggest small{color:var(--ui-foreground-secondary);font-size:var(--ui-type-small);line-height:1.5}
 
-/* The row's rarely used actions sit under one More menu; Remove is never a first-level button. */
-.ap-more{position:relative;display:inline-block;padding:0;border:0;background:transparent}
-.ap-more-menu{position:absolute;right:0;top:100%;z-index:5;display:flex;flex-direction:column;min-width:8rem;margin-top:var(--ui-space-1);padding:var(--ui-space-1);border:1px solid var(--ui-border-subtle);border-radius:var(--ui-radius-md);background:var(--ui-surface);box-shadow:var(--ui-shadow)}
-.ap-more-menu [role="menuitem"]{text-align:left;border:0;background:transparent}
+/* The details block in the form keeps the plain, unframed look the later row rule gave it. */
+details.ap-more{position:relative;display:inline-block;padding:0;border:0;background:transparent}

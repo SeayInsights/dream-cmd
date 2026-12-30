@@ -386,15 +386,15 @@ describe("fonts", () => {
 
   it("buttons in the first-run dialog, the palette, Workflows and Verified runs are the shared Button, and their selects have a field look, not the browser's", () => {
     // seen in the running window: these had no button rule, so they drew as flat grey browser buttons (and the Gate heading at display size)
-    const rules = [...shellFull.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((match) => ({ selector: match[1], body: match[2] }));
     for (const file of ["./OnboardingDialog/OnboardingDialog.tsx", "./CommandPalette/CommandPalette.tsx", "./WorkflowsPanel/WorkflowsPanel.tsx", "./StudioRunPanel/StudioRunPanel.tsx"]) {
-      expect(read(file), file).toContain('import { Button } from "../../ui";');
+      expect(read(file), file).toMatch(/import \{[^}]*\bButton\b[^}]*\} from "..\/..\/ui";/);
     }
     expect(read("./GatePanel/GatePanel.css")).toMatch(/\.gp-head h2[^{]*\{[^}]*font-size: var\(--ui-type-/);
     // and the same for the selects found with the browser's look in the Workflows panel, the Verified runs panel and the hand-offs filter
-    const field = rules.find((rule) => [".wf-saved select", ".studio-run-panel select", ".ap-filter select"].every((part) => rule.selector.includes(part)) && rule.body.includes("appearance: none"));
-    expect(field, "one rule that names all three selects").toBeDefined();
-    expect(field!.body).toContain("border: 1px solid var(--ui-border-control)");
+    for (const file of ["./WorkflowsPanel/WorkflowsPanel.tsx", "./StudioRunPanel/StudioRunPanel.tsx", "./AgentsPanel/HandoffsSection.tsx"]) {
+      expect(read(file), file).toMatch(/import \{[^}]*\bSelect\b[^}]*\} from "..\/..\/ui";/);
+    }
+    expect(read("../ui/Select.module.css")).toContain("border: 1px solid var(--ui-border-control)");
   });
 
   it("keeps the top bar's tab strip to six icon tabs wide with no scrollbar of its own, so Search is not squeezed", () => {

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { useSignIn } from "./useSignIn";
+import { Button } from "../../ui";
 import "./SignInNote.css";
 
 /** What a CLI's log prints on its own line: `I1229 11:40:24.735214 1 browser.go:58] ...` (glog). It is for the CLI's author. */
@@ -49,9 +50,9 @@ export function SignInNote({ text, tool, signIn, className = "", role }: { text:
       {lines.map((line, index) => <p key={index}>{line}</p>)}
       {link !== null && running && signIn.canOpenLink && tool !== null ? (
         <p className="signin-link">
-          <button type="button" onClick={() => { setProblem(null); signIn.openLink(tool).catch(fail); }}>Open sign-in page</button>
+          <Button onClick={() => { setProblem(null); signIn.openLink(tool).catch(fail); }}>Open sign-in page</Button>
           <span className="signin-host" title={link}>{hostOf(link)}</span>
-          <button type="button" onClick={() => { void navigator.clipboard?.writeText(link).then(() => setCopied(true), () => setProblem("The link could not be copied.")); }}>{copied ? "Copied" : "Copy link"}</button>
+          <Button onClick={() => { void navigator.clipboard?.writeText(link).then(() => setCopied(true), () => setProblem("The link could not be copied.")); }}>{copied ? "Copied" : "Copy link"}</Button>
         </p>
       ) : null}
       {asksForCode && running && signIn.canSubmitCode && tool !== null ? (
@@ -69,7 +70,7 @@ export function SignInNote({ text, tool, signIn, className = "", role }: { text:
             <span>Code from the browser</span>
             <input type="text" value={code} autoComplete="off" spellCheck={false} placeholder="Paste the code, or the address of the page you land on" onChange={(event) => setCode(event.target.value)} />
           </label>
-          <button type="submit" disabled={code.trim() === "" || sending}>Send code</button>
+          <Button type="submit" disabled={code.trim() === "" || sending}>Send code</Button>
         </form>
       ) : null}
       {problem !== null ? <p className="signin-problem" role="alert">{problem}</p> : null}

@@ -6,7 +6,7 @@ import { tauriSessionsClient } from "../SessionsPanel/tauriSessions";
 import { executeWorkflow, type WorkflowRun, type WorkflowStep } from "./workflowEngine";
 import { deleteWorkflow, readHistory, readSaved, recordRun, saveWorkflow, type RunRecord, type SavedWorkflow } from "./workflowStore";
 import { UndoStrip, useUndo } from "../../shell/UndoStrip";
-import { Button } from "../../ui";
+import { Button, Select } from "../../ui";
 import "./WorkflowsPanel.css";
 
 export interface WorkflowsPanelProps {
@@ -181,10 +181,10 @@ export function WorkflowsPanel({
       <div className="wf-saved" role="group" aria-label="Saved workflows">
         <label>
           Saved workflows
-          <select value={chosen} onChange={(e) => setChosen(e.target.value)} disabled={running}>
+          <Select value={chosen} onChange={(e) => setChosen(e.target.value)} disabled={running}>
             <option value="">{saved.every((w) => undo.isHeld(`wf:${w.name}`)) ? "None saved yet" : "Choose one"}</option>
             {saved.filter((w) => !undo.isHeld(`wf:${w.name}`)).map((w) => <option key={w.name} value={w.name}>{w.name}</option>)}
-          </select>
+          </Select>
         </label>
         <Button onClick={loadChosen} disabled={running || chosen === ""}>Load</Button>
         <Button onClick={saveCurrent} disabled={running || name.trim() === ""}>Save this workflow</Button>

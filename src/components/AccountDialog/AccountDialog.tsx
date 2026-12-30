@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PURPOSE } from "../../shell/purpose";
-import { createPortal } from "react-dom";
 import { DataPage } from "./DataPage";
-import { useModal } from "../../shell/useModal";
+import { Button, Dialog, Tabs } from "../../ui";
 import { useSignIn } from "../AgentsPanel/useSignIn";
 import { SignInNote } from "../AgentsPanel/SignInNote";
 import { defaultProfilesClient, signInState, type AccountProfileList, type ProfilesClient, type ToolStatus } from "../AgentsPanel/tauriProfiles";
@@ -18,6 +17,14 @@ export interface AccountDialogProps {
 }
 
 export type Page = "profile" | "signin" | "vaults" | "data" | "about";
+
+const PAGES: ReadonlyArray<{ id: Page; label: string }> = [
+  { id: "profile", label: "Profile" },
+  { id: "signin", label: "Sign-in" },
+  { id: "vaults", label: "Vaults" },
+  { id: "data", label: "Data and privacy" },
+  { id: "about", label: "About" },
+];
 
 const SIGN_IN = [
   ["grok", "Grok"],
@@ -37,7 +44,6 @@ export function AccountDialog({ profiles, onClose, initialPage = "profile" }: Ac
   else holder.current ??= defaultProfilesClient();
   const api = holder.current;
 
-  const dialogRef = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState<Page>(initialPage);
   const [accounts, setAccounts] = useState<AccountProfileList | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
@@ -50,7 +56,6 @@ export function AccountDialog({ profiles, onClose, initialPage = "profile" }: Ac
   const [opToken, setOpToken] = useState("");
   const [vaultNote, setVaultNote] = useState<string | null>(null);
 
-  useModal(dialogRef, onClose);
 
   useEffect(() => {
     let stale = false;
@@ -126,37 +131,9 @@ export function AccountDialog({ profiles, onClose, initialPage = "profile" }: Ac
     });
   };
 
-  return createPortal(
-    <div
-      className="account-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div ref={dialogRef} className="account-dialog" role="dialog" aria-modal="true" aria-label="Account" tabIndex={-1}>
-        <div className="account-head">
-          <h2>Account</h2>
-          <button type="button" aria-label="Close account" onClick={onClose}>
-            Close
-          </button>
-        </div>
-        <div className="account-pages" role="tablist" aria-label="Account pages">
-          <button type="button" role="tab" aria-selected={page === "profile"} onClick={() => setPage("profile")}>
-            Profile
-          </button>
-          <button type="button" role="tab" aria-selected={page === "signin"} onClick={() => setPage("signin")}>
-            Sign-in
-          </button>
-          <button type="button" role="tab" aria-selected={page === "vaults"} onClick={() => setPage("vaults")}>
-            Vaults
-          </button>
-          <button type="button" role="tab" aria-selected={page === "data"} onClick={() => setPage("data")}>
-            Data and privacy
-          </button>
-          <button type="button" role="tab" aria-selected={page === "about"} onClick={() => setPage("about")}>
-            About
-          </button>
-        </div>
+  return (
+    <Dialog label="Account" closeLabel="Close account" onClose={onClose} className="account-dialog">
+      <Tabs label="Account pages" items={PAGES} value={page} onChange={(id) => setPage(id as typeof page)} />
 
         {page === "profile" ? (
           <section className="account-page" aria-label="Account profiles">
@@ -185,7 +162,7 @@ export function AccountDialog({ profiles, onClose, initialPage = "profile" }: Ac
               <label htmlFor="account-name">New profile name</label>
               <span className="account-inline">
                 <input id="account-name" value={profileName} onChange={(event) => setProfileName(event.target.value)} autoComplete="off" />
-                <button type="submit">Create profile</button>
+                <Button type="submit">Create profile</Button>
               </span>
             </form>
           </section>
@@ -197,10 +174,10 @@ export function AccountDialog({ profiles, onClose, initialPage = "profile" }: Ac
             <div className="account-row">
               {SIGN_IN.map(([id, label]) => (
                 <span key={id} className="account-inline">
-                  <button type="button" disabled={pendingSignIn === id} onClick={() => void accountRun(async () => {
+                  <Button disabled={pendingSignIn === id} onClick={() => void accountRun(async () => {
                     await signInHook.signIn(id, label);
                     window.dispatchEvent(new Event("dream-command-profile"));
-                  })}>Sign in to {label}</button>
+                  })}>Sign in to {label}</Button>
                   {api.toolStatus ? <span>{signInState(signInStatus[id])}</span> : null}
                 </span>
               ))}
@@ -225,14 +202,14 @@ export function AccountDialog({ profiles, onClose, initialPage = "profile" }: Ac
               <label htmlFor="account-bws">Bitwarden machine-account token</label>
               <span className="account-inline">
                 <input id="account-bws" type="password" value={bwsToken} onChange={(event) => setBwsToken(event.target.value)} autoComplete="new-password" />
-                <button type="submit">Save Bitwarden token</button>
+                <Button type="submit">Save Bitwarden token</Button>
               </span>
             </form>
             <form className="account-field" onSubmit={submitOp}>
               <label htmlFor="account-op">1Password service-account token</label>
               <span className="account-inline">
                 <input id="account-op" type="password" value={opToken} onChange={(event) => setOpToken(event.target.value)} autoComplete="new-password" />
-                <button type="submit">Save 1Password token</button>
+                <Button type="submit">Save 1Password token</Button>
               </span>
             </form>
             {vaultNote !== null ? <p className="account-note">{vaultNote}</p> : null}
@@ -244,8 +221,6 @@ export function AccountDialog({ profiles, onClose, initialPage = "profile" }: Ac
             {accountError}
           </p>
         ) : null}
-      </div>
-    </div>,
-    document.body
+    </Dialog>
   );
 }

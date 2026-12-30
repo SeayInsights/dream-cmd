@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Button, Field, IconButton, Section, Stack } from ".";
+import { useState } from "react";
+import { Button, Dialog, Field, IconButton, Menu, Section, Select, Stack, Tabs } from ".";
 
 afterEach(cleanup);
 
@@ -42,5 +43,66 @@ describe("the shared controls", () => {
     expect(region.querySelector("h3")?.textContent).toBe("Rules");
     expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
     expect((screen.getByText("a").parentElement as HTMLElement).style.gap).toBe("var(--ui-space-3)");
+  });
+
+  it("a Menu opens on click, moves with the arrow keys, runs the chosen item and closes, and Escape or a click outside closes it and Escape gives focus back", () => {
+    const onRemove = vi.fn();
+    render(<div><Menu label="More actions for Planner" items={[{ id: "a", label: "Rename", onSelect: () => {} }, { id: "r", label: "Remove", ariaLabel: "Remove Planner", onSelect: onRemove }]} /><p>outside</p></div>);
+    const trigger = screen.getByRole("button", { name: "More actions for Planner" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const items = screen.getAllByRole("menuitem");
+    items[0].focus();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
+    expect(document.activeElement).toBe(items[1]);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.click(trigger);
+    fireEvent.pointerDown(screen.getByText("outside"));
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove Planner" }));
+    expect(onRemove).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("Tabs keep one tab in the Tab order, and the arrow keys choose and focus the next one, wrapping at the ends", () => {
+    function Pages() {
+      const [page, setPage] = useState("a");
+      return <Tabs label="Pages" items={[{ id: "a", label: "One" }, { id: "b", label: "Two" }, { id: "c", label: "Three" }]} value={page} onChange={setPage} />;
+    }
+    render(<Pages />);
+    const [one, two, three] = screen.getAllByRole("tab");
+    expect([one, two, three].map((tab) => tab.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
+    fireEvent.keyDown(one, { key: "ArrowRight" });
+    expect(two.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(two);
+    fireEvent.keyDown(two, { key: "End" });
+    expect(three.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(three, { key: "ArrowRight" });
+    expect(one.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("a Dialog is a named modal that closes on Escape, on its Close button and on a click outside, but not on a click inside", () => {
+    const onClose = vi.fn();
+    render(<Dialog label="Account" closeLabel="Close account" onClose={onClose}><p>inside</p></Dialog>);
+    expect(screen.getByRole("dialog", { name: "Account" }).getAttribute("aria-modal")).toBe("true");
+    fireEvent.mouseDown(screen.getByText("inside"));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close account" }));
+    expect(onClose).toHaveBeenCalledOnce();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    fireEvent.mouseDown(screen.getByRole("dialog").parentElement as HTMLElement);
+    expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  it("a Select is the platform's own choice list, so the chosen value and the disabled state work as they do for any select", () => {
+    const onChange = vi.fn();
+    render(<Select aria-label="Range" value="7" onChange={(event) => onChange(event.target.value)}><option value="7">7 days</option><option value="30">30 days</option></Select>);
+    fireEvent.change(screen.getByRole("combobox", { name: "Range" }), { target: { value: "30" } });
+    expect(onChange).toHaveBeenCalledWith("30");
   });
 });

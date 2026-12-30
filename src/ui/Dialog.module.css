@@ -1,0 +1,27 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: var(--ui-space-4);
+  background: color-mix(in srgb, var(--ui-canvas) 42%, transparent);
+}
+.dialog {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  max-height: min(640px, 100%);
+  overflow: auto;
+  padding: var(--ui-space-4);
+  background: var(--ui-surface);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  box-shadow: 0 16px 48px var(--ui-shadow);
+  font-family: var(--ui-font);
+  font-size: var(--ui-type-body);
+}
+.head { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-3); }
+.title { margin: 0; font-size: var(--ui-type-title-small); font-weight: 600; }
