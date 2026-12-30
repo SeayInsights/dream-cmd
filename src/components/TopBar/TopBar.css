@@ -245,75 +245,19 @@
   white-space: nowrap;
   border: 0;
 }
-.tb-buttons > button,
-.tb-group > button,
-.tb-mode-owned > button {
-  display: grid;
-  place-items: center;
-  line-height: 0;
-}
-.tb-buttons > button svg,
-.tb-group > button svg,
-.tb-theme svg {
-  display: block;
-}
-.tb-buttons > button,
-.tb-group > button,
-.tb-mode-owned > button {
-  flex: none;
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  background: transparent;
-  color: var(--ui-foreground-secondary);
-  border: 1px solid transparent;
-  border-radius: var(--ui-radius-md);
-  font: inherit;
-  cursor: pointer;
-}
-
-.tb-buttons button:hover {
-  color: var(--ui-foreground);
-  background: var(--ui-hover);
-}
-
-.tb-buttons button[aria-pressed="true"] {
-  color: var(--ui-accent-strong);
-  background: var(--ui-accent-surface);
-  border-color: var(--ui-accent-border);
-}
-
-.tb-buttons button:focus-visible {
-  outline: 2px solid var(--ui-accent);
-  outline-offset: 1px;
-}
+.tb-named svg { display: block; }
 
 .tb-theme {
   position: fixed;
   z-index: 12;
   bottom: 16px;
   left: 14px;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  line-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--ui-radius-sm);
-  background: transparent;
-  color: var(--ui-foreground-secondary);
-  cursor: pointer;
 }
 
 .tb-icon-swap { display: grid; place-items: center; }
 .tb-icon-swap svg { grid-area: 1 / 1; transition: opacity var(--ui-duration-base) var(--ui-ease-standard), filter var(--ui-duration-base) var(--ui-ease-standard); }
 .tb-icon-swap.is-sun svg:last-child,
 .tb-icon-swap.is-moon svg:first-child { opacity: 0; filter: blur(3px); }
-.tb-theme:hover { background: var(--ui-hover); color: var(--ui-foreground); }
-.tb-theme:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 
 @media (max-width: 700px) {
   .top-bar {
@@ -409,29 +353,8 @@
 .tb-needs-you li button { width: 100%; text-align: left; background: none; border: 0; color: inherit; cursor: pointer; padding: var(--ui-space-2); }
 
 /* a tool with its name beside the icon: the daily ones, so the bar is not a row of pictures to learn */
-.tb-buttons .tb-group > button.tb-named,
-.tb-buttons .tb-more > button.tb-named {
-  height: 28px;
-  min-width: 0;
-  border: 1px solid transparent;
-  border-radius: var(--ui-radius-md);
-  background: transparent;
-  color: var(--ui-foreground-secondary);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-space-1-5);
-  width: auto;
-  padding: 0 var(--ui-space-2);
-  font-size: var(--ui-type-small);
-  line-height: 1;
-  white-space: nowrap;
-}
-.tb-buttons .tb-more > button.is-active {
-  color: var(--ui-accent-strong);
-  background: var(--ui-accent-surface);
-  border-color: var(--ui-accent-border);
-}
+.tb-buttons .tb-named { display: inline-flex; align-items: center; gap: var(--ui-space-1-5); white-space: nowrap; }
+.tb-buttons .tb-more > .is-active { color: var(--ui-accent-strong); background: var(--ui-accent-surface); border-color: var(--ui-accent-border); }
 .tb-more { position: relative; display: flex; align-items: center; }
 .tb-more > div {
   position: fixed;
@@ -442,24 +365,7 @@
   border: 1px solid var(--ui-border);
   background: var(--ui-surface);
 }
-.tb-buttons .tb-more > div button {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-  width: auto;
-  min-width: 0;
-  height: auto;
-  min-height: 28px;
-  padding: var(--ui-space-1-5) var(--ui-space-2);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--ui-foreground);
-  font-size: var(--ui-type-small);
-  line-height: 1.2;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-}
+.tb-more > div .tb-more-item { display: flex; align-items: center; justify-content: flex-start; gap: var(--ui-space-2); width: 100%; color: var(--ui-foreground); text-align: left; white-space: nowrap; }
 /* In a window narrower than 1000px the daily tools are in the three-dots menu (TopBar.tsx), and the project name is cut shorter: with the tools
    beside their names (386px, they cannot shrink) the project buttons, the tabs and Search were squeezed until they overlapped, and below
    about 600px More and Account were off the edge. Dream Studio 3f64602e. */

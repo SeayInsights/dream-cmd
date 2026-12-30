@@ -16,6 +16,8 @@
 .button:disabled { color: var(--ui-foreground-quiet); cursor: default; }
 .button:focus-visible { outline: none; border-color: var(--ui-accent); box-shadow: 0 0 0 3px var(--ui-accent-surface); }
 
+.button[aria-pressed="true"]:not(:disabled) { color: var(--ui-accent-strong); background: var(--ui-accent-surface); border-color: var(--ui-accent-border); }
+
 .secondary { }
 .primary { color: var(--ui-accent-strong); background: var(--ui-accent-surface); border-color: var(--ui-accent-border); }
 .primary:hover:not(:disabled) { color: var(--ui-accent-strong); background: var(--ui-accent-surface); border-color: var(--ui-accent-strong); }
