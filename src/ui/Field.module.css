@@ -1,0 +1,17 @@
+.field { display: flex; flex-direction: column; gap: var(--ui-space-1); }
+.label { color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
+.hint { margin: 0; color: var(--ui-foreground-muted); font-size: var(--ui-type-small); }
+.error { margin: 0; color: var(--ui-danger); font-size: var(--ui-type-small); }
+.field :is(input, select, textarea) {
+  box-sizing: border-box;
+  min-height: var(--ui-control-height);
+  padding: 0 var(--ui-control-padding-x);
+  background: var(--ui-surface);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius-md);
+  font: inherit;
+}
+.field textarea { padding-block: var(--ui-space-1-5); }
+.field :is(input, select, textarea):focus-visible { outline: none; border-color: var(--ui-accent); box-shadow: 0 0 0 3px var(--ui-accent-surface); }
+.field :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--ui-danger); }
