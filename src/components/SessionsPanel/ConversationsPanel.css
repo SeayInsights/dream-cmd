@@ -41,23 +41,7 @@
 .wc-thread-menu { grid-area: menu; width: 24px; min-width: 24px; height: 24px; padding: 0; }
 .wc-thread-menu-list { grid-area: list; display: flex; flex-direction: column; margin-top: var(--ui-space-1); padding-top: var(--ui-space-1); border-top: 1px solid var(--ui-border-faint); }
 .wc-thread-row .wc-thread-delete { display: flex; align-items: center; gap: var(--ui-space-1-5); width: 100%; height: auto; min-height: 28px; padding: 0 var(--ui-space-1); text-align: left; color: var(--ui-danger); font-size: var(--ui-type-small); background: transparent; border: 0; }
-.wc-thread-head .icon-button,
-.wc-pager .icon-button,
-.wc-compose .icon-button,
-.wc-attach .icon-button {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  padding: 0;
-  line-height: 0;
-}
 .wc-thread-row .wc-thread-delete svg { flex: none; }
-.wc-thread-head .icon-button svg,
-.wc-pager .icon-button svg,
-.wc-compose .icon-button svg,
-.wc-attach .icon-button svg { display: block; }
 .wc-layout-zen .wc-head,
 .wc-layout-zen .wc-project,
 .wc-layout-zen .tw-inspector,

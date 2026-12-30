@@ -38,6 +38,34 @@ button {
 }
 :where(button.icon-button) svg { display: block; }
 
+/* The one place a panel's own generic button rule (side padding, a taller box) is told to leave an icon button alone. Every panel
+   that needs it is listed here instead of repeating the same eight declarations: add the panel's scope to this list. */
+:is(
+  .analytics-controls button,
+  .fp-folder button,
+  button.git-refresh,
+  button.rv-refresh,
+  .wc-thread-head button,
+  .wc-pager button,
+  .wc-compose button,
+  .wc-attach button,
+  .tw-section-head button,
+  .tw-section button,
+  .timeline-controls button,
+  .timeline-view-tabs button
+).icon-button {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  line-height: 0;
+}
+:is(.analytics-controls button, .fp-folder button, button.git-refresh, button.rv-refresh, .wc-thread-head button, .wc-pager button, .wc-compose button, .wc-attach button, .tw-section-head button, .tw-section button, .timeline-controls button, .timeline-view-tabs button).icon-button:not(:disabled) { cursor: pointer; }
+
 .app-shell {
   display: grid;
   position: relative;
