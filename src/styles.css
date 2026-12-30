@@ -1888,8 +1888,7 @@ html, body, #root {
 .undo-strip:empty { display: none; }
 .undo-item { display: inline-flex; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-1) var(--ui-space-3); border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-sm); background: var(--ui-surface); font-size: var(--ui-type-small); }
 
-/* Panels and dialogs that have no button look of their own: the same outlined button the Agents panel uses. */
-.gate-panel button,
+/* Panels and dialogs not yet moved to the shared Button in src/ui: the same outlined button, until each moves over and drops its line here. */
 .workflows-panel button,
 .studio-run-panel button,
 .onboarding-dialog button,
@@ -1905,7 +1904,6 @@ html, body, #root {
   font-size: var(--ui-type-small);
   cursor: pointer;
 }
-.gate-panel button:hover:not(:disabled),
 .workflows-panel button:hover:not(:disabled),
 .studio-run-panel button:hover:not(:disabled),
 .onboarding-dialog button:hover:not(:disabled),
@@ -1913,7 +1911,6 @@ html, body, #root {
   background: var(--ui-hover);
   color: var(--ui-foreground);
 }
-.gate-panel button:disabled,
 .workflows-panel button:disabled,
 .studio-run-panel button:disabled,
 .onboarding-dialog button:disabled,
@@ -1921,7 +1918,6 @@ html, body, #root {
   color: var(--ui-foreground-quiet);
   cursor: default;
 }
-.gate-panel button:focus-visible,
 .workflows-panel button:focus-visible,
 .studio-run-panel button:focus-visible,
 .onboarding-dialog button:focus-visible,

@@ -3,6 +3,7 @@ import "./GatePanel.css";
 import type { GateClient, GateOverview } from "./gate";
 import { tauriGateClient } from "./tauriGate";
 import { Skeleton } from "../../shell/Skeleton";
+import { Button } from "../../ui";
 
 export interface GatePanelProps {
   /** Defaults to the Rust commands. Tests pass a stand-in. */
@@ -62,7 +63,7 @@ export function GatePanel({ client = tauriGateClient, onOpenAudit }: GatePanelPr
     <section className="gate-panel" aria-label="Approval gate">
       <header className="gp-head">
         <h2>Approval gate</h2>
-        {onOpenAudit ? <button type="button" onClick={onOpenAudit}>Open the audit log</button> : null}
+        {onOpenAudit ? <Button onClick={onOpenAudit}>Open the audit log</Button> : null}
       </header>
       <p className="gp-lead">Before an agent uses a tool, the gate decides: go ahead, ask you, or refuse. When it asks, the question appears in the thread and you answer there. Every decision is written to the audit log.</p>
       <ol className="gp-order" aria-label="How the gate decides">
@@ -70,7 +71,7 @@ export function GatePanel({ client = tauriGateClient, onOpenAudit }: GatePanelPr
         <li><strong>Otherwise the profile sets the limit</strong> for each kind of tool, in the table below.</li>
         <li><strong>A rule you kept can only turn an &ldquo;Asks you&rdquo; into &ldquo;Goes ahead&rdquo;.</strong> Those are your &ldquo;Allow always&rdquo; answers, listed under the table.</li>
       </ol>
-      {error ? <p className="gp-error" role="alert">{error} <button type="button" onClick={load}>Try again</button></p> : null}
+      {error ? <p className="gp-error" role="alert">{error} <Button onClick={load}>Try again</Button></p> : null}
       {notice ? <p className="gp-notice" role="status">{notice}</p> : null}
       {overview?.rules_problem ? <p className="gp-error" role="alert">The rules file cannot be used: {overview.rules_problem}. Nothing was changed.</p> : null}
       {overview?.audit_problem ? <p className="gp-error" role="alert">The audit log has a problem: {overview.audit_problem}</p> : null}
@@ -101,7 +102,7 @@ export function GatePanel({ client = tauriGateClient, onOpenAudit }: GatePanelPr
               {overview.rules.map((rule) => (
                 <li key={rule.id}>
                   <span><strong>{words(rule.decision)}</strong> {rule.target} <span className="gp-meta">({rule.scope}, set by {rule.set_by})</span></span>
-                  {rule.decision === "allow" ? <button type="button" aria-label={`Remove the rule: allow ${rule.target}`} disabled={busy !== null} onClick={() => void remove(rule.id)}>Remove</button> : <span className="gp-meta">Cannot be removed here</span>}
+                  {rule.decision === "allow" ? <Button aria-label={`Remove the rule: allow ${rule.target}`} disabled={busy !== null} onClick={() => void remove(rule.id)}>Remove</Button> : <span className="gp-meta">Cannot be removed here</span>}
                 </li>
               ))}
             </ul>

@@ -1,0 +1,20 @@
+.icon {
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  width: var(--ui-control-height);
+  min-width: var(--ui-control-height);
+  height: var(--ui-control-height);
+  padding: 0;
+  background: transparent;
+  color: var(--ui-foreground-secondary);
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-md);
+  line-height: 0;
+  cursor: pointer;
+}
+.icon:hover:not(:disabled) { background: var(--ui-hover); color: var(--ui-foreground); }
+.icon:disabled { color: var(--ui-foreground-quiet); cursor: default; }
+.icon:focus-visible { outline: none; border-color: var(--ui-accent); box-shadow: 0 0 0 3px var(--ui-accent-surface); }
+.glyph { display: grid; place-items: center; }
+.glyph svg { display: block; }

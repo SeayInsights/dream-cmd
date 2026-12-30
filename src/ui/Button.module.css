@@ -1,0 +1,24 @@
+/* The outlined button every panel used to repeat, in one place. Sizes, colours and radii come from the tokens only. */
+.button {
+  flex: none;
+  box-sizing: border-box;
+  min-height: var(--ui-control-height);
+  padding: 0 var(--ui-control-padding-x);
+  background: transparent;
+  color: var(--ui-foreground-secondary);
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius-md);
+  font: inherit;
+  font-size: var(--ui-type-small);
+  cursor: pointer;
+}
+.button:hover:not(:disabled) { background: var(--ui-hover); color: var(--ui-foreground); }
+.button:disabled { color: var(--ui-foreground-quiet); cursor: default; }
+.button:focus-visible { outline: none; border-color: var(--ui-accent); box-shadow: 0 0 0 3px var(--ui-accent-surface); }
+
+.secondary { }
+.primary { color: var(--ui-accent-strong); background: var(--ui-accent-surface); border-color: var(--ui-accent-border); }
+.primary:hover:not(:disabled) { color: var(--ui-accent-strong); background: var(--ui-accent-surface); border-color: var(--ui-accent-strong); }
+.danger { color: var(--ui-danger); }
+.danger:hover:not(:disabled) { color: var(--ui-danger); }
+.quiet { border-color: transparent; }

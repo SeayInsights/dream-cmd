@@ -87,6 +87,8 @@
   --ui-space-3: 12px;
   --ui-space-4: 16px;
   --ui-space-5: 24px;
+  --ui-control-height: 28px;
+  --ui-control-padding-x: var(--ui-space-2-5);
 }
 
 :root[data-theme="light"] {

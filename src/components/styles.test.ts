@@ -384,11 +384,11 @@ describe("fonts", () => {
     expect(read("../main.tsx")).toContain('import "./fonts.css";');
   });
 
-  it("buttons in the first-run dialog, the Gate panel, the palette, Workflows and Verified runs have the app's button look, and their selects have a field look, not the browser's", () => {
+  it("buttons in the first-run dialog, the palette, Workflows and Verified runs have the app's button look, and their selects have a field look, not the browser's", () => {
     // seen in the running window: these three had no button rule, so they drew as flat grey browser buttons (and the Gate heading at display size)
     const rules = [...shellFull.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((match) => ({ selector: match[1], body: match[2] }));
-    const look = rules.find((rule) => [".gate-panel button", ".onboarding-dialog button", ".cp-dialog button.cp-link", ".workflows-panel button", ".studio-run-panel button"].every((part) => rule.selector.includes(part)));
-    expect(look, "one rule that names all five").toBeDefined();
+    const look = rules.find((rule) => [".onboarding-dialog button", ".cp-dialog button.cp-link", ".workflows-panel button", ".studio-run-panel button"].every((part) => rule.selector.includes(part)));
+    expect(look, "one rule that names all four").toBeDefined();
     expect(look!.body).toContain("border: 1px solid var(--ui-border-control)");
     expect(look!.body).toContain("background: transparent");
     expect(read("./GatePanel/GatePanel.css")).toMatch(/\.gp-head h2[^{]*\{[^}]*font-size: var\(--ui-type-/);
