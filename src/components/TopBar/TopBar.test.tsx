@@ -7,12 +7,12 @@ import { openAccount } from "../AccountDialog/openAccount";
 afterEach(() => cleanup());
 
 describe("TopBar", () => {
-  it("has only Messages, Plan and Insights as pages, with no menus, no mode rail and no tab strip", () => {
+  it("has only Overview, Messages, Plan and Insights as pages, with no menus, no mode rail and no tab strip", () => {
     render(<TopBar place="messages" onGo={() => {}} onOpenSetup={() => {}} />);
     const pages = screen.getByRole("navigation", { name: "Pages" });
-    expect(within(pages).getAllByRole("button").map((button) => button.textContent)).toEqual(["Messages", "Plan", "Insights"]);
+    expect(within(pages).getAllByRole("button").map((button) => button.textContent)).toEqual(["Overview", "Messages", "Plan", "Insights"]);
     expect(within(pages).getByRole("button", { name: /Messages/ }).getAttribute("aria-pressed")).toBe("true");
-    expect(within(pages).queryByRole("button", { name: /Overview|Gate|Agents/ })).toBeNull();
+    expect(within(pages).queryByRole("button", { name: /Gate|Agents/ })).toBeNull();
     expect(screen.queryByRole("menu")).toBeNull();
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByRole("group", { name: "Workspace modes" })).toBeNull();
@@ -21,8 +21,8 @@ describe("TopBar", () => {
   it("opens each page when pressed and marks the page that is open", () => {
     const onGo = vi.fn();
     const { rerender } = render(<TopBar place="messages" onGo={onGo} />);
-    for (const name of ["Plan", "Insights", "Messages"]) fireEvent.click(screen.getByRole("button", { name }));
-    expect(onGo.mock.calls.map(([place]) => place)).toEqual(["plan", "insights", "messages"]);
+    for (const name of ["Plan", "Insights", "Messages", "Overview"]) fireEvent.click(screen.getByRole("button", { name }));
+    expect(onGo.mock.calls.map(([place]) => place)).toEqual(["plan", "insights", "messages", "overview"]);
     rerender(<TopBar place="plan" onGo={onGo} />);
     expect(screen.getByRole("button", { name: "Plan" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: "Messages" }).getAttribute("aria-pressed")).toBe("false");

@@ -39,3 +39,6 @@
 @media (max-width: 1350px) { .command-overview-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1000px) { .command-overview-sections { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .command-overview-heading { flex-wrap: wrap; } .command-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+button.command-overview-metric, button.command-attention-row, button.command-recent-row { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.command-overview-metric:hover, button.command-attention-row:hover, button.command-recent-row:hover { background: var(--ui-hover); }
+button.command-overview-metric:focus-visible, button.command-attention-row:focus-visible, button.command-recent-row:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }

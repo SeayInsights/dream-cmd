@@ -58,7 +58,7 @@ const press = (name: RegExp) => {
   if (direct.length === 1) { fireEvent.click(direct[0]); return; }
   runPalette(name);
 };
-const workspaceNames = { command: "Command Center", analytics: "Analytics", board: "Plan" } as const;
+const workspaceNames = { overview: "Overview", command: "Messages", analytics: "Analytics", board: "Plan" } as const;
 // Always the palette, which names the workspaces the way the app does.
 const switchWorkspace = (mode: keyof typeof workspaceNames) => runPalette(new RegExp(`^${workspaceNames[mode]}$`, "i"));
 // A tab of the right-hand side panel (Agents, Skills, Workflows, Connections), or a view of the Insights page.
@@ -72,6 +72,13 @@ const openPage = (page: "Agents" | "Insights", item: string) => {
 };
 
 describe("App load wiring", () => {
+  // The window opens on Overview; these tests are about Messages, so they start there.
+  beforeEach(() => {
+    const start = new MemoryStorage();
+    start.setItem("dream-command.default-workspace-mode", "command");
+    vi.stubGlobal("localStorage", start);
+  });
+
   it("opens the shared conversation on the main canvas with one composer and keeps Overview available", async () => {
     current.client = new FixtureDreamCommandClient();
     const { container } = render(<App />);
@@ -277,6 +284,8 @@ describe("App shell", () => {
   let storage: MemoryStorage;
   beforeEach(() => {
     storage = new MemoryStorage();
+    // The window opens on Overview; most tests are about Messages, so they start there.
+    storage.setItem("dream-command.default-workspace-mode", "command");
     vi.stubGlobal("localStorage", storage);
     current.client = new FixtureDreamCommandClient();
     current.mode = "fixture";
@@ -371,7 +380,7 @@ describe("App shell", () => {
     expect(await screen.findByRole("region", { name: "Kanban board" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Build the board/ })).toBeTruthy();
     switchWorkspace("command");
-    fireEvent.keyDown(window, { key: "2", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "3", ctrlKey: true, altKey: true });
     expect(document.querySelector(".app-shell.mode-board")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Build the board/ })).toBeTruthy();
   });
@@ -617,16 +626,32 @@ describe("App shell", () => {
     expect(screen.getByRole("button", { name: /use system theme/i })).toBeTruthy();
   });
 
-  it("opens in Command Center by default and restores a chosen default workspace", async () => {
+  it("opens on the Overview by default, as a whole page that opens the pages its cards come from", async () => {
+    storage.removeItem("dream-command.default-workspace-mode");
+    const view = render(<App workspace={stands()} />);
+    await waitFor(() => expect(view.container.querySelector(".app-shell.mode-overview")).not.toBeNull());
+    const pages = screen.getByRole("navigation", { name: "Pages" });
+    expect(within(pages).getAllByRole("button").map((button) => button.textContent)).toEqual(["Overview", "Messages", "Plan", "Insights"]);
+    expect(within(pages).getByRole("button", { name: /Overview/ }).getAttribute("aria-pressed")).toBe("true");
+    // a page of its own: no side panel, no project rail, no message box
+    expect(view.container.querySelector(".right-rail")).toBeNull();
+    expect(view.container.querySelector(".command-bar")).toBeNull();
+    expect(screen.getByRole("region", { name: "Operational totals" })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Open the Plan page" })[0]);
+    await waitFor(() => expect(view.container.querySelector(".app-shell.mode-board")).not.toBeNull());
+    fireEvent.click(within(pages).getByRole("button", { name: /Overview/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open the approval gate" }));
+    await waitFor(() => expect(view.container.querySelector(".app-shell.mode-command")).not.toBeNull());
+    expect(screen.getByRole("tab", { name: "Gate", selected: true })).toBeTruthy();
+  });
+
+  it("opens in the chosen starting page and restores it", async () => {
     const { unmount } = await loaded();
     expect(document.querySelector(".app-shell")?.classList.contains("mode-command")).toBe(true);
     switchWorkspace("board");
     expect(document.querySelector(".app-shell")?.classList.contains("mode-board")).toBe(true);
-    expect(storage.getItem("dream-command.default-workspace-mode")).toBeNull();
     expect(screen.queryByRole("button", { name: /default workspace/i })).toBeNull();
     storage.setItem("dream-command.default-workspace-mode", "board");
-    // A saved place wins over the default, so clear it to see the default itself.
-    storage.removeItem("dream-command.place");
 
     unmount();
     const view = render(<App workspace={stands()} />);
@@ -646,13 +671,15 @@ describe("App shell", () => {
     await loaded();
     press(/^files$/i);
     const folder = screen.getByRole("textbox", { name: /folder/i });
-    fireEvent.keyDown(folder, { key: "2", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(folder, { key: "3", ctrlKey: true, altKey: true });
     expect(document.querySelector(".app-shell")?.classList.contains("mode-command")).toBe(true);
-    fireEvent.keyDown(window, { key: "2", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "3", ctrlKey: true, altKey: true });
     expect(document.querySelector(".app-shell")?.classList.contains("mode-board")).toBe(true);
     expect(screen.getByRole("region", { name: "Plan" })).toBeTruthy();
-    fireEvent.keyDown(window, { key: "1", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "2", ctrlKey: true, altKey: true });
     expect(document.querySelector(".app-shell")?.classList.contains("mode-command")).toBe(true);
+    fireEvent.keyDown(window, { key: "1", ctrlKey: true, altKey: true });
+    expect(document.querySelector(".app-shell")?.classList.contains("mode-overview")).toBe(true);
   });
 
   it("keeps the Timeline time range when switching to another workspace and back", async () => {
@@ -679,7 +706,7 @@ describe("App shell", () => {
     const reader = { read: vi.fn(async () => result) };
     const view = render(<App analytics={reader} />);
     await showOverview(view.container);
-    fireEvent.keyDown(window, { key: "3", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "4", ctrlKey: true, altKey: true });
     await screen.findByRole("main", { name: "Analytics workspace" });
     expect(view.container.querySelector(".app-shell")?.classList.contains("mode-analytics")).toBe(true);
     const range = screen.getByRole("combobox", { name: "Range" }) as HTMLSelectElement;
@@ -1201,7 +1228,7 @@ describe("App shell", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /folder/i }), { target: { value: "C:/next" } });
     fireEvent.click(screen.getByRole("button", { name: /^open$/i }));
     await settle();
-    expect(storage.keys.filter((key) => key !== "dream-command.recent-folders")).toEqual(["dream-command.theme", "dream-command.place", "dream-command.workspace-root", "dream-command.thread-tabs"]);
+    expect(storage.keys.filter((key) => key !== "dream-command.recent-folders")).toEqual(["dream-command.default-workspace-mode", "dream-command.theme", "dream-command.place", "dream-command.workspace-root", "dream-command.thread-tabs"]);
     expect(workspace.fs.listCalls.at(-1)?.root).toBe("C:/next");
   });
 
@@ -1239,7 +1266,10 @@ describe("App shell", () => {
 
   it("works when the browser will not let it store anything", async () => {
     storage.failing = true;
-    await loaded();
+    // Nothing can be read, so the window opens on Overview.
+    const view = render(<App workspace={stands()} />);
+    await waitFor(() => expect(view.container.querySelector(".app-shell.mode-overview")).not.toBeNull());
+    switchWorkspace("command");
     press(/^files$/i);
     fireEvent.change(screen.getByRole("textbox", { name: /folder/i }), { target: { value: "C:/next" } });
     fireEvent.click(screen.getByRole("button", { name: /^open$/i }));
