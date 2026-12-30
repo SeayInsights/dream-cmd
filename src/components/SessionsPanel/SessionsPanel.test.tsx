@@ -75,7 +75,7 @@ describe("SessionsPanel list", () => {
     expect(client.calls.filter((call) => call === "dispatch")).toHaveLength(1);
   });
 
-  it("places a Zen draft in the existing composer without sending and preserves an unsent draft", async () => {
+  it("places a prefilled draft in the existing composer without sending and preserves an unsent draft", async () => {
     const client = new FakeSessionsClient();
     client.seed("a", "idle");
     const view = render(<IndividualSessionsPanel client={client} folder="C:\\work" prefill={{ text: "First idea", ask: 1 }} />);

@@ -30,7 +30,7 @@ export interface ConversationsPanelProps {
   projects?: { id: string; name: string }[];
   selectedProjectId?: string;
   onSelectProject?: (id: string) => void;
-  layout?: "command" | "zen" | "workspace";
+  layout?: "command" | "workspace";
   prompt?: string;
   /** Open pull requests for this folder. Tests pass a stand-in. */
   pullRequests?: PullRequestClient;
@@ -555,7 +555,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   </div>
   );
 
-  return <section className={`wc-panel${layout === "zen" ? " wc-layout-zen" : ""}${layout === "command" ? " wc-layout-command" : ""}`} aria-label="Workspace conversations">
+  return <section className={`wc-panel${layout === "command" ? " wc-layout-command" : ""}`} aria-label="Workspace conversations">
     {!folder ? <div className="wc-nofolder" role="status"><p>Open a project folder to start a conversation.</p>{onBringIn ? <Button variant="primary" onClick={onBringIn}>Bring in a folder</Button> : null}</div> : null}
     {error ? <p className="wc-error" role="alert">{error}</p> : null}
     {folder ? <div className="wc-layout" style={layout === "command" ? { "--wc-left": `${columns.left}px`, "--wc-right": `${columns.right}px` } as CSSProperties : undefined}>

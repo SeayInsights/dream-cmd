@@ -47,7 +47,7 @@ describe("workspace widths", () => {
     expect((second.container.querySelector(".app-shell") as HTMLElement).style.getPropertyValue("--shell-detail-width")).toBe("364px");
   });
 
-  it("keeps the detail panel width separate and has no handle in Zen for a hidden project rail", async () => {
+  it("keeps the detail panel width separate from the right rail width", async () => {
     const saved = new Map<string, string>();
     vi.stubGlobal("innerWidth", 1600);
     vi.stubGlobal("localStorage", { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) });
@@ -59,11 +59,6 @@ describe("workspace widths", () => {
     expect((view.container.querySelector(".app-shell") as HTMLElement).style.getPropertyValue("--shell-detail-width")).toBe("820px");
     expect(saved.get("dream-command.detail-panel-width")).toBe("820");
     expect(saved.has("dream-command.right-rail-width")).toBe(false);
-    view.rerender(<AppView {...props} mode="zen" />);
-    expect(screen.queryByRole("separator", { name: "Resize project rail" })).toBeNull();
-    expect(screen.queryByRole("separator", { name: "Resize detail panel" })).toBeNull();
-    view.rerender(<AppView {...props} mode="zen" zenContextOpen />);
-    expect(screen.getByRole("separator", { name: "Resize detail panel" })).not.toBeNull();
   });
 });
 
