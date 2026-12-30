@@ -46,6 +46,27 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// The bar has no button for Files, Sessions or Tasks: the command palette (Ctrl+K) opens each of them, and so does the bar's own menus.
+const runPalette = (name: RegExp) => {
+  if (!screen.queryByRole("dialog", { name: "Command palette" })) fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  const row = [...screen.getByRole("list", { name: "Commands" }).querySelectorAll<HTMLButtonElement>("button.cp-row")].find((button) => name.test(button.querySelector(".cp-label")?.textContent ?? ""));
+  if (!row) throw new Error(`The palette has no command named ${name}`);
+  fireEvent.click(row);
+};
+const press = (name: RegExp) => {
+  const direct = screen.queryAllByRole("button", { name });
+  if (direct.length === 1) { fireEvent.click(direct[0]); return; }
+  runPalette(name);
+};
+const workspaceNames = { command: "Command Center", ide: "Code & files", analytics: "Analytics", zen: "Focus chat", board: "Plan" } as const;
+// Always the palette: the bar's own "Plan" button only opens a menu.
+const switchWorkspace = (mode: keyof typeof workspaceNames) => runPalette(new RegExp(`^${workspaceNames[mode]}$`, "i"));
+// A page of the bar's Plan, Agents or Insights menu.
+const fromMenu = (menu: "Plan" | "Agents" | "Insights", item: string) => {
+  fireEvent.click(screen.getByRole("button", { name: menu }));
+  fireEvent.click(screen.getByRole("menuitem", { name: item }));
+};
+
 describe("App load wiring", () => {
   it("opens the shared conversation on the main canvas with one composer and keeps Overview available", async () => {
     current.client = new FixtureDreamCommandClient();
@@ -62,7 +83,7 @@ describe("App load wiring", () => {
     expect(container.querySelector(".hero-strip h2")).not.toBeNull();
     expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
     expect((sessionSlot as HTMLElement).hidden).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Agents" }));
+    fromMenu("Agents", "Agents");
     expect(container.querySelector(".hero-strip h2")).toBeNull();
     expect((container.querySelector(".agents-slot") as HTMLElement).hidden).toBe(false);
     expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
@@ -78,7 +99,7 @@ describe("App load wiring", () => {
     const before = Number(separator.getAttribute("aria-valuenow"));
     fireEvent.keyDown(separator, { key: "ArrowRight" });
     expect(Number(separator.getAttribute("aria-valuenow"))).toBeLessThan(before);
-    fireEvent.click(screen.getByRole("button", { name: "Open Command Center workspace" }));
+    switchWorkspace("command");
     expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
     expect(shell.classList.contains("has-conversation")).toBe(true);
   });
@@ -135,7 +156,7 @@ describe("App load wiring", () => {
     // opening a workspace saves where the window was, and the tests after this one start from the default
     onTestFinished(() => window.localStorage?.clear());
     await screen.findByRole("status", { name: "Dream Studio is not connected" });
-    fireEvent.click(screen.getByRole("button", { name: "Open Analytics workspace" }));
+    switchWorkspace("analytics");
     const analytics = await screen.findByRole("region", { name: "Analytics needs Dream Studio" });
     expect(within(analytics).getByText(/Folders, chats, agents, files and the terminal work without it/)).toBeTruthy();
     const before = reads;
@@ -247,19 +268,13 @@ describe("App shell", () => {
     await showOverview(view.container);
     return { ...view, workspace };
   };
-  const press = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
   const showOverview = async (container: HTMLElement) => {
     await waitFor(() => expect(container.querySelector(".app-shell.mode-command")).not.toBeNull());
     if (!container.querySelector(".hero-strip h2")) fireEvent.click(await screen.findByRole("button", { name: "Overview" }));
     await waitFor(() => expect(container.querySelector(".hero-strip h2")).toBeTruthy());
   };
-  const openAudit = () => {
-    if (!screen.queryByRole("group", { name: "More tools" })) fireEvent.click(screen.getByRole("button", { name: "More tools" }));
-    fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
-  };
-  const workspaceNames = { command: "Command Center", ide: "Code & files", analytics: "Analytics", zen: "Focus chat", board: "Plan" } as const;
+  const openAudit = () => fromMenu("Insights", "Audit log");
   const planView = (view: "board" | "timeline" | "gantt") => fireEvent.change(screen.getByRole("combobox", { name: "Plan view" }), { target: { value: view } });
-  const switchWorkspace = (mode: keyof typeof workspaceNames) => fireEvent.click(screen.getByRole("button", { name: `Open ${workspaceNames[mode]} workspace` }));
   const open = () => screen.queryByRole("tablist", { name: /workspace/i });
 
   const taskWo = (id: string, title: string, dependsOn: string[] = []): GraphWorkOrder => ({
@@ -623,20 +638,6 @@ describe("App shell", () => {
     expect(screen.getByRole("button", { name: /use light theme/i })).toBeTruthy();
   });
 
-  it("keeps_workspace_switching_in_the_header", async () => {
-    const { container } = await loaded();
-    const header = container.querySelector(".top-bar") as HTMLElement;
-    const projectRail = container.querySelector(".left-rail") as HTMLElement;
-    expect(within(header).getByRole("heading", { level: 1, name: "Command Center" })).toBeTruthy();
-    expect(projectRail.querySelector(".workspace-modes")).toBeNull();
-    fireEvent.click(within(header).getByRole("button", { name: "Open Analytics workspace" }));
-    expect(within(header).getByRole("heading", { level: 1, name: "Analytics" })).toBeTruthy();
-    expect(within(header).queryByRole("button", { name: /default workspace/i })).toBeNull();
-    fireEvent.click(within(header).getByRole("button", { name: "Open Focus chat workspace" }));
-    expect(within(header).getByRole("heading", { level: 1, name: "Focus chat" })).toBeTruthy();
-    expect(container.querySelectorAll(".workspace-modes")).toHaveLength(1);
-  });
-
   it("switches available workspaces by shortcut without taking keys from a text field", async () => {
     await loaded();
     fireEvent.keyDown(window, { key: "2", ctrlKey: true, altKey: true });
@@ -743,10 +744,6 @@ describe("App shell", () => {
     expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
     expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
     expect(EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement)).toBe(editor);
-    expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
-    press(/^sessions$/i);
-    expect(container.querySelector(".app-shell")?.classList.contains("has-sidecar")).toBe(false);
-    expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
     expect(editor.state.doc.toString()).toBe("UNSAVED # one\n");
   });
 
@@ -879,7 +876,6 @@ describe("App shell", () => {
     await settle();
     expect(tasks.calls).toEqual([id]);
     expect(screen.getByRole("list", { name: /open work orders/i }).textContent).toContain("First one");
-    expect(screen.getByRole("button", { name: /^tasks$/i }).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("opens the existing Tasks panel from the Command Center shortcut", async () => {
@@ -938,7 +934,8 @@ describe("App shell", () => {
     await loadedWithTasks(tasks);
     press(/^tasks$/i);
     await settle();
-    press(/^tasks$/i);
+    // Tasks has no bar button to press again: going back to Messages is what closes it.
+    fireEvent.click(screen.getByRole("button", { name: "Messages" }));
     expect(screen.queryByRole("region", { name: /^work orders$/i })).toBeNull();
     expect(screen.getByRole("region", { name: "Workspace conversations" })).toBeTruthy();
     press(/^tasks$/i);
@@ -965,16 +962,15 @@ describe("App shell", () => {
     expect(audit.calls).toEqual([null]);
     expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
     expect(screen.getByText(/no audit records yet/i)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "More tools" }));
-    expect(screen.getByRole("button", { name: "Audit log" }).getAttribute("aria-pressed")).toBe("true");
-    openAudit();
+    // the Insights menu does not toggle: going back to Messages is what closes the panel
+    fireEvent.click(screen.getByRole("button", { name: "Messages" }));
     expect(screen.queryByRole("region", { name: /^audit log$/i })).toBeNull();
     openAudit();
     await settle();
     expect(audit.calls).toEqual([null, null]);
   });
 
-  it("loads the conversation first, starts an individual session in the remembered folder, and keeps its chat when closed", async () => {
+  it("loads the conversation first, starts an individual session in the remembered folder, and reads its chat once", async () => {
     storage.setItem("dream-command.workspace-root", "C:/last");
     const sessions = new FakeSessionsClient();
     const view = render(<App workspace={stands()} sessions={sessions} />);
@@ -988,16 +984,12 @@ describe("App shell", () => {
     await settle();
     expect(sessions.calls.slice(-3)).toEqual(["backends", "subscribe", "list"]);
     expect(screen.getByRole("region", { name: /agent sessions/i })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^sessions$/i }).getAttribute("aria-pressed")).toBe("true");
     press(/start session/i);
     await settle();
     expect(sessions.log("s1")[0].kind).toEqual({ type: "session_started", backend: "claude", cwd: "C:/last" });
-    // Closing the session detail returns to the shared conversation without losing its feed.
-    press(/^sessions$/i);
+    // The bar has no Sessions button to press again, so there is no closing step: the feed stays read once.
     expect(screen.getByRole("region", { name: /agent sessions/i })).toBeTruthy();
     expect(sessions.listening).toBe(1);
-    press(/^sessions$/i);
-    await settle();
     expect(sessions.calls.filter((c) => c === "subscribe")).toHaveLength(1);
     expect(screen.getByText("Session started with claude in C:/last.")).toBeTruthy();
   });
@@ -1034,18 +1026,18 @@ describe("App shell", () => {
     await showOverview(view.container);
     await settle();
     expect(agents.calls).toEqual(["list C:/last"]);
-    press(/^agents$/i);
+    fromMenu("Agents", "Agents");
     await settle();
     expect(agents.calls).toEqual(["list C:/last", "list C:/last", "backends"]);
     expect(screen.getByRole("region", { name: /^agents$/i })).toBeTruthy();
     expect(screen.getByText("writer")).toBeTruthy();
     expect(screen.queryByText("elsewhere")).toBeNull();
-    // a form half filled in is kept when the panel is closed and opened again, and nothing is read again
+    // a form half filled in is kept when the panel is left and opened again, and nothing is read again
     press(/new agent/i);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "half" } });
-    press(/^agents$/i);
+    fireEvent.click(screen.getByRole("button", { name: "Messages" }));
     expect(screen.queryByRole("region", { name: /^agents$/i })).toBeNull();
-    press(/^agents$/i);
+    fromMenu("Agents", "Agents");
     await settle();
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("half");
     expect(agents.calls).toEqual(["list C:/last", "list C:/last", "backends"]);
@@ -1070,7 +1062,7 @@ describe("App shell", () => {
     press(/add a custom server/i);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "half" } });
     const reads = connections.calls.filter((c) => c === "list").length;
-    press(/^connections$/i);
+    fireEvent.click(screen.getByRole("button", { name: "Messages" }));
     expect(screen.queryByRole("region", { name: /^connections$/i })).toBeNull();
     press(/^connections$/i);
     await settle();
@@ -1088,9 +1080,9 @@ describe("App shell", () => {
     connections.seedStored(notion);
     const view = render(<App workspace={stands()} agents={agents} connections={connections} />);
     await showOverview(view.container);
-    press(/^agents$/i);
+    fromMenu("Agents", "Agents");
     await settle();
-    press(/configure tools for reviewer/i);
+    fireEvent.click(screen.getByRole("button", { name: /configure tools for reviewer/i }));
     await settle();
     expect(screen.getByRole("region", { name: /^connections$/i })).toBeTruthy();
     expect((screen.getByRole("combobox", { name: "Agent" }) as HTMLSelectElement).value).toBe(reviewer.id);
@@ -1101,7 +1093,7 @@ describe("App shell", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "unfinished" } });
     press(/back to agents/i);
     expect(screen.getByRole("region", { name: /^agents$/i })).toBeTruthy();
-    press(/configure tools for reviewer/i);
+    fireEvent.click(screen.getByRole("button", { name: /configure tools for reviewer/i }));
     await settle();
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("unfinished");
   });
@@ -1115,22 +1107,21 @@ describe("App shell", () => {
     sessions.seed("another", "idle", [{ type: "session_started", backend: "claude", cwd: "C:/elsewhere" }], { cwd: "C:/elsewhere" });
     const view = render(<App workspace={stands()} agents={agents} sessions={sessions} />);
     await showOverview(view.container);
-    press(/^agents$/i);
+    fromMenu("Agents", "Agents");
     await settle();
-    press(/chat with writer/i);
+    fireEvent.click(screen.getByRole("button", { name: /chat with writer/i }));
     await settle();
     expect(screen.getByRole("region", { name: /agent sessions/i })).toBeTruthy();
     expect(screen.queryByRole("region", { name: /^agents$/i })).toBeNull();
-    expect(screen.getByRole("button", { name: /^sessions$/i }).getAttribute("aria-pressed")).toBe("true");
     // the chat shown is the agent's session, not the other one
     expect(screen.getByRole("log", { name: "Chat" }).textContent).toContain("Session started with claude in C:/last.");
     // the owner reads another session, then presses Chat for the same agent again: its session is the one shown again
     fireEvent.click(screen.getByRole("button", { name: /C:\/elsewhere/ }));
     await settle();
     expect(screen.getByRole("log", { name: "Chat" }).textContent).toContain("Session started with claude in C:/elsewhere.");
-    press(/^agents$/i);
+    fromMenu("Agents", "Agents");
     await settle();
-    press(/chat with writer/i);
+    fireEvent.click(screen.getByRole("button", { name: /chat with writer/i }));
     await settle();
     expect(screen.getByRole("log", { name: "Chat" }).textContent).toContain("Session started with claude in C:/last.");
   });
@@ -1222,17 +1213,12 @@ describe("App shell", () => {
     expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
   });
 
-  it("opens Files beside the conversation and closes only the Files dock", async () => {
+  it("opens Files beside the conversation", async () => {
     const { container } = await loaded();
     press(/^files$/i);
     expect(open()).not.toBeNull();
     expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
     expect(container.querySelector(".app-shell")?.classList.contains("has-context-panel")).toBe(true);
-    expect(screen.getByRole("button", { name: /^files$/i }).getAttribute("aria-pressed")).toBe("true");
-    press(/^files$/i);
-    expect(screen.getByRole("button", { name: /^files$/i }).getAttribute("aria-pressed")).toBe("false");
-    expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
-    expect(container.querySelector(".app-shell")?.classList.contains("has-context-panel")).toBe(false);
   });
 
   it("keeps the workspace as it was when its panel is closed and opened again: the shell session survives", async () => {
@@ -1318,7 +1304,7 @@ describe("App shell", () => {
     expect(open()).not.toBeNull();
   });
 
-  it("hides the Files dock when closed and keeps the conversation canvas", async () => {
+  it("hides the Files dock when another panel opens and keeps the conversation canvas", async () => {
     await loaded();
     const shell = () => document.querySelector(".app-shell") as HTMLElement;
     expect(shell().classList.contains("has-top-bar")).toBe(true);
@@ -1327,13 +1313,10 @@ describe("App shell", () => {
     expect(shell().classList.contains("has-panel")).toBe(true);
     expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
-    press(/^files$/i);
+    openAudit();
     expect(shell().classList.contains("has-panel")).toBe(true);
     expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
-    expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
-    openAudit();
-    expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(true);
   });
 
@@ -1344,7 +1327,7 @@ describe("App shell", () => {
     fireEvent.click(screen.getByRole("tab", { name: /^changes$/i }));
     await settle();
     expect(workspace.git.watching).toBe(1);
-    press(/^files$/i);
+    fireEvent.click(screen.getByRole("button", { name: "Messages" }));
     await settle();
     expect(workspace.git.watching).toBe(0);
     press(/^files$/i);

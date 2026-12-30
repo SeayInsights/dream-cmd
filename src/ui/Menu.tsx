@@ -1,5 +1,6 @@
 import { Ellipsis } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Button } from "./Button";
 import { IconButton } from "./IconButton";
 import { cx } from "./cx";
 import styles from "./Menu.module.css";
@@ -10,6 +11,8 @@ export interface MenuItem {
   /** Names the item when the visible label alone is not enough, for example "Remove Planner". */
   ariaLabel?: string;
   disabled?: boolean;
+  /** The page the owner is on, marked for assistive technology and in colour. */
+  current?: boolean;
   onSelect: () => void;
 }
 
@@ -19,11 +22,15 @@ export interface MenuProps {
   items: readonly MenuItem[];
   /** The trigger's icon. Three dots by default. */
   icon?: ReactNode;
+  /** A named trigger: the words with a solid caret, in place of the icon button. The list then opens from the words' left edge. */
+  text?: string;
+  /** Marks the trigger as the place the owner is in, for a menu whose items are pages. */
+  current?: boolean;
   className?: string;
 }
 
 /** A button that opens a short list of actions. Escape, a click outside and Tab close it; the arrow keys move through it. */
-export function Menu({ label, items, icon, className }: MenuProps) {
+export function Menu({ label, items, icon, text, current, className }: MenuProps) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -55,6 +62,25 @@ export function Menu({ label, items, icon, className }: MenuProps) {
   };
   return (
     <span ref={root} className={cx(styles.root, className)}>
+      {text ? (
+        <Button
+          ref={trigger}
+          variant="quiet"
+          className={styles.named}
+          aria-label={label}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-current={current ? "true" : undefined}
+          onClick={() => setOpen((was) => !was)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setOpen(false);
+            else if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); requestAnimationFrame(() => focusAt(0)); }
+          }}
+        >
+          <span aria-hidden="true">{text}</span>
+          <span className={styles.caret} aria-hidden="true" />
+        </Button>
+      ) : (
       <IconButton
         ref={trigger}
         label={label}
@@ -68,8 +94,9 @@ export function Menu({ label, items, icon, className }: MenuProps) {
       >
         {icon ?? <Ellipsis size={15} />}
       </IconButton>
+      )}
       {open ? (
-        <div ref={list} role="menu" aria-label={label} className={styles.list} onKeyDown={onListKey}>
+        <div ref={list} role="menu" aria-label={label} className={cx(styles.list, text && styles.fromStart)} onKeyDown={onListKey}>
           {items.map((item) => (
             <button
               key={item.id}
@@ -78,6 +105,7 @@ export function Menu({ label, items, icon, className }: MenuProps) {
               tabIndex={-1}
               disabled={item.disabled}
               aria-label={item.ariaLabel}
+              aria-current={item.current ? "page" : undefined}
               className={styles.item}
               onClick={() => { close(true); item.onSelect(); }}
             >

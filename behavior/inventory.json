@@ -5,21 +5,11 @@
       "id": "shell-top-bar",
       "area": "Shell",
       "covers": ["component:TopBar"],
-      "reached": "The top bar has icon buttons for Files, Sessions, Agents, Connections, Tasks and Audit",
+      "reached": "The top bar has the project menu, Messages, Overview, the Plan, Agents and Insights menus, and Gate; Files, Sessions and Tasks open from the command palette",
       "fixture": null,
       "evidence": ["screenshot", "text", "a11y"],
       "risk": "low",
       "scenario": "files"
-    },
-    {
-      "id": "workspace-mode-switch",
-      "area": "Shell",
-      "covers": ["component:WorkspaceModes"],
-      "reached": "Choose Command Center, Code & files, Analytics, Focus chat or Plan from the persistent left icon rail; set the current mode as default, then reopen the app",
-      "fixture": null,
-      "evidence": ["screenshot", "text", "a11y"],
-      "risk": "medium",
-      "scenario": null
     },
     {
       "id": "zen-focus-workspace",

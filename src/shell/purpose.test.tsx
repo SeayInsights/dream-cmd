@@ -23,7 +23,7 @@ describe("what Dream Command is for", () => {
     expect(screen.getByRole("dialog", { name: "Welcome to Dream Command" }).textContent).toContain(PURPOSE);
     cleanup();
 
-    render(<TopBar panel={null} onToggle={() => {}} profiles={profiles} />);
+    render(<TopBar profiles={profiles} />);
     fireEvent.click(screen.getByRole("button", { name: "Account" }));
     fireEvent.click(screen.getByRole("tab", { name: "About" }));
     expect(screen.getByRole("region", { name: "About Dream Command" }).textContent).toContain(PURPOSE);

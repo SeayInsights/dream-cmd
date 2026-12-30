@@ -1,5 +1,5 @@
 import type { PanelId } from "../components/TopBar";
-import type { AvailableWorkspaceMode } from "../components/WorkspaceModes";
+import type { AvailableWorkspaceMode } from "./modes";
 
 export const SHELL_WIDTH_KEYS = {
   project: "dream-command.project-rail-width",

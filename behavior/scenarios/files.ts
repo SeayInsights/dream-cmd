@@ -22,8 +22,8 @@ export const files: Scenario = {
     await dismissFirstRun(cdp);
 
     const names = await cdp.evaluate<string[]>(`[...document.querySelectorAll(".top-bar button")].map((b) => b.getAttribute("aria-label") || b.textContent.trim())`);
-    const wanted = ["Files", "Sessions", "Tasks", "Agents", "Connections", "Approval gate", "More tools"];
-    ctx.check("the top bar offers Files, Sessions, Tasks, Agents, Connections, the Approval gate and More tools, by name", wanted.every((n) => names.includes(n)), JSON.stringify(names));
+    const wanted = ["Messages", "Overview", "Plan", "Agents", "Insights", "Gate"];
+    ctx.check("the top bar offers Messages, Overview, Plan, Agents, Insights and Gate, by name", wanted.every((n) => names.includes(n)), JSON.stringify(names));
     await ctx.capture("shell", EVERYTHING, ".top-bar");
 
     await openPanel(cdp, "Files");

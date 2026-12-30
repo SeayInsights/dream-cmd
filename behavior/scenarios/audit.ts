@@ -1,5 +1,5 @@
 import { auditLines, writeAuditLog } from "../lib/fixture.ts";
-import { button, click, pageText, dismissFirstRun, openPanel } from "../lib/page.ts";
+import { click, pageText, dismissFirstRun, openPanel } from "../lib/page.ts";
 import { sleep, until } from "../lib/wait.ts";
 import { EVERYTHING, type Scenario } from "./types.ts";
 
@@ -27,7 +27,6 @@ export const audit: Scenario = {
       await sleep(150);
     };
 
-    if (!(await cdp.evaluate<boolean>(`!!(${button("Audit log")})`))) await click(cdp, button("More tools"));
     await openPanel(cdp, "Audit log");
     await until("the audit panel", () => cdp.evaluate<boolean>(`!!document.querySelector(".audit-panel") && !document.querySelector('.audit-panel [aria-label="Reading"]')`));
     const empty = await pageText(cdp, ".audit-panel");

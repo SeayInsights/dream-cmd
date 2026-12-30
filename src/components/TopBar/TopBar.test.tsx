@@ -7,119 +7,40 @@ import { openAccount } from "../AccountDialog/openAccount";
 afterEach(() => cleanup());
 
 describe("TopBar", () => {
-  it("shows_the_workspace_modes_in_the_header", () => {
-    const onModeChange = vi.fn();
-    render(<TopBar panel={null} onToggle={() => {}} mode="analytics" onModeChange={onModeChange} />);
-    const header = document.querySelector(".top-bar") as HTMLElement;
-    expect(within(header).getByRole("heading", { level: 1, name: "Analytics" })).toBeTruthy();
-    expect(within(header).getByRole("group", { name: "Workspace modes" }).querySelectorAll("button")).toHaveLength(5);
-    expect(header.querySelector(".tb-title")?.textContent).toBe("Analytics");
-    fireEvent.click(within(header).getByRole("button", { name: "Open Plan workspace" }));
-    expect(within(header).queryByRole("button", { name: /default workspace/i })).toBeNull();
-    expect(onModeChange).toHaveBeenCalledWith("board");
+  it("is the project menu and the pages of the prototype, with no mode rail and no tab strip", () => {
+    render(<TopBar place="messages" onGo={() => {}} onOpenSetup={() => {}} />);
+    const pages = screen.getByRole("navigation", { name: "Pages" });
+    expect(within(pages).getByRole("button", { name: /Messages/ }).getAttribute("aria-pressed")).toBe("true");
+    for (const name of ["Overview", "Gate"]) expect(within(pages).getByRole("button", { name: new RegExp(name) })).toBeTruthy();
+    for (const name of ["Plan", "Agents", "Insights"]) expect(within(pages).getByRole("button", { name }).getAttribute("aria-haspopup")).toBe("menu");
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Workspace modes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add tab" })).toBeNull();
   });
 
-  it("adds and closes workspace tabs", () => {
-    const onModeChange = vi.fn();
-    const onCloseTab = vi.fn();
-    render(<TopBar panel={null} onToggle={() => {}} mode="analytics" onModeChange={onModeChange} openTabs={["command", "analytics"]} onCloseTab={onCloseTab} />);
-    expect(screen.getByRole("tab", { name: "Analytics" }).getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Add tab" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Plan" }));
-    fireEvent.click(screen.getByRole("button", { name: "Close Analytics tab" }));
-    expect(onModeChange).toHaveBeenCalledWith("board");
-    expect(onCloseTab).toHaveBeenCalledWith("analytics");
-  });
-
-  it("puts Agents, Connections and Gate in the three-dots menu when the window is too narrow for them", () => {
-    const real = window.matchMedia;
-    window.matchMedia = ((query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
-    try {
-      const onToggle = vi.fn();
-      render(<TopBar panel={null} onToggle={onToggle} />);
-      const tools = screen.getByRole("navigation", { name: "Workspace tools" });
-      // not on the bar, where they would overlap their neighbours
-      expect(within(tools).queryByRole("button", { name: "Agents" })).toBeNull();
-      expect(within(tools).queryByRole("button", { name: "Approval gate" })).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "More tools" }));
-      for (const name of ["Agents", "Connections", "Approval gate", "Templates", "Audit log"]) expect(screen.getByRole("button", { name })).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "Approval gate" }));
-      expect(onToggle).toHaveBeenCalledWith("gate");
-    } finally {
-      window.matchMedia = real;
+  it("opens each page from its menu, and marks the menu of the page that is open", () => {
+    const onGo = vi.fn();
+    const { rerender } = render(<TopBar place="messages" onGo={onGo} />);
+    const expected: Record<string, string[]> = { Plan: ["Board", "Timeline", "Gantt"], Agents: ["Agents", "Templates and skills", "Workflows", "Connections"], Insights: ["Analytics", "Verified runs", "Audit log"] };
+    for (const [group, items] of Object.entries(expected)) {
+      fireEvent.click(screen.getByRole("button", { name: group }));
+      expect(within(screen.getByRole("menu", { name: group })).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(items);
+      fireEvent.click(within(screen.getByRole("menu", { name: group })).getAllByRole("menuitem")[0]);
+      expect(screen.queryByRole("menu", { name: group })).toBeNull();
     }
-  });
-
-  it("keeps the Add tab button outside the strip that scrolls, so a full strip cannot scroll it out of sight", () => {
-    render(<TopBar panel={null} onToggle={() => {}} mode="analytics" onModeChange={() => {}} openTabs={["command", "ide", "zen", "board", "analytics"]} />);
-    expect(screen.getByRole("tablist", { name: "Open tabs" }).contains(screen.getByRole("button", { name: "Add tab" }))).toBe(false);
-  });
-
-  it("shows the name beside each daily tool and puts the others in a More menu", () => {
-    const onToggle = vi.fn();
-    render(<TopBar panel={null} onToggle={onToggle} onOpenSetup={() => {}} />);
-    const tools = screen.getByRole("navigation", { name: "Workspace tools" });
-    // the daily tools say what they are, in words, and still say it to a screen reader
-    expect(within(tools).getByRole("button", { name: "Agents" }).textContent).toBe("Agents");
-    expect(within(tools).getByRole("button", { name: "Connections" }).textContent).toBe("Connections");
-    expect(within(tools).getByRole("button", { name: "Approval gate" }).textContent).toBe("Gate");
-    // the rest are not on the bar until More is opened
-    expect(screen.queryByRole("button", { name: "Templates" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Audit log" })).toBeNull();
-    const more = screen.getByRole("button", { name: "More tools" });
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(more);
-    expect(more.getAttribute("aria-expanded")).toBe("true");
-    const list = screen.getByRole("group", { name: "More tools" });
-    expect(within(list).getAllByRole("button").map((button) => button.textContent)).toEqual(["Templates", "Audit log", "Setup guide"]);
-    // Escape closes it and gives the focus back to the button that opened it
-    fireEvent.keyDown(list, { key: "Escape" });
-    expect(screen.queryByRole("group", { name: "More tools" })).toBeNull();
-    expect(document.activeElement).toBe(more);
-    // choosing one does it, and closes the menu
-    fireEvent.click(more);
-    fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
-    expect(onToggle).toHaveBeenCalledWith("audit");
-    expect(screen.queryByRole("group", { name: "More tools" })).toBeNull();
-  });
-
-  it("keeps primary destinations as labeled, hoverable buttons", () => {
-    const { rerender } = render(<TopBar panel={null} onToggle={() => {}} />);
-    const tools = screen.getByRole("navigation", { name: "Workspace tools" });
-    const names = ["Agents", "Connections", "Approval gate", "Files", "Sessions", "Tasks"];
-    for (const name of names) {
-      const button = within(tools).getByRole("button", { name });
-      expect(button.title.length).toBeGreaterThan(0);
-      expect(button.getAttribute("aria-pressed")).toBe("false");
-    }
-    rerender(<TopBar panel="agents" onToggle={() => {}} />);
-    expect(within(tools).getByRole("button", { name: "Agents" }).getAttribute("aria-pressed")).toBe("true");
-  });
-
-  it("reports Connections selected only when its panel is active", () => {
-    const { rerender } = render(<TopBar panel="connections" onToggle={() => {}} mode="command" />);
-    const connections = screen.getByRole("button", { name: "Connections" });
-    expect(connections.getAttribute("aria-pressed")).toBe("true");
-    rerender(<TopBar panel="agents" onToggle={() => {}} mode="command" />);
-    expect(connections.getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByRole("button", { name: "Agents" }).getAttribute("aria-pressed")).toBe("true");
-  });
-
-  it("opens Audit directly and leaves the agent and tool controls available", () => {
-    const onToggle = vi.fn();
-    render(<TopBar panel={null} onToggle={onToggle} />);
-    fireEvent.click(screen.getByRole("button", { name: "More tools" }));
-    fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
-    expect(onToggle).toHaveBeenCalledWith("audit");
-    expect(screen.queryByRole("button", { name: "Studio adapters" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "More sections" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Agents" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Connections" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Gate/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Messages/ }));
+    expect(onGo.mock.calls.map(([place]) => place)).toEqual(["board", "agents", "analytics", "overview", "gate", "messages"]);
+    rerender(<TopBar place="timeline" onGo={onGo} />);
+    expect(screen.getByRole("button", { name: "Plan" }).getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("button", { name: "Agents" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.getByRole("button", { name: /Messages/ }).getAttribute("aria-pressed")).toBe("false");
   });
 
   it("lists the sessions that wait for the owner and opens the one chosen", () => {
     const open = vi.fn();
-    render(<TopBar panel={null} onToggle={() => {}} liveSessionCount={1} needsYou={[{ id: "s1", label: "claude in app" }, { id: "s2", label: "codex in api" }]} onOpenSession={open} />);
+    render(<TopBar liveSessionCount={1} needsYou={[{ id: "s1", label: "claude in app" }, { id: "s2", label: "codex in api" }]} onOpenSession={open} />);
     expect(screen.getByLabelText("1 live local sessions").textContent).toBe("1 live");
     fireEvent.click(screen.getByLabelText("2 waiting for you"));
     fireEvent.click(within(screen.getByRole("list", { name: "Sessions waiting for you" })).getByRole("button", { name: "codex in api" }));
@@ -127,24 +48,21 @@ describe("TopBar", () => {
   });
 
   it("shows live local session count when provided", () => {
-    render(<TopBar panel={null} onToggle={() => {}} liveSessionCount={3} />);
+    render(<TopBar liveSessionCount={3} />);
     expect(screen.getByLabelText("3 live local sessions").textContent).toBe("3 live");
   });
 
-  it("routes primary actions and keeps the theme control accessible", () => {
-    const onToggle = vi.fn();
+  it("keeps the theme control in the bar and accessible", () => {
     const onThemeChange = vi.fn();
-    render(<TopBar panel="files" onToggle={onToggle} theme="dark" onThemeChange={onThemeChange} />);
-    fireEvent.click(screen.getByRole("button", { name: "Agents" }));
-    fireEvent.click(screen.getByRole("button", { name: "Connections" }));
+    render(<TopBar theme="dark" onThemeChange={onThemeChange} />);
     fireEvent.click(screen.getByRole("button", { name: "Use light theme" }));
-    expect(onToggle.mock.calls).toEqual([["agents"], ["connections"]]);
     expect(onThemeChange).toHaveBeenCalledOnce();
+    expect(document.querySelector(".top-bar")?.contains(screen.getByRole("button", { name: "Use light theme" }))).toBe(true);
   });
 
   it("puts add and remove project folder under one Project actions menu, with words", () => {
     const projects = [{ id: "a", name: "Alpha" }, { id: "b", name: "Beta" }] as never;
-    render(<TopBar panel={null} onToggle={() => {}} projects={projects} selectedProjectId="a" onSelectProject={() => {}} onAddProject={async () => {}} onRemoveProject={async () => {}} />);
+    render(<TopBar projects={projects} selectedProjectId="a" onSelectProject={() => {}} onAddProject={async () => {}} onRemoveProject={async () => {}} />);
     expect(screen.queryByRole("button", { name: "Add project" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Remove project" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Project actions" }));
@@ -156,7 +74,7 @@ describe("TopBar", () => {
   });
 
   it("opens the profile dialog, the one place that signs in, when another panel asks for a sign-in", () => {
-    render(<TopBar panel={null} onToggle={() => {}} />);
+    render(<TopBar />);
     expect(screen.queryByRole("dialog")).toBeNull();
     act(() => { openAccount(); });
     expect(screen.getByRole("dialog")).toBeTruthy();
