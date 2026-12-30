@@ -23,6 +23,8 @@ export interface GraphWorkOrder {
   updatedAt: string;
   /** When Dream Studio recorded the close. Absent or null for work that is not closed, or from a runtime that does not send it. */
   closedAt?: string | null;
+  /** As stored: blocker, defect, normal or backlog. Empty or absent when Dream Studio has none. */
+  priority?: string;
   /** The ids this work order waits on, as stored: sorted, without repeats; a self-dependency is left in. */
   dependsOn: string[];
 }

@@ -181,6 +181,9 @@
 .board-work-top { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); min-width: 0; }
 .board-work-top > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-work-type { padding: 0 var(--ui-space-1-5); border-radius: var(--ui-radius-sm); background: var(--ui-rail); color: var(--ui-foreground-secondary); font-size: var(--ui-type-caption); }
+.board-work-priority { flex: none; overflow: visible; text-overflow: clip; padding: 0 var(--ui-space-1-5); border-radius: var(--ui-radius-sm); font-size: var(--ui-type-caption); font-weight: 650; background: var(--ui-rail); color: var(--ui-foreground-secondary); }
+.board-work-priority.is-blocker { background: var(--ui-danger-surface); color: var(--ui-danger); }
+.board-work-priority.is-defect { color: var(--ui-warning); }
 .board-work-row { border-left: 3px solid var(--ui-border-control); gap: var(--ui-space-1); }
 .board-work-row[data-status="in_progress"] { border-left-color: var(--ui-accent); }
 .board-work-row[data-status="in_review"], .board-work-row[data-status="pushed"], .board-work-row[data-status="ci_issues"] { border-left-color: var(--ui-warning); }

@@ -51,6 +51,9 @@ export interface BoardWorkspaceProps {
   focusWork?: { id: string; nonce: number } | null;
 }
 
+/** Dream Studio's priorities, most urgent first. A work order with none is treated as normal. */
+const PRIORITIES = ["blocker", "defect", "normal", "backlog"];
+
 /** A milestone's Done column shows this many of its most recently closed work orders; the rest wait behind a button. */
 const RECENT_DONE_PER_MILESTONE = 5;
 
@@ -82,6 +85,7 @@ export function BoardWorkspace({ projectId, projectName, view = "board", client 
   const [refreshKey, setRefreshKey] = useState(0);
   const [milestoneId, setMilestoneId] = useState("");
   const [workType, setWorkType] = useState("");
+  const [priority, setPriority] = useState("");
   const [query, setQuery] = useState("");
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
   const [pulsed, setPulsed] = useState<string | null>(null);
@@ -193,6 +197,7 @@ export function BoardWorkspace({ projectId, projectName, view = "board", client 
     const matching = all.filter((work) => {
       if (milestoneId && work.milestoneId !== milestoneId) return false;
       if (workType && work.workOrderType !== workType) return false;
+      if (priority && (work.priority || "normal") !== priority) return false;
       if (!needle) return true;
       return `${work.id} ${work.title}`.toLocaleLowerCase().includes(needle) ||
         (tasksByWork.get(work.id) ?? []).some((task) => `${task.id} ${task.title}`.toLocaleLowerCase().includes(needle));
@@ -212,7 +217,7 @@ export function BoardWorkspace({ projectId, projectName, view = "board", client 
       for (const work of closed.slice(RECENT_DONE_PER_MILESTONE)) olderDone.add(work.id);
     }
     return { all, tasksByWork, ready, lanes, cancelled, visibleCount: active.length, olderDone };
-  }, [boardReady, graph, milestoneId, query, workType]);
+  }, [boardReady, graph, milestoneId, query, workType, priority]);
 
   const selectedWork = model?.all.find((work) => work.id === selectedWorkId) ?? null;
 
@@ -370,6 +375,10 @@ export function BoardWorkspace({ projectId, projectName, view = "board", client 
             <option value="">All statuses</option>
             {columns.map((column) => <option key={column.id} value={column.id}>{column.title}</option>)}
           </Select></label> : null}
+          <label>Priority <Select aria-label="Priority" value={priority} onChange={(event) => setPriority(event.target.value)}>
+            <option value="">All priorities</option>
+            {PRIORITIES.map((level) => <option key={level} value={level}>{level}</option>)}
+          </Select></label>
           <label>Type <Select aria-label="Type" value={workType} onChange={(event) => setWorkType(event.target.value)}>
             <option value="">All types</option>
             {workTypes.map((type) => <option key={type} value={type}>{type}</option>)}
@@ -418,7 +427,7 @@ export function BoardWorkspace({ projectId, projectName, view = "board", client 
                       draggable={work.status !== "closed" && work.status !== "cancelled" && !held} onDragStart={(event) => { if (!held) { event.dataTransfer.setData("text/plain", work.id); setDragging(work.id); } }} onDragEnd={() => setDragging(null)}
                       onAnimationEnd={() => setPulsed((current) => current === work.id ? null : current)}
                       onClick={() => { selectWork(work.id); setPulsed(work.id); }}>
-                      <span className="board-work-top"><span className="board-work-type">{work.workOrderType || "work"}</span><span className="board-work-id">{work.id.slice(0, 8)}</span></span>
+                      <span className="board-work-top"><span className="board-work-type">{work.workOrderType || "work"}</span>{work.priority && work.priority !== "normal" ? <span className={`board-work-priority is-${work.priority}`}>{work.priority}</span> : null}<span className="board-work-id">{work.id.slice(0, 8)}</span></span>
                       <strong>{work.title}</strong>
                       {workTasks.length ? <span className="board-progress" role="img" aria-label={`${completedTasks(workTasks)} of ${workTasks.length} tasks done`}><span style={{ width: `${Math.round((completedTasks(workTasks) / workTasks.length) * 100)}%` }} /></span> : null}
                       <span className="board-work-meta">{work.status} · {taskLine}</span>

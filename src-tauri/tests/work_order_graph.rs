@@ -18,7 +18,7 @@ fn db(name: &str, extra: &str) -> Connection {
          CREATE TABLE business_milestones (milestone_id TEXT, project_id TEXT, title TEXT, status TEXT, order_index INTEGER);
          CREATE TABLE business_work_orders (work_order_id TEXT, project_id TEXT, milestone_id TEXT, title TEXT, status TEXT,
                                             work_order_type TEXT, block_reason TEXT, sequence_order INTEGER,
-                                            updated_at TEXT, last_updated_at TEXT, created_at TEXT, closed_at TEXT);
+                                            updated_at TEXT, last_updated_at TEXT, created_at TEXT, closed_at TEXT, priority TEXT);
          CREATE TABLE business_tasks (task_id TEXT, project_id TEXT, work_order_id TEXT, title TEXT, status TEXT, created_at TEXT);
          CREATE TABLE work_order_dependencies (work_order_id TEXT, depends_on_id TEXT, created_at TEXT);
          INSERT INTO business_projects VALUES ('p1','Alpha','active'), ('p2','Beta','active');
@@ -92,6 +92,17 @@ fn board_tasks_keep_their_stored_status_and_order_without_leaking_another_projec
     let graph = work_order_graph(&conn, "p1").expect("graph");
     let tasks = graph.tasks.iter().map(|task| (task.id.as_str(), task.work_order_id.as_str(), task.status.as_str())).collect::<Vec<_>>();
     assert_eq!(tasks, [("t1", "a", "complete"), ("t2", "a", "in_progress"), ("t3", "c", "complete")]);
+}
+
+#[test]
+fn sends_each_ones_priority_as_stored_and_empty_when_there_is_none() {
+    let conn = db(
+        "priority",
+        &format!("{}\nUPDATE business_work_orders SET priority = 'blocker' WHERE work_order_id = 'a';", seed(&[wo("a", "p1", "m1", "Urgent", "created", None, None), wo("b", "p1", "m1", "Unset", "created", None, None)])),
+    );
+    let graph = work_order_graph(&conn, "p1").expect("graph");
+    let p = |id: &str| graph.work_orders.iter().find(|w| w.id == id).unwrap().priority.clone();
+    assert_eq!((p("a").as_str(), p("b").as_str()), ("blocker", ""));
 }
 
 #[test]
