@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Ellipsis } from "lucide-react";
 import type { HiddenProject } from "./hiddenProjects";
-import { Button, IconButton, Select } from "../../ui";
+import { Button, IconButton, Select, useDismiss } from "../../ui";
 
 function parentOf(folder: string): string {
   const trimmed = folder.trim().replace(/[\\/]+$/, "");
@@ -35,6 +35,11 @@ export function ProjectMenu({
   const [parent, setParent] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [hiddenOpen, setHiddenOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const hiddenList = useRef<HTMLDetailsElement>(null);
+  // the action list, the removal question and the hidden-projects list close when the owner leaves them; the new-project form keeps what was typed
+  useDismiss(root, menuOpen || confirming || hiddenOpen, () => { setMenuOpen(false); setConfirming(false); hiddenList.current?.removeAttribute("open"); setHiddenOpen(false); });
   const selected = projects.find((project) => project.id === selectedProjectId) ?? null;
   const hidden = hiddenProjects ?? [];
   const openAdd = () => {
@@ -55,7 +60,7 @@ export function ProjectMenu({
     : `Remove ${selected.name} from this menu. The folder stays on disk.`;
   const createTitle = !name.trim() ? "Enter a project name." : !parent.trim() ? "Enter the folder the new project should be created in." : busy ? "The folder is being created." : "Create the folder and register the project";
   return (
-    <div className="tb-projects">
+    <div className="tb-projects" ref={root}>
       <Select className="tb-project" aria-label="Project" value={selectedProjectId ?? ""} onChange={(event) => onSelectProject(event.target.value)}>
         {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
       </Select>
@@ -99,7 +104,7 @@ export function ProjectMenu({
         </div>
       ) : null}
       {hidden.length && onRestoreProject ? (
-        <details className="tb-project-hidden">
+        <details className="tb-project-hidden" ref={hiddenList} onToggle={(event) => setHiddenOpen(event.currentTarget.open)}>
           <summary>Hidden projects</summary>
           <ul>
             {hidden.map((project) => <li key={project.id}><span>{project.name}</span><Button onClick={() => onRestoreProject(project.id)}>Restore {project.name}</Button></li>)}

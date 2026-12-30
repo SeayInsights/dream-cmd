@@ -13,7 +13,7 @@ import { addressDraft, findMention, insertMention, mentionMatches, messageTarget
 import { groupRows } from "./threadRows";
 import { ThreadWorkInspector } from "./ThreadWorkInspector";
 import { AgentsList, WorkPlaces, type WorktreeReader } from "./CommandSidebar";
-import { Button, IconButton, ResizeHandle } from "../../ui";
+import { Button, IconButton, ResizeHandle, useDismiss } from "../../ui";
 import type { PullRequestClient } from "./pullRequests";
 import type { WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
 import "./ConversationsPanel.css";
@@ -114,6 +114,9 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const [menuThread, setMenuThread] = useState<string | null>(null);
   const [openTabs, setOpenTabs] = useState<string[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const tabbar = useRef<HTMLDivElement>(null);
+  // the history list and a thread's action menu close when the owner clicks or tabs away from them
+  useDismiss(tabbar, historyOpen || menuThread !== null, () => { setHistoryOpen(false); setMenuThread(null); });
   const [columns, setColumns] = useState(readColumns);
   const sizeColumn = (side: "left" | "right") => (value: number) => setColumns((current) => {
     const next = { ...current, [side]: value };
@@ -530,7 +533,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   };
 
   const threadsBar = (
-  <div className="wc-tabbar">
+  <div className="wc-tabbar" ref={tabbar}>
     <span className="wc-tabbar-title">Threads</span>
     {visibleThreads === null ? <Skeleton label="Loading conversations…" /> : <>
       <div className="wc-tabs" role="tablist" aria-label="Open conversations">

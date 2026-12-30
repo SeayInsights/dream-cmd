@@ -1,8 +1,9 @@
 import { Ellipsis } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button } from "./Button";
 import { IconButton } from "./IconButton";
 import { cx } from "./cx";
+import { useDismiss } from "./useDismiss";
 import styles from "./Menu.module.css";
 
 export interface MenuItem {
@@ -44,12 +45,7 @@ export function Menu({ label, items, icon, text, current, className }: MenuProps
     setOpen(false);
     if (refocus) trigger.current?.focus();
   };
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent) => { if (root.current && !root.current.contains(event.target as Node)) setOpen(false); };
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [open]);
+  useDismiss(root, open, () => setOpen(false));
   const onListKey = (event: KeyboardEvent) => {
     const all = [...(list.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])];
     const at = all.indexOf(document.activeElement as HTMLElement);
