@@ -20,8 +20,8 @@
 .command-project-list { max-height: 290px; overflow: auto; scrollbar-color: var(--ui-border) transparent; }
 .command-attention-list { max-height: 290px; overflow: auto; scrollbar-color: var(--ui-border) transparent; }
 .command-project-row { display: flex; width: 100%; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-2) 0; border: 0; border-bottom: 1px solid var(--ui-border-faint); border-radius: 0; background: transparent; color: var(--ui-foreground); text-align: left; cursor: pointer; }
-.command-project-row:hover, .command-action-list button:hover { background: var(--ui-hover); }
-.command-project-row:focus-visible, .command-action-list button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.command-project-row:hover { background: var(--ui-hover); }
+.command-project-row:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 .command-project-row[aria-current="true"] { box-shadow: inset 2px 0 var(--ui-accent); padding-left: var(--ui-space-2); }
 .command-project-row > span:first-child { display: grid; flex: 1; min-width: 0; gap: var(--ui-space-1); }
 .command-project-row small { color: var(--ui-foreground-secondary); }
@@ -33,9 +33,6 @@
 .command-recent-row { display: grid; gap: var(--ui-space-1); padding: var(--ui-space-2) 0; border-bottom: 1px solid var(--ui-border-faint); }
 .command-recent-row span { color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
 .command-action-list { grid-template-columns: repeat(5, 28px); }
-.command-action-list button { display: grid; place-items: center; width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--ui-foreground); line-height: 0; cursor: pointer; }
-.command-action-list button svg { display: block; }
-.command-action-list button:disabled { opacity: .55; cursor: default; }
 .command-overview-readonly { margin-top: var(--ui-space-3); line-height: 1.45; }
 .app-shell.has-panel .command-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .app-shell.has-panel .command-overview-sections { grid-template-columns: minmax(0, 1fr); }

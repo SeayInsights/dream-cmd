@@ -9,6 +9,7 @@ import { RecordInspector } from "./RecordInspector";
 import { formatInstant } from "./time";
 import { useTimelineRecords, type TimelineReader } from "./useTimelineRecords";
 import "./TimelineWorkspace.css";
+import { Button, IconButton, Select } from "../../ui";
 
 type Range = "hour" | "day" | "week" | "month" | "all" | "custom";
 
@@ -108,10 +109,10 @@ export function TimelineWorkspace({
         </div>
         <div className="timeline-field">
           <label htmlFor="timeline-scope">Scope</label>
-          <select id="timeline-scope" value={projectId ? scope : "all"} onChange={(event) => setScope(event.target.value as "project" | "all")}>
+          <Select id="timeline-scope" value={projectId ? scope : "all"} onChange={(event) => setScope(event.target.value as "project" | "all")}>
             <option value="project" disabled={!projectId}>{projectName ? `This project: ${projectName}` : "This project"}</option>
             <option value="all">All projects</option>
-          </select>
+          </Select>
         </div>
       </header>
 
@@ -128,18 +129,18 @@ export function TimelineWorkspace({
       <section className="timeline-controls" aria-label="Timeline range">
         <div className="timeline-field">
           <label htmlFor="timeline-range">Range</label>
-          <select id="timeline-range" value={range} onChange={(event) => setRange(event.target.value as Range)}>
+          <Select id="timeline-range" value={range} onChange={(event) => setRange(event.target.value as Range)}>
             <option value="hour">Hour</option>
             <option value="day">Day</option>
             <option value="week">Week</option>
             <option value="month">Month</option>
             <option value="all">All time</option>
             <option value="custom">Custom</option>
-          </select>
+          </Select>
         </div>
-        <button type="button" className="icon-button" onClick={() => setAnchor((time) => shift(time, range, -1))} disabled={range === "all" || range === "custom"} aria-label="Previous time window" title={range === "all" ? "All time has no earlier window. Choose Hour, Day, Week, or Month to move." : range === "custom" ? "Custom uses From and To. Choose Hour, Day, Week, or Month to move by a window." : "Show the previous window"}><ChevronLeft size={15} aria-hidden="true" /></button>
-        <button type="button" className="icon-button" onClick={() => setAnchor((time) => shift(time, range, 1))} disabled={range === "all" || range === "custom"} aria-label="Next time window" title={range === "all" ? "All time has no later window. Choose Hour, Day, Week, or Month to move." : range === "custom" ? "Custom uses From and To. Choose Hour, Day, Week, or Month to move by a window." : "Show the next window"}><ChevronRight size={15} aria-hidden="true" /></button>
-        <button type="button" className="icon-button" onClick={() => setAnchor(Date.now())} disabled={range === "all" || range === "custom"} aria-label="Today" title={range === "all" || range === "custom" ? "Today recenters an hour, day, week, or month. Choose one of those ranges first." : "Center the window on now"}><CalendarClock size={15} aria-hidden="true" /></button>
+        <IconButton onClick={() => setAnchor((time) => shift(time, range, -1))} disabled={range === "all" || range === "custom"} label="Previous time window" hint={range === "all" ? "All time has no earlier window. Choose Hour, Day, Week, or Month to move." : range === "custom" ? "Custom uses From and To. Choose Hour, Day, Week, or Month to move by a window." : "Show the previous window"}><ChevronLeft size={15} aria-hidden="true" /></IconButton>
+        <IconButton onClick={() => setAnchor((time) => shift(time, range, 1))} disabled={range === "all" || range === "custom"} label="Next time window" hint={range === "all" ? "All time has no later window. Choose Hour, Day, Week, or Month to move." : range === "custom" ? "Custom uses From and To. Choose Hour, Day, Week, or Month to move by a window." : "Show the next window"}><ChevronRight size={15} aria-hidden="true" /></IconButton>
+        <IconButton onClick={() => setAnchor(Date.now())} disabled={range === "all" || range === "custom"} label="Today" hint={range === "all" || range === "custom" ? "Today recenters an hour, day, week, or month. Choose one of those ranges first." : "Center the window on now"}><CalendarClock size={15} aria-hidden="true" /></IconButton>
         {range === "custom" ? (
           <div className="timeline-custom-range">
             <div className="timeline-field">
@@ -177,9 +178,9 @@ export function TimelineWorkspace({
       {records.length > 0 ? (
         <>
           <div className="timeline-view-tabs" role="group" aria-label="Timeline view">
-            <button type="button" className="icon-button" aria-label="Event Flow" title="Event Flow" aria-pressed={view === "flow"} onClick={() => setView("flow")}><Workflow size={15} aria-hidden="true" /></button>
-            <button type="button" className="icon-button" aria-label="Event Log" title="Event Log" aria-pressed={view === "log"} onClick={() => setView("log")}><ScrollText size={15} aria-hidden="true" /></button>
-            <button type="button" className="icon-button" aria-label="Gantt" title="Gantt" aria-pressed={view === "gantt"} onClick={() => setView("gantt")}><ChartGantt size={15} aria-hidden="true" /></button>
+            <IconButton label="Event Flow" aria-pressed={view === "flow"} onClick={() => setView("flow")}><Workflow size={15} aria-hidden="true" /></IconButton>
+            <IconButton label="Event Log" aria-pressed={view === "log"} onClick={() => setView("log")}><ScrollText size={15} aria-hidden="true" /></IconButton>
+            <IconButton label="Gantt" aria-pressed={view === "gantt"} onClick={() => setView("gantt")}><ChartGantt size={15} aria-hidden="true" /></IconButton>
           </div>
           <div className="timeline-investigation">
             {view === "flow" ? (
@@ -196,7 +197,7 @@ export function TimelineWorkspace({
               onOpenTasks={onOpenTasks ? (id) => { setScope("project"); onOpenTasks(id); } : undefined}
             />
           </div>
-          {view !== "log" && nextCursor ? <button className="timeline-more" type="button" onClick={loadMore} disabled={loadingMore} title={loadingMore ? "Older records are still loading." : "Load the next page of older records"}>{loadingMore ? "Loading older records…" : "Load older records"}</button> : null}
+          {view !== "log" && nextCursor ? <Button className="timeline-more" onClick={loadMore} disabled={loadingMore} title={loadingMore ? "Older records are still loading." : "Load the next page of older records"}>{loadingMore ? "Loading older records…" : "Load older records"}</Button> : null}
         </>
       ) : !loading && !window.error && !error ? (
         <p className="timeline-empty">{connected === 0 ? "No live Timeline source is connected in this mode. Open the desktop app while Dream Studio is available." : "No source records match this scope and time range. Choose a wider range, or set Scope to All projects."}</p>

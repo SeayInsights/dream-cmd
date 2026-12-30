@@ -4,7 +4,7 @@ import "./FilesPanel.css";
 import { Editor } from "../Editor";
 import { FileTree } from "../FileTree";
 import { QuickOpen } from "../QuickOpen";
-import { ResizeHandle } from "../../ui";
+import { Button, IconButton, ResizeHandle } from "../../ui";
 import type { FsClient } from "../../fs/fsClient";
 import { tauriFsClient } from "../../fs/tauriFs";
 import { getConfiguredDataMode } from "../../api/client";
@@ -159,7 +159,7 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
       }}
     >
       <form className="fp-folder" onSubmit={submit}>
-        {root ? <button type="button" className="icon-button" aria-label={navigation.collapsed ? "Show files" : "Hide files"} title={navigation.collapsed ? "Show files" : "Hide files"} aria-controls="file-navigation" aria-expanded={!navigation.collapsed} onClick={() => changeNavigation({ ...navigation, collapsed: !navigation.collapsed })}>{navigation.collapsed ? <PanelLeftOpen size={15} aria-hidden="true" /> : <PanelLeftClose size={15} aria-hidden="true" />}</button> : null}
+        {root ? <IconButton label={navigation.collapsed ? "Show files" : "Hide files"} aria-controls="file-navigation" aria-expanded={!navigation.collapsed} onClick={() => changeNavigation({ ...navigation, collapsed: !navigation.collapsed })}>{navigation.collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}</IconButton> : null}
         <input
           type="text"
           aria-label="Folder"
@@ -168,9 +168,9 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
         />
-        {root && client.find ? <button type="button" className="icon-button" aria-label="Find in folder" title="Go to file (Ctrl+P) or search text (Ctrl+Shift+F)" onClick={() => setFinder("files")}><Search size={15} aria-hidden="true" /></button> : null}
-        {pickFolder ? <button type="button" className="icon-button" aria-label="Browse" title="Choose a folder" onClick={browse}><FolderSearch size={15} aria-hidden="true" /></button> : null}
-        <button type="submit" className="icon-button" aria-label="Open" title="Open this folder"><FolderInput size={15} aria-hidden="true" /></button>
+        {root && client.find ? <IconButton label="Find in folder" hint="Go to file (Ctrl+P) or search text (Ctrl+Shift+F)" onClick={() => setFinder("files")}><Search size={15} /></IconButton> : null}
+        {pickFolder ? <IconButton label="Browse" hint="Choose a folder" onClick={browse}><FolderSearch size={15} /></IconButton> : null}
+        <IconButton type="submit" label="Open" hint="Open this folder"><FolderInput size={15} /></IconButton>
       </form>
 
       {layoutSaveError ? <p className="fp-layout-error" role="alert">This file layout could not be saved for next time.</p> : null}
@@ -178,8 +178,7 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
       {pending !== null ? (
         <div role="alertdialog" aria-label="Unsaved changes" className="fp-confirm">
           <span>Some open files have unsaved changes. Open {pending.path} and lose them?</span>
-          <button
-            type="button"
+          <Button
             onClick={() => {
               setRoot(pending.path);
               if (pending.sequence !== undefined) reportRequest.current?.(pending.sequence, true);
@@ -187,9 +186,8 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
             }}
           >
             Discard changes
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             onClick={() => {
               setPending(null);
               setTyped(root);
@@ -197,7 +195,7 @@ export function FilesPanel({ client = tauriFsClient, initialRoot = "", onRootCha
             }}
           >
             Keep editing
-          </button>
+          </Button>
         </div>
       ) : null}
 

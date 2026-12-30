@@ -3,6 +3,7 @@ import { Wizard } from "../Wizard/Wizard";
 import { draftSkill, SKILL_EXAMPLES } from "./skillDrafts";
 import { suggestSkills } from "./suggestions";
 import { blankSkill, blankTemplate, classifyImport, exportLibrary, filesFromDirectory, instructionBytes, MAX_ROLE_BYTES, type AgentTemplate, type ClassifiedImport, type FolderLibrary, type ImportDirectory, type ImportKind, type ImportSource, type SkillRecord } from "./skills";
+import { Button, Select } from "../../ui";
 
 export function SkillsSection({
   folder,
@@ -162,17 +163,17 @@ export function SkillsSection({
       <div className="ap-head">
         <h3>Bring in</h3>
         <span className="ap-actions">
-          <button type="button" onClick={() => { if (kind === "folder") void chooseFolder(); else fileInput.current?.click(); }} disabled={busy || reading || folder === ""}>{reading ? "Reading…" : `Choose ${kind === "folder" ? "folder" : "files"}`}</button>
+          <Button onClick={() => { if (kind === "folder") void chooseFolder(); else fileInput.current?.click(); }} disabled={busy || reading || folder === ""}>{reading ? "Reading…" : `Choose ${kind === "folder" ? "folder" : "files"}`}</Button>
         </span>
       </div>
       <label className="ap-equip-agent">
         What are you bringing in?
-        <select aria-label="What are you bringing in?" value={kind} disabled={busy || folder === ""} onChange={(event) => { setKind(event.target.value as ImportKind); setPreview(null); setError(null); }}>
+        <Select aria-label="What are you bringing in?" value={kind} disabled={busy || folder === ""} onChange={(event) => { setKind(event.target.value as ImportKind); setPreview(null); setError(null); }}>
           <option value="folder">A folder</option>
           <option value="json">JSON</option>
           <option value="markdown">Markdown</option>
           <option value="other">Other files</option>
-        </select>
+        </Select>
       </label>
       <p className="ap-note">Choose a folder, JSON, Markdown, or other files. A folder of agents brings in every agent file. A skill folder is one skill: its SKILL.md and the other text in that folder. A catalog folder also groups those into packages. Nothing else has to be configured first. A template with no provider uses the first provider this app can start, and you can change it on the agent form.</p>
       <input
@@ -204,23 +205,23 @@ export function SkillsSection({
           ) : null}
           {preview.skipped.length > 0 ? <p className="ap-note">{preview.skipped.slice(0, 4).join(" ")}</p> : null}
           <span className="ap-actions">
-            <button type="button" onClick={applyPreview} disabled={busy || (preview.packages.length > 0 && chosenPackages.length === 0)}>Bring these in</button>
-            <button type="button" onClick={() => setPreview(null)} disabled={busy}>Cancel import</button>
+            <Button onClick={applyPreview} disabled={busy || (preview.packages.length > 0 && chosenPackages.length === 0)}>Bring these in</Button>
+            <Button onClick={() => setPreview(null)} disabled={busy}>Cancel import</Button>
           </span>
         </div>
       ) : null}
 
       <div className="ap-actions" role="tablist" aria-label="Template kind">
-        <button type="button" role="tab" aria-selected={view === "agents"} onClick={() => setView("agents")}>Agent templates</button>
-        <button type="button" role="tab" aria-selected={view === "skills"} onClick={() => setView("skills")}>Skill templates</button>
+        <Button role="tab" aria-selected={view === "agents"} variant={view === "agents" ? "primary" : "secondary"} onClick={() => setView("agents")}>Agent templates</Button>
+        <Button role="tab" aria-selected={view === "skills"} variant={view === "skills" ? "primary" : "secondary"} onClick={() => setView("skills")}>Skill templates</Button>
       </div>
 
       {view === "agents" ? (
       <section className="ap-library" aria-label="Agent templates">
         <h3>Agent templates</h3>
         <span className="ap-actions">
-          <button type="button" onClick={() => { const fresh = blankTemplate(); setEditingTemplate(fresh); setOpenTemplate(fresh.id); }} disabled={busy}>New agent template</button>
-          <button type="button" onClick={exportFile} disabled={busy || (templates.length === 0 && skills.length === 0)}>Export agents and skills</button>
+          <Button onClick={() => { const fresh = blankTemplate(); setEditingTemplate(fresh); setOpenTemplate(fresh.id); }} disabled={busy}>New agent template</Button>
+          <Button onClick={exportFile} disabled={busy || (templates.length === 0 && skills.length === 0)}>Export agents and skills</Button>
         </span>
         {editingTemplate && !templates.some((item) => item.id === editingTemplate.id) ? (
           <form className="ap-form" onSubmit={saveTemplate} aria-label="New agent template">
@@ -229,8 +230,8 @@ export function SkillsSection({
             <label htmlFor="new-template-role">Instructions</label>
             <textarea id="new-template-role" rows={8} value={editingTemplate.role} onChange={(event) => setEditingTemplate({ ...editingTemplate, role: event.target.value })} />
             <div className="ap-form-foot">
-              <button type="button" onClick={() => setEditingTemplate(null)}>Cancel</button>
-              <button type="submit" disabled={editingTemplate.name.trim() === ""}>Save template</button>
+              <Button onClick={() => setEditingTemplate(null)}>Cancel</Button>
+              <Button type="submit" disabled={editingTemplate.name.trim() === ""} variant="primary">Save template</Button>
             </div>
           </form>
         ) : null}
@@ -244,7 +245,7 @@ export function SkillsSection({
                 {item.description ? <p className="ap-role">{item.description}</p> : null}
                 <p className="ap-note">{item.skillIds.length} skills in this package</p>
                 <span className="ap-actions">
-                  <button type="button" onClick={() => onLibrary({ ...library, packages: packages.filter((pack) => pack.id !== item.id) })} disabled={busy}>Remove {item.id}</button>
+                  <Button onClick={() => onLibrary({ ...library, packages: packages.filter((pack) => pack.id !== item.id) })} disabled={busy}>Remove {item.id}</Button>
                 </span>
               </li>
             ))}
@@ -261,9 +262,9 @@ export function SkillsSection({
                     <span className="ap-provider">{template.backend === "" ? "No provider yet" : template.backend}{template.model ? ` · ${template.model}` : ""}{template.profile ? ` · ${template.profile}` : ""}</span>
                   </div>
                   <span className="ap-actions">
-                    <button type="button" onClick={() => setOpenTemplate(open ? null : template.id)} disabled={busy}>{open ? `Hide ${template.name}` : `Read ${template.name}`}</button>
-                    <button type="button" onClick={() => { setEditingTemplate(template); setOpenTemplate(template.id); }} disabled={busy}>Edit {template.name}</button>
-                    <button type="button" onClick={() => onLibrary({ ...library, templates: templates.filter((item) => item.id !== template.id), packages: packages.filter((item) => item.templateId !== template.id) })} disabled={busy}>Remove {template.name}</button>
+                    <Button onClick={() => setOpenTemplate(open ? null : template.id)} disabled={busy}>{open ? `Hide ${template.name}` : `Read ${template.name}`}</Button>
+                    <Button onClick={() => { setEditingTemplate(template); setOpenTemplate(template.id); }} disabled={busy}>Edit {template.name}</Button>
+                    <Button onClick={() => onLibrary({ ...library, templates: templates.filter((item) => item.id !== template.id), packages: packages.filter((item) => item.templateId !== template.id) })} disabled={busy}>Remove {template.name}</Button>
                   </span>
                   {open && editingTemplate?.id !== template.id ? <pre className="ap-text">{template.role || "This template has no instructions."}</pre> : null}
                   {editingTemplate?.id === template.id ? (
@@ -273,8 +274,8 @@ export function SkillsSection({
                       <label htmlFor={`template-role-${template.id}`}>Instructions</label>
                       <textarea id={`template-role-${template.id}`} rows={8} value={editingTemplate.role} onChange={(event) => setEditingTemplate({ ...editingTemplate, role: event.target.value })} />
                       <div className="ap-form-foot">
-                        <button type="button" onClick={() => setEditingTemplate(null)}>Cancel</button>
-                        <button type="submit" disabled={editingTemplate.name.trim() === ""}>Save template</button>
+                        <Button onClick={() => setEditingTemplate(null)}>Cancel</Button>
+                        <Button type="submit" disabled={editingTemplate.name.trim() === ""} variant="primary">Save template</Button>
                       </div>
                     </form>
                   ) : null}
@@ -283,14 +284,14 @@ export function SkillsSection({
             })}
           </ul>
         )}
-        {templates.length > 8 && !showTemplates ? <button type="button" className="ap-skill-rest" onClick={() => setShowTemplates(true)}>Show the rest</button> : null}
+        {templates.length > 8 && !showTemplates ? <Button className="ap-skill-rest" onClick={() => setShowTemplates(true)}>Show the rest</Button> : null}
       </section>
       ) : (
       <section className="ap-library" aria-label="Skill templates">
         <h3>Skill templates</h3>
         <span className="ap-actions">
-          <button type="button" onClick={() => { const fresh = blankSkill(); setEditing(fresh); }} disabled={busy}>New skill</button>
-          <button type="button" onClick={exportFile} disabled={busy || (templates.length === 0 && skills.length === 0)}>Export agents and skills</button>
+          <Button onClick={() => { const fresh = blankSkill(); setEditing(fresh); }} disabled={busy}>New skill</Button>
+          <Button onClick={exportFile} disabled={busy || (templates.length === 0 && skills.length === 0)}>Export agents and skills</Button>
         </span>
         {editing && !skills.some((item) => item.id === editing.id) ? (
           <Wizard
@@ -317,7 +318,7 @@ export function SkillsSection({
                         <ul>
                           {suggestSkills(skills.map((skill) => skill.name)).map(({ example, reason }) => (
                             <li key={example.id}>
-                              <button type="button" aria-label={`Suggested: ${example.name}`} onClick={() => setEditing({ ...editing, name: example.name, description: example.description, body: example.body })}>{example.name}</button>
+                              <Button aria-label={`Suggested: ${example.name}`} onClick={() => setEditing({ ...editing, name: example.name, description: example.description, body: example.body })}>{example.name}</Button>
                               <small>{reason}</small>
                             </li>
                           ))}
@@ -327,13 +328,13 @@ export function SkillsSection({
                     <div className="ap-presets" role="group" aria-label="Start from an example">
                       <span>Examples:</span>
                       {SKILL_EXAMPLES.map((example) => (
-                        <button key={example.id} type="button" onClick={() => setEditing({ ...editing, name: example.name, description: example.description, body: example.body })}>{example.name}</button>
+                        <Button key={example.id} onClick={() => setEditing({ ...editing, name: example.name, description: example.description, body: example.body })}>{example.name}</Button>
                       ))}
                     </div>
                     <label htmlFor="new-skill-about">What should this skill do?</label>
                     <textarea id="new-skill-about" rows={3} value={about} placeholder="For example: check that every new endpoint has a test" onChange={(event) => setAbout(event.target.value)} />
                     <div className="ap-actions">
-                      <button type="button" disabled={about.trim() === ""} onClick={() => setEditing({ ...editing, ...draftSkill(about) })}>Draft an outline</button>
+                      <Button disabled={about.trim() === ""} onClick={() => setEditing({ ...editing, ...draftSkill(about) })}>Draft an outline</Button>
                     </div>
                   </>
                 ),
@@ -377,9 +378,9 @@ export function SkillsSection({
                   </div>
                   {skill.description ? <p className="ap-role">{skill.description}</p> : null}
                   <span className="ap-actions">
-                    <button type="button" onClick={() => setOpenSkill(open ? null : skill.id)} disabled={busy}>{open ? `Hide ${skill.name}` : `Read ${skill.name}`}</button>
-                    <button type="button" onClick={() => { setEditing(skill); setOpenSkill(skill.id); }} disabled={busy}>Edit {skill.name}</button>
-                    <button type="button" onClick={() => removeSkill(skill)} disabled={busy}>Remove {skill.name}</button>
+                    <Button onClick={() => setOpenSkill(open ? null : skill.id)} disabled={busy}>{open ? `Hide ${skill.name}` : `Read ${skill.name}`}</Button>
+                    <Button onClick={() => { setEditing(skill); setOpenSkill(skill.id); }} disabled={busy}>Edit {skill.name}</Button>
+                    <Button onClick={() => removeSkill(skill)} disabled={busy}>Remove {skill.name}</Button>
                   </span>
                   {open && editing?.id !== skill.id ? <pre className="ap-text">{skill.body}</pre> : null}
                   {editing?.id === skill.id ? (
@@ -391,8 +392,8 @@ export function SkillsSection({
                       <label htmlFor="skill-body">Skill text</label>
                       <textarea id="skill-body" rows={8} value={editing.body} onChange={(event) => setEditing({ ...editing, body: event.target.value })} />
                       <div className="ap-form-foot">
-                        <button type="button" onClick={() => setEditing(null)}>Cancel</button>
-                        <button type="submit" disabled={editing.name.trim() === "" || editing.body.trim() === ""}>Save skill</button>
+                        <Button onClick={() => setEditing(null)}>Cancel</Button>
+                        <Button type="submit" disabled={editing.name.trim() === "" || editing.body.trim() === ""} variant="primary">Save skill</Button>
                       </div>
                     </form>
                   ) : null}
@@ -401,7 +402,7 @@ export function SkillsSection({
             })}
           </ul>
         )}
-        {skills.length > 8 && !showSkills ? <button type="button" className="ap-skill-rest" onClick={() => setShowSkills(true)}>Show the rest</button> : null}
+        {skills.length > 8 && !showSkills ? <Button className="ap-skill-rest" onClick={() => setShowSkills(true)}>Show the rest</Button> : null}
       </section>
       )}
     </div>

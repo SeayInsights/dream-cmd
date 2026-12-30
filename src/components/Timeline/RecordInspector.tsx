@@ -1,5 +1,6 @@
 import type { TimelineRecord } from "../../api/types";
 import { formatRecordTime } from "./time";
+import { Button } from "../../ui";
 
 export interface TimelineProjectLink {
   id: string;
@@ -46,8 +47,8 @@ export function RecordInspector({
           {record.subjectTitle ? <p className="timeline-inspector-note">The title is the current source label and may have changed since this record.</p> : null}
           {linkedProject ? (
             <div className="timeline-inspector-actions">
-              {onOpenProject ? <button type="button" onClick={() => onOpenProject(linkedProject.id)}>Open project: {linkedProject.name}</button> : null}
-              {onOpenTasks && record.workOrderId ? <button type="button" onClick={() => onOpenTasks(linkedProject.id)}>Open project work orders</button> : null}
+              {onOpenProject ? <Button onClick={() => onOpenProject(linkedProject.id)}>Open project: {linkedProject.name}</Button> : null}
+              {onOpenTasks && record.workOrderId ? <Button onClick={() => onOpenTasks(linkedProject.id)}>Open project work orders</Button> : null}
             </div>
           ) : null}
         </>

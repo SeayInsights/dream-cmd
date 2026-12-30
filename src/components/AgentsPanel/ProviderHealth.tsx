@@ -1,4 +1,5 @@
 import { signInState, type SignInReport } from "./tauriProfiles";
+import { Button } from "../../ui";
 
 export interface ProviderHealthProps {
   id: string;
@@ -24,8 +25,8 @@ export function ProviderHealth({ id, label = id, report, pending, onSignIn, onOp
     <span className="provider-health">
       <strong>{label}</strong>
       <span className={`ph-chip ph-${word.replace(" ", "-")}`} title={signInState(report)}>{word}</span>
-      {onSignIn && word !== "ready" && word !== "not installed" ? <button type="button" disabled={disabled || pending} onClick={onSignIn}>{pending ? "Waiting for sign-in…" : `Sign in to ${label}`}</button> : null}
-      {onOpenProfile && word === "not signed in" ? <button type="button" onClick={onOpenProfile}>Sign in from your profile</button> : null}
+      {onSignIn && word !== "ready" && word !== "not installed" ? <Button disabled={disabled || pending} onClick={onSignIn}>{pending ? "Waiting for sign-in…" : `Sign in to ${label}`}</Button> : null}
+      {onOpenProfile && word === "not signed in" ? <Button onClick={onOpenProfile}>Sign in from your profile</Button> : null}
       {word === "not installed" ? <span className="ph-hint">Install the {label} CLI, then reopen this.</span> : null}
     </span>
   );

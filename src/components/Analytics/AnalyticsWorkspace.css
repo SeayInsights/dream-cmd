@@ -26,12 +26,8 @@
 .analytics-controls{display:flex;align-items:end;flex-wrap:wrap;gap:var(--ui-space-2)}
 .analytics-field{display:flex;flex-direction:column;align-items:stretch;gap:var(--ui-space-1)}
 .analytics-controls label{font-size:var(--ui-type-small);font-weight:600;color:var(--ui-foreground-secondary)}
-.analytics-controls select,.analytics-controls button{height:28px;min-height:28px;padding:0 var(--ui-space-2);border:1px solid var(--ui-border-control);border-radius:5px;background:transparent;color:var(--ui-foreground);font:inherit;font-size:var(--ui-type-caption)}
-.analytics-controls button:disabled{cursor:default;color:var(--ui-foreground-muted)}
-.analytics-controls :is(select,button):focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
 .analytics-notice{padding:var(--ui-space-4);border:1px solid var(--ui-info-border);border-radius:var(--ui-radius-lg);background:var(--ui-info-surface)}
-.analytics-notice button{display:block;margin-top:var(--ui-space-2);padding:var(--ui-space-2);border:1px solid var(--ui-border-control);border-radius:var(--ui-radius-md);background:var(--ui-surface);color:var(--ui-foreground);font:inherit;cursor:pointer}
-.analytics-notice button:focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
+.analytics-notice button{margin-top:var(--ui-space-2)}
 .analytics-period{font-size:var(--ui-type-small)}
 .analytics-stat-grid,.analytics-data-grid{display:grid;gap:var(--ui-space-3);grid-template-columns:repeat(3,minmax(0,1fr))}
 .analytics-execution-grid{display:grid;gap:var(--ui-space-3);grid-template-columns:minmax(0,1fr)}

@@ -1,3 +1,4 @@
+import { Button } from "../../ui";
 import type { FolderLibrary } from "./skills";
 
 export function SkillPicks({ library, draftId, pendingSkills, showAll, onShowAll, setPendingSkills, writeLibrary }: {
@@ -37,7 +38,7 @@ export function SkillPicks({ library, draftId, pendingSkills, showAll, onShowAll
                     </label>
                   );
                 })}
-                {library.skills.length > 8 && !showAll ? <button type="button" className="ap-skill-rest" onClick={() => onShowAll()}>Show the rest</button> : null}
+                {library.skills.length > 8 && !showAll ? <Button className="ap-skill-rest" onClick={() => onShowAll()}>Show the rest</Button> : null}
               </fieldset>
   );
 }

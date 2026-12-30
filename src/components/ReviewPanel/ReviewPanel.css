@@ -30,37 +30,6 @@
   font-size: var(--ui-type-caption);
 }
 
-.rv-field select {
-  min-width: 0;
-  padding: 3px var(--ui-space-1-5);
-  background: var(--ui-sidebar);
-  color: var(--ui-foreground);
-  border: 1px solid var(--ui-border-control);
-  border-radius: var(--ui-radius-sm);
-  font: inherit;
-  font-size: var(--ui-type-body);
-}
-
-.rv-refresh,
-.rv-toolbar button {
-  background: var(--ui-sidebar);
-  color: var(--ui-foreground);
-  border: 1px solid var(--ui-border-control);
-  border-radius: var(--ui-radius-sm);
-  padding: 3px var(--ui-space-2-5);
-  font: inherit;
-  cursor: pointer;
-}
-
-.rv-refresh:disabled,
-.rv-toolbar button:disabled {
-  color: var(--ui-foreground-quiet);
-  cursor: default;
-}
-
-.rv-field select:focus-visible,
-.rv-refresh:focus-visible,
-.rv-toolbar button:focus-visible,
 .rv-file:focus-visible {
   outline: 2px solid var(--ui-accent);
   outline-offset: 2px;
@@ -125,11 +94,6 @@
 .rv-position {
   margin-right: auto;
   color: var(--ui-foreground-secondary);
-}
-
-.rv-mark[aria-pressed="true"] {
-  color: var(--ui-accent);
-  border-color: var(--ui-accent-surface);
 }
 
 @media (max-width: 720px) {

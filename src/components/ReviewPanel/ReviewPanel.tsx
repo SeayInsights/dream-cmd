@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { Button, IconButton, Select } from "../../ui";
 import "../GitPanel/GitPanel.css";
 import "./ReviewPanel.css";
 import { Diff } from "../GitPanel";
@@ -113,7 +114,7 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
       <div className="rv-header">
         <label className="rv-field">
           <span>Worktree</span>
-          <select
+          <Select
             value={worktree ?? ""}
             title={selectedEntry === undefined ? undefined : worktreeLabel(selectedEntry)}
             disabled={choices.length === 0}
@@ -129,11 +130,11 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
                     {worktreeLabel(w)}
                   </option>
                 ))}
-          </select>
+          </Select>
         </label>
         <label className="rv-field">
           <span>Compare with</span>
-          <select value={base ?? ""} disabled={list === null || list.branches.length === 0} onChange={(e) => {
+          <Select value={base ?? ""} disabled={list === null || list.branches.length === 0} onChange={(e) => {
               setChosenBase(e.target.value);
               setChosenFile(null);
             }}>
@@ -143,11 +144,11 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
                 {b}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
-        <button type="button" className="rv-refresh icon-button" aria-label="Refresh" title="Read the worktrees again" disabled={reading} onClick={() => setNonce((n) => n + 1)}>
-          <RefreshCw size={15} aria-hidden="true" />
-        </button>
+        <IconButton label="Refresh" disabled={reading} onClick={() => setNonce((n) => n + 1)}>
+          <RefreshCw size={15} />
+        </IconButton>
       </div>
 
       {listed.state === "loading" && <p className="git-note">Reading the worktrees…</p>}
@@ -203,22 +204,21 @@ function Review({ repo, client }: { repo: string; client: ReviewClient }) {
                 {file !== null && (
                   <div className="rv-toolbar">
                     <span className="rv-position">{`File ${index + 1} of ${changes.files.length.toLocaleString("en-US")}`}</span>
-                    <button type="button" disabled={index <= 0} onClick={() => go(index - 1)}>
+                    <Button disabled={index <= 0} onClick={() => go(index - 1)}>
                       Previous file
-                    </button>
-                    <button type="button" disabled={index >= changes.files.length - 1} onClick={() => go(index + 1)}>
+                    </Button>
+                    <Button disabled={index >= changes.files.length - 1} onClick={() => go(index + 1)}>
                       Next file
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
                       aria-pressed={isMarked(index, file.path)}
-                      className="rv-mark"
+                      variant={isMarked(index, file.path) ? "primary" : "secondary"}
                       disabled={!readable(file)}
                       title={readable(file) ? undefined : "A file whose name is not text cannot be read here, so it cannot be marked as reviewed."}
                       onClick={() => toggleMark(index, file.path)}
                     >
                       {isMarked(index, file.path) ? "Reviewed: undo" : "Mark reviewed"}
-                    </button>
+                    </Button>
                   </div>
                 )}
                 {file !== null && file.textName && (

@@ -3,6 +3,7 @@ import "./AuditLogPanel.css";
 import type { AuditLogClient, AuditLogView, RepairResult, Verification } from "./auditLog";
 import { tauriAuditLogClient } from "./tauriAuditLog";
 import { ExportButton } from "../../shell/ExportButton";
+import { Button, Field } from "../../ui";
 
 export interface AuditLogPanelProps {
   /** Defaults to the Rust command. Tests pass a stand-in. */
@@ -87,18 +88,20 @@ function Repair({ client, full, onRepaired }: { client: AuditLogClient; full: bo
         </p>
       )}
       {step === "idle" ? (
-        <button type="button" onClick={() => setStep("confirm")}>
+        <Button onClick={() => setStep("confirm")}>
           {full ? "Start a new log…" : "Repair the log…"}
-        </button>
+        </Button>
       ) : (
         <div role="alertdialog" aria-label="Confirm the repair">
           <p>{full ? "Start a new audit log now? This one is kept whole, in a file you can open, and the new log says so." : "Repair the audit log now? The break stays on record, in a file you can open, and the repair is written into the log."}</p>
-          <button type="button" onClick={run} disabled={step === "working"}>
-            {step === "working" ? "Repairing…" : full ? "Start it now" : "Repair now"}
-          </button>{" "}
-          <button type="button" onClick={() => setStep("idle")} disabled={step === "working"}>
-            Cancel
-          </button>
+          <div className="al-confirm">
+            <Button onClick={run} disabled={step === "working"}>
+              {step === "working" ? "Repairing…" : full ? "Start it now" : "Repair now"}
+            </Button>
+            <Button onClick={() => setStep("idle")} disabled={step === "working"}>
+              Cancel
+            </Button>
+          </div>
         </div>
       )}
       {failure !== null ? (
@@ -188,20 +191,19 @@ export function AuditLogPanel({ client = tauriAuditLogClient }: AuditLogPanelPro
     <section className="audit-panel" aria-label="Audit log">
       <div className="al-head">
         <h2>Audit log</h2>
-        <button type="button" onClick={() => setTick((n) => n + 1)} disabled={reading}>
+        <Button onClick={() => setTick((n) => n + 1)} disabled={reading}>
           Refresh
-        </button>
+        </Button>
       </div>
       <form className="al-search" role="search" aria-label="Search the audit log" onSubmit={search}>
-        <label>
-          Search
-          <input type="search" value={draft} maxLength={MAX_QUERY} onChange={(event) => setDraft(event.target.value)} placeholder="who, what, scope, decision, detail or time" />
-        </label>
-        <button type="submit">Search</button>
+        <Field label="Search" className="al-field">
+          {(control) => <input {...control} type="search" value={draft} maxLength={MAX_QUERY} onChange={(event) => setDraft(event.target.value)} placeholder="who, what, scope, decision, detail or time" />}
+        </Field>
+        <Button type="submit">Search</Button>
         {submitted !== null || draft !== "" ? (
-          <button type="button" onClick={clear}>
+          <Button onClick={clear}>
             Clear
-          </button>
+          </Button>
         ) : null}
       </form>
       {reading ? (

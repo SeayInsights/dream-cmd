@@ -35,27 +35,6 @@
   overflow-wrap: anywhere;
 }
 
-.tp-head button {
-  flex: none;
-  padding: var(--ui-space-1) var(--ui-space-3);
-  background: var(--ui-sidebar);
-  color: var(--ui-foreground);
-  border: 1px solid var(--ui-border-control);
-  border-radius: var(--ui-radius-sm);
-  font: inherit;
-  cursor: pointer;
-}
-
-.tp-head button:disabled {
-  color: var(--ui-foreground-quiet);
-  cursor: default;
-}
-
-.tp-head button:focus-visible {
-  outline: 2px solid var(--ui-accent);
-  outline-offset: 1px;
-}
-
 .tp-quiet {
   margin: 0 0 var(--ui-space-2-5);
   color: var(--ui-foreground-secondary);

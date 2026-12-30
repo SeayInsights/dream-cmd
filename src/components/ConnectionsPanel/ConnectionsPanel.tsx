@@ -13,6 +13,7 @@ import { tauriFsClient } from "../../fs/tauriFs";
 import { classifyConnectionError, parseMcpJson, PRESETS, type Imported } from "./setup";
 import { Skeleton } from "../../shell/Skeleton";
 import { Wizard } from "../Wizard/Wizard";
+import { Button, Select } from "../../ui";
 
 export interface AgentToolTarget { id: string; folder: string; sequence: number }
 
@@ -336,10 +337,10 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
       <>
           <label>
             Start from
-            <select value="" onChange={(e) => { const preset = PRESETS.find((p) => p.id === e.target.value); if (preset) { fillFrom({ ...preset, url: "" }); setPresetNote(preset.note); } }}>
+            <Select value="" onChange={(e) => { const preset = PRESETS.find((p) => p.id === e.target.value); if (preset) { fillFrom({ ...preset, url: "" }); setPresetNote(preset.note); } }}>
               <option value="">Choose a well-known server (optional)</option>
               {PRESETS.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
-            </select>
+            </Select>
           </label>
           {presetNote !== "" ? <p className="cp-note" role="note">{presetNote}</p> : null}
           <p className="cp-note">Use this when the tool is a program on this computer or a web address, rather than one of the apps above.</p>
@@ -352,7 +353,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
           <textarea value={pasted} rows={5} spellCheck={false} placeholder='{"mcpServers": {"files": {"command": "npx", "args": ["-y", "some-server"]}}}' onChange={(e) => { setPasted(e.target.value); setPastedRead(null); }} autoComplete="off" />
         </label>
         <div className="cp-actions">
-          <button type="button" disabled={pasted.trim() === ""} onClick={() => setPastedRead(parseMcpJson(pasted))}>Read it</button>
+          <Button disabled={pasted.trim() === ""} onClick={() => setPastedRead(parseMcpJson(pasted))}>Read it</Button>
         </div>
         {pastedRead !== null && "error" in pastedRead ? <p className="cp-note" role="alert">{pastedRead.error}</p> : null}
         {pastedRead !== null && "servers" in pastedRead ? (
@@ -363,7 +364,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
                 {pastedRead.servers.map((server) => (
                   <li key={server.name}>
                     <strong>{server.name}</strong> <code>{server.kind === "mcp-stdio" ? [server.command, ...server.args].join(" ") : server.url}</code>
-                    <button type="button" onClick={() => { setPresetNote(""); fillFrom(server); setPasted(""); setPastedRead(null); }}>Use {server.name}</button>
+                    <Button onClick={() => { setPresetNote(""); fillFrom(server); setPasted(""); setPastedRead(null); }}>Use {server.name}</Button>
                   </li>
                 ))}
               </ul>
@@ -384,11 +385,11 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
       <>
           <label>
             Kind
-            <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as AddKind })}>
+            <Select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as AddKind })}>
               <option value="mcp-stdio">A program on this computer</option>
               <option value="mcp-http">A web address</option>
               <option value="http-api">A direct API (OpenAPI)</option>
-            </select>
+            </Select>
           </label>
       </>
     );
@@ -424,7 +425,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
                 <input aria-label="Secret place name" placeholder={draft.kind === "mcp-stdio" ? "Environment variable" : "Header"} value={place.name} onChange={(e) => setPlace(index, { name: e.target.value })} autoComplete="off" />
                 <label>
                   Secret source
-                  <select
+                  <Select
                     aria-label="Secret source"
                     value={source}
                     onChange={(e) => {
@@ -435,11 +436,11 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
                     <option value="keychain">Keychain on this profile</option>
                     <option value="bitwarden">Bitwarden secret</option>
                     <option value="op">1Password field</option>
-                  </select>
+                  </Select>
                 </label>
-                <button type="button" onClick={() => setDraft({ ...draft, places: draft.places.filter((_, i) => i !== index) })} aria-label="Remove this secret place">
+                <Button onClick={() => setDraft({ ...draft, places: draft.places.filter((_, i) => i !== index) })} aria-label="Remove this secret place">
                   ×
-                </button>
+                </Button>
               </div>
               {source === "bitwarden" ? (
                 <label>
@@ -470,9 +471,9 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
             </fieldset>
             );
           })}
-            <button type="button" onClick={() => setDraft({ ...draft, places: [...draft.places, { name: "", reference: "", value: "" }] })}>
+            <Button onClick={() => setDraft({ ...draft, places: [...draft.places, { name: "", reference: "", value: "" }] })}>
               Add a secret place
-            </button>
+            </Button>
       </>
     );
     const address = draft.kind === "mcp-stdio" ? draft.command.trim() : draft.url.trim();
@@ -518,24 +519,18 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
     <section className="connections-panel" aria-label="Connections">
       <div className="cp-head">
         <h2>Connections</h2>
-        <button type="button" onClick={() => { setPresetNote(""); setDraft(blank()); }} disabled={busy !== null || draft !== null}>
+        <Button onClick={() => { setPresetNote(""); setDraft(blank()); }} disabled={busy !== null || draft !== null}>
           Add a custom server
-        </button>
-        <button type="button" onClick={importFromFolder} disabled={busy !== null || folder === ""} title="Read the servers listed in .mcp.json in the open folder">
+        </Button>
+        <Button onClick={importFromFolder} disabled={busy !== null || folder === ""} title="Read the servers listed in .mcp.json in the open folder">
           Import from .mcp.json
-        </button>
-        <button
-          type="button"
-          aria-label="Unlock secrets for this session"
-          title="Unlock secrets for this session"
-          disabled={busy !== null || secretsUnlocked}
-          onClick={() => void run("unlock", async () => {
+        </Button>
+        <Button aria-label="Unlock secrets for this session" title="Unlock secrets for this session" disabled={busy !== null || secretsUnlocked} onClick={() => void run("unlock", async () => {
             await client.secretUnlock();
             if (alive.current) setSecretsUnlocked(true);
-          })}
-        >
+          })}>
           {secretsUnlocked ? "Secrets unlocked" : "Unlock secrets"}
-        </button>
+        </Button>
       </div>
       <p className="cp-note" role="note">Connection tools reach Claude agents only for now: an agent on another provider can chat but is not given them.</p>
       <p className="cp-note">Sign in to the apps you already use. A custom server is only for a tool that is not in that list. Keychain reads stay closed until you unlock them for this session. Another program running as you can still read Windows Credential Manager after that. Bitwarden and 1Password tokens are held in memory for this session and are not written to the keychain.</p>
@@ -550,7 +545,7 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
             </li>
           ))}
         </ul>
-        <div className="cp-actions"><button type="button" onClick={openAccount}>Sign in from your profile</button></div>
+        <div className="cp-actions"><Button onClick={openAccount}>Sign in from your profile</Button></div>
       </section>
 
       <div className="cp-setup" role="group" aria-label="Agent tool setup">
@@ -559,12 +554,12 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
           <strong>{agent?.name ?? (targetMissing ? "Agent no longer available" : "Choose an agent")}</strong>
           <p className="cp-note">{targetMissing ? "The requested agent is no longer in this project. Choose another agent explicitly before granting tools." : agent !== null && !grantsReachAgent ? `Dream Command connection tools do not reach ${agent.backend} sessions yet. This agent can still chat.` : "Add a connection, read its tools, then allow only the tools this agent needs."}</p>
         </div>
-        {onOpenAgents ? <button type="button" onClick={onOpenAgents}>Back to agents</button> : null}
+        {onOpenAgents ? <Button onClick={onOpenAgents}>Back to agents</Button> : null}
       </div>
 
       {loadError !== null ? (
         <p className="cp-error" role="alert">
-          {loadError} <button type="button" onClick={() => void read()}>Retry</button>
+          {loadError} <Button onClick={() => void read()}>Retry</Button>
         </p>
       ) : null}
       {agentsError !== null ? (
@@ -583,13 +578,13 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
           <p className="cp-note">The removed connection left these in the keychain. Nothing else here uses them.</p>
           <span className="cp-actions">
             {offered.map((reference) => (
-              <button key={reference} type="button" onClick={() => deleteEntry(reference)} disabled={busy !== null}>
+              <Button key={reference} onClick={() => deleteEntry(reference)} disabled={busy !== null}>
                 Delete {reference}
-              </button>
+              </Button>
             ))}
-            <button type="button" onClick={() => setLeftover([])} disabled={busy !== null}>
+            <Button onClick={() => setLeftover([])} disabled={busy !== null}>
               Keep them
-            </button>
+            </Button>
           </span>
         </div>
       ) : null}
@@ -603,13 +598,13 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
                 {imported.servers.map((server) => (
                   <li key={server.name}>
                     <strong>{server.name}</strong> <code>{server.kind === "mcp-stdio" ? [server.command, ...server.args].join(" ") : server.url}</code>
-                    <button type="button" disabled={draft !== null} onClick={() => { setPresetNote(""); fillFrom(server); setImported(null); }}>Use {server.name}</button>
+                    <Button disabled={draft !== null} onClick={() => { setPresetNote(""); fillFrom(server); setImported(null); }}>Use {server.name}</Button>
                   </li>
                 ))}
               </ul>
             </>
           )}
-          <button type="button" onClick={() => setImported(null)}>Close</button>
+          <Button onClick={() => setImported(null)}>Close</Button>
         </div>
       ) : null}
 
@@ -619,20 +614,20 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
         agents.length === 0 ? (
           <div className="cp-empty-agent">
             <p className="cp-note">Create an agent for this project before granting it tools.</p>
-            {onOpenAgents ? <button type="button" onClick={onOpenAgents}>Create an agent</button> : null}
+            {onOpenAgents ? <Button onClick={onOpenAgents}>Create an agent</Button> : null}
           </div>
         ) : (
           <div className="cp-agent">
             <label>
               Agent
-              <select value={agentId} onChange={(e) => choose(e.target.value)} disabled={busy !== null}>
+              <Select value={agentId} onChange={(e) => choose(e.target.value)} disabled={busy !== null}>
                 {agentId === "" ? <option value="">Choose an agent</option> : null}
                 {agents.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             {agentId !== "" && grantsReachAgent ? <><label className="cp-strict">
               <input type="checkbox" checked={strict === true} disabled={busy !== null || strict === null} onChange={flipStrict} />
@@ -674,23 +669,23 @@ export function ConnectionsPanel({ client = tauriConnectionsClient, agents: agen
                   </div>
                 ) : null}
                 <span className="cp-actions">
-                  <button type="button" onClick={() => void run("refresh", async () => void (await client.refresh(c.id)), c.id)} disabled={busy !== null} aria-label={`Read tools of ${c.name}`}>
+                  <Button onClick={() => void run("refresh", async () => void (await client.refresh(c.id)), c.id)} disabled={busy !== null} aria-label={`Read tools of ${c.name}`}>
                     {busy?.kind === "refresh" && busy.id === c.id ? "Reading…" : "Read tools"}
-                  </button>
+                  </Button>
                   {confirming === c.id ? (
                     <>
                       <span>Remove {c.name}?</span>
-                      <button type="button" onClick={() => removeConnection(c)} disabled={busy !== null}>
+                      <Button onClick={() => removeConnection(c)} disabled={busy !== null}>
                         Yes, remove
-                      </button>
-                      <button type="button" onClick={() => setConfirming(null)}>
+                      </Button>
+                      <Button onClick={() => setConfirming(null)}>
                         Keep
-                      </button>
+                      </Button>
                     </>
                   ) : (
-                    <button type="button" onClick={() => setConfirming(c.id)} disabled={busy !== null} aria-label={`Remove ${c.name}`}>
+                    <Button onClick={() => setConfirming(c.id)} disabled={busy !== null} aria-label={`Remove ${c.name}`}>
                       Remove
-                    </button>
+                    </Button>
                   )}
                 </span>
                 {agentId !== "" && tools !== undefined ? (

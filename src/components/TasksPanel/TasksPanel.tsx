@@ -4,6 +4,7 @@ import { planWorkOrders, type PlannedRow, type Wait } from "./plan";
 import { tauriWorkOrderGraphClient } from "./tauriWorkOrders";
 import { workIsComplete } from "./workProgress";
 import type { GraphTask, WorkOrderGraph, WorkOrderGraphClient } from "./workOrderGraph";
+import { Button } from "../../ui";
 
 export interface TasksPanelProps {
   /** The project whose work orders to list, or null when there is none. */
@@ -111,9 +112,9 @@ export function TasksPanel({ projectId, projectName, client = tauriWorkOrderGrap
     <div className="tp-head">
       <h2>{projectName ? `Work orders · ${projectName}` : "Work orders"}</h2>
       {projectId !== null ? (
-        <button type="button" onClick={() => setTick((n) => n + 1)} disabled={reading}>
+        <Button onClick={() => setTick((n) => n + 1)} disabled={reading}>
           Refresh
-        </button>
+        </Button>
       ) : null}
     </div>
   );
