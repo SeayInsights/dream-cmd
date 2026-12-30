@@ -7,6 +7,7 @@ import { executeWorkflow, type WorkflowRun, type WorkflowStep } from "./workflow
 import { deleteWorkflow, readHistory, readSaved, recordRun, saveWorkflow, type RunRecord, type SavedWorkflow } from "./workflowStore";
 import { UndoStrip, useUndo } from "../../shell/UndoStrip";
 import { Button, Select } from "../../ui";
+import { Wizard } from "../Wizard/Wizard";
 import "./WorkflowsPanel.css";
 
 export interface WorkflowsPanelProps {
@@ -122,6 +123,13 @@ export function WorkflowsPanel({
     setHistory(readHistory());
   };
 
+  const startOver = () => {
+    setName("Plan → Implement → Review");
+    setSteps(DEFAULT_STEPS);
+    setRun(null);
+    setNote({ tone: "ok", words: "Started over." });
+  };
+
   const cancelRun = () => {
     ask?.answer(false);
     abortRef.current?.abort();
@@ -160,102 +168,124 @@ export function WorkflowsPanel({
     <section className="workflows-panel" aria-label="Workflows">
       <div className="wf-head">
         <h2>Workflows</h2>
-        <div className="wf-head-actions">
-          <Button onClick={addStep} disabled={running}>
-            Add step
-          </Button>
-          {running ? (
-            <Button variant="danger" onClick={cancelRun}>
-              Cancel run
-            </Button>
-          ) : (
-            <Button variant="primary" onClick={() => void startRun()} disabled={!folder || steps.length === 0}>
-              Run workflow
-            </Button>
-          )}
-        </div>
       </div>
 
-      {!folder ? <p className="wf-muted">Open a project folder to run a multi-step workflow.</p> : null}
-
-      <div className="wf-saved" role="group" aria-label="Saved workflows">
-        <label>
-          Saved workflows
-          <Select value={chosen} onChange={(e) => setChosen(e.target.value)} disabled={running}>
-            <option value="">{saved.every((w) => undo.isHeld(`wf:${w.name}`)) ? "None saved yet" : "Choose one"}</option>
-            {saved.filter((w) => !undo.isHeld(`wf:${w.name}`)).map((w) => <option key={w.name} value={w.name}>{w.name}</option>)}
-          </Select>
-        </label>
-        <Button onClick={loadChosen} disabled={running || chosen === ""}>Load</Button>
-        <Button onClick={saveCurrent} disabled={running || name.trim() === ""}>Save this workflow</Button>
-        <Button onClick={deleteChosen} disabled={running || chosen === ""}>Delete</Button>
-      </div>
       <UndoStrip undo={undo} />
-      {note ? <p role={note.tone === "error" ? "alert" : "status"} className={note.tone === "error" ? "wf-error" : "wf-muted"}>{note.words}</p> : null}
 
-      <details className="wf-help">
-        <summary>Using an earlier step's answer in a prompt</summary>
-        <p>Write <code>{"{{prev.output}}"}</code> to put in the answer of the step just before this one, or <code>{"{{steps.<id>.output}}"}</code> for the answer of any earlier step, using the id shown on its card (for example <code>{"{{steps.plan.output}}"}</code>). A name that is not an earlier step's id becomes nothing. Each step runs in its own session; open it from the progress list.</p>
-      </details>
-
-      <label className="wf-name">
-        Workflow name
-        <input value={name} onChange={(e) => setName(e.target.value)} disabled={running} />
-      </label>
-
-      <div className="wf-steps">
-        {steps.map((step, index) => (
-          <div className="wf-step-card" key={step.id}>
-            <div className="wf-step-head">
-              <strong>
-                {index + 1}. {step.title} <code className="wf-id">{step.id}</code>
-              </strong>
-              <Button onClick={() => removeStep(index)} disabled={running || steps.length <= 1}>
-                Remove
-              </Button>
-            </div>
-            <div className="wf-step-grid">
-              <label>
-                Step title
-                <input
-                  value={step.title}
-                  onChange={(e) => updateStep(index, { title: e.target.value })}
-                  disabled={running}
-                />
-              </label>
-              <label>
-                Agent
-                <select
-                  aria-label={`Agent for ${step.title}`}
-                  value={step.agentId ?? ""}
-                  onChange={(e) => updateStep(index, { agentId: e.target.value || undefined })}
-                  disabled={running}
-                >
-                  <option value="">Default provider</option>
-                  {agents.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.backend})
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <label className="wf-ask-first">
-              <input type="checkbox" checked={step.askFirst === true} onChange={(e) => updateStep(index, { askFirst: e.target.checked })} disabled={running} />
-              Ask me before this step starts
-            </label>
-            <label>
-              Prompt template
-              <textarea
-                rows={3}
-                value={step.promptTemplate}
-                onChange={(e) => updateStep(index, { promptTemplate: e.target.value })}
-                disabled={running}
-              />
-            </label>
+      <Wizard
+        label="Workflow"
+        className="wf-wizard"
+        submitLabel="Run workflow"
+        canSubmit={Boolean(folder) && !running}
+        onSubmit={(event) => { event.preventDefault(); void startRun(); }}
+        onCancel={startOver}
+        preview={
+          <div className="ap-preview wf-preview">
+            <strong>{name.trim() || "Unnamed workflow"}</strong>
+            <ol>
+              {steps.map((step) => <li key={step.id}>{step.title.trim() || step.id}{step.askFirst ? " (pauses for you)" : ""}</li>)}
+            </ol>
+            <Button onClick={saveCurrent} disabled={running || name.trim() === ""}>Save this workflow</Button>
+            {note ? <p role={note.tone === "error" ? "alert" : "status"} className={note.tone === "error" ? "wf-error" : "wf-muted"}>{note.words}</p> : null}
           </div>
-        ))}
-      </div>
+        }
+        steps={[
+          {
+            id: "goal", title: "Goal", hint: "Name the workflow, or start from one you saved. It runs in the open project folder.", ready: name.trim() !== "",
+            summary: [{ label: "Name", value: name.trim() || "Unnamed" }, { label: "Runs in", value: folder ?? "No folder open" }],
+            content: (
+              <>
+                {!folder ? <p className="wf-muted">Open a project folder to run a multi-step workflow.</p> : null}
+                <label className="wf-name">
+                  Workflow name
+                  <input value={name} onChange={(e) => setName(e.target.value)} disabled={running} />
+                </label>
+                <div className="wf-saved" role="group" aria-label="Saved workflows">
+                  <label>
+                    Saved workflows
+                    <Select value={chosen} onChange={(e) => setChosen(e.target.value)} disabled={running}>
+                      <option value="">{saved.every((w) => undo.isHeld(`wf:${w.name}`)) ? "None saved yet" : "Choose one"}</option>
+                      {saved.filter((w) => !undo.isHeld(`wf:${w.name}`)).map((w) => <option key={w.name} value={w.name}>{w.name}</option>)}
+                    </Select>
+                  </label>
+                  <Button onClick={loadChosen} disabled={running || chosen === ""}>Load</Button>
+                  <Button onClick={deleteChosen} disabled={running || chosen === ""}>Delete</Button>
+                </div>
+              </>
+            ),
+          },
+          {
+            id: "steps", title: "Steps", hint: "Each step goes to one agent and can use what the step before it produced.", ready: steps.length > 0,
+            summary: [{ label: "Steps", value: steps.map((step) => step.title.trim() || step.id).join(" → ") }],
+            content: (
+              <>
+                <details className="wf-help">
+                  <summary>Using an earlier step's answer in a prompt</summary>
+                  <p>Write <code>{"{{prev.output}}"}</code> to put in the answer of the step just before this one, or <code>{"{{steps.<id>.output}}"}</code> for the answer of any earlier step, using the id shown on its card (for example <code>{"{{steps.plan.output}}"}</code>).</p>
+                </details>
+                <div className="wf-steps">
+                  {steps.map((step, index) => (
+                    <div className="wf-step-card" key={step.id}>
+                      <div className="wf-step-head">
+                        <strong>
+                          {index + 1}. {step.title} <code className="wf-id">{step.id}</code>
+                        </strong>
+                        <Button onClick={() => removeStep(index)} disabled={running || steps.length <= 1}>
+                          Remove
+                        </Button>
+                      </div>
+                      <div className="wf-step-grid">
+                        <label>
+                          Step title
+                          <input value={step.title} onChange={(e) => updateStep(index, { title: e.target.value })} disabled={running} />
+                        </label>
+                        <label>
+                          Agent
+                          <Select
+                            aria-label={`Agent for ${step.title}`}
+                            value={step.agentId ?? ""}
+                            onChange={(e) => updateStep(index, { agentId: e.target.value || undefined })}
+                            disabled={running}
+                          >
+                            <option value="">Default provider</option>
+                            {agents.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.name} ({a.backend})
+                              </option>
+                            ))}
+                          </Select>
+                        </label>
+                      </div>
+                      <label>
+                        Prompt template
+                        <textarea rows={3} value={step.promptTemplate} onChange={(e) => updateStep(index, { promptTemplate: e.target.value })} disabled={running} />
+                      </label>
+                    </div>
+                  ))}
+                </div>
+                <Button onClick={addStep} disabled={running}>Add step</Button>
+              </>
+            ),
+          },
+          {
+            id: "checkpoints", title: "Checkpoints", hint: "Choose the steps that wait for you. You see the prompt first and can start the step or stop the run.",
+            summary: [{ label: "Pauses for you", value: steps.filter((step) => step.askFirst).map((step) => step.title.trim() || step.id).join(", ") || "Nowhere" }],
+            content: (
+              <div className="wf-steps">
+                {steps.map((step) => (
+                  <div className="wf-step-card" key={step.id}>
+                    <strong>{step.title}</strong>
+                    <label className="wf-ask-first">
+                      <input type="checkbox" checked={step.askFirst === true} onChange={(e) => updateStep(steps.indexOf(step), { askFirst: e.target.checked })} disabled={running} />
+                      Ask me before this step starts
+                    </label>
+                  </div>
+                ))}
+              </div>
+            ),
+          },
+        ]}
+      />
 
       {ask ? (
         <div role="alertdialog" aria-label="Approve this step" className="wf-ask">
@@ -272,6 +302,7 @@ export function WorkflowsPanel({
             <h3>
               Progress: {run.name} ({run.status})
             </h3>
+            {running ? <Button variant="danger" onClick={cancelRun}>Cancel run</Button> : null}
           </div>
           <ol className="wf-progress-list">
             {run.steps.map((s) => (
