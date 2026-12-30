@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { MessageSquare, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { RefreshCw } from "lucide-react";
 import type { AgentsClient } from "../AgentsPanel/agents";
 import { tauriAgentsClient } from "../AgentsPanel/tauriAgents";
 import type { SessionsClient } from "../SessionsPanel/sessions";
@@ -7,7 +7,7 @@ import { tauriSessionsClient } from "../SessionsPanel/tauriSessions";
 import { planWorkOrders } from "../TasksPanel/plan";
 import { tauriWorkOrderGraphClient } from "../TasksPanel/tauriWorkOrders";
 import { agentLine, agentsOnFolder, taskFinished, workIsComplete, type WorkingAgent } from "../TasksPanel/workProgress";
-import { Button, IconButton, Select, Tabs } from "../../ui";
+import { Button, IconButton, ResizeHandle, Select, Tabs } from "../../ui";
 import type { GraphTask, GraphWorkOrder, WorkOrderGraph, WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
 import { tauriBoardWriteClient, type BoardChangeAction, type BoardTransitionAction, type BoardWriteClient } from "./boardWrites";
 import { dropOutcome, type Column } from "./dropRules";
@@ -42,7 +42,6 @@ export interface BoardWorkspaceProps {
   view?: "board" | "gantt";
   client?: WorkOrderGraphClient;
   writer?: BoardWriteClient;
-  onOpenChat?: () => void;
   /** The open folder. Live sessions in it are the only agent link the app can draw. */
   folder?: string | null;
   sessionsClient?: SessionsClient;
@@ -75,7 +74,16 @@ function completedTasks(tasks: GraphTask[]): number {
   return tasks.filter((task) => task.status === "complete" || task.status === "done").length;
 }
 
-export function BoardWorkspace({ projectId, projectName, view = "board", client = tauriWorkOrderGraphClient, writer = tauriBoardWriteClient, onOpenChat, folder = null, sessionsClient, agentsClient, focusWork = null }: BoardWorkspaceProps) {
+function readSide(side: "left" | "right", fallback: number): number {
+  try {
+    const stored = Number(window.localStorage.getItem(`dream-command.board-${side}-width`));
+    return Number.isFinite(stored) && stored > 0 ? stored : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function BoardWorkspace({ projectId, projectName, view = "board", client = tauriWorkOrderGraphClient, writer = tauriBoardWriteClient, folder = null, sessionsClient, agentsClient, focusWork = null }: BoardWorkspaceProps) {
   const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const sessionsReader = sessionsClient ?? (desktop ? tauriSessionsClient : null);
   const agentsReader = agentsClient ?? (desktop ? tauriAgentsClient : null);
@@ -83,6 +91,12 @@ export function BoardWorkspace({ projectId, projectName, view = "board", client 
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  // The outline on the left and the details on the right can be dragged wider or narrower; the widths are kept.
+  const [sides, setSides] = useState(() => ({ left: readSide("left", 212), right: readSide("right", 292) }));
+  const resizeSide = (side: "left" | "right") => (width: number) => {
+    setSides((held) => ({ ...held, [side]: width }));
+    try { window.localStorage.setItem(`dream-command.board-${side}-width`, String(width)); } catch { /* the width lasts for this window */ }
+  };
   const [milestoneId, setMilestoneId] = useState("");
   const [workType, setWorkType] = useState("");
   const [priority, setPriority] = useState("");
@@ -353,7 +367,7 @@ export function BoardWorkspace({ projectId, projectName, view = "board", client 
     {reading ? <p className="board-message" role="status">{graph ? "Refreshing board…" : "Reading board…"}</p> : null}
     {error ? <p className="board-message board-error" role="alert">{graph ? `Could not refresh: ${error}. Showing the last read.` : `Could not read the board: ${error}`}</p> : null}
     {graph && !boardReady ? <p className="board-message" role="status">This Dream Command runtime does not provide complete board data yet.</p> : null}
-    {model && graph ? <div className={`board-body is-${view} is-subject-${subject}`}>
+    {model && graph ? <div className={`board-body is-${view} is-subject-${subject}`} style={{ "--board-left": `${sides.left}px`, "--board-right": `${sides.right}px` } as CSSProperties}>
       <aside className="board-context" aria-label="Board filters">
         <h2>Context</h2>
         <div className="board-filter-list">
@@ -365,6 +379,7 @@ export function BoardWorkspace({ projectId, projectName, view = "board", client 
           {graph.milestones.map((milestone) => <button type="button" key={milestone.id} aria-pressed={milestoneId === milestone.id} onClick={() => setMilestoneId(milestone.id)}>{milestone.title}</button>)}
         </div>
       </aside>
+      <ResizeHandle className="board-handle" label="Resize the outline" value={sides.left} min={160} max={420} onChange={resizeSide("left")} />
       <div className="board-stage">
         <div className="board-toolbar">
           <Tabs label="Show" items={[{ id: "orders", label: "Work orders" }, { id: "milestones", label: "Milestones" }]} value={subject} onChange={(id) => setSubject(id as "orders" | "milestones")} />
@@ -385,7 +400,6 @@ export function BoardWorkspace({ projectId, projectName, view = "board", client 
           </Select></label>
           {view === "board" && subject === "orders" && model.olderDone.size > 0 ? <Button aria-pressed={showOlder} onClick={() => setShowOlder((on) => !on)}>{showOlder ? "Hide older done work" : `Show ${model.olderDone.size} older done`}</Button> : null}
           <IconButton label="Refresh" hint={reading ? "The board is still loading." : "Read the board again"} onClick={() => setRefreshKey((value) => value + 1)} disabled={projectId === null || reading}><RefreshCw size={15} aria-hidden="true" /></IconButton>
-          {onOpenChat ? <IconButton label="Open conversation" onClick={onOpenChat}><MessageSquare size={15} aria-hidden="true" /></IconButton> : null}
         </div>
         {dropNote ? <p className="board-drop-note" role="status">{dropNote}<Button onClick={() => setDropNote(null)}>Dismiss</Button></p> : null}
         {view === "gantt" ? <div className="board-scroller" tabIndex={0} aria-label="Work over time">
@@ -447,6 +461,7 @@ export function BoardWorkspace({ projectId, projectName, view = "board", client 
           {model.lanes.length === 0 ? <p className="board-message">No milestones match this filter.</p> : null}
         </div>}
       </div>
+      <ResizeHandle className="board-handle" label="Resize the details" value={sides.right} min={220} max={560} onChange={resizeSide("right")} reverse />
       <aside className="board-inspector" aria-label="Board details">
         {selectedWork ? <>
           <div className="board-inspector-head">

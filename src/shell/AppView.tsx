@@ -135,7 +135,7 @@ export function AppView({
       {slot}
       {panelShown || mode === "analytics" || mode === "board" ? null : <RightRail data={data} selectedProject={selectedProject} />}
       {handles}
-      {conversationActive ? null : <CommandBar data={data} draft={commandDraft} onDraftChange={onCommandDraftChange} onContinue={onCommandContinue} onOpenConversation={onOpenConversation} />}
+      {conversationActive || mode !== "command" ? null : <CommandBar data={data} draft={commandDraft} onDraftChange={onCommandDraftChange} onContinue={onCommandContinue} onOpenConversation={onOpenConversation} />}
     </div>
   );
 }

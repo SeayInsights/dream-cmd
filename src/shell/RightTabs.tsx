@@ -2,17 +2,19 @@ import { PanelRightClose } from "lucide-react";
 import type { PanelId } from "../components/TopBar";
 import { IconButton, Tabs } from "../ui";
 
-/** The tabs of the one right-hand container. Work is the conversation's own work (its open work orders and hand-offs); the rest are pages that the top bar's menus also open. */
+/** The tabs of the one right-hand container. Work is the conversation's own work (its open work orders and hand-offs); the rest are the pages that sit beside the conversation. */
 const MAIN: { id: PanelId; label: string }[] = [
   { id: "sessions", label: "Work" },
   { id: "overview", label: "Overview" },
   { id: "files", label: "Files" },
-  { id: "gate", label: "Gate" }
+  { id: "gate", label: "Gate" },
+  { id: "agents", label: "Agents" },
+  { id: "templates", label: "Skills" },
+  { id: "workflows", label: "Workflows" },
+  { id: "connections", label: "Connections" }
 ];
-/** Pages with no tab of their own: while one is open it is shown as a tab at the end, and choosing another tab replaces it. */
-const OTHER: Partial<Record<PanelId, string>> = {
-  agents: "Agents", templates: "Templates and skills", connections: "Connections", workflows: "Workflows", "studio-runs": "Verified runs", tasks: "Tasks", audit: "Audit log"
-};
+/** A page with no tab of its own: while it is open it is shown as a tab at the end, and choosing another tab replaces it. */
+const OTHER: Partial<Record<PanelId, string>> = { tasks: "Tasks" };
 
 export function RightTabs({ panel, onSelect, onHide }: { panel: PanelId | null; onSelect: (panel: PanelId) => void; onHide: () => void }) {
   const current: PanelId = panel ?? "sessions";

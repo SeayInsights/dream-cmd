@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleUser, Compass, Lock, MessageSquare, Monitor, Moon, PanelRight, Sun } from "lucide-react";
+import { ChartNoAxesColumn, CircleUser, Compass, ChartGantt, MessageSquare, Monitor, Moon, PanelRight, Sun } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
 import { OPEN_ACCOUNT_EVENT } from "../AccountDialog/openAccount";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
 import type { ThemeSetting } from "../../shell/storage";
-import { Button, IconButton, Menu, useDismiss } from "../../ui";
+import { Button, IconButton, useDismiss } from "../../ui";
 import { FolderSearch, type SearchHit } from "./FolderSearch";
 import type { HiddenProject } from "./hiddenProjects";
 import { ProjectMenu } from "./ProjectMenu";
-import { PLACE_GROUPS, type Place } from "./places";
+import { PLACES, type Place } from "./places";
 import "./TopBar.css";
 
 export type PanelId = "overview" | "files" | "sessions" | "agents" | "templates" | "connections" | "workflows" | "studio-runs" | "tasks" | "audit" | "gate";
@@ -49,7 +49,7 @@ export interface TopBarProps {
   onOpenSetup?: () => void;
 }
 
-/** Where the owner is: the project, then the pages. The window opens on Messages; the other pages open from here, one at a time. */
+/** Where the owner is: the project, then the three pages. The window opens on Messages; Plan and Insights each replace the whole page under the bar. */
 export function TopBar({ place, onGo, theme, onThemeChange, projects, selectedProjectId, onSelectProject, onAddProject, onRemoveProject, hiddenProjects, onRestoreProject, profiles, folder, projectId, onOpenSearch, liveSessionCount, needsYou, onOpenSession, onOpenSetup, sideOpen, onToggleSide }: TopBarProps) {
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountPage, setAccountPage] = useState<"profile" | "signin">("profile");
@@ -67,24 +67,15 @@ export function TopBar({ place, onGo, theme, onThemeChange, projects, selectedPr
         <ProjectMenu projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} folder={folder} onAddProject={onAddProject} onRemoveProject={onRemoveProject} hiddenProjects={hiddenProjects} onRestoreProject={onRestoreProject} />
       ) : null}
       <nav className="tb-pages" aria-label="Pages">
-        <Button variant="quiet" className="tb-named" aria-pressed={place === "messages"} title="Messages: talk with your agents" onClick={() => go("messages")}>
-          <MessageSquare size={16} aria-hidden="true" />
-          <span>Messages</span>
-        </Button>
-        <Button variant="quiet" className="tb-named" aria-pressed={place === "overview"} title="Overview of the open project" onClick={() => go("overview")}>Overview</Button>
-        {PLACE_GROUPS.map((group) => (
-          <Menu
-            key={group.id}
-            label={group.label}
-            text={group.label}
-            current={group.items.some((item) => item.place === place)}
-            items={group.items.map((item) => ({ id: item.place, label: item.label, current: item.place === place, onSelect: () => go(item.place) }))}
-          />
-        ))}
-        <Button variant="quiet" className="tb-named" aria-pressed={place === "gate"} title="Approval gate: the rules that decide what agents may do" onClick={() => go("gate")}>
-          <Lock size={15} aria-hidden="true" />
-          <span>Gate</span>
-        </Button>
+        {PLACES.map((item) => {
+          const Icon = item.place === "messages" ? MessageSquare : item.place === "plan" ? ChartGantt : ChartNoAxesColumn;
+          return (
+            <Button key={item.place} variant="quiet" className="tb-named" aria-pressed={place === item.place} title={item.hint} onClick={() => go(item.place)}>
+              <Icon size={16} aria-hidden="true" />
+              <span>{item.label}</span>
+            </Button>
+          );
+        })}
       </nav>
       <div className="tb-end">
         {folder && onOpenSearch ? <FolderSearch folder={folder} projectId={projectId} onOpen={onOpenSearch} /> : null}
@@ -103,7 +94,7 @@ export function TopBar({ place, onGo, theme, onThemeChange, projects, selectedPr
             </ul>
           </details>
         ) : null}
-        {onToggleSide ? <IconButton label="Side panel" hint="Show or hide the side panel: work, overview, files and gate" aria-pressed={sideOpen} onClick={onToggleSide}><PanelRight size={17} aria-hidden="true" /></IconButton> : null}
+        {onToggleSide ? <IconButton label="Side panel" hint="Show or hide the side panel: work, overview, files, gate, agents, skills, workflows and connections" aria-pressed={sideOpen} onClick={onToggleSide}><PanelRight size={17} aria-hidden="true" /></IconButton> : null}
         {onOpenSetup ? <IconButton label="Setup guide" hint="Setup guide: sign in, choose a folder, start" onClick={onOpenSetup}><Compass size={17} aria-hidden="true" /></IconButton> : null}
         <IconButton label="Account" hint="Account profile, sign-in, and vaults" aria-pressed={accountOpen} onClick={() => { setAccountPage("profile"); setAccountOpen((open) => !open); }}><CircleUser size={17} aria-hidden="true" /></IconButton>
         {onThemeChange ? (

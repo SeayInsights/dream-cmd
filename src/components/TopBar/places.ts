@@ -1,16 +1,8 @@
-/** Every page the top bar can open. One is open at a time, and Messages is where the window starts. */
-export type Place =
-  | "messages" | "overview"
-  | "board" | "timeline" | "gantt"
-  | "agents" | "templates" | "workflows" | "connections"
-  | "analytics" | "studio-runs" | "audit"
-  | "gate";
+/** The three pages of the top bar. One is open at a time, and Messages is where the window starts. Everything else is a tab inside one of them. */
+export type Place = "messages" | "plan" | "insights";
 
-export interface PlaceGroup { id: string; label: string; items: { place: Place; label: string }[] }
-
-/** The groups of the top bar, in the order of the agreed prototype. Messages, Overview and Gate stand alone; these three open as menus. */
-export const PLACE_GROUPS: PlaceGroup[] = [
-  { id: "plan", label: "Plan", items: [{ place: "board", label: "Board" }, { place: "timeline", label: "Timeline" }, { place: "gantt", label: "Gantt" }] },
-  { id: "agents", label: "Agents", items: [{ place: "agents", label: "Agents" }, { place: "templates", label: "Templates and skills" }, { place: "workflows", label: "Workflows" }, { place: "connections", label: "Connections" }] },
-  { id: "insights", label: "Insights", items: [{ place: "analytics", label: "Analytics" }, { place: "studio-runs", label: "Verified runs" }, { place: "audit", label: "Audit log" }] }
+export const PLACES: { place: Place; label: string; hint: string }[] = [
+  { place: "messages", label: "Messages", hint: "Messages: talk with your agents, with the side panel beside them" },
+  { place: "plan", label: "Plan", hint: "Plan: the board, timeline and gantt of the open project" },
+  { place: "insights", label: "Insights", hint: "Insights: analytics, verified runs and the audit log" }
 ];

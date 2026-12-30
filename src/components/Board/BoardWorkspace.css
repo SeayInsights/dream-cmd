@@ -18,7 +18,7 @@
 
 .board-body {
   display: grid;
-  grid-template-columns: 212px minmax(0, 1fr) 292px;
+  grid-template-columns: var(--board-left, 212px) 10px minmax(0, 1fr) 10px var(--board-right, 292px);
   flex: 1;
   min-height: 0;
 }
@@ -60,10 +60,10 @@
   border-radius: 6px;
   color: var(--ui-foreground-secondary);
 }
-.board-filter-row.is-current { background: var(--ui-accent-surface); color: var(--ui-accent-strong); }
+.board-filter-row.is-current { background: var(--ui-hover); color: var(--ui-foreground); box-shadow: inset 2px 0 0 var(--ui-accent); }
 .board-filter-row em,
 .board-count { color: var(--ui-foreground-muted); font-style: normal; font-size: var(--ui-type-caption); }
-.board-filter-row.is-current .board-count { color: var(--ui-accent-strong); }
+.board-filter-row.is-current .board-count { color: var(--ui-foreground-secondary); }
 .board-outline { display: flex; flex-direction: column; gap: var(--ui-space-half); margin-top: var(--ui-space-2); }
 .board-outline button {
   display: block;
@@ -81,7 +81,7 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.board-outline button[aria-pressed="true"] { background: var(--ui-accent-surface); color: var(--ui-accent-strong); }
+.board-outline button[aria-pressed="true"] { background: var(--ui-hover); color: var(--ui-foreground); box-shadow: inset 2px 0 0 var(--ui-accent); }
 .board-outline button:hover { background: var(--ui-hover); }
 
 .board-stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -315,7 +315,12 @@
 .board-edit select { width: 100%; min-width: 0; }
 .board-dependency { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); padding: var(--ui-space-1) 0; font-size: var(--ui-type-small); }
 
+.board-handle { width: 10px; }
+.board-handle::before { left: calc(50% - 0.5px); }
+.board-handle::after { left: calc(50% - 3px); }
+
 @media (max-width: 1100px) {
+  .board-handle { display: none; }
   .board-body { grid-template-columns: minmax(0, 160px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   .board-context { max-height: 160px; }
   .board-inspector { grid-column: 1 / -1; max-height: 160px; border-left: 0; border-top: 1px solid var(--ui-border-subtle); }

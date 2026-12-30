@@ -7,35 +7,25 @@ import { openAccount } from "../AccountDialog/openAccount";
 afterEach(() => cleanup());
 
 describe("TopBar", () => {
-  it("is the project menu and the pages of the prototype, with no mode rail and no tab strip", () => {
+  it("has only Messages, Plan and Insights as pages, with no menus, no mode rail and no tab strip", () => {
     render(<TopBar place="messages" onGo={() => {}} onOpenSetup={() => {}} />);
     const pages = screen.getByRole("navigation", { name: "Pages" });
+    expect(within(pages).getAllByRole("button").map((button) => button.textContent)).toEqual(["Messages", "Plan", "Insights"]);
     expect(within(pages).getByRole("button", { name: /Messages/ }).getAttribute("aria-pressed")).toBe("true");
-    for (const name of ["Overview", "Gate"]) expect(within(pages).getByRole("button", { name: new RegExp(name) })).toBeTruthy();
-    for (const name of ["Plan", "Agents", "Insights"]) expect(within(pages).getByRole("button", { name }).getAttribute("aria-haspopup")).toBe("menu");
+    expect(within(pages).queryByRole("button", { name: /Overview|Gate|Agents/ })).toBeNull();
+    expect(screen.queryByRole("menu")).toBeNull();
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByRole("group", { name: "Workspace modes" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add tab" })).toBeNull();
   });
 
-  it("opens each page from its menu, and marks the menu of the page that is open", () => {
+  it("opens each page when pressed and marks the page that is open", () => {
     const onGo = vi.fn();
     const { rerender } = render(<TopBar place="messages" onGo={onGo} />);
-    const expected: Record<string, string[]> = { Plan: ["Board", "Timeline", "Gantt"], Agents: ["Agents", "Templates and skills", "Workflows", "Connections"], Insights: ["Analytics", "Verified runs", "Audit log"] };
-    for (const [group, items] of Object.entries(expected)) {
-      fireEvent.click(screen.getByRole("button", { name: group }));
-      expect(within(screen.getByRole("menu", { name: group })).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(items);
-      fireEvent.click(within(screen.getByRole("menu", { name: group })).getAllByRole("menuitem")[0]);
-      expect(screen.queryByRole("menu", { name: group })).toBeNull();
-    }
-    fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Gate/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Messages/ }));
-    expect(onGo.mock.calls.map(([place]) => place)).toEqual(["board", "agents", "analytics", "overview", "gate", "messages"]);
-    rerender(<TopBar place="timeline" onGo={onGo} />);
-    expect(screen.getByRole("button", { name: "Plan" }).getAttribute("aria-current")).toBe("true");
-    expect(screen.getByRole("button", { name: "Agents" }).getAttribute("aria-current")).toBeNull();
-    expect(screen.getByRole("button", { name: /Messages/ }).getAttribute("aria-pressed")).toBe("false");
+    for (const name of ["Plan", "Insights", "Messages"]) fireEvent.click(screen.getByRole("button", { name }));
+    expect(onGo.mock.calls.map(([place]) => place)).toEqual(["plan", "insights", "messages"]);
+    rerender(<TopBar place="plan" onGo={onGo} />);
+    expect(screen.getByRole("button", { name: "Plan" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Messages" }).getAttribute("aria-pressed")).toBe("false");
   });
 
   it("closes the project actions and the sessions waiting for you when the owner presses elsewhere", () => {

@@ -59,12 +59,16 @@ const press = (name: RegExp) => {
   runPalette(name);
 };
 const workspaceNames = { command: "Command Center", analytics: "Analytics", board: "Plan" } as const;
-// Always the palette: the bar's own "Plan" button only opens a menu.
+// Always the palette, which names the workspaces the way the app does.
 const switchWorkspace = (mode: keyof typeof workspaceNames) => runPalette(new RegExp(`^${workspaceNames[mode]}$`, "i"));
-// A page of the bar's Plan, Agents or Insights menu.
-const fromMenu = (menu: "Plan" | "Agents" | "Insights", item: string) => {
-  fireEvent.click(screen.getByRole("button", { name: menu }));
-  fireEvent.click(screen.getByRole("menuitem", { name: item }));
+// A tab of the right-hand side panel (Agents, Skills, Workflows, Connections), or a view of the Insights page.
+const openPage = (page: "Agents" | "Insights", item: string) => {
+  if (page === "Insights") {
+    fireEvent.click(screen.getByRole("button", { name: "Insights" }));
+    fireEvent.click(within(screen.getByRole("tablist", { name: "Insights view" })).getByRole("tab", { name: item }));
+    return;
+  }
+  fireEvent.click(within(screen.getByRole("complementary", { name: "Side panel" })).getByRole("tab", { name: item === "Templates and skills" ? "Skills" : item }));
 };
 
 describe("App load wiring", () => {
@@ -79,11 +83,11 @@ describe("App load wiring", () => {
     expect(container.querySelector(".command-bar")).toBeNull();
     expect(container.querySelector(".left-rail .sidebar")).toBeNull();
     const sessionSlot = container.querySelector(".sessions-slot");
-    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
     expect(container.querySelector(".hero-strip h2")).not.toBeNull();
     expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
     expect((sessionSlot as HTMLElement).hidden).toBe(false);
-    fromMenu("Agents", "Agents");
+    openPage("Agents", "Agents");
     expect(container.querySelector(".hero-strip h2")).toBeNull();
     expect((container.querySelector(".agents-slot") as HTMLElement).hidden).toBe(false);
     expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
@@ -111,12 +115,12 @@ describe("App load wiring", () => {
     const side = screen.getByRole("complementary", { name: "Side panel" });
     const tab = (name: string) => within(side).getByRole("tab", { name });
     expect(tab("Work").getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
     expect(tab("Overview").getAttribute("aria-selected")).toBe("true");
     expect(side.querySelector(".hero-strip h2")).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Gate" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Gate" }));
     expect(tab("Gate").getAttribute("aria-selected")).toBe("true");
-    fromMenu("Agents", "Agents");
+    openPage("Agents", "Agents");
     expect(side.querySelector(".agents-slot")).not.toBeNull();
     expect(container.querySelectorAll("[aria-label='Side panel'][role='complementary']")).toHaveLength(1);
     fireEvent.click(within(side).getByRole("button", { name: "Hide side panel" }));
@@ -133,7 +137,7 @@ describe("App load wiring", () => {
 
     const { container } = render(<App />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Overview" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Overview" }));
     await waitFor(() => expect(container.querySelector(".hero-strip h2")?.textContent).toBe(expected));
   });
 
@@ -209,7 +213,7 @@ describe("App load wiring", () => {
 
     const { container } = render(<App />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Overview" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Overview" }));
     await waitFor(() => expect(container.querySelector(".hero-strip h2")?.textContent).toBe(reshaped[1].name));
   });
 
@@ -220,7 +224,7 @@ describe("App load wiring", () => {
     const target = projects[projects.length - 1];
 
     const { container, findByText } = render(<App workspace={{ fs: new FakeFsClient() }} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Overview" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Overview" }));
     await waitFor(() => expect(container.querySelector(".hero-strip h2")).toBeTruthy());
     const roomButton = (await findByText(target.name, { selector: ".room-copy strong" })).closest("button");
     expect(roomButton).not.toBeNull();
@@ -291,11 +295,11 @@ describe("App shell", () => {
   };
   const showOverview = async (container: HTMLElement) => {
     await waitFor(() => expect(container.querySelector(".app-shell.mode-command")).not.toBeNull());
-    if (!container.querySelector(".hero-strip h2")) fireEvent.click(await screen.findByRole("button", { name: "Overview" }));
+    if (!container.querySelector(".hero-strip h2")) fireEvent.click(await screen.findByRole("tab", { name: "Overview" }));
     await waitFor(() => expect(container.querySelector(".hero-strip h2")).toBeTruthy());
   };
-  const openAudit = () => fromMenu("Insights", "Audit log");
-  const planView = (view: "board" | "timeline" | "gantt") => fireEvent.change(screen.getByRole("combobox", { name: "Plan view" }), { target: { value: view } });
+  const openAudit = () => openPage("Insights", "Audit log");
+  const planView = (view: "board" | "timeline" | "gantt") => fireEvent.click(within(screen.getByRole("tablist", { name: "Plan view" })).getByRole("tab", { name: view[0].toUpperCase() + view.slice(1) }));
   const open = () => screen.queryByRole("tablist", { name: /workspace/i });
 
   const taskWo = (id: string, title: string, dependsOn: string[] = []): GraphWorkOrder => ({
@@ -796,28 +800,14 @@ describe("App shell", () => {
     expect(sessions.calls.some((call) => call.startsWith("send"))).toBe(false);
   });
 
-  it("keeps a command draft across workspaces and opens it in Sessions without executing", async () => {
-    const sessions = new FakeSessionsClient();
-    sessions.seed("a", "idle");
-    const { container } = render(<App workspace={stands()} sessions={sessions} />);
+  it("has no message box or chat button on the Plan and Insights pages", async () => {
+    const { container } = render(<App workspace={stands()} />);
     await showOverview(container);
-    switchWorkspace("board");
-    const input = screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement;
-    const continueButton = screen.getByRole("button", { name: "Continue in Sessions" });
-    expect(continueButton.hasAttribute("disabled")).toBe(true);
-    fireEvent.change(input, { target: { value: "  Investigate the failing build  " } });
-    expect(continueButton.hasAttribute("disabled")).toBe(false);
-    switchWorkspace("command");
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
     expect(screen.queryByRole("textbox", { name: "Command" })).toBeNull();
-    switchWorkspace("board");
-    expect((screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement).value).toBe("  Investigate the failing build  ");
-    fireEvent.submit(screen.getByRole("textbox", { name: "Command" }).closest("form")!);
-    expect((screen.getByRole("textbox", { name: "Command" }) as HTMLInputElement).value).toBe("");
-    await waitFor(() => expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false));
-    expect(sessions.calls.some((call) => call.startsWith("send"))).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: /idle/i }));
-    await waitFor(() => expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("Investigate the failing build"));
-    expect(sessions.calls.some((call) => call.startsWith("send"))).toBe(false);
+    expect(screen.queryByRole("button", { name: "Open conversation" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Insights" }));
+    expect(screen.queryByRole("textbox", { name: "Command" })).toBeNull();
   });
 
   it("reads no work orders until the owner presses Tasks, then reads the selected project's", async () => {
@@ -948,7 +938,7 @@ describe("App shell", () => {
     expect(screen.getByText("Session started with claude in C:/last.")).toBeTruthy();
   });
 
-  it("keeps the conversation beside another tool, and returns to it with its chat", async () => {
+  it("keeps the conversation while the Insights page is open, and returns to it with its chat", async () => {
     storage.setItem("dream-command.workspace-root", "C:/last");
     const sessions = new FakeSessionsClient();
     const view = render(<App workspace={stands()} sessions={sessions} />);
@@ -961,7 +951,6 @@ describe("App shell", () => {
     await settle();
     openAudit();
     await settle();
-    expect(screen.getByRole("region", { name: /agent sessions/i })).toBeTruthy();
     expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
     press(/^sessions$/i);
     await settle();
@@ -980,7 +969,7 @@ describe("App shell", () => {
     await showOverview(view.container);
     await settle();
     expect(agents.calls).toEqual(["list C:/last"]);
-    fromMenu("Agents", "Agents");
+    openPage("Agents", "Agents");
     await settle();
     expect(agents.calls).toEqual(["list C:/last", "list C:/last", "backends"]);
     expect(screen.getByRole("region", { name: /^agents$/i })).toBeTruthy();
@@ -991,7 +980,7 @@ describe("App shell", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "half" } });
     fireEvent.click(screen.getByRole("button", { name: "Messages" }));
     expect(screen.queryByRole("region", { name: /^agents$/i })).toBeNull();
-    fromMenu("Agents", "Agents");
+    openPage("Agents", "Agents");
     await settle();
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("half");
     expect(agents.calls).toEqual(["list C:/last", "list C:/last", "backends"]);
@@ -1034,7 +1023,7 @@ describe("App shell", () => {
     connections.seedStored(notion);
     const view = render(<App workspace={stands()} agents={agents} connections={connections} />);
     await showOverview(view.container);
-    fromMenu("Agents", "Agents");
+    openPage("Agents", "Agents");
     await settle();
     fireEvent.click(screen.getByRole("button", { name: /configure tools for reviewer/i }));
     await settle();
@@ -1061,7 +1050,7 @@ describe("App shell", () => {
     sessions.seed("another", "idle", [{ type: "session_started", backend: "claude", cwd: "C:/elsewhere" }], { cwd: "C:/elsewhere" });
     const view = render(<App workspace={stands()} agents={agents} sessions={sessions} />);
     await showOverview(view.container);
-    fromMenu("Agents", "Agents");
+    openPage("Agents", "Agents");
     await settle();
     fireEvent.click(screen.getByRole("button", { name: /chat with writer/i }));
     await settle();
@@ -1073,7 +1062,7 @@ describe("App shell", () => {
     fireEvent.click(screen.getByRole("button", { name: /C:\/elsewhere/ }));
     await settle();
     expect(screen.getByRole("log", { name: "Chat" }).textContent).toContain("Session started with claude in C:/elsewhere.");
-    fromMenu("Agents", "Agents");
+    openPage("Agents", "Agents");
     await settle();
     fireEvent.click(screen.getByRole("button", { name: /chat with writer/i }));
     await settle();
@@ -1267,7 +1256,7 @@ describe("App shell", () => {
     expect(shell().classList.contains("has-panel")).toBe(true);
     expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
-    openAudit();
+    fireEvent.click(screen.getByRole("tab", { name: "Gate" }));
     expect(shell().classList.contains("has-panel")).toBe(true);
     expect((document.querySelector(".panel-slot") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
@@ -1300,8 +1289,9 @@ describe("App shell", () => {
     await screen.findByText(/no projects found in dream studio/i);
     press(/^files$/i);
     expect(open()).not.toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Gate" }));
+    expect(screen.getByRole("tab", { name: "Gate" }).getAttribute("aria-selected")).toBe("true");
     openAudit();
     expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
-    expect(screen.getByText(/no projects found in dream studio/i)).toBeTruthy();
   });
 });
