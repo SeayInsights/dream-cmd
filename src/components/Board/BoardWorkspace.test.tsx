@@ -66,6 +66,19 @@ describe("BoardWorkspace", () => {
     expect(within(done).queryByRole("button", { name: /Work ancient/ })).toBeNull();
   });
 
+  it("filters the board by priority and marks urgent cards, leaving normal ones unmarked", async () => {
+    const urgent = { ...work("urgent", "created"), priority: "blocker" };
+    const routine = { ...work("routine", "created"), priority: "normal" };
+    const client = { graph: vi.fn(async () => ({ ...graph, workOrders: [urgent, routine] })) };
+    render(<BoardWorkspace projectId="p1" client={client} />);
+    const board = await screen.findByRole("region", { name: "Kanban board" });
+    expect(within(within(board).getByRole("button", { name: /Work urgent/ })).getByText("blocker")).toBeTruthy();
+    expect(within(within(board).getByRole("button", { name: /Work routine/ })).queryByText("normal")).toBeNull();
+    fireEvent.change(within(board).getByRole("combobox", { name: "Priority" }), { target: { value: "blocker" } });
+    expect(within(board).queryByRole("button", { name: /Work routine/ })).toBeNull();
+    expect(within(board).getByRole("button", { name: /Work urgent/ })).toBeTruthy();
+  });
+
   it("does not show partial board data as a complete board when the runtime lacks the new read fields", async () => {
     render(<BoardWorkspace projectId="p1" client={{ graph: async () => ({ ...graph, closedWorkOrders: undefined, tasks: undefined }) }} />);
     expect(await screen.findByText(/does not provide complete board data yet/i)).toBeTruthy();

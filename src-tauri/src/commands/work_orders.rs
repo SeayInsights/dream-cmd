@@ -29,6 +29,8 @@ pub struct GraphWorkOrder {
     pub updated_at: String,
     /// When Dream Studio recorded the close, none for work that is not closed. Unlike `updated_at`, a later edit does not move it.
     pub closed_at: Option<String>,
+    /// As stored: blocker, defect, normal or backlog. Empty when Dream Studio has none.
+    pub priority: String,
     /// The ids this work order waits on, as stored: sorted, without repeats, a self-dependency left in.
     pub depends_on: Vec<String>,
 }
@@ -115,7 +117,7 @@ pub fn work_order_graph(db: &Connection, project_id: &str) -> Result<WorkOrderGr
 
     let board_sql = format!(
         "SELECT work_order_id, COALESCE(title, '(untitled)'), status, COALESCE(work_order_type, ''), COALESCE(milestone_id, ''),
-                sequence_order, block_reason, COALESCE(created_at, ''), COALESCE(last_updated_at, updated_at, created_at, ''), closed_at
+                sequence_order, block_reason, COALESCE(created_at, ''), COALESCE(last_updated_at, updated_at, created_at, ''), closed_at, COALESCE(priority, '')
          FROM business_work_orders WHERE project_id = ?1 AND (status IN ({OPEN_STATUSES}) OR status IN ('closed', 'cancelled'))
          ORDER BY work_order_id"
     );
@@ -133,6 +135,7 @@ pub fn work_order_graph(db: &Connection, project_id: &str) -> Result<WorkOrderGr
                 created_at: row.get(7)?,
                 updated_at: row.get(8)?,
                 closed_at: row.get(9)?,
+                priority: row.get(10)?,
                 depends_on: Vec::new(),
             })
         })
