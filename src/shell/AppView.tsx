@@ -14,6 +14,7 @@ export function AppView({
   onSelect,
   onOpenPanel,
   onGo,
+  liveSessions,
   onRetry,
   commandDraft = "",
   onCommandDraftChange,
@@ -35,6 +36,8 @@ export function AppView({
   onOpenPanel?: (panel: PanelId) => void;
   /** Opens one of the top bar's pages, for the Overview cards that lead there. */
   onGo?: (place: Place) => void;
+  /** Sessions running now, shown on the Overview. */
+  liveSessions?: number;
   /** Reads the dashboard again, offered where a source failed to load. */
   onRetry?: () => void;
   commandDraft?: string;
@@ -132,7 +135,7 @@ export function AppView({
     <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${conversationActive ? " has-conversation" : ""}${contextPanelOpen ? " has-context-panel" : ""}${!projectRailExpanded ? " project-rail-compact" : ""}`} style={shellWidthStyle}>
       {topBar}
       <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} customFolder={customFolder} onSelect={onSelect} expanded={projectRailExpanded} onToggleExpanded={toggleProjectRail} />
-      {mode === "analytics" || mode === "board" || conversationActive ? null : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} onGo={onGo} onRetry={onRetry} />}
+      {mode === "analytics" || mode === "board" || conversationActive ? null : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} onGo={onGo} liveSessions={liveSessions} onRetry={onRetry} />}
       {analytics ? <div className="analytics-slot" hidden={mode !== "analytics"}>{analytics}</div> : null}
       {board ? <div className="board-slot" hidden={mode !== "board"}>{board}</div> : null}
       {slot}

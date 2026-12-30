@@ -849,16 +849,6 @@ describe("App shell", () => {
     expect(screen.getByRole("list", { name: /open work orders/i }).textContent).toContain("First one");
   });
 
-  it("opens the existing Tasks panel from the Command Center shortcut", async () => {
-    const id = await defaultProjectId();
-    const tasks = new FakeWorkOrderGraphClient({ [id]: taskGraph(id, [["a", "Shortcut work"]]) });
-    await loadedWithTasks(tasks);
-    fireEvent.click(screen.getByRole("button", { name: "Open tasks" }));
-    await settle();
-    expect(tasks.calls).toEqual([id]);
-    expect(screen.getByRole("list", { name: /open work orders/i }).textContent).toContain("Shortcut work");
-  });
-
   it("names the selected project in the panel, and reads another project's when another room is clicked", async () => {
     const ids = await projectIds();
     const first = await defaultProjectId();

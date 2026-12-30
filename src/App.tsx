@@ -42,6 +42,7 @@ import { tauriGitClient } from "./components/GitPanel/tauriGit";
 import type { WorktreeReader } from "./components/SessionsPanel/CommandSidebar";
 import { ProjectSelector } from "./shell/ProjectSelector";
 import { CommandSurface } from "./shell/CommandSurface";
+import { DataSources } from "./shell/DataSources";
 import { readDefaultMode, readPlace, readRoot, readTheme, writeRoot } from "./shell/storage";
 import { CommandPalette, type PaletteAction } from "./components/CommandPalette/CommandPalette";
 import { useSessionAttention, usePersistedPlace, useTextSize, useTheme, useUnsavedWorkGuard } from "./shell/effects";
@@ -428,6 +429,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       onSelect={mode === "overview" ? selectFromOverview : requestProject}
       onOpenPanel={mode === "overview" ? openFromOverview : toggle}
       onGo={go}
+      liveSessions={attention?.running}
       commandDraft={commandDraft}
       onCommandDraftChange={setCommandDraft}
       onCommandContinue={continueCommand}
@@ -435,7 +437,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       mode={mode}
       conversationActive={mode === "command" && shownProject !== null}
       contextPanelOpen={mode === "command" && shownProject !== null && containerOpen}
-      analytics={analyticsBuilt ? data.dreamStudio ? <ConnectStudio screen="Analytics" gives="charts the events, usage and cost Dream Studio records." detail={data.dreamStudio.detail} onCheck={() => setAttempt((count) => count + 1)} /> : <InsightsPage view={insightsView} shown={mode === "analytics"} onViewChange={setInsightsView} analytics={<AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} />} runs={<StudioRunPanel folder={root} />} audit={<AuditLogPanel client={audit} />} /> : undefined}
+      analytics={analyticsBuilt ? data.dreamStudio ? <ConnectStudio screen="Analytics" gives="charts the events, usage and cost Dream Studio records." detail={data.dreamStudio.detail} onCheck={() => setAttempt((count) => count + 1)} /> : <InsightsPage view={insightsView} shown={mode === "analytics"} onViewChange={setInsightsView} analytics={<AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} />} runs={<StudioRunPanel folder={root} />} audit={<AuditLogPanel client={audit} />} dataSources={<DataSources data={viewData} selectedProject={scopedProject} />} /> : undefined}
       board={boardBuilt ? data.dreamStudio ? <ConnectStudio screen="Plan" gives="shows the milestones, work orders and tasks Dream Studio records." detail={data.dreamStudio.detail} onCheck={() => setAttempt((count) => count + 1)} /> : <PlanWorkspace timeline={timeline ?? client} onOpenProject={requestProject} onOpenTasks={openTimelineTasks} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} client={tasks} folder={root} sessionsClient={sessions} agentsClient={agents} focusWork={workFocus} /> : undefined}
       topBar={<TopBar place={place} onGo={go} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : current === "light" ? "system" : "dark")} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} onAddProject={getConfiguredDataMode() === "tauri" ? addProject : undefined} onRemoveProject={removeProject} hiddenProjects={hiddenProjects} onRestoreProject={restoreProject} folder={root} projectId={scopedProject?.id ?? null} onOpenSearch={root ? openSearchHit : undefined} liveSessionCount={attention?.running} needsYou={attention?.needsYou} onOpenSession={openChat} onOpenSetup={() => setOnboardingOpen(true)} sideOpen={containerOpen} onToggleSide={mode === "command" ? () => setContainerOpen((open) => !open) : undefined} />}
       panel={
@@ -451,7 +453,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
             <div className="workspace-slot" hidden={panel !== "files"}>
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} requestedFile={fileFocus} /> : null}
             </div>
-            {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={viewData} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} onGo={go} onRetry={() => setAttempt((count) => count + 1)} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
+            {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={viewData} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} onGo={go} liveSessions={attention?.running} onRetry={() => setAttempt((count) => count + 1)} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>
               {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} reviewWaiting={data.dreamStudio ? null : data.workOrders.workOrders.filter((item) => item.projectId === scopedProject?.id && item.status === "in_review").length} shown={panel === "agents"} onAgentsChange={() => setAgentsVersion((v) => v + 1)} /> : null}
             </div>

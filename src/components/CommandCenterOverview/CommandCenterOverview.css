@@ -3,12 +3,12 @@
 .command-overview-heading h2 { margin-top: var(--ui-space-1); }
 .command-overview-heading p { margin-top: var(--ui-space-2); color: var(--ui-foreground-secondary); line-height: 1.45; }
 .command-overview-source { flex: none; padding: var(--ui-space-2) var(--ui-space-3); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-pill); color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
-.command-overview-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; padding-block: var(--ui-space-3); border-block: 1px solid var(--ui-border-faint); }
+.command-overview-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0; border-block: 1px solid var(--ui-border-faint); }
 .command-overview-metric, .command-overview-block { border: 0; border-radius: 0; background: transparent; }
-.command-overview-metric { display: grid; align-content: space-between; gap: var(--ui-space-2); min-height: 66px; padding: var(--ui-space-2) var(--ui-space-3); }
+.command-overview-metric { display: grid; align-content: space-between; gap: var(--ui-space-1); min-height: 56px; padding: var(--ui-space-2) var(--ui-space-3); }
 .command-overview-metric + .command-overview-metric { border-left: 1px solid var(--ui-border-faint); }
 .command-overview-metric span { color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
-.command-overview-metric strong { font-size: var(--ui-type-display-small); line-height: 1; overflow-wrap: anywhere; }
+.command-overview-metric strong { font-size: var(--ui-type-lead); line-height: 1.1; overflow-wrap: anywhere; }
 .command-overview-metric strong:not(:first-child) { font-variant-numeric: tabular-nums; }
 .command-overview-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ui-space-5); }
 .command-overview-block { min-width: 0; padding: var(--ui-space-3) 0; border-top: 1px solid var(--ui-border-faint); }
@@ -17,8 +17,6 @@
 .command-overview-block-heading span, .command-overview-empty, .command-overview-more, .command-overview-readonly { color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
 .command-overview-empty { padding: var(--ui-space-3) 0; }
 .command-project-list, .command-attention-list, .command-recent-list, .command-action-list { display: grid; gap: var(--ui-space-2); }
-.command-project-list { max-height: 290px; overflow: auto; scrollbar-color: var(--ui-border) transparent; }
-.command-attention-list { max-height: 290px; overflow: auto; scrollbar-color: var(--ui-border) transparent; }
 .command-project-row { display: flex; width: 100%; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-2) 0; border: 0; border-bottom: 1px solid var(--ui-border-faint); border-radius: 0; background: transparent; color: var(--ui-foreground); text-align: left; cursor: pointer; }
 .command-project-row:hover { background: var(--ui-hover); }
 .command-project-row:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
@@ -29,14 +27,11 @@
 .command-attention-row { display: flex; align-items: flex-start; gap: var(--ui-space-2); padding: var(--ui-space-2) 0; border-bottom: 1px solid var(--ui-border-faint); }
 .command-attention-row > .state { flex: none; }
 .command-attention-row > div { display: grid; min-width: 0; gap: var(--ui-space-1); }
-.command-attention-row small { color: var(--ui-foreground-secondary); overflow-wrap: anywhere; }
+.command-attention-row small { color: var(--ui-foreground-secondary); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .command-recent-row { display: grid; gap: var(--ui-space-1); padding: var(--ui-space-2) 0; border-bottom: 1px solid var(--ui-border-faint); }
 .command-recent-row span { color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
-.command-action-list { grid-template-columns: repeat(5, 28px); }
-.command-overview-readonly { margin-top: var(--ui-space-3); line-height: 1.45; }
-.app-shell.has-panel .command-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.command-overview-readonly { margin: 0; line-height: 1.45; }
 .app-shell.has-panel .command-overview-sections { grid-template-columns: minmax(0, 1fr); }
-@media (max-width: 1350px) { .command-overview-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1000px) { .command-overview-sections { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .command-overview-heading { flex-wrap: wrap; } .command-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 button.command-overview-metric, button.command-attention-row, button.command-recent-row { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
