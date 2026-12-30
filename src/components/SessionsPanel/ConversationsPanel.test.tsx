@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FakeAgentsClient } from "../AgentsPanel/fakeAgents";
 import { FakeHandoffsClient } from "../AgentsPanel/fakeHandoffs";
 import { ConversationsPanel } from "./ConversationsPanel";
@@ -9,7 +9,16 @@ import { SessionCallError } from "./sessions";
 import type { ThreadEvent, ThreadMember, ThreadsClient, WorkspaceThread } from "./threads";
 import { SessionsPanel } from "./SessionsPanel";
 
-afterEach(() => cleanup());
+// the open tabs are kept in localStorage, which this test environment does not provide: a stand-in, emptied for each test
+const stored = new Map<string, string>();
+beforeEach(() => {
+  stored.clear();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value), removeItem: (key: string) => void stored.delete(key), clear: () => stored.clear() });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
 
 class FakeThreads implements ThreadsClient {
@@ -96,6 +105,27 @@ it("starts a workspace conversation from the main canvas and returns there from 
   fireEvent.click(within(screen.getByRole("menu", { name: "All conversations" })).getByRole("menuitem", { name: "Build review" }));
   await settle();
   expect(within(screen.getByRole("tablist", { name: "Open conversations" })).getByRole("tab", { name: "Build review" }).getAttribute("aria-selected")).toBe("true");
+});
+
+it("brings the open tabs and the chosen one back after a restart, and drops a tab whose conversation is gone", async () => {
+  const { agents, sessions, threads, handoffs } = fixture();
+  const cwd = "C:\\\\work";
+  await threads.create(cwd, "First");
+  await threads.create(cwd, "Second");
+  await threads.create(cwd, "Third");
+  const panel = () => <ConversationsPanel folder={cwd} client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} />;
+  const first = render(panel());
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Conversation history" }));
+  fireEvent.click(within(screen.getByRole("menu", { name: "All conversations" })).getByRole("menuitem", { name: "First" }));
+  await settle();
+  const names = () => within(screen.getByRole("tablist", { name: "Open conversations" })).getAllByRole("tab").map((tab) => `${tab.textContent}:${tab.getAttribute("aria-selected")}`);
+  expect(names()).toEqual(["Third:false", "First:true"]);
+  first.unmount();
+  threads.threads = threads.threads.filter((item) => item.title !== "Third");
+  render(panel());
+  await settle();
+  expect(names()).toEqual(["First:true"]);
 });
 
 it("keeps Delete out of the thread row: it is the one item under the thread's More menu", async () => {
