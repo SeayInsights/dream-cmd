@@ -206,19 +206,6 @@
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
-.timeline-controls button.icon-button,
-.timeline-view-tabs button.icon-button {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  line-height: 0;
-}
-.timeline-controls button.icon-button svg,
-.timeline-view-tabs button.icon-button svg { display: block; }
 
 .timeline-investigation {
   display: grid;
