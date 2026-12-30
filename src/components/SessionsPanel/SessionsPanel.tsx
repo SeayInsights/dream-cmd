@@ -8,6 +8,7 @@ import type { ThreadsClient } from "./threads";
 import type { AgentsClient } from "../AgentsPanel/agents";
 import type { HandoffsClient } from "../AgentsPanel/handoffs";
 import { ConversationsPanel } from "./ConversationsPanel";
+import type { WorktreeReader } from "./CommandSidebar";
 import { contiguousThrough, mergeEvents, pendingApproval, STATE_WORDS, transcript } from "./transcript";
 import { Skeleton } from "../../shell/Skeleton";
 
@@ -27,6 +28,8 @@ export interface SessionsPanelProps {
   threadsClient?: ThreadsClient;
   agentsClient?: AgentsClient;
   handoffsClient?: HandoffsClient;
+  /** The worktrees of the open repository, for the left panel of the command layout. */
+  worktrees?: WorktreeReader;
   onOverview?: () => void;
   /** Opens Templates so an empty folder can bring in agents without a separate setup step. */
   onBringIn?: () => void;
@@ -44,13 +47,7 @@ export interface SessionsPanelProps {
   onOpenFile?: (path: string) => void;
 }
 
-/** The last two folders of a path, so the name that tells projects apart stays visible in a narrow row. The full path is the tooltip. */
-export function shortPath(path: string): string {
-  const parts = path.split(/[\\/]+/).filter(Boolean);
-  return parts.length > 2 ? `…\\${parts.slice(-2).join("\\")}` : path;
-}
-
-export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, onOverview, onBringIn, projects, selectedProjectId, onSelectProject, layout = "workspace", prompt = "Message Dream Command...", requestedThread = null, agentsVersion = 0, onOpenFile, ...props }: SessionsPanelProps) {
+export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, worktrees, onOverview, onBringIn, projects, selectedProjectId, onSelectProject, layout = "workspace", prompt = "Message Dream Command...", requestedThread = null, agentsVersion = 0, onOpenFile, ...props }: SessionsPanelProps) {
   const [view, setView] = useState<"conversation" | "individual">(props.show || props.prefill ? "individual" : "conversation");
   useEffect(() => { if (props.show || props.prefill) setView("individual"); }, [props.show, props.prefill]);
   useEffect(() => { if (requestedThread) setView("conversation"); }, [requestedThread?.nonce]);
@@ -58,10 +55,9 @@ export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, onO
     <nav className="sp-view-tabs" aria-label="Session views">
       <button type="button" className="icon-button" aria-label="Workspace conversations" title="Workspace conversations" aria-pressed={view === "conversation"} onClick={() => setView("conversation")}><MessagesSquare size={15} aria-hidden="true" /></button>
       <button type="button" className="icon-button" aria-label="Individual sessions" title="Individual sessions" aria-pressed={view === "individual"} onClick={() => setView("individual")}><Users size={15} aria-hidden="true" /></button>
-      <span className="sp-path" title={props.folder || undefined}>{props.folder ? shortPath(props.folder) : "No folder open"}</span>
       {onOverview ? <button type="button" className="sp-overview icon-button" aria-label="Overview" title="Overview" onClick={onOverview}><LayoutDashboard size={15} aria-hidden="true" /></button> : null}
     </nav>
-    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} layout={layout} prompt={prompt} onBringIn={onBringIn} requestedThread={requestedThread} agentsVersion={agentsVersion} onOpenFile={onOpenFile} /> : <IndividualSessionsPanel {...props} />}
+    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} worktrees={worktrees} projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} layout={layout} prompt={prompt} onBringIn={onBringIn} requestedThread={requestedThread} agentsVersion={agentsVersion} onOpenFile={onOpenFile} /> : <IndividualSessionsPanel {...props} />}
   </div>;
 }
 

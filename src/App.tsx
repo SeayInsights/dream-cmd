@@ -33,6 +33,9 @@ import { TimelineWorkspace, type TimelineReader } from "./components/Timeline";
 
 import { AppView } from "./shell/AppView";
 import { FirstRunNotice } from "./shell/FirstRunNotice";
+import { StatusBar } from "./shell/StatusBar";
+import { tauriGitClient } from "./components/GitPanel/tauriGit";
+import type { WorktreeReader } from "./components/SessionsPanel/CommandSidebar";
 import { ProjectSelector } from "./shell/ProjectSelector";
 import { CommandSurface } from "./shell/CommandSurface";
 import { readDefaultMode, readPlace, readRoot, readTheme, writeRoot } from "./shell/storage";
@@ -40,6 +43,9 @@ import { CommandPalette, type PaletteAction } from "./components/CommandPalette/
 import { useSessionAttention, usePersistedPlace, useTextSize, useTheme, useUnsavedWorkGuard } from "./shell/effects";
 
 const client = createDreamCommandClient();
+
+/** The left panel lists the worktrees of the open repository. Folders git has lost track of are left out. */
+const readWorktrees: WorktreeReader | undefined = getConfiguredDataMode() === "tauri" ? (repo) => (tauriGitClient.worktrees?.(repo) ?? Promise.resolve([])).then((rows) => rows.filter((row) => !row.prunable)) : undefined;
 
 
 export { AppView, ProjectSelector };
@@ -432,7 +438,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
               {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files" || mode === "ide"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} requestedFile={fileFocus} /> : null}
             </div>
             <div className="sessions-slot" hidden={mode !== "command" && mode !== "zen" && mode !== "ide" && panel !== "sessions"}>
-              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} onOpenFile={(path) => openSearchHit({ kind: "file", path })} folder={root} show={showSession} prefill={sessionPrefill} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "zen" ? "zen" : mode === "command" ? "command" : "workspace"} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} onBringIn={() => openPanel("templates")} requestedThread={threadFocus} agentsVersion={agentsVersion} /> : null}
+              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} onOpenFile={(path) => openSearchHit({ kind: "file", path })} folder={root} show={showSession} prefill={sessionPrefill} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "zen" ? "zen" : mode === "command" ? "command" : "workspace"} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onOverview={mode === "command" ? () => setModePanels((current) => ({ ...current, command: "overview" })) : undefined} onBringIn={() => openPanel("templates")} requestedThread={threadFocus} agentsVersion={agentsVersion} worktrees={readWorktrees} /> : null}
             </div>
             {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={viewData} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} onRetry={() => setAttempt((count) => count + 1)} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>
@@ -454,6 +460,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       }
       panelOpen={panel !== null || (mode === "command" && shownProject !== null)}
     />
+    <StatusBar folder={root} />
     {data.dreamStudio ? <FirstRunNotice detail={data.dreamStudio.detail} /> : null}
     {projectSwitchError ? <div className="project-switch-error" role="alert">{projectSwitchError}<button type="button" onClick={() => setProjectSwitchError(null)} aria-label="Dismiss project folder error">×</button></div> : null}
     {paletteOpen ? <CommandPalette actions={paletteActions} onClose={() => setPaletteOpen(false)} /> : null}

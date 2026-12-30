@@ -8,3 +8,4 @@ export { Menu, type MenuItem, type MenuProps } from "./Menu";
 export { Select, type SelectProps } from "./Select";
 export { Tabs, type TabItem, type TabsProps } from "./Tabs";
 export { useModal } from "./useModal";
+export { ResizeHandle } from "./ResizeHandle";

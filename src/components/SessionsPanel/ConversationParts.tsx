@@ -10,6 +10,14 @@ import { agentLine, agentsOnFolder, workIsComplete } from "../TasksPanel/workPro
 import type { GraphWorkOrder, WorkOrderGraph, WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
 import { Skeleton } from "../../shell/Skeleton";
 
+export type WorkState = "working" | "waiting" | "idle";
+export const STATE_WORDS: Record<WorkState, string> = { working: "Working", waiting: "Waiting for you", idle: "Ready" };
+
+/** A dot for who is working: it pulses while an agent is, stays still and amber while one waits for an answer. The words are on it for assistive technology. */
+export function WorkDot({ state, label }: { state: WorkState; label?: string }) {
+  return <span className={`wc-dot is-${state}`} role="img" aria-label={label ?? STATE_WORDS[state]} title={label ?? STATE_WORDS[state]} />;
+}
+
 export const sameFolder = (cwd: string, folder: string) => {
   const left = cwd.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   const right = folder.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -41,7 +49,7 @@ export const relativeTime = (at: number) => {
 
 
 /** Open GitHub pull requests for the folder that is open, and the one the operator chooses to read. */
-export function PullRequests({ folder, client }: { folder: string; client?: PullRequestClient }) {
+export function PullRequests({ folder, client, working, heading = true }: { folder: string; client?: PullRequestClient; /** Branches an agent is working on now: their rows get a pulsing dot. */ working?: Set<string>; heading?: boolean }) {
   const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const reader = client ?? (desktop ? tauriPullRequestClient : null);
   const [loaded, setLoaded] = useState<{ folder: string; rows: Awaited<ReturnType<PullRequestClient["list"]>>; error: string | null } | null>(null);
@@ -73,7 +81,7 @@ export function PullRequests({ folder, client }: { folder: string; client?: Pull
   const current = loaded?.folder === folder ? loaded : null;
   const shown = detail?.folder === folder && detail.number === selected ? detail : null;
   return <section className="wc-pr-pane" aria-label="Pull requests">
-    <div className="wc-sidebar-head"><span>Pull requests</span></div>
+    {heading ? <div className="wc-sidebar-head"><span>Pull requests</span></div> : null}
     {!reader ? <p className="wc-empty">Pull requests are read from the folder in the desktop app.</p>
       : current === null ? <Skeleton label="Loading pull requests…" />
         : current.error ? <p className="wc-error" role="alert">{current.error}</p>
@@ -82,6 +90,7 @@ export function PullRequests({ folder, client }: { folder: string; client?: Pull
               <button type="button" aria-pressed={selected === row.number} aria-label={`View pull request ${row.number}: ${row.title}`} onClick={() => setSelected((current) => current === row.number ? null : row.number)}>
                 <strong>#{row.number} {row.title}</strong>
                 <span>{row.head} → {row.base}</span>
+                {working?.has(row.head) ? <WorkDot state="working" label="An agent is working on this branch" /> : null}
               </button>
             </li>)}</ul>}
     {selected !== null ? <article className="wc-pr-detail" aria-label={`Pull request ${selected}`}>
@@ -96,37 +105,6 @@ export function PullRequests({ folder, client }: { folder: string; client?: Pull
           </> : null}
     </article> : null}
   </section>;
-}
-
-export function AgentFace({ agent }: { agent: Agent }) {
-  const [image, setImage] = useState<string | null>(() => agentImageOf(agent.id));
-  const [note, setNote] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const initials = agentInitials(agent.name);
-  useEffect(() => {
-    const sync = () => setImage(agentImageOf(agent.id));
-    sync();
-    window.addEventListener(AGENT_IMAGE_EVENT, sync);
-    return () => window.removeEventListener(AGENT_IMAGE_EVENT, sync);
-  }, [agent.id]);
-  const choose = (file: File | null) => {
-    if (!file) return;
-    void readAgentImageFile(file).then((value) => {
-      try { saveAgentImage(agent.id, value); } catch { setNote("This image could not be saved on this computer."); return; }
-      setImage(value);
-      setNote(null);
-    }).catch((error) => setNote(error instanceof Error ? error.message : "Use an image under 80 KB."));
-  };
-  return <div className="wc-agent-card">
-    {image ? <img src={image} alt="" /> : <span className="wc-agent-initials" aria-hidden="true">{initials}</span>}
-    <span className="wc-agent-copy"><strong>{agent.name}</strong><span>{agent.backend}{agent.model ? ` · ${agent.model}` : ""}</span></span>
-    <span className="wc-agent-actions">
-      <button type="button" onClick={() => input.current?.click()}>{image ? "Change image" : "Add image"}</button>
-      {image ? <button type="button" onClick={() => { try { saveAgentImage(agent.id, null); } catch { setNote("This image could not be saved on this computer."); return; } setImage(null); }}>Remove image</button> : null}
-    </span>
-    {note ? <p className="wc-empty">{note}</p> : null}
-    <input ref={input} type="file" hidden accept="image/*" aria-label={`Image for ${agent.name}`} onChange={(event) => { choose(event.target.files?.[0] ?? null); event.target.value = ""; }} />
-  </div>;
 }
 
 /** Open work orders for the selected project, and the sessions editing this folder. A session is not stored on a work order. */
@@ -236,19 +214,6 @@ export function WorkOrderDetail({ order, graph, titleOf, working }: { order: Gra
     {order.updatedAt ? <p>Updated {order.updatedAt}</p> : null}
   </article>;
 }
-
-/** Real agents and sessions for this folder. Empty sections stay empty; nothing here is a sample. */
-export function CommandContext({ agents, onBringIn }: { agents: Agent[]; onBringIn?: () => void }) {
-  return <aside className="tw-inspector wc-command-context" aria-label="Command context">
-    <div className="tw-section">
-      <h4>Registered agents</h4>
-      {agents.length === 0 ? <p className="tw-muted">No agents are registered in this folder. {onBringIn ? <button type="button" className="wc-next" onClick={onBringIn}>Bring in a folder</button> : null}</p> : <ul className="wc-agent-cards">
-        {agents.map((agent) => <li key={agent.id}><AgentFace agent={agent} /></li>)}
-      </ul>}
-    </div>
-  </aside>;
-}
-
 
 /** What a tool can do, in words, from its name alone: a hint for the owner, never what the gate decides on. */
 export function riskOf(tool: string): string | null {

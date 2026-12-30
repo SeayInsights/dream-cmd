@@ -457,7 +457,9 @@ it("lists only the open pull requests for the open folder and opens the one that
   };
   render(<ConversationsPanel folder="C:/work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} layout="command" pullRequests={pullRequests} />);
   await settle();
-  const prs = within(screen.getByRole("complementary", { name: "Work and pull requests" })).getByRole("region", { name: "Pull requests" });
+  fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+  await settle();
+  const prs = screen.getByRole("region", { name: "Pull requests" });
   fireEvent.click(within(prs).getByRole("button", { name: "View pull request 4: Import chooser" }));
   await settle();
   const detail = within(prs).getByRole("article", { name: "Pull request 4" });
@@ -465,6 +467,18 @@ it("lists only the open pull requests for the open folder and opens the one that
   expect(detail.textContent).toContain("src/a.ts");
   expect(reads).toEqual([4]);
   expect(listed).toEqual(["C:/work"]);
+});
+
+it("keeps the threads, agents and worktrees in the left panel of the command layout, and the work on the right", async () => {
+  const { agents, sessions, threads, handoffs } = fixture();
+  const view = render(<ConversationsPanel folder="C:/work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} layout="command" selectedProjectId="project-1" />);
+  await settle();
+  const left = screen.getByRole("complementary", { name: "Threads, agents, worktrees and pull requests" });
+  expect(within(left).getByRole("tablist", { name: "Open conversations" })).toBeTruthy();
+  expect(within(left).getByRole("region", { name: "Agents in this folder" })).toBeTruthy();
+  expect(within(left).getByRole("tab", { name: "Worktrees" }).getAttribute("aria-selected")).toBe("true");
+  expect(view.container.querySelector(".wc-main .wc-tabbar")).toBeNull();
+  expect(within(view.container.querySelector(".wc-right") as HTMLElement).getByRole("region", { name: "Open work" })).toBeTruthy();
 });
 
 it("opens the work order that is chosen", async () => {
@@ -483,7 +497,7 @@ it("opens the work order that is chosen", async () => {
     }
   }} />);
   await settle();
-  const work = within(screen.getByRole("complementary", { name: "Work and pull requests" })).getByRole("region", { name: "Open work" });
+  const work = screen.getByRole("region", { name: "Open work" });
   fireEvent.click(within(work).getByRole("button", { name: "View work order Import folder" }));
   const detail = within(work).getByRole("article", { name: "Work order Import folder" });
   expect(detail.textContent).toContain("Launch");

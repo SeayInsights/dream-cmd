@@ -2,7 +2,7 @@
   position: fixed;
   z-index: 10;
   top: 8px;
-  bottom: 8px;
+  bottom: calc(8px + var(--status-bar-height, 0px));
   left: 8px;
   display: flex;
   flex-direction: column;

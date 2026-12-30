@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { DreamCommandDashboardData } from "../api/types";
-import { ResizeHandle } from "../components/ResizeHandle/ResizeHandle";
+import { ResizeHandle } from "../ui";
 import { ZenSurface } from "../components/Zen";
 import type { PanelId } from "../components/TopBar";
 import type { AvailableWorkspaceMode } from "../components/WorkspaceModes";

@@ -94,7 +94,8 @@ describe("the shell's stylesheet, for a window of normal width", () => {
   // was as tall as the page. What this cannot see is a later rule, or a rule for a narrower window, undoing these.
   it("makes the shell exactly as tall as the window, not at least as tall", () => {
     const on = (property: string) => setting(shellCss, property).filter(([selectors]) => selectors.includes(".app-shell"));
-    expect(on("height")).toEqual([[[".app-shell"], "100vh"]]);
+    // as tall as the window less the status bar along its bottom, which is a variable so it is one number
+    expect(on("height")).toEqual([[[".app-shell"], "var(--app-height, 100vh)"]]);
     expect(on("min-height")).toEqual([]);
   });
 
@@ -134,7 +135,7 @@ describe("the shell's stylesheet, for medium and narrow windows", () => {
 
   it("keeps the no-project shell to two rows in a window of up to 1180px, so the top bar is not stretched", () => {
     expect(only(medium, "grid-template-rows", ".app-shell.no-project.has-top-bar")).toEqual(["auto minmax(0, 1fr)"]);
-    expect(only(medium, "height", ".app-shell.no-project.has-top-bar")).toEqual(["100vh"]);
+    expect(only(medium, "height", ".app-shell.no-project.has-top-bar")).toEqual(["var(--app-height, 100vh)"]);
   });
 
   it("takes the rail and the centre out of the way when a panel is open: between 821 and 1180px the centre, below 821px the rail too", () => {
@@ -149,17 +150,17 @@ describe("the shell's stylesheet, for medium and narrow windows", () => {
   it("keeps the no-project shell a two-row grid as tall as the window below 821px, where the shell is otherwise a block", () => {
     expect(only(narrow, "display", ".app-shell.no-project.has-top-bar")).toEqual(["grid"]);
     expect(only(narrow, "grid-template-rows", ".app-shell.no-project.has-top-bar")).toEqual(["auto minmax(0, 1fr)"]);
-    expect(only(narrow, "height", ".app-shell.no-project.has-top-bar")).toEqual(["100vh"]);
+    expect(only(narrow, "height", ".app-shell.no-project.has-top-bar")).toEqual(["var(--app-height, 100vh)"]);
   });
 
   it("makes the open shell a column the height of the window below 821px, with the panel taking what the two bars leave", () => {
     expect(only(narrow, "display", ".app-shell.has-panel")).toEqual(["flex"]);
     expect(only(narrow, "flex-direction", ".app-shell.has-panel")).toEqual(["column"]);
-    expect(only(narrow, "height", ".app-shell.has-panel")).toEqual(["100vh"]);
+    expect(only(narrow, "height", ".app-shell.has-panel")).toEqual(["var(--app-height, 100vh)"]);
     expect(only(narrow, "flex", ".app-shell.has-panel .panel-slot")).toEqual(["1 1 0"]);
     expect(only(narrow, "flex", ".app-shell.has-panel .top-bar")).toEqual(["none"]);
     // a fixed allowance for the bars was wrong: the command bar wraps taller as the window narrows
-    expect(shellFull).not.toContain("calc(100vh");
+    expect(shellFull).not.toMatch(/calc\(100vh - \d/);
   });
 });
 
@@ -451,11 +452,11 @@ describe("fonts", () => {
   it("narrows the Command Center's side columns before it stacks them, so the chat column keeps room", () => {
     // seen in the running window: at 800px with a panel open the side columns took 280px and 260px and the chat was about 155px
     const css = read("./SessionsPanel/ConversationsPanel.css");
-    const block = /@container threads \(max-width: 900px\) \{([^}]*)\}/.exec(css);
-    expect(block, "a container rule at 900px").not.toBeNull();
-    expect(block![1]).toContain(".wc-layout-command .wc-layout");
-    expect(block![1]).toMatch(/minmax\(160px, 200px\) minmax\(0, 1fr\) minmax\(160px, 200px\)/);
-    expect(css.indexOf("max-width: 900px")).toBeLessThan(css.indexOf("@container threads (max-width: 720px)"));
+    // the two side columns are the owner's widths but never more than a quarter of the panel each, so the chat keeps the rest
+    const rule = /\.wc-layout-command \.wc-layout \{[^}]*grid-template-columns: ([^;]*);/.exec(css);
+    expect(rule, "the command layout's columns").not.toBeNull();
+    expect(rule![1]).toMatch(/clamp\(160px, var\(--wc-left[^)]*\), 26cqw\)/);
+    expect(rule![1]).toMatch(/clamp\(160px, var\(--wc-right[^)]*\), 26cqw\)/);
   });
 
   it("gives every icon button one default size, and every editor toolbar button the same quiet look", () => {

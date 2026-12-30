@@ -4,7 +4,7 @@ import "./FilesPanel.css";
 import { Editor } from "../Editor";
 import { FileTree } from "../FileTree";
 import { QuickOpen } from "../QuickOpen";
-import { ResizeHandle } from "../ResizeHandle/ResizeHandle";
+import { ResizeHandle } from "../../ui";
 import type { FsClient } from "../../fs/fsClient";
 import { tauriFsClient } from "../../fs/tauriFs";
 import { getConfiguredDataMode } from "../../api/client";
