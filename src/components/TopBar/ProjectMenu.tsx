@@ -1,7 +1,10 @@
 import { useRef, useState } from "react";
-import { Ellipsis } from "lucide-react";
 import type { HiddenProject } from "./hiddenProjects";
-import { Button, IconButton, Select, useDismiss } from "../../ui";
+import { Button, Select, useDismiss } from "../../ui";
+
+const ACTION_ADD = "__add";
+const ACTION_REMOVE = "__remove";
+const ACTION_HIDDEN = "__hidden";
 
 function parentOf(folder: string): string {
   const trimmed = folder.trim().replace(/[\\/]+$/, "");
@@ -28,7 +31,6 @@ export function ProjectMenu({
   hiddenProjects?: HiddenProject[];
   onRestoreProject?: (id: string) => void;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [name, setName] = useState("");
@@ -37,14 +39,13 @@ export function ProjectMenu({
   const [busy, setBusy] = useState(false);
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const hiddenList = useRef<HTMLDetailsElement>(null);
-  // the action list, the removal question and the hidden-projects list close when the owner leaves them; the new-project form keeps what was typed
-  useDismiss(root, menuOpen || confirming || hiddenOpen, () => { setMenuOpen(false); setConfirming(false); hiddenList.current?.removeAttribute("open"); setHiddenOpen(false); });
+  // the removal question and the hidden-projects list close when the owner leaves them; the new-project form keeps what was typed
+  useDismiss(root, confirming || hiddenOpen, () => { setConfirming(false); setHiddenOpen(false); });
   const selected = projects.find((project) => project.id === selectedProjectId) ?? null;
   const hidden = hiddenProjects ?? [];
   const openAdd = () => {
-    setMenuOpen(false);
     setConfirming(false);
+    setHiddenOpen(false);
     setError(null);
     setName("");
     setParent(parentOf(folder ?? ""));
@@ -61,16 +62,21 @@ export function ProjectMenu({
   const createTitle = !name.trim() ? "Enter a project name." : !parent.trim() ? "Enter the folder the new project should be created in." : busy ? "The folder is being created." : "Create the folder and register the project";
   return (
     <div className="tb-projects" ref={root}>
-      <Select className="tb-project" aria-label="Project" value={selectedProjectId ?? ""} onChange={(event) => onSelectProject(event.target.value)}>
+      {/* The projects, then the actions on them at the foot of the same list. */}
+      <Select className="tb-project" aria-label="Project" value={selectedProjectId ?? ""} onChange={(event) => {
+        const choice = event.target.value;
+        if (choice === ACTION_ADD) openAdd();
+        else if (choice === ACTION_REMOVE) { setAdding(false); setHiddenOpen(false); setError(null); setConfirming(true); }
+        else if (choice === ACTION_HIDDEN) { setAdding(false); setConfirming(false); setHiddenOpen(true); }
+        else onSelectProject(choice);
+      }}>
         {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+        <optgroup label="Project actions">
+          <option value={ACTION_ADD} disabled={!onAddProject || busy} title={addTitle}>Add a project folder…</option>
+          <option value={ACTION_REMOVE} disabled={!onRemoveProject || !selected || projects.length < 2 || busy} title={removeTitle}>{selected ? `Remove ${selected.name} from this menu…` : "Remove from this menu…"}</option>
+          {hidden.length > 0 && onRestoreProject ? <option value={ACTION_HIDDEN}>{`Hidden projects (${hidden.length})…`}</option> : null}
+        </optgroup>
       </Select>
-      <IconButton label="Project actions" hint="Add a project folder or remove this project from the menu" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}><Ellipsis size={17} /></IconButton>
-      {menuOpen ? (
-        <div className="tb-project-actions-menu" role="menu" aria-label="Project actions" onKeyDown={(event) => { if (event.key === "Escape") setMenuOpen(false); }}>
-          <button type="button" role="menuitem" onClick={openAdd} disabled={!onAddProject || busy} title={addTitle}>Add a project folder…</button>
-          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setAdding(false); setError(null); setConfirming(true); }} disabled={!onRemoveProject || !selected || projects.length < 2 || busy} title={removeTitle}>{selected ? `Remove ${selected.name} from this menu…` : "Remove from this menu…"}</button>
-        </div>
-      ) : null}
       {adding ? (
         <form className="tb-project-form" aria-label="New project" onSubmit={(event) => {
           event.preventDefault();
@@ -103,13 +109,13 @@ export function ProjectMenu({
           </div>
         </div>
       ) : null}
-      {hidden.length && onRestoreProject ? (
-        <details className="tb-project-hidden" ref={hiddenList} onToggle={(event) => setHiddenOpen(event.currentTarget.open)}>
-          <summary>Hidden projects</summary>
+      {hiddenOpen && hidden.length > 0 && onRestoreProject ? (
+        <div className="tb-project-hidden" role="group" aria-label="Hidden projects">
+          <strong>Hidden projects</strong>
           <ul>
-            {hidden.map((project) => <li key={project.id}><span>{project.name}</span><Button onClick={() => onRestoreProject(project.id)}>Restore {project.name}</Button></li>)}
+            {hidden.map((project) => <li key={project.id}><span>{project.name}</span><Button onClick={() => { onRestoreProject(project.id); setHiddenOpen(false); }}>Restore {project.name}</Button></li>)}
           </ul>
-        </details>
+        </div>
       ) : null}
     </div>
   );
