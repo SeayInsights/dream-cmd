@@ -24,6 +24,7 @@ import { Wizard } from "../Wizard/Wizard";
 import { ModelChips } from "./ModelChips";
 import { Skeleton } from "../../shell/Skeleton";
 import { UndoStrip, useUndo } from "../../shell/UndoStrip";
+import { Button, Select } from "../../ui";
 
 
 /** How often the hand-offs are read again while the panel is open: there is no event to wait for, and a hand-off changes as its agent works. */
@@ -594,7 +595,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
           {draft.id === null && library.templates.length > 0 ? (
             <>
               <label htmlFor="ap-template">Start from</label>
-              <select id="ap-template" value={library.templates.some((item) => item.id === startedFrom) ? startedFrom : ""} onChange={(event) => {
+              <Select id="ap-template" value={library.templates.some((item) => item.id === startedFrom) ? startedFrom : ""} onChange={(event) => {
                 const chosen = event.target.value;
                 if (chosen === "") {
                   setStartedFrom("");
@@ -610,7 +611,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
               }}>
                 <option value="">Blank agent</option>
                 {library.templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
-              </select>
+              </Select>
             </>
           ) : null}
           {draft.id === null && suggestions.length > 0 ? (
@@ -619,7 +620,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
               <ul>
                 {suggestions.map(({ preset, reason }) => (
                   <li key={preset.id}>
-                    <button type="button" aria-label={`Suggested: ${preset.label}`} onClick={() => setDraft({ ...draft, name: draft.name.trim() === "" ? preset.label : draft.name, role: preset.role, profile: preset.profile })}>{preset.label}</button>
+                    <Button aria-label={`Suggested: ${preset.label}`} onClick={() => setDraft({ ...draft, name: draft.name.trim() === "" ? preset.label : draft.name, role: preset.role, profile: preset.profile })}>{preset.label}</Button>
                     <small>{reason}</small>
                   </li>
                 ))}
@@ -630,7 +631,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             <div className="ap-presets" role="group" aria-label="Start from a role">
               <span>Start from a role:</span>
               {ROLE_PRESETS.map((preset) => (
-                <button key={preset.id} type="button" onClick={() => setDraft({ ...draft, name: draft.name.trim() === "" ? preset.label : draft.name, role: preset.role, profile: preset.profile })}>{preset.label}</button>
+                <Button key={preset.id} onClick={() => setDraft({ ...draft, name: draft.name.trim() === "" ? preset.label : draft.name, role: preset.role, profile: preset.profile })}>{preset.label}</Button>
               ))}
             </div>
           ) : null}
@@ -645,7 +646,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     const providerFields = (
       <>
           <label htmlFor="ap-backend">Provider</label>
-          <select
+          <Select
             id="ap-backend"
             value={draft.backend}
             onChange={(e) => {
@@ -660,7 +661,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
                 {providerOption(name)}
               </option>
             ))}
-          </select>
+          </Select>
           {draft.backend !== "" && draft.backend !== "grok" && providerHealth.status[draft.backend] ? (
             <>
             <p className="ap-note"><ProviderHealth id={draft.backend} report={providerHealth.status[draft.backend]} onOpenProfile={openAccount} /></p>
@@ -684,8 +685,8 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     const portraitBlock = (
             <div className="ap-portrait">
               {portrait ? <img src={portrait} alt="" /> : <span aria-hidden="true">{draft.name.trim() ? agentInitials(draft.name) : ""}</span>}
-              <button type="button" onClick={() => portraitInput.current?.click()}>{portrait ? "Change image" : "Add image"}</button>
-              {portrait ? <button type="button" onClick={() => { setPortrait(null); portraitDirty.current = true; setPortraitNote(null); }}>Remove image</button> : null}
+              <Button onClick={() => portraitInput.current?.click()}>{portrait ? "Change image" : "Add image"}</Button>
+              {portrait ? <Button onClick={() => { setPortrait(null); portraitDirty.current = true; setPortraitNote(null); }}>Remove image</Button> : null}
               <input ref={portraitInput} type="file" hidden accept="image/*" aria-label={draft.id === null ? "Image for the new agent" : `Image for ${draft.name || "this agent"}`} onChange={(event) => {
                 const file = event.target.files?.[0] ?? null;
                 event.target.value = "";
@@ -713,13 +714,13 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     const permissionFields = (
       <>
             <label htmlFor="ap-profile">Permissions</label>
-            <select id="ap-profile" value={draft.profile} onChange={(e) => setDraft({ ...draft, profile: e.target.value })}>
+            <Select id="ap-profile" value={draft.profile} onChange={(e) => setDraft({ ...draft, profile: e.target.value })}>
               <option value="">The app's profile</option>
               <option value="reviewer">Reviewer</option>
               <option value="builder">Builder</option>
               <option value="research">Research</option>
               <option value="custom">Custom</option>
-            </select>
+            </Select>
             <p className="ap-note">{PROFILE_WORDS[draft.profile] ?? PROFILE_WORDS[""]} Permissions decide what a session may do. They are not the account profile.</p>
             <ToolRulesEditor rules={draft.toolRules} onChange={(toolRules) => setDraft({ ...draft, toolRules })} />
             {draft.backend === "grok" ? <p className="ap-note">A running session keeps the flags it started with. A profile change applies the next time that session starts.</p> : null}
@@ -730,7 +731,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             {draft.id === null && (library.packages ?? []).length > 0 ? (
               <>
                 <label htmlFor="ap-package">Package</label>
-                <select id="ap-package" value={(library.packages ?? []).some((item) => item.id === startedPackage) ? startedPackage : ""} onChange={(event) => {
+                <Select id="ap-package" value={(library.packages ?? []).some((item) => item.id === startedPackage) ? startedPackage : ""} onChange={(event) => {
                   const pack = (library.packages ?? []).find((item) => item.id === event.target.value);
                   if (!pack) { setStartedPackage(""); return; }
                   const template = library.templates.find((item) => item.id === pack.templateId);
@@ -739,7 +740,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
                 }}>
                   <option value="">Choose a package</option>
                   {(library.packages ?? []).map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
-                </select>
+                </Select>
               </>
             ) : null}
             {library.skills.length > 0 ? (
@@ -750,14 +751,14 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     const orchestratorField = (
       <>
             <label htmlFor="ap-orchestrator">Answers to</label>
-            <select id="ap-orchestrator" value={draft.orchestrator} onChange={(e) => setDraft({ ...draft, orchestrator: e.target.value })}>
+            <Select id="ap-orchestrator" value={draft.orchestrator} onChange={(e) => setDraft({ ...draft, orchestrator: e.target.value })}>
               <option value="">Nobody (an orchestrator or on its own)</option>
               {others.map((agent) => (
                 <option key={agent.id} value={agent.id}>
                   {agent.name}
                 </option>
               ))}
-            </select>
+            </Select>
       </>
     );
     if (draft.id !== null) {
@@ -775,12 +776,12 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
             {orchestratorField}
           </details>
           <div className="ap-form-foot">
-            <button type="button" onClick={() => { setDraft(null); setStartedFrom(""); setStartedPackage(""); clearPortrait(); }} disabled={busy !== null}>
+            <Button onClick={() => { setDraft(null); setStartedFrom(""); setStartedPackage(""); clearPortrait(); }} disabled={busy !== null}>
               Cancel
-            </button>
-            <button type="submit" disabled={busy !== null || draft.name.trim() === "" || draft.backend === ""}>
+            </Button>
+            <Button type="submit" disabled={busy !== null || draft.name.trim() === "" || draft.backend === ""} variant="primary">
               {busy?.kind === "save" ? "Saving…" : "Save"}
-            </button>
+            </Button>
           </div>
         </form>
       );
@@ -843,15 +844,15 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
     <section className="agents-panel" aria-label="Agents">
       <div className="ap-head">
         <h2>Agents</h2>
-        <button type="button" onClick={startNew} disabled={folder === "" || busy !== null || draft?.id === null}>
+        <Button onClick={startNew} disabled={folder === "" || busy !== null || draft?.id === null}>
           New agent
-        </button>
+        </Button>
       </div>
       <p className="ap-note">{folder === "" ? "Open a folder in Files first: the agents are the project's, and the project is the folder that is open." : <>Agents of <code>{folder}</code></>}</p>
 
       {loadError !== null ? (
         <p className="ap-error" role="alert">
-          {loadError} <button type="button" onClick={() => void refresh()}>Retry</button>
+          {loadError} <Button onClick={() => void refresh()}>Retry</Button>
         </p>
       ) : null}
       {actionError !== null ? (
@@ -862,7 +863,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
       {newAgent !== null && onOpenTools ? (
         <div className="ap-next-step" role="status">
           <span><strong>{newAgent.name}</strong> is ready. Choose the tools it can use next.</span>
-          <button type="button" onClick={() => onOpenTools(newAgent.id)} aria-label={`Continue tool setup for ${newAgent.name}`}>Choose tools</button>
+          <Button onClick={() => onOpenTools(newAgent.id)} aria-label={`Continue tool setup for ${newAgent.name}`}>Choose tools</Button>
         </div>
       ) : null}
 
@@ -876,8 +877,8 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
           <p>Set up the orchestrator. In its chat, ask it to add the other agents. It registers them, and they answer to it.</p>
           {draft === null ? (
             <span className="ap-actions">
-              <button type="button" onClick={standUp} disabled={busy !== null}>Set up the orchestrator</button>
-              <button type="button" onClick={startNew} disabled={busy !== null}>Create an agent yourself</button>
+              <Button onClick={standUp} disabled={busy !== null}>Set up the orchestrator</Button>
+              <Button onClick={startNew} disabled={busy !== null}>Create an agent yourself</Button>
             </span>
           ) : null}
         </div>
@@ -886,7 +887,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
         {agents.every((agent) => agent.orchestrator_id !== null) ? (
           <div className="ap-next-step">
             <span>No agent here is an orchestrator. Set one up, then ask it to add the others.</span>
-            <button type="button" onClick={standUp} disabled={busy !== null || draft !== null}>Set up the orchestrator</button>
+            <Button onClick={standUp} disabled={busy !== null || draft !== null}>Set up the orchestrator</Button>
           </div>
         ) : null}
         {agents.length > 1 ? (
@@ -903,7 +904,7 @@ export function AgentsPanel({ client = tauriAgentsClient, handoffs: handoffsClie
                 const agent = agents.find((candidate) => candidate.id === item.agentId)!;
                 return (
                   <li key={item.agentId}>
-                    <button type="button" aria-label={`Start ${agent.name}`} onClick={() => chat(agent)} disabled={busy !== null}>{agent.name}</button>
+                    <Button aria-label={`Start ${agent.name}`} onClick={() => chat(agent)} disabled={busy !== null}>{agent.name}</Button>
                     <small>{item.reason}{item.source === "dream-studio" ? " (from Dream Studio)" : ""}</small>
                   </li>
                 );

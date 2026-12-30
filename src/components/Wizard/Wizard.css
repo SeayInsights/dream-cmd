@@ -21,7 +21,6 @@
 .wz-review-row { display: grid; grid-template-columns: minmax(80px, 140px) 1fr auto; align-items: baseline; gap: var(--ui-space-2); padding: var(--ui-space-1-5) 0; border-bottom: 1px solid var(--ui-border-subtle); }
 .wz-review-row dt { color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
 .wz-review-row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.wz .wz-review-row button { border: 0; background: transparent; color: var(--ui-accent); font: inherit; font-size: var(--ui-type-small); cursor: pointer; }
 .wz-error { margin: 0; color: var(--ui-danger); font-size: var(--ui-type-small); }
 .wz-foot { align-items: center; }
 .wz-spacer { flex: 1; }

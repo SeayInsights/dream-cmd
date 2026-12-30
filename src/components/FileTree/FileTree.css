@@ -27,26 +27,6 @@
   white-space: nowrap;
 }
 
-.ft-icon-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  background: transparent;
-  color: var(--ui-foreground-secondary);
-  border: 1px solid transparent;
-  border-radius: var(--ui-radius-sm);
-  cursor: pointer;
-}
-
-.ft-icon-button:hover {
-  color: var(--ui-foreground);
-  background: var(--ui-raised);
-}
-
-.ft-icon-button:focus-visible,
 .ft-tree:focus-visible {
   outline: 2px solid var(--ui-accent);
   outline-offset: -2px;

@@ -10,6 +10,7 @@ import { languageFor } from "./language";
 import { fromEditorText } from "./lineEndings";
 import { initialTabs, tabsReducer, type Tab } from "./tabsModel";
 import { StatusCue, useStatusCue } from "../../shell/StatusCue";
+import { Button, IconButton } from "../../ui";
 
 const themeMode = new Compartment();
 const wrapMode = new Compartment();
@@ -434,58 +435,50 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
               </div>
             ))}
           </div>
-          <button
-            type="button"
-            className="ed-save icon-button"
-            aria-label={active?.saving ? "Saving…" : "Save"}
-            title={active?.saving ? "Saving…" : "Save"}
+          <IconButton
+            className="ed-save"
+            label={active?.saving ? "Saving…" : "Save"}
             disabled={!active || !ready || !active.dirty || active.saving || active.readOnlyReason !== null}
             onClick={() => void save(false)}
           >
             <Save size={15} aria-hidden="true" />
-          </button>
-          <button type="button" className="ed-tool icon-button" aria-label="Save all" title="Save all" disabled={!anyDirty} onClick={() => void saveAll()}>
+          </IconButton>
+          <IconButton className="ed-tool" label="Save all" disabled={!anyDirty} onClick={() => void saveAll()}>
             <SaveAll size={15} aria-hidden="true" />
-          </button>
+          </IconButton>
           <StatusCue text={cue} label="Editor activity" />
-          <button type="button" className="ed-tool icon-button" aria-label="Wrap long lines" title="Wrap long lines" aria-pressed={wrap} onClick={chooseWrap}>
+          <IconButton className="ed-tool" label="Wrap long lines" aria-pressed={wrap} onClick={chooseWrap}>
             <WrapText size={15} aria-hidden="true" />
-          </button>
-          <button type="button" className="ed-tool icon-button ed-font" aria-label="Smaller text" title="Smaller text" disabled={fontSize <= FONT_MIN} onClick={() => chooseFont(fontSize - 1)}>A−</button>
-          <button type="button" className="ed-tool icon-button ed-font" aria-label="Larger text" title="Larger text" disabled={fontSize >= FONT_MAX} onClick={() => chooseFont(fontSize + 1)}>A+</button>
+          </IconButton>
+          <IconButton className="ed-tool ed-font" label="Smaller text" disabled={fontSize <= FONT_MIN} onClick={() => chooseFont(fontSize - 1)}>A−</IconButton>
+          <IconButton className="ed-tool ed-font" label="Larger text" disabled={fontSize >= FONT_MAX} onClick={() => chooseFont(fontSize + 1)}>A+</IconButton>
         </div>
       ) : null}
 
       {closingTab ? (
         <div role="alertdialog" aria-label="Unsaved changes" className="ed-banner ed-confirm">
           <span>Close {closingTab.name} and lose its unsaved changes?</span>
-          <button
-            type="button"
-            onClick={() => {
+          <Button onClick={() => {
               dispatch({ type: "close", path: closingTab.path });
               setClosing(null);
-            }}
-          >
+            }}>
             Discard changes
-          </button>
-          <button type="button" onClick={() => setClosing(null)}>
+          </Button>
+          <Button onClick={() => setClosing(null)}>
             Keep editing
-          </button>
+          </Button>
         </div>
       ) : null}
 
       {active?.status === "failed" ? (
         <div role="alert" className="ed-banner ed-problem">
           <span>{active.error}</span>
-          <button
-            type="button"
-            onClick={() => {
+          <Button onClick={() => {
               dispatch({ type: "retry", path: active.path });
               load(active.path);
-            }}
-          >
+            }}>
             Try again
-          </button>
+          </Button>
         </div>
       ) : null}
 
@@ -494,24 +487,24 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
           <span>{active.problem.message}</span>
           {active.problem.kind === "conflict" ? (
             <>
-              <button type="button" onClick={() => void reload(active.path)}>
+              <Button onClick={() => void reload(active.path)}>
                 Reload from disk
-              </button>
-              <button type="button" onClick={() => void save(true)}>
+              </Button>
+              <Button onClick={() => void save(true)}>
                 Overwrite file
-              </button>
+              </Button>
             </>
           ) : null}
-          <button type="button" onClick={() => dispatch({ type: "dismissProblem", path: active.path })}>
+          <Button onClick={() => dispatch({ type: "dismissProblem", path: active.path })}>
             Dismiss
-          </button>
+          </Button>
         </div>
       ) : null}
 
       {active && ready && notes[active.path] ? (
         <div role="status" className="ed-banner ed-note">
           <span>{notes[active.path]}</span>
-          <button type="button" onClick={() => setNotes((n) => { const { [active.path]: _gone, ...rest } = n; return rest; })}>Dismiss</button>
+          <Button onClick={() => setNotes((n) => { const { [active.path]: _gone, ...rest } = n; return rest; })}>Dismiss</Button>
         </div>
       ) : null}
 

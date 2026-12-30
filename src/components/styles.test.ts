@@ -464,7 +464,7 @@ describe("fonts", () => {
     expect(read("../styles.css")).toMatch(/:where\(button\.icon-button\) \{[^}]*width: 28px;[^}]*height: 28px;/);
     const tsx = read("./Editor/Editor.tsx");
     for (const label of ["Save all", "Wrap long lines", "Smaller text", "Larger text"]) {
-      expect(tsx, label).toMatch(new RegExp(`className="[^"]*ed-tool[^"]*"[^>]*aria-label="${label}"`));
+      expect(tsx, label).toMatch(new RegExp(`className="[^"]*ed-tool[^"]*"[^>]*label="${label}"`));
     }
   });
 });

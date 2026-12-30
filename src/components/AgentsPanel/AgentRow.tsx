@@ -1,4 +1,4 @@
-import { Menu } from "../../ui";
+import { Button, Menu } from "../../ui";
 import type { Agent } from "./agents";
 import { agentImageOf, agentInitials } from "./agentImage";
 import type { AgentDraft } from "./draft";
@@ -40,13 +40,13 @@ export function AgentRow({ agent, draft, grokSignedIn, imageTick, busy, nameOf, 
               {agent.orchestrator_id !== null ? <p className="ap-note">Answers to {nameOf(agent.orchestrator_id)}</p> : null}
               {!canStart(shown) ? <p className="ap-note">{shown.backend === "codex" ? "Codex is unavailable. Check sign-in with codex login status and restart Dream Command. The agent is kept and can be edited." : `${shown.backend} cannot be started by this app yet: it is kept, and can be edited.`}</p> : null}
               <span className="ap-actions">
-                <button type="button" onClick={() => onChat()} disabled={busy !== null || !canStart(shown)} aria-label={`Chat with ${agent.name}`}>
+                <Button onClick={() => onChat()} disabled={busy !== null || !canStart(shown)} aria-label={`Chat with ${agent.name}`}>
                   {busy?.kind === "chat" && busy.id === agent.id ? "Starting…" : "Chat"}
-                </button>
-                <button type="button" onClick={() => onEdit()} disabled={busy !== null} aria-label={`Edit ${agent.name}`}>
+                </Button>
+                <Button onClick={() => onEdit()} disabled={busy !== null} aria-label={`Edit ${agent.name}`}>
                   Edit
-                </button>
-                {onOpenTools ? <button type="button" onClick={() => onOpenTools(agent.id)} disabled={busy !== null} aria-label={`Configure tools for ${agent.name}`}>Tools</button> : null}
+                </Button>
+                {onOpenTools ? <Button onClick={() => onOpenTools(agent.id)} disabled={busy !== null} aria-label={`Configure tools for ${agent.name}`}>Tools</Button> : null}
                 <Menu label={`More actions for ${agent.name}`} items={[{ id: "remove", label: "Remove", ariaLabel: `Remove ${agent.name}`, disabled: busy !== null, onSelect: onRemove }]} />
               </span>
             </li>

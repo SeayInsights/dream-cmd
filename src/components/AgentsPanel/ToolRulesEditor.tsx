@@ -1,3 +1,4 @@
+import { Button, Select } from "../../ui";
 export type ToolRule = { tool: string; decision: "allow" | "ask" | "deny" };
 
 /** Tool names the agents' hosts report most. A name outside this list is still allowed (a connection adds its own), but the owner is told it is unfamiliar. */
@@ -18,12 +19,9 @@ export function ToolRulesEditor({ rules, onChange }: { rules: ToolRule[]; onChan
             <div className="ap-tool-rules">
               <div className="ap-tool-rules-head">
                 <span>Tool overrides</span>
-                <button
-                  type="button"
-                  onClick={() => onChange([...rules, { tool: "", decision: "deny" }])}
-                >
+                <Button onClick={() => onChange([...rules, { tool: "", decision: "deny" }])}>
                   Add tool rule
-                </button>
+                </Button>
               </div>
               <datalist id="ap-known-tools">{KNOWN_TOOLS.map((tool) => <option key={tool} value={tool} />)}</datalist>
               {rules.map((rule, index) => (
@@ -40,7 +38,7 @@ export function ToolRulesEditor({ rules, onChange }: { rules: ToolRule[]; onChan
                       onChange(next);
                     }}
                   />
-                  <select
+                  <Select
                     aria-label={`Tool decision ${index + 1}`}
                     value={rule.decision}
                     onChange={(e) => {
@@ -52,13 +50,10 @@ export function ToolRulesEditor({ rules, onChange }: { rules: ToolRule[]; onChan
                     <option value="allow">Allow</option>
                     <option value="ask">Ask</option>
                     <option value="deny">Deny</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => onChange(rules.filter((_, i) => i !== index))}
-                  >
+                  </Select>
+                  <Button onClick={() => onChange(rules.filter((_, i) => i !== index))}>
                     Remove
-                  </button>
+                  </Button>
                   {toolRuleProblem(rules, index) ? <p className="ap-note ap-rule-problem" role="status">{toolRuleProblem(rules, index)}</p> : null}
                 </div>
               ))}

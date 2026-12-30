@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AnalyticsReader, AnalyticsWorkResponse, AnalyticsWorkSelection } from "../../api/analytics";
+import { Button } from "../../ui";
 
 interface LoadedWork {
   selection: AnalyticsWorkSelection;
@@ -73,8 +74,8 @@ export function WorkInvestigation({ reader, projectId, days, revision, active }:
       {active && projectId && !reader?.readWork ? <p className="analytics-empty">This source has no Dream Studio work reader.</p> : null}
       {loading ? <p role="status" className="analytics-work-status">Reading project work…</p> : null}
       {error ? <div role="alert" className="analytics-notice">Project work could not be read: {error}. Choose Show milestones, or pick the milestone again once the project is reachable.
-        <button type="button" onClick={() => setTries((count) => count + 1)}>Retry</button>
-        {projectId && current?.milestoneId ? <button type="button" onClick={() => setSelection({ projectId, days, milestoneId: null, workOrderId: null, taskId: null })}>Show milestones</button> : null}
+        <Button onClick={() => setTries((count) => count + 1)}>Retry</Button>
+        {projectId && current?.milestoneId ? <Button onClick={() => setSelection({ projectId, days, milestoneId: null, workOrderId: null, taskId: null })}>Show milestones</Button> : null}
       </div> : null}
       {active && projectId && reader?.readWork ? (
         <div className="analytics-work-grid">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, File as FileIcon, FilePlus, Folder, FolderOpen, FolderPlus, Link2, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Button, IconButton } from "../../ui";
 import "./FileTree.css";
 import type { FsClient, FsKind, FsListing } from "../../fs/fsClient";
 
@@ -314,32 +315,32 @@ export function FileTree({ root, client, onOpen, selectedPath = null, viewportHe
         <span className="ft-title" title={root}>
           {rootName}
         </span>
-        <button type="button" className="ft-icon-button" aria-label="Refresh" title="Read the folder again" onClick={() => refresh(showAll)}>
-          <RefreshCw size={13} aria-hidden="true" />
-        </button>
+        <IconButton label="Refresh" hint="Read the folder again" onClick={() => refresh(showAll)}>
+          <RefreshCw size={13} />
+        </IconButton>
       </div>
       {canChange ? (
         <div className="ft-actions" role="toolbar" aria-label="Change files">
-          <button type="button" className="ft-icon-button" aria-label="New file" title="New file" onClick={() => startOperation({ kind: "file", dir: newIn })}><FilePlus size={13} aria-hidden="true" /></button>
-          <button type="button" className="ft-icon-button" aria-label="New folder" title="New folder" onClick={() => startOperation({ kind: "directory", dir: newIn })}><FolderPlus size={13} aria-hidden="true" /></button>
-          <button type="button" className="ft-icon-button" aria-label="Rename" title="Rename" disabled={focusedRow === null} onClick={() => focusedRow && startOperation({ kind: "rename", path: focusedRow.path })}><Pencil size={13} aria-hidden="true" /></button>
-          <button type="button" className="ft-icon-button" aria-label="Delete" title="Delete" disabled={focusedRow === null} onClick={() => focusedRow && startOperation({ kind: "delete", path: focusedRow.path })}><Trash2 size={13} aria-hidden="true" /></button>
+          <IconButton label="New file" onClick={() => startOperation({ kind: "file", dir: newIn })}><FilePlus size={13} /></IconButton>
+          <IconButton label="New folder" onClick={() => startOperation({ kind: "directory", dir: newIn })}><FolderPlus size={13} /></IconButton>
+          <IconButton label="Rename" disabled={focusedRow === null} onClick={() => focusedRow && startOperation({ kind: "rename", path: focusedRow.path })}><Pencil size={13} /></IconButton>
+          <IconButton label="Delete" disabled={focusedRow === null} onClick={() => focusedRow && startOperation({ kind: "delete", path: focusedRow.path })}><Trash2 size={13} /></IconButton>
         </div>
       ) : null}
       {operation !== null ? (
         operation.kind === "delete" ? (
           <div role="alertdialog" aria-label="Confirm delete" className="ft-ask">
             <span>Delete <strong>{operation.path}</strong>? This cannot be undone: there is no recycle bin behind it.</span>
-            <button type="button" disabled={working} onClick={() => void runOperation()}>Delete</button>
-            <button type="button" onClick={cancelOperation}>Keep</button>
+            <Button variant="danger" disabled={working} onClick={() => void runOperation()}>Delete</Button>
+            <Button onClick={cancelOperation}>Keep</Button>
             {problem ? <span role="alert" className="ft-error-text">{problem}</span> : null}
           </div>
         ) : (
           <form className="ft-ask" aria-label={operation.kind === "rename" ? "Rename" : operation.kind === "file" ? "New file name" : "New folder name"} onSubmit={(event) => { event.preventDefault(); void runOperation(); }}>
             <label htmlFor="ft-name">{"path" in operation ? `Rename ${operation.path} to` : `New ${operation.kind === "file" ? "file" : "folder"}${operation.dir ? ` in ${operation.dir}` : ""}`}</label>
             <input id="ft-name" value={name} onChange={(event) => setName(event.target.value)} spellCheck={false} autoFocus />
-            <button type="submit" disabled={working || name.trim() === ""}>{"path" in operation ? "Rename" : "Create"}</button>
-            <button type="button" onClick={cancelOperation}>Cancel</button>
+            <Button type="submit" variant="primary" disabled={working || name.trim() === ""}>{"path" in operation ? "Rename" : "Create"}</Button>
+            <Button onClick={cancelOperation}>Cancel</Button>
             {problem ? <span role="alert" className="ft-error-text">{problem}</span> : null}
           </form>
         )

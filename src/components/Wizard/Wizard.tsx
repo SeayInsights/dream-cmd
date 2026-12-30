@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Button } from "../../ui";
 import "./Wizard.css";
 
 export interface WizardStep {
@@ -90,7 +91,7 @@ export function Wizard({ label, steps, preview, submitLabel, canSubmit = true, b
                 <div key={`${step.id}-${row.label}`} className="wz-review-row">
                   <dt>{row.label}</dt>
                   <dd>{row.value}</dd>
-                  <button type="button" onClick={() => go(position)} aria-label={`Change ${row.label}`}>Change</button>
+                  <Button variant="quiet" onClick={() => go(position)} aria-label={`Change ${row.label}`}>Change</Button>
                 </div>
               )))}
             </dl>
@@ -100,13 +101,13 @@ export function Wizard({ label, steps, preview, submitLabel, canSubmit = true, b
       </div>
       {error ? <p className="wz-error" role="alert">{error}</p> : null}
       <div className="ap-form-foot wz-foot">
-        <button type="button" onClick={onCancel} disabled={busy}>Cancel</button>
+        <Button onClick={onCancel} disabled={busy}>Cancel</Button>
         <span className="wz-spacer" />
-        {index > 0 ? <button type="button" onClick={() => go(index - 1)} disabled={busy}>Back</button> : null}
+        {index > 0 ? <Button onClick={() => go(index - 1)} disabled={busy}>Back</Button> : null}
         {onReview ? (
-          <button type="submit" disabled={busy || !allReady || !canSubmit}>{busy ? "Saving…" : submitLabel}</button>
+          <Button type="submit" variant="primary" disabled={busy || !allReady || !canSubmit}>{busy ? "Saving…" : submitLabel}</Button>
         ) : (
-          <button type="submit" disabled={busy || current?.ready === false}>Next</button>
+          <Button type="submit" variant="primary" disabled={busy || current?.ready === false}>Next</Button>
         )}
       </div>
     </form>

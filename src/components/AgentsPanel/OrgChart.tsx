@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Agent } from "./agents";
 import type { Handoff } from "./handoffs";
+import { Select } from "../../ui";
 
 interface Node {
   agent: Agent;
@@ -98,10 +99,10 @@ export function OrgChart({ agents, handoffs, nameOf, disabled, onMove }: { agent
           ) : null}
           <label className="oc-move">
             <span>Move under</span>
-            <select aria-label={`Move ${agent.name} under`} disabled={disabled} value={agent.orchestrator_id ?? ""} onChange={(event) => onMove(agent.id, event.target.value === "" ? null : event.target.value)}>
+            <Select aria-label={`Move ${agent.name} under`} disabled={disabled} value={agent.orchestrator_id ?? ""} onChange={(event) => onMove(agent.id, event.target.value === "" ? null : event.target.value)}>
               <option value="">Nobody</option>
               {options.map((other) => <option key={other.id} value={other.id}>{other.name}</option>)}
-            </select>
+            </Select>
           </label>
         </div>
         {node.children.length > 0 ? <ul>{node.children.map(card)}</ul> : null}

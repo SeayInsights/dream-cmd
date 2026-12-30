@@ -4,6 +4,7 @@ import type { AnalyticsReader, AnalyticsResponse } from "../../api/analytics";
 import { WorkInvestigation } from "./WorkInvestigation";
 import { ExportButton } from "../../shell/ExportButton";
 import "./AnalyticsWorkspace.css";
+import { IconButton, Select } from "../../ui";
 
 const ranges = [7, 14, 30, 90, 180, 365] as const;
 type Range = typeof ranges[number];
@@ -195,16 +196,16 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
         <div className="analytics-controls">
           <div className="analytics-field">
             <label htmlFor="analytics-scope">Scope</label>
-            <select id="analytics-scope" value={projectId ? scope : "all"} onChange={(event) => setScope(event.target.value as "project" | "all")}>
+            <Select id="analytics-scope" value={projectId ? scope : "all"} onChange={(event) => setScope(event.target.value as "project" | "all")}>
               <option value="project" disabled={!projectId}>{projectName ? `This project: ${projectName}` : "This project"}</option>
               <option value="all">All projects</option>
-            </select>
+            </Select>
           </div>
           <div className="analytics-field">
             <label htmlFor="analytics-range">Range</label>
-            <select id="analytics-range" value={range} onChange={(event) => setRange(Number(event.target.value) as Range)}>
+            <Select id="analytics-range" value={range} onChange={(event) => setRange(Number(event.target.value) as Range)}>
               {ranges.map((days) => <option key={days} value={days}>Last {days} days</option>)}
-            </select>
+            </Select>
           </div>
           <ExportButton
             filename={`analytics-${new Date().toISOString().slice(0, 10)}.csv`}
@@ -219,7 +220,7 @@ export function AnalyticsWorkspace({ reader, projectId, projectName }: { reader:
               ...data.usage.costs.map((r) => ["cost record", `${r.amount} ${r.currency}`, r.recordCount, `${r.billingMode}, ${r.visibility}, ${r.source}`])
             ] : []}
           />
-          <button type="button" className="icon-button" aria-label="Refresh" onClick={() => setRevision((current) => current + 1)} disabled={!reader || loading} title={!reader ? "Measured Analytics is available in the desktop app." : loading ? "Reading Analytics records. Refresh when that finishes." : "Read the records again"}><RefreshCw size={15} aria-hidden="true" /></button>
+          <IconButton label="Refresh" onClick={() => setRevision((current) => current + 1)} disabled={!reader || loading} hint={!reader ? "Measured Analytics is available in the desktop app." : loading ? "Reading Analytics records. Refresh when that finishes." : "Read the records again"}><RefreshCw size={15} aria-hidden="true" /></IconButton>
         </div>
       </header>
       {!reader ? <div className="analytics-notice" role="status">Measured Analytics is available in the desktop app. This browser source has no Analytics reader.</div> : null}

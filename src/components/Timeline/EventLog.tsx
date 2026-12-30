@@ -4,6 +4,7 @@ import { timelineRecordKey } from "./record";
 import type { TimelineProjectLink } from "./RecordInspector";
 import { formatRecordTime } from "./time";
 import { ExportButton } from "../../shell/ExportButton";
+import { Button, Select } from "../../ui";
 
 function searchable(record: TimelineRecord): string {
   return [
@@ -73,16 +74,16 @@ export function EventLog({
           <label htmlFor="timeline-search">Search loaded records</label>
           <input id="timeline-search" type="search" value={search} onChange={(event) => { setSearch(event.target.value); setVisibleCount(200); }} />
           <label htmlFor="timeline-kind">Kind</label>
-          <select id="timeline-kind" value={kind} onChange={(event) => { setKind(event.target.value as typeof kind); setVisibleCount(200); }}>
+          <Select id="timeline-kind" value={kind} onChange={(event) => { setKind(event.target.value as typeof kind); setVisibleCount(200); }}>
             <option value="all">All kinds</option>
             <option value="actual">Actual</option>
             <option value="planned">Planned</option>
-          </select>
+          </Select>
           <label htmlFor="timeline-type">Type</label>
-          <select id="timeline-type" value={type} onChange={(event) => { setType(event.target.value); setVisibleCount(200); }}>
+          <Select id="timeline-type" value={type} onChange={(event) => { setType(event.target.value); setVisibleCount(200); }}>
             <option value="all">All types</option>
             {types.map((name) => <option value={name} key={name}>{name}</option>)}
-          </select>
+          </Select>
           <label htmlFor="timeline-task">Task ID</label>
           <input id="timeline-task" value={task} onChange={(event) => { setTask(event.target.value); setVisibleCount(200); }} />
         </div>
@@ -112,8 +113,8 @@ export function EventLog({
           </div>
         ) : null}
         {records.length > 0 && matches.length === 0 ? <p className="timeline-empty">No loaded records match these filters.</p> : null}
-        {matches.length > visible.length ? <button className="timeline-more" type="button" onClick={() => setVisibleCount((count) => count + 200)}>Show more loaded matches</button> : null}
-        {nextCursor ? <button className="timeline-more" type="button" onClick={onLoadMore} disabled={loadingMore}>{loadingMore ? "Loading older records…" : "Load older records"}</button> : null}
+        {matches.length > visible.length ? <Button className="timeline-more" onClick={() => setVisibleCount((count) => count + 200)}>Show more loaded matches</Button> : null}
+        {nextCursor ? <Button className="timeline-more" onClick={onLoadMore} disabled={loadingMore}>{loadingMore ? "Loading older records…" : "Load older records"}</Button> : null}
       </section>
   );
 }

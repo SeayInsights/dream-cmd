@@ -29,55 +29,21 @@
   color: var(--ui-foreground-secondary);
 }
 
-.al-head button,
-.al-search button {
-  flex: none;
-  padding: var(--ui-space-1) var(--ui-space-3);
-  background: var(--ui-sidebar);
-  color: var(--ui-foreground);
-  border: 1px solid var(--ui-border-control);
-  border-radius: var(--ui-radius-sm);
-  font: inherit;
-  cursor: pointer;
-}
-
-.al-head button:disabled {
-  color: var(--ui-foreground-quiet);
-  cursor: default;
-}
-
-.al-head button:focus-visible,
-.al-search button:focus-visible,
-.al-search input:focus-visible {
-  outline: 2px solid var(--ui-accent);
-  outline-offset: 1px;
-}
-
 .al-search {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--ui-space-2);
   margin-bottom: var(--ui-space-2-5);
 }
 
-.al-search label {
-  display: flex;
+.al-field {
   flex: 1;
-  align-items: center;
-  gap: var(--ui-space-2);
   min-width: 0;
-  color: var(--ui-foreground-secondary);
 }
 
-.al-search input {
-  flex: 1;
-  min-width: 0;
-  padding: var(--ui-space-1) var(--ui-space-2);
-  background: var(--ui-sidebar);
-  color: var(--ui-foreground);
-  border: 1px solid var(--ui-border-control);
-  border-radius: var(--ui-radius-sm);
-  font: inherit;
+.al-confirm {
+  display: flex;
+  gap: var(--ui-space-2);
 }
 
 .al-quiet {

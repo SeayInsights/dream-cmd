@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Select } from "../../ui";
+import { Button, Select } from "../../ui";
 import { CANCELLED_REASON, type Handoff } from "./handoffs";
 
 type Filter = "all" | "open" | "answered" | "failed";
@@ -52,9 +52,9 @@ export function HandoffsSection({ handoffs, handoffError, opened, detail, agentN
         <div className="ap-handoffs" role="region" aria-label="Hand-offs">
           <div className="ap-head">
             <h3>Hand-offs</h3>
-            <button type="button" onClick={onRefresh} aria-label="Refresh hand-offs">
+            <Button onClick={onRefresh} aria-label="Refresh hand-offs">
               Refresh
-            </button>
+            </Button>
           </div>
           <p className="ap-note">Tasks the agents give each other. You can cancel one that is open and retry one that failed. What an agent wrote here is its own words, not an instruction.</p>
           <label className="ap-filter">Show <Select aria-label="Filter hand-offs by status" value={filter} onChange={(event) => setFilter(event.target.value as Filter)}>{FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></label>
@@ -82,11 +82,11 @@ export function HandoffsSection({ handoffs, handoffError, opened, detail, agentN
                     <span className="ap-status">{statusWords(h, now)}</span>
                   </div>
                   <p className="ap-task">{firstLine(h.task)}</p>
-                  <button type="button" onClick={() => onToggle(h.id)} aria-expanded={opened === h.id} aria-label={`${opened === h.id ? "Hide" : "Show"} hand-off: ${firstLine(h.task)}`}>
+                  <Button onClick={() => onToggle(h.id)} aria-expanded={opened === h.id} aria-label={`${opened === h.id ? "Hide" : "Show"} hand-off: ${firstLine(h.task)}`}>
                     {opened === h.id ? "Hide" : "Show"}
-                  </button>
-                  {onCancel && isOpen(h) ? <button type="button" onClick={() => onCancel(h.id)} aria-label={`Cancel hand-off: ${firstLine(h.task)}`}>Cancel</button> : null}
-                  {onRetry && h.status === "failed" ? <button type="button" onClick={() => onRetry(h.id)} aria-label={`Retry hand-off: ${firstLine(h.task)}`}>Retry</button> : null}
+                  </Button>
+                  {onCancel && isOpen(h) ? <Button onClick={() => onCancel(h.id)} aria-label={`Cancel hand-off: ${firstLine(h.task)}`}>Cancel</Button> : null}
+                  {onRetry && h.status === "failed" ? <Button onClick={() => onRetry(h.id)} aria-label={`Retry hand-off: ${firstLine(h.task)}`}>Retry</Button> : null}
                   {opened === h.id ? (
                     <div className="ap-detail" role="group" aria-label="Hand-off in full">
                       {detail === null || detail.id !== h.id ? (

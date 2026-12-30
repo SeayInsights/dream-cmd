@@ -36,7 +36,8 @@
   gap: var(--ui-space-2);
 }
 
-.ap-accounts select,
+.ap-accounts select { min-width: 0; flex: 1 1 140px; }
+
 .ap-accounts input {
   min-width: 0;
   flex: 1 1 140px;
@@ -62,32 +63,7 @@
   color: var(--ui-foreground-secondary);
 }
 
-.agents-panel button {
-  flex: none;
-  height: 28px;
-  padding: 0 var(--ui-space-2-5);
-  background: transparent;
-  color: var(--ui-foreground-secondary);
-  border: 1px solid var(--ui-border-control);
-  border-radius: var(--ui-radius-md);
-  font: inherit;
-  font-size: var(--ui-type-small);
-  cursor: pointer;
-}
-
-.agents-panel button:hover:not(:disabled) {
-  background: var(--ui-hover);
-  color: var(--ui-foreground);
-}
-
-.agents-panel button:disabled {
-  color: var(--ui-foreground-quiet);
-  cursor: default;
-}
-
-.agents-panel button:focus-visible,
 .agents-panel input:focus-visible,
-.agents-panel select:focus-visible,
 .agents-panel textarea:focus-visible {
   outline: none;
   border-color: var(--ui-accent);
@@ -262,9 +238,7 @@
 }
 
 .ap-form input:not([type="checkbox"]),
-.ap-form select,
-.ap-form textarea,
-.ap-equip-agent select {
+.ap-form textarea {
   box-sizing: border-box;
   width: 100%;
   height: 32px;
@@ -279,20 +253,10 @@
 }
 
 .ap-form select,
-.ap-equip-agent select {
-  appearance: none;
-  padding-right: var(--ui-space-5);
-  background-image: linear-gradient(45deg, transparent 50%, var(--ui-foreground-muted) 50%), linear-gradient(135deg, var(--ui-foreground-muted) 50%, transparent 50%);
-  background-position: right 12px center, right 7px center;
-  background-size: 5px 5px, 5px 5px;
-  background-repeat: no-repeat;
-  cursor: pointer;
-}
+.ap-equip-agent select { width: 100%; }
 
 .ap-form input:not([type="checkbox"]):hover,
-.ap-form select:hover,
-.ap-form textarea:hover,
-.ap-equip-agent select:hover {
+.ap-form textarea:hover {
   border-color: var(--ui-border-control);
 }
 
@@ -421,7 +385,6 @@
 .ap-form .ap-skill-rest,
 .ap-library > .ap-skill-rest {
   width: 100%;
-  height: 32px;
   margin-top: var(--ui-space-1-5);
 }
 

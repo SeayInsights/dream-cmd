@@ -37,7 +37,6 @@
 .timeline-field { display: flex; flex-direction: column; align-items: stretch; gap: var(--ui-space-1); }
 .timeline-filters select { width: 100%; max-width: 100%; }
 .timeline-controls { flex-direction: row; flex-wrap: wrap; align-items: center; }
-.timeline-controls button { flex: 0 0 auto; width: auto; }
 
 .timeline-heading h2 {
   margin: 0;
@@ -92,12 +91,7 @@
   gap: var(--ui-space-2);
 }
 
-.timeline-controls select,
-.timeline-field select,
-.timeline-controls input,
-.timeline-controls button,
-.timeline-more,
-.timeline-view-tabs button {
+.timeline-controls input {
   height: 24px;
   min-height: 24px;
   padding: 0 var(--ui-space-2);
@@ -110,24 +104,11 @@
   font-weight: 500;
 }
 .timeline-view-tabs { display: flex; gap: var(--ui-space-1); }
-.timeline-view-tabs button[aria-pressed="true"] { background: var(--ui-accent-surface); color: var(--ui-accent-strong); border-color: var(--ui-accent-hover); }
+.timeline-view-tabs button[aria-pressed="true"] { background: var(--ui-accent-surface); color: var(--ui-accent-strong); }
 .timeline-investigation { display: grid; grid-template-columns: minmax(0, 1fr) 280px; min-height: 0; gap: 0; }
 .timeline-investigation > :last-child { border-left: 1px solid var(--ui-border-subtle); }
 
-.timeline-controls button,
-.timeline-more {
-  cursor: pointer;
-}
-
-.timeline-controls button:disabled,
-.timeline-more:disabled {
-  color: var(--ui-foreground-muted);
-  cursor: default;
-}
-
-.timeline-controls :is(button, select, input):focus-visible,
-.timeline-field select:focus-visible,
-.timeline-more:focus-visible {
+.timeline-controls input:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
@@ -175,36 +156,6 @@
   display: flex;
   gap: var(--ui-space-2);
   border-bottom: 1px solid var(--ui-border-subtle);
-}
-
-.timeline-view-tabs button {
-  flex: none;
-  height: 28px;
-  min-height: 28px;
-  margin-bottom: -1px;
-  padding: 0 var(--ui-space-2-5);
-  border: 1px solid transparent;
-  border-bottom: 2px solid transparent;
-  border-radius: var(--ui-radius-md) var(--ui-radius-md) 0 0;
-  background: transparent;
-  color: var(--ui-foreground-secondary);
-  font: inherit;
-  font-size: var(--ui-type-small);
-  line-height: 26px;
-  cursor: pointer;
-}
-
-.timeline-view-tabs button[aria-pressed="true"] {
-  border-color: var(--ui-border-control);
-  border-bottom-color: var(--ui-accent);
-  background: var(--ui-surface);
-  color: var(--ui-foreground);
-  font-weight: 700;
-}
-
-.timeline-view-tabs button:focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
 }
 
 .timeline-investigation {
@@ -791,52 +742,8 @@
   margin-top: var(--ui-space-4);
 }
 
-.timeline-filters select,
-.timeline-controls select {
-  appearance: none;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 var(--ui-space-5) 0 var(--ui-space-2-5);
-  border: 1px solid var(--ui-border-control);
-  border-radius: var(--ui-radius-md);
-  background-color: var(--ui-canvas);
-  background-image: linear-gradient(45deg, transparent 50%, var(--ui-foreground-muted) 50%), linear-gradient(135deg, var(--ui-foreground-muted) 50%, transparent 50%);
-  background-position: right 12px center, right 7px center;
-  background-size: 5px 5px, 5px 5px;
-  background-repeat: no-repeat;
-  color: var(--ui-foreground);
-  font: inherit;
-  font-size: var(--ui-type-small);
-  cursor: pointer;
-}
-
-.timeline-inspector-actions button,
-.timeline-controls button,
-.timeline-more {
-  flex: none;
-  height: 28px;
-  min-height: 28px;
-  padding: 0 var(--ui-space-2-5);
-  border: 1px solid var(--ui-border-control);
-  border-radius: var(--ui-radius-md);
-  background: transparent;
-  color: var(--ui-foreground-secondary);
-  font: inherit;
-  font-size: var(--ui-type-small);
-  line-height: 26px;
-  cursor: pointer;
-}
-
 .timeline-inspector-actions button {
   width: 100%;
-  text-align: left;
-}
-
-.timeline-inspector-actions button:hover,
-.timeline-controls button:hover:not(:disabled),
-.timeline-more:hover:not(:disabled) {
-  background: var(--ui-hover);
-  color: var(--ui-foreground);
 }
 
 .app-shell.has-panel .timeline-investigation {
