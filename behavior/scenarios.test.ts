@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Evidence } from "./inventory.ts";
 import type { Cdp } from "./lib/cdp.ts";
 import { AUDIT_GENESIS, auditEntryHash } from "./lib/fixture.ts";
@@ -106,6 +106,9 @@ const panelText = (expression: string, selector: string) => expression.includes(
 const isClick = (expression: string, needle: string) => expression.includes("el.click()") && expression.includes(needle);
 
 // ---- files -------------------------------------------------------------------------------------------------------
+// Each of these plays three scenarios in a row against the stand-in, about 1 s each on a loaded Windows runner: the default 5 s limit was missed on CI three times on 2026-12-29 (the cause is the limit, not a wrong result).
+vi.setConfig({ testTimeout: 30_000 });
+
 describe("the files scenario", () => {
   const EDIT = "// edited by the behavior harness\n";
   const project = () => join(scratch, "work", "files-project", "src", "App.tsx");
