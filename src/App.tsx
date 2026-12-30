@@ -29,7 +29,8 @@ import { TopBar, type PanelId } from "./components/TopBar";
 import type { SearchHit } from "./components/TopBar/FolderSearch";
 import { WorkspacePanel, type WorkspacePanelProps } from "./components/WorkspacePanel";
 import { modeLabel, modeOrder, type AvailableWorkspaceMode } from "./components/WorkspaceModes";
-import { TimelineWorkspace, type TimelineReader } from "./components/Timeline";
+import type { TimelineReader } from "./components/Timeline";
+import { PlanWorkspace } from "./shell/PlanWorkspace";
 
 import { AppView } from "./shell/AppView";
 import { FirstRunNotice } from "./shell/FirstRunNotice";
@@ -85,7 +86,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [modePanels, setModePanels] = useState<Record<AvailableWorkspaceMode, PanelId | null>>(() => {
-    const panels: Record<AvailableWorkspaceMode, PanelId | null> = { command: "sessions", ide: "files", analytics: null, zen: "sessions", timeline: null, board: null };
+    const panels: Record<AvailableWorkspaceMode, PanelId | null> = { command: "sessions", ide: "files", analytics: null, zen: "sessions", board: null };
     if (restored) panels[restored.mode] = restored.panel;
     return panels;
   });
@@ -93,8 +94,6 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   // The workspace is built the first time it is opened and kept after, shown or not: closing the panel must not end
   // the shell session or drop a file's unsaved text. Until then it costs nothing: no folder is read, nothing runs.
   const [workspaceBuilt, setWorkspaceBuilt] = useState(startingMode === "ide" || restored?.panel === "files");
-  // Build on first use, then keep Timeline's scope and range while another mode is open.
-  const [timelineBuilt, setTimelineBuilt] = useState(startingMode === "timeline");
   const [analyticsBuilt, setAnalyticsBuilt] = useState(startingMode === "analytics");
   const [boardBuilt, setBoardBuilt] = useState(startingMode === "board");
   const [initialRoot, setInitialRoot] = useState(readRoot);
@@ -149,12 +148,11 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       if (!event.ctrlKey || !event.altKey || event.shiftKey || event.repeat || event.defaultPrevented) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']"))) return;
-      const next = event.key === "1" ? "command" : event.key === "2" ? "ide" : event.key === "3" ? "zen" : event.key === "4" ? "timeline" : event.key === "5" ? "board" : event.key === "6" ? "analytics" : null;
+      const next = event.key === "1" ? "command" : event.key === "2" ? "ide" : event.key === "3" ? "zen" : event.key === "4" ? "board" : event.key === "5" ? "analytics" : null;
       if (!next) return;
       event.preventDefault();
       if (next === "ide") setWorkspaceBuilt(true);
       if (next === "command" || next === "zen") setSessionsBuilt(true);
-      if (next === "timeline") setTimelineBuilt(true);
       if (next === "analytics") setAnalyticsBuilt(true);
       if (next === "board") setBoardBuilt(true);
       changeModeRef.current(next);
@@ -361,7 +359,6 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   const changeMode = (next: AvailableWorkspaceMode) => {
     if (next === "command" || next === "zen" || next === "ide") setSessionsBuilt(true);
     if (next === "ide") setWorkspaceBuilt(true);
-    if (next === "timeline") setTimelineBuilt(true);
     if (next === "analytics") setAnalyticsBuilt(true);
     if (next === "board") setBoardBuilt(true);
     setMode(next);
@@ -378,7 +375,6 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     const next = remaining[Math.max(0, openTabs.indexOf(id) - 1)];
     if (next === "command" || next === "zen") setSessionsBuilt(true);
     if (next === "ide") setWorkspaceBuilt(true);
-    if (next === "timeline") setTimelineBuilt(true);
     if (next === "analytics") setAnalyticsBuilt(true);
     if (next === "board") setBoardBuilt(true);
     setMode(next);
@@ -418,18 +414,8 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       conversationActive={mode === "command" && shownProject !== null}
       contextPanelOpen={mode === "command" && panel !== null && panel !== "sessions"}
       zenContextOpen={mode === "zen" && panel !== "sessions"}
-      timeline={timelineBuilt ? (
-        <TimelineWorkspace
-          client={timeline ?? client}
-          projectId={scopedProject?.id ?? null}
-          projectName={scopedProject?.name}
-          projects={visibleProjects}
-          onOpenProject={requestProject}
-          onOpenTasks={openTimelineTasks}
-        />
-      ) : undefined}
       analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} /> : undefined}
-      board={boardBuilt ? <BoardWorkspace projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} client={tasks} folder={root} sessionsClient={sessions} agentsClient={agents} onOpenChat={() => openPanel("sessions")} focusWork={workFocus} /> : undefined}
+      board={boardBuilt ? <PlanWorkspace timeline={timeline ?? client} onOpenProject={requestProject} onOpenTasks={openTimelineTasks} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} client={tasks} folder={root} sessionsClient={sessions} agentsClient={agents} onOpenChat={() => openPanel("sessions")} focusWork={workFocus} /> : undefined}
       topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : current === "light" ? "system" : "dark")} mode={mode} onModeChange={changeMode} openTabs={openTabs} onCloseTab={closeTab} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} onAddProject={getConfiguredDataMode() === "tauri" ? addProject : undefined} onRemoveProject={removeProject} hiddenProjects={hiddenProjects} onRestoreProject={restoreProject} folder={root} projectId={scopedProject?.id ?? null} onOpenSearch={root ? openSearchHit : undefined} liveSessionCount={attention?.running} needsYou={attention?.needsYou} onOpenSession={openChat} onOpenSetup={() => setOnboardingOpen(true)} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || templatesBuilt || connectionsBuilt || panel === "workflows" || panel === "studio-runs" || panel === "tasks" || panel === "audit" || panel === "gate" ? (

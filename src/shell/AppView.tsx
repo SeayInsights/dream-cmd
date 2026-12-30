@@ -25,7 +25,6 @@ export function AppView({
   conversationActive = false,
   contextPanelOpen = false,
   zenContextOpen = false,
-  timeline,
   analytics,
   board,
   topBar,
@@ -52,8 +51,6 @@ export function AppView({
   contextPanelOpen?: boolean;
   /** Zen keeps its shared conversation visible while a tool occupies the detail dock. */
   zenContextOpen?: boolean;
-  /** Built Timeline content remains mounted while another workspace is selected. */
-  timeline?: ReactNode;
   /** Built Analytics content remains mounted while another workspace is selected. */
   analytics?: ReactNode;
   /** Built Board content keeps its filters and selection across mode changes. */
@@ -124,11 +121,11 @@ export function AppView({
       </div>
     );
     // The workspace does not depend on a project, so with none the top bar and its panels are still there.
-    if (!topBar && panel === undefined && !timeline && !analytics && !board) return none;
+    if (!topBar && panel === undefined && !analytics && !board) return none;
     return (
       <div className={`app-shell mode-${mode} no-project${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}`}>
         {topBar}
-        {mode === "timeline" && timeline ? <div className="timeline-slot no-project-timeline">{timeline}</div> : mode === "analytics" && analytics ? null : mode === "board" && board ? null : <div className="empty-centre">{none}</div>}
+        {mode === "analytics" && analytics ? null : mode === "board" && board ? null : <div className="empty-centre">{none}</div>}
         {analytics ? <div className="analytics-slot" hidden={mode !== "analytics"}>{analytics}</div> : null}
         {board ? <div className="board-slot" hidden={mode !== "board"}>{board}</div> : null}
         {slot}
@@ -140,12 +137,11 @@ export function AppView({
     <div className={`app-shell mode-${mode}${topBar ? " has-top-bar" : ""}${panelShown ? " has-panel" : ""}${ideSidecar ? " has-sidecar" : ""}${conversationActive ? " has-conversation" : ""}${contextPanelOpen ? " has-context-panel" : ""}${zenContextOpen ? " has-zen-context" : ""}${!projectRailExpanded ? " project-rail-compact" : ""}`} style={shellWidthStyle}>
       {topBar}
       <ProjectSelector projects={data.projects.projects} selectedId={selectedProject.id} customFolder={customFolder} onSelect={onSelect} expanded={projectRailExpanded} onToggleExpanded={toggleProjectRail} />
-      {mode === "timeline" || mode === "analytics" || mode === "board" || conversationActive ? null : mode === "ide" ? customFolder ? null : <IdeInspector data={data} selectedProject={selectedProject} /> : mode === "zen" ? <ZenSurface project={selectedProject} customFolder={customFolder} projects={data.projects.projects} onSelectProject={onSelect} errors={data.errors} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} onRetry={onRetry} />}
-      {timeline ? <div className="timeline-slot" hidden={mode !== "timeline"}>{timeline}</div> : null}
+      {mode === "analytics" || mode === "board" || conversationActive ? null : mode === "ide" ? customFolder ? null : <IdeInspector data={data} selectedProject={selectedProject} /> : mode === "zen" ? <ZenSurface project={selectedProject} customFolder={customFolder} projects={data.projects.projects} onSelectProject={onSelect} errors={data.errors} /> : <CommandSurface data={data} selectedProject={selectedProject} onSelectProject={onSelect} onOpenPanel={onOpenPanel} onRetry={onRetry} />}
       {analytics ? <div className="analytics-slot" hidden={mode !== "analytics"}>{analytics}</div> : null}
       {board ? <div className="board-slot" hidden={mode !== "board"}>{board}</div> : null}
       {slot}
-      {panelShown || mode === "timeline" || mode === "analytics" || mode === "board" || mode === "zen" ? null : <RightRail data={data} selectedProject={selectedProject} />}
+      {panelShown || mode === "analytics" || mode === "board" || mode === "zen" ? null : <RightRail data={data} selectedProject={selectedProject} />}
       {handles}
       {conversationActive ? null : <CommandBar data={data} draft={commandDraft} onDraftChange={onCommandDraftChange} onContinue={onCommandContinue} onOpenConversation={onOpenConversation} />}
     </div>

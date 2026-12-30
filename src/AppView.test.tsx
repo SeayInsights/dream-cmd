@@ -53,7 +53,7 @@ describe("workspace widths", () => {
     vi.stubGlobal("localStorage", { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) });
     const data = await baseData();
     const props = { data, selectedId: data.projects.projects[0].id, onSelect: () => {}, topBar: <div>Top</div>, panel: <div>Details</div>, panelOpen: true };
-    const view = render(<AppView {...props} mode="timeline" />);
+    const view = render(<AppView {...props} mode="board" />);
     const detail = screen.getByRole("separator", { name: "Resize detail panel" });
     fireEvent.keyDown(detail, { key: "ArrowLeft" });
     expect((view.container.querySelector(".app-shell") as HTMLElement).style.getPropertyValue("--shell-detail-width")).toBe("820px");

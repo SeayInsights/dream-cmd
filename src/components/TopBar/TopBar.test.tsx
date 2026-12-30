@@ -12,11 +12,11 @@ describe("TopBar", () => {
     render(<TopBar panel={null} onToggle={() => {}} mode="analytics" onModeChange={onModeChange} />);
     const header = document.querySelector(".top-bar") as HTMLElement;
     expect(within(header).getByRole("heading", { level: 1, name: "Analytics" })).toBeTruthy();
-    expect(within(header).getByRole("group", { name: "Workspace modes" }).querySelectorAll("button")).toHaveLength(6);
+    expect(within(header).getByRole("group", { name: "Workspace modes" }).querySelectorAll("button")).toHaveLength(5);
     expect(header.querySelector(".tb-title")?.textContent).toBe("Analytics");
-    fireEvent.click(within(header).getByRole("button", { name: "Open Timeline workspace" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Open Plan workspace" }));
     expect(within(header).queryByRole("button", { name: /default workspace/i })).toBeNull();
-    expect(onModeChange).toHaveBeenCalledWith("timeline");
+    expect(onModeChange).toHaveBeenCalledWith("board");
   });
 
   it("adds and closes workspace tabs", () => {
@@ -25,7 +25,7 @@ describe("TopBar", () => {
     render(<TopBar panel={null} onToggle={() => {}} mode="analytics" onModeChange={onModeChange} openTabs={["command", "analytics"]} onCloseTab={onCloseTab} />);
     expect(screen.getByRole("tab", { name: "Analytics" }).getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Add tab" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Board" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Plan" }));
     fireEvent.click(screen.getByRole("button", { name: "Close Analytics tab" }));
     expect(onModeChange).toHaveBeenCalledWith("board");
     expect(onCloseTab).toHaveBeenCalledWith("analytics");
@@ -51,7 +51,7 @@ describe("TopBar", () => {
   });
 
   it("keeps the Add tab button outside the strip that scrolls, so a full strip cannot scroll it out of sight", () => {
-    render(<TopBar panel={null} onToggle={() => {}} mode="analytics" onModeChange={() => {}} openTabs={["command", "ide", "zen", "timeline", "board", "analytics"]} />);
+    render(<TopBar panel={null} onToggle={() => {}} mode="analytics" onModeChange={() => {}} openTabs={["command", "ide", "zen", "board", "analytics"]} />);
     expect(screen.getByRole("tablist", { name: "Open tabs" }).contains(screen.getByRole("button", { name: "Add tab" }))).toBe(false);
   });
 

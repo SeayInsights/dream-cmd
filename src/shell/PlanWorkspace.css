@@ -1,0 +1,5 @@
+.plan-workspace { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; }
+.plan-header { display: flex; align-items: center; gap: var(--ui-space-3); padding: var(--ui-space-2) var(--ui-space-3) 0; }
+.plan-header label { display: flex; align-items: center; gap: var(--ui-space-2); color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
+.plan-body { flex: 1 1 0; min-height: 0; }
+.plan-body[hidden] { display: none; }

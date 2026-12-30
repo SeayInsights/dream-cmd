@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, Cable, ChartNoAxesCombined, CircleUser, Clock3, Code2, Columns3, Compass, Ellipsis, Files, Library, ListChecks, Lock, MessageSquare, Monitor, Moon, Scan, ScrollText, ShieldCheck, Sun, Workflow, type LucideIcon } from "lucide-react";
+import { Bot, Cable, ChartNoAxesCombined, CircleUser, Code2, Columns3, Compass, Ellipsis, Files, Library, ListChecks, Lock, MessageSquare, Monitor, Moon, Scan, ScrollText, ShieldCheck, Sun, Workflow, type LucideIcon } from "lucide-react";
 import { AccountDialog } from "../AccountDialog/AccountDialog";
 import { OPEN_ACCOUNT_EVENT } from "../AccountDialog/openAccount";
 import type { ProfilesClient } from "../AgentsPanel/tauriProfiles";
@@ -50,12 +50,11 @@ export interface TopBarProps {
   onOpenSetup?: () => void;
 }
 
-const tabModes: AvailableWorkspaceMode[] = ["command", "ide", "zen", "timeline", "board", "analytics"];
+const tabModes: AvailableWorkspaceMode[] = ["command", "ide", "zen", "board", "analytics"];
 const tabIcon: Record<AvailableWorkspaceMode, LucideIcon> = {
   command: MessageSquare,
   ide: Code2,
   zen: Scan,
-  timeline: Clock3,
   board: Columns3,
   analytics: ChartNoAxesCombined
 };

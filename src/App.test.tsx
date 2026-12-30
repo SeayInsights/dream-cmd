@@ -239,7 +239,8 @@ describe("App shell", () => {
     if (!screen.queryByRole("group", { name: "More tools" })) fireEvent.click(screen.getByRole("button", { name: "More tools" }));
     fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
   };
-  const workspaceNames = { command: "Command Center", ide: "Code & files", analytics: "Analytics", zen: "Focus chat", timeline: "Timeline", board: "Board" } as const;
+  const workspaceNames = { command: "Command Center", ide: "Code & files", analytics: "Analytics", zen: "Focus chat", board: "Plan" } as const;
+  const planView = (view: "board" | "timeline" | "gantt") => fireEvent.change(screen.getByRole("combobox", { name: "Plan view" }), { target: { value: view } });
   const switchWorkspace = (mode: keyof typeof workspaceNames) => fireEvent.click(screen.getByRole("button", { name: `Open ${workspaceNames[mode]} workspace` }));
   const open = () => screen.queryByRole("tablist", { name: /workspace/i });
 
@@ -299,7 +300,7 @@ describe("App shell", () => {
     expect(reopened.container.querySelector(".app-shell")?.classList.contains("project-rail-compact")).toBe(true);
   });
 
-  it("opens Board as a sixth left-rail mode and keeps its selected project across mode switches", async () => {
+  it("opens Plan as a left-rail mode and keeps its selected project across mode switches", async () => {
     const projectId = await defaultProjectId();
     const boardGraph: WorkOrderGraph = {
       ...taskGraph(projectId, [["w-board", "Build the board"]]),
@@ -312,7 +313,7 @@ describe("App shell", () => {
     expect(await screen.findByRole("region", { name: "Kanban board" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Build the board/ })).toBeTruthy();
     switchWorkspace("command");
-    fireEvent.keyDown(window, { key: "5", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "4", ctrlKey: true, altKey: true });
     expect(document.querySelector(".app-shell.mode-board")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Build the board/ })).toBeTruthy();
   });
@@ -417,7 +418,8 @@ describe("App shell", () => {
     switchWorkspace("analytics");
     expect((container.querySelector("#analytics-scope") as HTMLSelectElement).value).toBe("all");
     expect((container.querySelector("#analytics-scope option[value='project']") as HTMLOptionElement).disabled).toBe(true);
-    switchWorkspace("timeline");
+    switchWorkspace("board");
+    planView("timeline");
     expect((container.querySelector("#timeline-scope") as HTMLSelectElement).value).toBe("all");
     expect((container.querySelector("#timeline-scope option[value='project']") as HTMLOptionElement).disabled).toBe(true);
     switchWorkspace("command");
@@ -538,7 +540,7 @@ describe("App shell", () => {
     await loaded();
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const input = screen.getByRole("textbox", { name: "Type a command" });
-    fireEvent.change(input, { target: { value: "workspace board" } });
+    fireEvent.change(input, { target: { value: "workspace plan" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull();
     expect(document.querySelector(".app-shell")?.classList.contains("mode-board")).toBe(true);
@@ -627,19 +629,20 @@ describe("App shell", () => {
     fireEvent.keyDown(window, { key: "1", ctrlKey: true, altKey: true });
     expect(document.querySelector(".app-shell")?.classList.contains("mode-command")).toBe(true);
     fireEvent.keyDown(window, { key: "4", ctrlKey: true, altKey: true });
-    expect(document.querySelector(".app-shell")?.classList.contains("mode-timeline")).toBe(true);
-    expect(screen.getByRole("main", { name: "Timeline workspace" })).toBeTruthy();
+    expect(document.querySelector(".app-shell")?.classList.contains("mode-board")).toBe(true);
+    expect(screen.getByRole("region", { name: "Plan" })).toBeTruthy();
   });
 
   it("keeps the Timeline time range when switching to another workspace and back", async () => {
     await loaded();
-    switchWorkspace("timeline");
+    switchWorkspace("board");
+    planView("timeline");
     await screen.findByText(/no live timeline source is connected/i);
     const range = screen.getByRole("combobox", { name: "Range" }) as HTMLSelectElement;
     fireEvent.change(range, { target: { value: "month" } });
     switchWorkspace("command");
     expect(screen.queryByRole("main", { name: "Timeline workspace" })).toBeNull();
-    switchWorkspace("timeline");
+    switchWorkspace("board");
     expect(screen.getByRole("combobox", { name: "Range" })).toBe(range);
     expect(range.value).toBe("month");
   });
@@ -654,7 +657,7 @@ describe("App shell", () => {
     const reader = { read: vi.fn(async () => result) };
     const view = render(<App analytics={reader} />);
     await showOverview(view.container);
-    fireEvent.keyDown(window, { key: "6", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "5", ctrlKey: true, altKey: true });
     await screen.findByRole("main", { name: "Analytics workspace" });
     expect(view.container.querySelector(".app-shell")?.classList.contains("mode-analytics")).toBe(true);
     const range = screen.getByRole("combobox", { name: "Range" }) as HTMLSelectElement;
