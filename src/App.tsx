@@ -33,6 +33,7 @@ import type { TimelineReader } from "./components/Timeline";
 import { PlanWorkspace } from "./shell/PlanWorkspace";
 
 import { AppView } from "./shell/AppView";
+import { ConnectStudio } from "./shell/ConnectStudio";
 import { FirstRunNotice } from "./shell/FirstRunNotice";
 import { StatusBar } from "./shell/StatusBar";
 import { tauriGitClient } from "./components/GitPanel/tauriGit";
@@ -414,8 +415,8 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
       conversationActive={mode === "command" && shownProject !== null}
       contextPanelOpen={mode === "command" && panel !== null && panel !== "sessions"}
       zenContextOpen={mode === "zen" && panel !== "sessions"}
-      analytics={analyticsBuilt ? <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} /> : undefined}
-      board={boardBuilt ? <PlanWorkspace timeline={timeline ?? client} onOpenProject={requestProject} onOpenTasks={openTimelineTasks} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} client={tasks} folder={root} sessionsClient={sessions} agentsClient={agents} onOpenChat={() => openPanel("sessions")} focusWork={workFocus} /> : undefined}
+      analytics={analyticsBuilt ? data.dreamStudio ? <ConnectStudio screen="Analytics" gives="charts the events, usage and cost Dream Studio records." detail={data.dreamStudio.detail} onCheck={() => setAttempt((count) => count + 1)} /> : <AnalyticsWorkspace reader={analytics ?? (getConfiguredDataMode() === "tauri" ? tauriAnalyticsReader : null)} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} /> : undefined}
+      board={boardBuilt ? data.dreamStudio ? <ConnectStudio screen="Plan" gives="shows the milestones, work orders and tasks Dream Studio records." detail={data.dreamStudio.detail} onCheck={() => setAttempt((count) => count + 1)} /> : <PlanWorkspace timeline={timeline ?? client} onOpenProject={requestProject} onOpenTasks={openTimelineTasks} projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} projects={visibleProjects} onSelectProject={requestProject} client={tasks} folder={root} sessionsClient={sessions} agentsClient={agents} onOpenChat={() => openPanel("sessions")} focusWork={workFocus} /> : undefined}
       topBar={<TopBar panel={panel} onToggle={toggle} theme={theme} onThemeChange={() => setTheme((current) => current === "dark" ? "light" : current === "light" ? "system" : "dark")} mode={mode} onModeChange={changeMode} openTabs={openTabs} onCloseTab={closeTab} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} onAddProject={getConfiguredDataMode() === "tauri" ? addProject : undefined} onRemoveProject={removeProject} hiddenProjects={hiddenProjects} onRestoreProject={restoreProject} folder={root} projectId={scopedProject?.id ?? null} onOpenSearch={root ? openSearchHit : undefined} liveSessionCount={attention?.running} needsYou={attention?.needsYou} onOpenSession={openChat} onOpenSetup={() => setOnboardingOpen(true)} />}
       panel={
         workspaceBuilt || sessionsBuilt || agentsBuilt || templatesBuilt || connectionsBuilt || panel === "workflows" || panel === "studio-runs" || panel === "tasks" || panel === "audit" || panel === "gate" ? (
@@ -438,7 +439,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
             </div>
             {panel === "workflows" ? <WorkflowsPanel folder={root} sessionsClient={sessions} agentsClient={agents} onOpenSession={openChat} /> : null}
             {panel === "studio-runs" ? <StudioRunPanel folder={root} /> : null}
-            {panel === "tasks" ? <TasksPanel projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} client={tasks} /> : null}
+            {panel === "tasks" ? data.dreamStudio ? <ConnectStudio screen="Tasks" gives="lists the work orders Dream Studio records." detail={data.dreamStudio.detail} onCheck={() => setAttempt((count) => count + 1)} /> : <TasksPanel projectId={scopedProject?.id ?? null} projectName={scopedProject?.name} client={tasks} /> : null}
             {panel === "audit" ? <AuditLogPanel client={audit} /> : null}
             {panel === "gate" ? <GatePanel client={gate} onOpenAudit={() => openPanel("audit")} /> : null}
           </>
