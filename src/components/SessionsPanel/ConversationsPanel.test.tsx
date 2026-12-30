@@ -166,7 +166,21 @@ it("keeps one workspace thread while a plain message goes to the orchestrator an
   expect(screen.queryByRole("button", { name: "Bring in a template" })).toBeNull();
   const message = screen.getByRole("textbox", { name: "Message" });
   fireEvent.change(message, { target: { value: "Review this plan" } });
-  expect(screen.getByText(`Sending to ${alpha.name}. Type @ to reach another agent.`)).toBeTruthy();
+  // no routing line and no Resume button: typing does the routing, and sending wakes a suspended session
+  expect(screen.queryByText(/Sending to/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /Resume/ })).toBeNull();
+  // the header holds a title and one menu; search and export are in it
+  expect(screen.queryByRole("searchbox", { name: "Search this conversation" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Export this conversation" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Conversation options" }));
+  expect(screen.getByRole("menuitem", { name: "Export as Markdown" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Search this conversation" }));
+  expect(screen.getByRole("searchbox", { name: "Search this conversation" })).toBeTruthy();
+  // the add menu offers a file and a mention
+  fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Mention an agent" }));
+  expect((message as HTMLTextAreaElement).value).toBe("Review this plan @");
+  fireEvent.change(message, { target: { value: "Review this plan" } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await settle();
   // the text typed in the start box is the first message as well as the title

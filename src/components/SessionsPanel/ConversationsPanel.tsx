@@ -14,7 +14,7 @@ import { addressDraft, findMention, insertMention, mentionMatches, messageTarget
 import { groupRows } from "./threadRows";
 import { ThreadWorkInspector } from "./ThreadWorkInspector";
 import { AgentsList, WorkPlaces, type WorktreeReader } from "./CommandSidebar";
-import { Button, IconButton, ResizeHandle, useDismiss } from "../../ui";
+import { Button, IconButton, Menu, ResizeHandle, useDismiss } from "../../ui";
 import type { PullRequestClient } from "./pullRequests";
 import type { WorkOrderGraphClient } from "../TasksPanel/workOrderGraph";
 import "./ConversationsPanel.css";
@@ -109,11 +109,14 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const [rows, setRows] = useState<ThreadEvent[]>([]);
   const [queue, setQueue] = useState<Record<string, Array<{ agentId: string; text: string }>>>({});
   const [find, setFind] = useState("");
+  // The search box opens from the conversation menu, so the header stays a title and one button.
+  const [findOpen, setFindOpen] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [attachNote, setAttachNote] = useState<string | null>(null);
   const [, setTick] = useState(0);
   const [title, setTitle] = useState("");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<"create" | "send" | "interrupt" | "resume" | "older" | "newer" | "delete" | null>(null);
+  const [busy, setBusy] = useState<"create" | "send" | "interrupt" | "older" | "newer" | "delete" | null>(null);
   const [menuThread, setMenuThread] = useState<string | null>(null);
   const [openTabs, setOpenTabs] = useState<string[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -432,17 +435,6 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     }
   };
 
-  const resumeRecipient = async () => {
-    if (!recipientSession || recipientSession.state !== "suspended" || busy) return;
-    setBusy("resume");
-    setError(null);
-    try {
-      await sessionsClient.resume(recipientSession.session_id);
-      setSessions(await sessionsClient.list());
-    } catch (reason) { setError(errorWords(reason)); }
-    finally { setBusy(null); }
-  };
-
   useEffect(() => {
     if (recipientSession?.state !== "running") return;
     const timer = window.setInterval(() => setTick((n) => n + 1), 1000);
@@ -576,7 +568,10 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
       <div className={`wc-main${showStart ? " is-start" : ""}`}>
         {layout === "command" ? null : threadsBar}
         {thread && !creating ? <>
-          <div className="wc-thread-head"><h3>{thread.title}</h3><span>{members.length} {members.length === 1 ? "session" : "sessions"}</span><input type="search" className="wc-find" aria-label="Search this conversation" placeholder="Search" value={find} onChange={(event) => setFind(event.target.value)} /><Button aria-label="Export this conversation" title="Save this conversation as a Markdown file" onClick={exportThread} disabled={rows.length === 0}>Export</Button>{layout === "command" ? null : <IconButton label="Work & agents" aria-expanded={inspectorOpen} onClick={() => setInspectorOpen((open) => !open)}><PanelRight size={15} aria-hidden="true" /></IconButton>}</div>
+          <div className="wc-thread-head"><h3>{thread.title}</h3><span>{members.length} {members.length === 1 ? "session" : "sessions"}</span>{findOpen ? <input type="search" className="wc-find" aria-label="Search this conversation" placeholder="Search" autoFocus value={find} onChange={(event) => setFind(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { setFind(""); setFindOpen(false); } }} /> : null}<Menu className="wc-thread-menu" label="Conversation options" items={[
+            { id: "find", label: findOpen ? "Close search" : "Search this conversation", onSelect: () => { if (findOpen) setFind(""); setFindOpen(!findOpen); } },
+            { id: "export", label: "Export as Markdown", disabled: rows.length === 0, onSelect: exportThread }
+          ]} />{layout === "command" ? null : <IconButton label="Work & agents" aria-expanded={inspectorOpen} onClick={() => setInspectorOpen((open) => !open)}><PanelRight size={15} aria-hidden="true" /></IconButton>}</div>
           <div className={`wc-thread-content${layout !== "command" && inspectorOpen ? " has-inspector" : ""}`}><div className="wc-thread-primary">
           {hasOlder || historical ? <div className="wc-pager">
             <IconButton label="Earlier messages" onClick={older} disabled={!hasOlder || busy !== null}><ChevronUp size={15} aria-hidden="true" /></IconButton>
@@ -622,28 +617,28 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
           </div>
           <form className="wc-compose" onSubmit={send} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file) attachFile(file); }}>
             <label htmlFor="wc-message">Message</label>
-            <textarea id="wc-message" ref={composerRef} value={draft} rows={2} placeholder={prompt} onChange={(event) => setDrafts((held) => ({ ...held, [key]: event.target.value }))} onKeyDown={(event) => {
+            <textarea id="wc-message" ref={composerRef} value={draft} rows={2} placeholder={`${prompt.replace(/\.{3}$/, "")} (@ picks an agent)`} onChange={(event) => setDrafts((held) => ({ ...held, [key]: event.target.value }))} onKeyDown={(event) => {
               if (event.key !== "Enter" || event.shiftKey) return;
               event.preventDefault();
               if (mention?.kind === "pick" && mentionChoices.length === 1) { putMention(mentionChoices[0].name); return; }
               event.currentTarget.form?.requestSubmit();
             }} />
             {mentionChoices.length > 0 ? <ul className="wc-mentions" role="listbox" aria-label="Agents in this workspace">{mentionChoices.map((agent) => <li key={agent.id} role="presentation"><button type="button" role="option" disabled={busy !== null || !backends.includes(agent.backend)} onClick={() => putMention(agent.name)}>{agent.name}</button></li>)}</ul> : null}
-            <label className="wc-attach-file">Attach a file
-              <input type="file" aria-label="Attach a file to the message" onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) attachFile(file);
-              }} />
-            </label>
+            <input ref={fileInput} type="file" hidden aria-label="Attach a file to the message" onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) attachFile(file);
+            }} />
             {attachNote ? <p className="wc-attach-note" role="status">{attachNote}</p> : null}
             {queuedHere.length > 0 ? <ul className="wc-queued" aria-label="Queued messages">{queuedHere.map((item, index) => <li key={`${index}-${item.text}`}><span>Queued: {item.text.length > 80 ? `${item.text.slice(0, 80)}…` : item.text}</span><Button onClick={() => setQueue((held) => ({ ...held, [key]: (held[key] ?? []).filter((_, at) => at !== index) }))}>Remove</Button></li>)}</ul> : null}
-            <div className="wc-compose-foot"><span>{recipientSession?.state === "running" && interruptRequestedId === recipientSession.session_id
+            <div className="wc-compose-foot"><Menu className="wc-add" above fromStart label="Add to message" icon={<Plus size={16} aria-hidden="true" />} items={[
+                { id: "attach", label: "Attach a file…", onSelect: () => fileInput.current?.click() },
+                { id: "mention", label: "Mention an agent", onSelect: () => { setDrafts((held) => { const text = held[key] ?? ""; return { ...held, [key]: `${text}${text && !/\s$/.test(text) ? " " : ""}@` }; }); composerRef.current?.focus(); } }
+              ]} /><span>{recipientSession?.state === "running" && interruptRequestedId === recipientSession.session_id
               ? "Interrupt requested. Your reply is still a draft; send it when this turn ends."
-              : sendBlock ?? (recipientSession?.state === "running" ? `Working${workingSince ? ` for ${elapsedWords(Date.now() - workingSince)}` : ""}${recipientSession.model ? ` on ${recipientSession.model}` : ""}. A message you send now is queued until it finishes.` : recipientSession?.state === "suspended" ? `Sending to ${recipientAgent?.name ?? "this agent"}. Its session will resume when you send.` : recipientAgent ? (mention?.kind === "agent" ? `Sending to ${recipientAgent.name}.` : `Sending to ${recipientAgent.name}. Type @ to reach another agent.`) : "")}</span>
+              : (draft.trim() ? sendBlock : null) ?? (recipientSession?.state === "running" ? `Working${workingSince ? ` for ${elapsedWords(Date.now() - workingSince)}` : ""}${recipientSession.model ? ` on ${recipientSession.model}` : ""}. A message you send now is queued until it finishes.` : "")}</span>
               {recipientSession?.state === "running" && interruptRequestedId !== recipientSession.session_id ? <IconButton label="Interrupt to reply" hint={busy === "interrupt" ? "Interrupting…" : "Stops this agent's current turn. The reply remains a draft."} disabled={!draft.trim() || busy !== null} onClick={() => void interruptForReply()}><Square size={14} aria-hidden="true" /></IconButton> : null}
               {recipientSession && (recipientSession.state === "running" || recipientSession.state === "waiting_approval") ? <Button aria-label="Stop this agent's turn" title="Stops this agent's current turn" disabled={busy !== null} onClick={() => void interruptForReply(true)}>Stop</Button> : null}
-              {recipientSession?.state === "suspended" ? <Button aria-label="Resume this agent's session" disabled={busy !== null} onClick={() => void resumeRecipient()}>Resume</Button> : null}
               <button type="submit" disabled={!draft.trim() || !recipientAgent || busy !== null || !!sendBlock}><span className="wc-send-label">{busy === "send" ? "Sending…" : recipientSession?.state === "running" ? "Queue" : "Send"}</span><Send size={16} aria-hidden="true" /></button></div>
           </form>
           </div>{layout !== "command" && inspectorOpen ? <ThreadWorkInspector key={`${folder}\u0000${thread.thread_id}`} folder={folder} threadId={thread.thread_id} members={members} agents={listedAgents} sessions={sessions} availableBackends={backends} onChooseAgent={chooseAgent} agentSelectionDisabled={busy !== null} client={handoffsClient} /> : null}</div>

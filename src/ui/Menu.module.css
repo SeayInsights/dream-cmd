@@ -25,11 +25,13 @@
   font: inherit;
   font-size: var(--ui-type-small);
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
 }
 .list .item:hover:not(:disabled), .list .item:focus-visible { background: var(--ui-hover); color: var(--ui-foreground); outline: none; }
 .list .item:disabled { color: var(--ui-foreground-quiet); cursor: default; }
 .fromStart { right: auto; left: 0; }
+.above { top: auto; bottom: 100%; margin-top: 0; margin-bottom: var(--ui-space-1); }
 /* A named trigger: the caret is a solid triangle, so it never reads as a letter v. */
 .named { gap: var(--ui-space-1-5); }
 .named[aria-expanded="true"], .named[aria-current="true"] { color: var(--ui-accent-strong); }
