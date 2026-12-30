@@ -36,6 +36,8 @@ export interface SessionsPanelProps {
   individualAsk?: number;
   /** Where the conversation draws its right-hand panes; see ConversationsPanel. */
   workHost?: HTMLElement | null;
+  /** Which of the conversation's work panes the host shows: its open work orders, or its agent-to-agent hand-offs. */
+  workView?: "orders" | "handoffs";
   projects?: { id: string; name: string }[];
   selectedProjectId?: string;
   onSelectProject?: (id: string) => void;
@@ -50,14 +52,14 @@ export interface SessionsPanelProps {
   onOpenFile?: (path: string) => void;
 }
 
-export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, worktrees, onBringIn, individualAsk = 0, workHost, projects, selectedProjectId, onSelectProject, layout = "workspace", prompt = "Message Dream Command...", requestedThread = null, agentsVersion = 0, onOpenFile, ...props }: SessionsPanelProps) {
+export function SessionsPanel({ threadsClient, agentsClient, handoffsClient, worktrees, onBringIn, individualAsk = 0, workHost, workView, projects, selectedProjectId, onSelectProject, layout = "workspace", prompt = "Message Dream Command...", requestedThread = null, agentsVersion = 0, onOpenFile, ...props }: SessionsPanelProps) {
   const [view, setView] = useState<"conversation" | "individual">(props.show || props.prefill ? "individual" : "conversation");
   useEffect(() => { if (props.show || props.prefill) setView("individual"); }, [props.show, props.prefill]);
   useEffect(() => { if (requestedThread) setView("conversation"); }, [requestedThread?.nonce]);
   useEffect(() => { if (individualAsk > 0) setView("individual"); }, [individualAsk]);
   return <div className="sp-workspace">
     {view === "individual" ? <div className="sp-view-tabs"><Button variant="quiet" onClick={() => setView("conversation")}>Back to conversations</Button></div> : null}
-    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} worktrees={worktrees} projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} layout={layout} workHost={workHost} prompt={prompt} onBringIn={onBringIn} requestedThread={requestedThread} agentsVersion={agentsVersion} onOpenFile={onOpenFile} /> : <IndividualSessionsPanel {...props} />}
+    {view === "conversation" ? <ConversationsPanel folder={props.folder} client={threadsClient} agentsClient={agentsClient} sessionsClient={props.client} handoffsClient={handoffsClient} worktrees={worktrees} projects={projects} selectedProjectId={selectedProjectId} onSelectProject={onSelectProject} layout={layout} workHost={workHost} workView={workView} prompt={prompt} onBringIn={onBringIn} requestedThread={requestedThread} agentsVersion={agentsVersion} onOpenFile={onOpenFile} /> : <IndividualSessionsPanel {...props} />}
   </div>;
 }
 

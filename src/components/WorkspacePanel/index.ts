@@ -1,2 +1,2 @@
 export { WorkspacePanel } from "./WorkspacePanel";
-export type { WorkspacePanelProps } from "./WorkspacePanel";
+export type { WorkspacePanelProps, TabId as WorkspaceTabId } from "./WorkspacePanel";

@@ -151,3 +151,7 @@
 .tt-pane { position: absolute; inset: 0; }
 .tt-pane[hidden] { display: none; }
 .tt-empty { margin: var(--ui-space-2); color: var(--ui-foreground-quiet); font-size: var(--ui-type-small); }
+
+/* Terminal as a tab of its own: the shell fills the panel and nothing else is drawn. */
+.wp-terminal-alone .wp-stage { flex: 0 0 0; }
+.wp-terminal-alone .wp-dock { flex: 1 1 auto; height: auto; max-height: none; }

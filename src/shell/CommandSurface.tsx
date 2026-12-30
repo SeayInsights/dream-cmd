@@ -21,8 +21,7 @@ export function CommandSurface({
   onOpenPanel,
   onGo,
   liveSessions,
-  onRetry,
-  embedded = false
+  onRetry
 }: {
   data: DreamCommandDashboardData;
   selectedProject: DreamProject;
@@ -33,11 +32,9 @@ export function CommandSurface({
   liveSessions?: number;
   /** Reads the dashboard again. */
   onRetry?: () => void;
-  embedded?: boolean;
 }) {
-  const Surface = embedded ? "section" : "main";
   return (
-    <Surface className="command-surface" aria-label={embedded ? "Workspace overview" : undefined}>
+    <main className="command-surface">
       <section className="hero-strip">
         <div>
           <span className="eyebrow">Open project</span>
@@ -60,7 +57,7 @@ export function CommandSurface({
           {onRetry ? <Button onClick={onRetry}>Retry</Button> : null}
         </section>
       )}
-    </Surface>
+    </main>
   );
 }
 

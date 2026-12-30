@@ -41,7 +41,7 @@ export const THEME_KEY = "dream-command.theme";
 export const DEFAULT_MODE_KEY = "dream-command.default-workspace-mode";
 export const PLACE_KEY = "dream-command.place";
 export const PLACE_MODES = ["overview", "command", "analytics", "board"] as const;
-export const PLACE_PANELS = ["overview", "files", "sessions", "agents", "templates", "connections", "workflows", "tasks", "gate"] as const;
+export const PLACE_PANELS = ["files", "changes", "review", "terminal", "handoffs", "sessions", "agents", "templates", "connections", "workflows", "tasks", "gate"] as const;
 
 export function readPlace(): { mode: AvailableWorkspaceMode; panel: PanelId | null } | null {
   try {

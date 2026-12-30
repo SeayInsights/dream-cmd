@@ -5,7 +5,7 @@
       "id": "shell-top-bar",
       "area": "Shell",
       "covers": ["component:TopBar"],
-      "reached": "The top bar has the project menu and the three pages Messages, Plan and Insights; Overview, Gate, Files, Agents, Skills, Workflows and Connections are tabs of the side panel beside the conversation, and the palette opens any of them",
+      "reached": "The top bar has the project menu and the four pages Overview, Messages, Plan and Insights; the side panel beside the conversation has a Dev group (Files, Changes, Review, Terminal, Work orders, Gate) and an Agentic group (Agents, Skills, Workflows, Connections, Hand-offs), and the palette opens any of them",
       "fixture": null,
       "evidence": ["screenshot", "text", "a11y"],
       "risk": "low",

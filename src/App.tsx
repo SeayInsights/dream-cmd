@@ -27,7 +27,7 @@ import { StudioRunPanel } from "./components/StudioRunPanel";
 import { WorkflowsPanel } from "./components/WorkflowsPanel";
 import { TopBar, type PanelId, type Place } from "./components/TopBar";
 import type { SearchHit } from "./components/TopBar/FolderSearch";
-import { WorkspacePanel, type WorkspacePanelProps } from "./components/WorkspacePanel";
+import { WorkspacePanel, type WorkspacePanelProps, type WorkspaceTabId } from "./components/WorkspacePanel";
 import { modeLabel, modeOrder, type AvailableWorkspaceMode } from "./shell/modes";
 import type { TimelineReader } from "./components/Timeline";
 import { PlanWorkspace } from "./shell/PlanWorkspace";
@@ -41,7 +41,7 @@ import { StatusBar } from "./shell/StatusBar";
 import { tauriGitClient } from "./components/GitPanel/tauriGit";
 import type { WorktreeReader } from "./components/SessionsPanel/CommandSidebar";
 import { ProjectSelector } from "./shell/ProjectSelector";
-import { CommandSurface } from "./shell/CommandSurface";
+import { isWorkspaceTab } from "./shell/panelGroups";
 import { DataSources } from "./shell/DataSources";
 import { readDefaultMode, readPlace, readRoot, readTheme, writeRoot } from "./shell/storage";
 import { CommandPalette, type PaletteAction } from "./components/CommandPalette/CommandPalette";
@@ -96,9 +96,12 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     return panels;
   });
   const panel = modePanels[mode];
+  // The workspace shows one of its four tabs; when another tab of the side panel is open it keeps the last one.
+  const workspaceTab = useRef<WorkspaceTabId>("files");
+  if (isWorkspaceTab(panel)) workspaceTab.current = panel;
   // The workspace is built the first time it is opened and kept after, shown or not: closing the panel must not end
   // the shell session or drop a file's unsaved text. Until then it costs nothing: no folder is read, nothing runs.
-  const [workspaceBuilt, setWorkspaceBuilt] = useState(restored?.panel === "files");
+  const [workspaceBuilt, setWorkspaceBuilt] = useState(isWorkspaceTab(restored?.panel ?? null));
   const [analyticsBuilt, setAnalyticsBuilt] = useState(startingMode === "analytics");
   const [boardBuilt, setBoardBuilt] = useState(startingMode === "board");
   const [initialRoot, setInitialRoot] = useState(readRoot);
@@ -229,8 +232,8 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
   }
 
   const preparePanel = (next: PanelId) => {
-    if (next === "files") setWorkspaceBuilt(true);
-    if (next === "sessions") setSessionsBuilt(true);
+    if (isWorkspaceTab(next)) setWorkspaceBuilt(true);
+    if (next === "sessions" || next === "handoffs") setSessionsBuilt(true);
     if (next === "agents") setAgentsBuilt(true);
     if (next === "templates") setTemplatesBuilt(true);
     if (next === "connections") setConnectionsBuilt(true);
@@ -256,7 +259,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     setModePanels((current) => ({ ...current, [mode]: next }));
   };
   const WORKSPACE_NAMES: Array<[AvailableWorkspaceMode, string]> = modeOrder.map((id) => [id, modeLabel[id]]);
-  const PANEL_NAMES: Array<[PanelId, string]> = [["overview", "Overview"], ["files", "Files"], ["sessions", "Sessions"], ["agents", "Agents"], ["templates", "Templates"], ["connections", "Connections"], ["workflows", "Workflows"], ["studio-runs", "Verified runs"], ["tasks", "Tasks"], ["audit", "Audit log"], ["gate", "Approval gate"]];
+  const PANEL_NAMES: Array<[PanelId, string]> = [["files", "Files"], ["changes", "Changes"], ["review", "Review"], ["terminal", "Terminal"], ["sessions", "Work orders"], ["handoffs", "Hand-offs"], ["agents", "Agents"], ["templates", "Skills"], ["connections", "Connections"], ["workflows", "Workflows"], ["studio-runs", "Verified runs"], ["tasks", "Tasks"], ["audit", "Audit log"], ["gate", "Approval gate"]];
   const paletteActions: PaletteAction[] = [
     ...WORKSPACE_NAMES.map(([id, label], index): PaletteAction => ({ id: `mode-${id}`, group: "Workspace", label, keys: `Ctrl+Alt+${index + 1}`, run: () => changeMode(id) })),
     { id: "chat", group: "Go to", label: "Chat with an agent", run: () => { changeMode("command"); openPanel("sessions"); } },
@@ -444,16 +447,15 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
         workspaceBuilt || sessionsBuilt || agentsBuilt || templatesBuilt || connectionsBuilt || panel === "workflows" || panel === "tasks" || panel === "gate" ? (
           <>
             <div className="sessions-slot" hidden={mode !== "command" && panel !== "sessions"}>
-              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} onOpenFile={(path) => openSearchHit({ kind: "file", path })} folder={root} show={showSession} prefill={sessionPrefill} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "command" ? "command" : "workspace"} workHost={mode === "command" ? workHost : undefined} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onBringIn={() => openPanel("templates")} individualAsk={individualAsk} requestedThread={threadFocus} agentsVersion={agentsVersion} worktrees={readWorktrees} /> : null}
+              {sessionsBuilt ? <SessionsPanel client={sessions} agentsClient={agents} onOpenFile={(path) => openSearchHit({ kind: "file", path })} folder={root} show={showSession} prefill={sessionPrefill} projects={visibleProjects} selectedProjectId={scopedProject?.id} onSelectProject={requestProject} layout={mode === "command" ? "command" : "workspace"} workHost={mode === "command" ? workHost : undefined} workView={panel === "handoffs" ? "handoffs" : "orders"} prompt={mode === "command" ? "Message Command Center..." : "Message Dream Command..."} onBringIn={() => openPanel("templates")} individualAsk={individualAsk} requestedThread={threadFocus} agentsVersion={agentsVersion} worktrees={readWorktrees} /> : null}
             </div>
             <div className="right-container" role="complementary" aria-label="Side panel" hidden={!containerOpen}>
               <RightTabs panel={panel} onSelect={(next) => { preparePanel(next); setModePanels((current) => ({ ...current, command: next })); }} onHide={() => setContainerOpen(false)} />
               <div className="rc-body">
-                <div className="rc-work wc-panel wc-layout-command" ref={setWorkHost} hidden={panel !== null && panel !== "sessions"} />
-            <div className="workspace-slot" hidden={panel !== "files"}>
-              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={panel === "files"} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} requestedFile={fileFocus} /> : null}
+                <div className="rc-work wc-panel wc-layout-command" ref={setWorkHost} hidden={panel !== null && panel !== "sessions" && panel !== "handoffs"} />
+            <div className="workspace-slot" hidden={!isWorkspaceTab(panel)}>
+              {workspaceBuilt ? <WorkspacePanel {...workspace} initialRoot={initialRoot} shown={isWorkspaceTab(panel)} tab={workspaceTab.current} onTabChange={openPanel} onRootChange={changeRoot} onDirtyChange={setWorkspaceDirty} requestedRoot={projectRequest} onRootRequestResult={finishProjectRequest} requestedFile={fileFocus} /> : null}
             </div>
-            {mode === "command" && panel === "overview" ? <div className="overview-slot">{scopedProject ? <CommandSurface data={viewData} selectedProject={scopedProject} onSelectProject={requestProject} onOpenPanel={openPanel} onGo={go} liveSessions={attention?.running} onRetry={() => setAttempt((count) => count + 1)} embedded /> : <p className="tp-quiet">Select a registered project to see its overview.</p>}</div> : null}
             <div className="agents-slot" hidden={panel !== "agents"}>
               {agentsBuilt ? <AgentsPanel client={agents} folder={root} onOpenChat={openChat} onOpenTools={openTools} reviewWaiting={data.dreamStudio ? null : data.workOrders.workOrders.filter((item) => item.projectId === scopedProject?.id && item.status === "in_review").length} shown={panel === "agents"} onAgentsChange={() => setAgentsVersion((v) => v + 1)} /> : null}
             </div>

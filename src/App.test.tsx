@@ -61,14 +61,18 @@ const press = (name: RegExp) => {
 const workspaceNames = { overview: "Overview", command: "Messages", analytics: "Analytics", board: "Plan" } as const;
 // Always the palette, which names the workspaces the way the app does.
 const switchWorkspace = (mode: keyof typeof workspaceNames) => runPalette(new RegExp(`^${workspaceNames[mode]}$`, "i"));
-// A tab of the right-hand side panel (Agents, Skills, Workflows, Connections), or a view of the Insights page.
+// The project the top bar shows as open.
+const shownProjectName = () => { const select = screen.getByRole("combobox", { name: "Project" }) as HTMLSelectElement; return select.selectedOptions[0]?.textContent ?? ""; };
+// A tab of the right-hand side panel (Agents, Skills, Workflows, Connections: the Agentic group), or a view of the Insights page.
 const openPage = (page: "Agents" | "Insights", item: string) => {
   if (page === "Insights") {
     fireEvent.click(screen.getByRole("button", { name: "Insights" }));
     fireEvent.click(within(screen.getByRole("tablist", { name: "Insights view" })).getByRole("tab", { name: item }));
     return;
   }
-  fireEvent.click(within(screen.getByRole("complementary", { name: "Side panel" })).getByRole("tab", { name: item === "Templates and skills" ? "Skills" : item }));
+  const side = within(screen.getByRole("complementary", { name: "Side panel" }));
+  fireEvent.click(side.getByRole("tab", { name: "Agentic" }));
+  fireEvent.click(side.getByRole("tab", { name: item === "Templates and skills" ? "Skills" : item }));
 };
 
 describe("App load wiring", () => {
@@ -90,12 +94,10 @@ describe("App load wiring", () => {
     expect(container.querySelector(".command-bar")).toBeNull();
     expect(container.querySelector(".left-rail .sidebar")).toBeNull();
     const sessionSlot = container.querySelector(".sessions-slot");
-    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
-    expect(container.querySelector(".hero-strip h2")).not.toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Gate" }));
     expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
     expect((sessionSlot as HTMLElement).hidden).toBe(false);
     openPage("Agents", "Agents");
-    expect(container.querySelector(".hero-strip h2")).toBeNull();
     expect((container.querySelector(".agents-slot") as HTMLElement).hidden).toBe(false);
     expect(container.querySelector(".sessions-slot")).toBe(sessionSlot);
     expect((sessionSlot as HTMLElement).hidden).toBe(false);
@@ -121,13 +123,18 @@ describe("App load wiring", () => {
     await screen.findByRole("region", { name: "Workspace conversations" });
     const side = screen.getByRole("complementary", { name: "Side panel" });
     const tab = (name: string) => within(side).getByRole("tab", { name });
-    expect(tab("Work").getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
-    expect(tab("Overview").getAttribute("aria-selected")).toBe("true");
-    expect(side.querySelector(".hero-strip h2")).not.toBeNull();
+    // two groups, Dev and Agentic; Dev is open on its Work orders tab, and there is no Overview tab
+    expect(within(side).getAllByRole("tab").map((item) => item.textContent)).toEqual(["Dev", "Agentic", "Files", "Changes", "Review", "Terminal", "Work orders", "Gate"]);
+    expect(tab("Work orders").getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("tab", { name: "Gate" }));
     expect(tab("Gate").getAttribute("aria-selected")).toBe("true");
     openPage("Agents", "Agents");
+    expect(within(side).getAllByRole("tab").map((item) => item.textContent)).toEqual(["Dev", "Agentic", "Agents", "Skills", "Workflows", "Connections", "Hand-offs"]);
+    // each group comes back to the tab it was last on
+    fireEvent.click(tab("Dev"));
+    expect(tab("Gate").getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(tab("Agentic"));
+    expect(tab("Agents").getAttribute("aria-selected")).toBe("true");
     expect(side.querySelector(".agents-slot")).not.toBeNull();
     expect(container.querySelectorAll("[aria-label='Side panel'][role='complementary']")).toHaveLength(1);
     fireEvent.click(within(side).getByRole("button", { name: "Hide side panel" }));
@@ -144,8 +151,7 @@ describe("App load wiring", () => {
 
     const { container } = render(<App />);
 
-    fireEvent.click(await screen.findByRole("tab", { name: "Overview" }));
-    await waitFor(() => expect(container.querySelector(".hero-strip h2")?.textContent).toBe(expected));
+    await waitFor(() => expect(shownProjectName()).toBe(expected));
   });
 
   it("shows the load error with a Try again that reads the data again", async () => {
@@ -220,8 +226,7 @@ describe("App load wiring", () => {
 
     const { container } = render(<App />);
 
-    fireEvent.click(await screen.findByRole("tab", { name: "Overview" }));
-    await waitFor(() => expect(container.querySelector(".hero-strip h2")?.textContent).toBe(reshaped[1].name));
+    await waitFor(() => expect(shownProjectName()).toBe(reshaped[1].name));
   });
 
   it("switches rooms when one is clicked", async () => {
@@ -231,13 +236,12 @@ describe("App load wiring", () => {
     const target = projects[projects.length - 1];
 
     const { container, findByText } = render(<App workspace={{ fs: new FakeFsClient() }} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Overview" }));
-    await waitFor(() => expect(container.querySelector(".hero-strip h2")).toBeTruthy());
+    await screen.findByRole("combobox", { name: "Project" });
     const roomButton = (await findByText(target.name, { selector: ".room-copy strong" })).closest("button");
     expect(roomButton).not.toBeNull();
     fireEvent.click(roomButton as HTMLButtonElement);
 
-    await waitFor(() => expect(container.querySelector(".hero-strip h2")?.textContent).toBe(target.name));
+    await waitFor(() => expect(shownProjectName()).toBe(target.name));
   });
 });
 
@@ -304,12 +308,12 @@ describe("App shell", () => {
   };
   const showOverview = async (container: HTMLElement) => {
     await waitFor(() => expect(container.querySelector(".app-shell.mode-command")).not.toBeNull());
-    if (!container.querySelector(".hero-strip h2")) fireEvent.click(await screen.findByRole("tab", { name: "Overview" }));
-    await waitFor(() => expect(container.querySelector(".hero-strip h2")).toBeTruthy());
+    await screen.findByRole("combobox", { name: "Project" });
   };
   const openAudit = () => openPage("Insights", "Audit log");
   const planView = (view: "board" | "timeline" | "gantt") => fireEvent.click(within(screen.getByRole("tablist", { name: "Plan view" })).getByRole("tab", { name: view[0].toUpperCase() + view.slice(1) }));
-  const open = () => screen.queryByRole("tablist", { name: /workspace/i });
+  // The Files, Changes, Review and Terminal tabs are tabs of the side panel; the workspace is open while its slot is shown.
+  const open = () => document.querySelector(".workspace-slot:not([hidden]) .workspace-panel");
 
   const taskWo = (id: string, title: string, dependsOn: string[] = []): GraphWorkOrder => ({
     id,
@@ -465,7 +469,7 @@ describe("App shell", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Folder" }), { target: { value: target.path } });
     press(/^open$/i);
     await waitFor(() => expect((container.querySelector("button.room-button[aria-current='page']") as HTMLButtonElement)?.textContent).toContain(target.name));
-    press(/^sessions$/i);
+    press(/^work orders$/i);
     await waitFor(() => expect(container.querySelector(".status-path")?.getAttribute("title")).toContain(target.path));
   });
 
@@ -478,7 +482,7 @@ describe("App shell", () => {
     await waitFor(() => expect(screen.getByRole("status", { name: "Custom folder: C:/custom-worktree" })).toBeTruthy());
     expect(container.querySelector("button.room-button[aria-current='page']")).toBeNull();
     expect(screen.getAllByRole("alert").some((alert) => alert.textContent?.includes("not registered to a Dream Studio project"))).toBe(true);
-    press(/^sessions$/i);
+    press(/^work orders$/i);
     await waitFor(() => expect(container.querySelector(".status-path")?.getAttribute("title")).toContain("C:/custom-worktree"));
     press(/^tasks$/i);
     expect(within(container.querySelector(".tasks-panel") as HTMLElement).getByText("No project selected.")).toBeTruthy();
@@ -776,7 +780,7 @@ describe("App shell", () => {
     act(() => editor.dispatch({ changes: { from: 0, insert: "UNSAVED " } }));
     expect((container.querySelector(".workspace-slot") as HTMLElement).hidden).toBe(false);
     expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
-    press(/^sessions$/i);
+    press(/^work orders$/i);
     await settle();
     expect((container.querySelector(".sessions-slot") as HTMLElement).hidden).toBe(false);
     expect(EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement)).toBe(editor);
@@ -790,9 +794,9 @@ describe("App shell", () => {
     const other = [...container.querySelectorAll(".room-button")].find((room) => !room.classList.contains("is-active")) as HTMLButtonElement;
     fireEvent.click(other);
     await waitFor(() => expect(other.classList.contains("is-active")).toBe(true));
-    const selected = container.querySelector(".hero-strip h2")?.textContent;
+    const selected = shownProjectName();
 
-    press(/^sessions$/i);
+    press(/^work orders$/i);
     await settle();
     const sessionSlot = container.querySelector(".sessions-slot") as HTMLElement;
     expect(sessionSlot.hidden).toBe(false);
@@ -816,7 +820,7 @@ describe("App shell", () => {
     sessions.seed("a", "idle");
     const { container } = render(<App workspace={stands()} sessions={sessions} />);
     await showOverview(container);
-    press(/^sessions$/i);
+    press(/^work orders$/i);
     press(/individual sessions/i);
     fireEvent.click(await screen.findByRole("button", { name: /idle/i }));
     const composer = await screen.findByRole("textbox", { name: "Message" });
@@ -938,7 +942,7 @@ describe("App shell", () => {
     await showOverview(view.container);
     await settle();
     expect(sessions.calls).toEqual(["list", "backends"]);
-    press(/^sessions$/i);
+    press(/^work orders$/i);
     await settle();
     expect(screen.getByRole("region", { name: "Workspace conversations" })).toBeTruthy();
     press(/individual sessions/i);
@@ -960,7 +964,7 @@ describe("App shell", () => {
     const sessions = new FakeSessionsClient();
     const view = render(<App workspace={stands()} sessions={sessions} />);
     await showOverview(view.container);
-    press(/^sessions$/i);
+    press(/^work orders$/i);
     await settle();
     press(/individual sessions/i);
     await settle();
@@ -969,7 +973,7 @@ describe("App shell", () => {
     openAudit();
     await settle();
     expect(screen.getByRole("region", { name: /^audit log$/i })).toBeTruthy();
-    press(/^sessions$/i);
+    press(/^work orders$/i);
     await settle();
     expect(screen.getByRole("region", { name: /agent sessions/i })).toBeTruthy();
     expect(screen.queryByRole("region", { name: /^audit log$/i })).toBeNull();
@@ -1096,7 +1100,7 @@ describe("App shell", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /folder/i }), { target: { value: "C:/next" } });
     fireEvent.click(screen.getByRole("button", { name: /^open$/i }));
     await settle();
-    press(/^sessions$/i);
+    press(/^work orders$/i);
     await settle();
     press(/individual sessions/i);
     await settle();
@@ -1109,7 +1113,7 @@ describe("App shell", () => {
     const sessions = new FakeSessionsClient();
     const view = render(<App workspace={stands()} sessions={sessions} />);
     await showOverview(view.container);
-    press(/^sessions$/i);
+    press(/^work orders$/i);
     await settle();
     press(/individual sessions/i);
     await settle();
@@ -1193,6 +1197,10 @@ describe("App shell", () => {
     await settle();
     expect(workspace.pty.spawns).toHaveLength(1);
     expect(workspace.pty.handles[0].kills).toBe(0);
+    // Files opens its own tab; the terminal is one click away and is the same shell
+    fireEvent.click(screen.getByRole("tab", { name: /^terminal$/i }));
+    await settle();
+    expect(workspace.pty.spawns).toHaveLength(1);
     expect(screen.getByRole("tab", { name: /^terminal$/i }).getAttribute("aria-selected")).toBe("true");
   });
 
@@ -1218,7 +1226,7 @@ describe("App shell", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /folder/i }), { target: { value: "C:/next" } });
     fireEvent.click(screen.getByRole("button", { name: /^open$/i }));
     await settle();
-    expect(storage.keys.filter((key) => key !== "dream-command.recent-folders")).toEqual(["dream-command.default-workspace-mode", "dream-command.theme", "dream-command.place", "dream-command.workspace-root", "dream-command.thread-tabs"]);
+    expect(storage.keys.filter((key) => key !== "dream-command.recent-folders").sort()).toEqual(["dream-command.default-workspace-mode", "dream-command.theme", "dream-command.place", "dream-command.workspace-root", "dream-command.thread-tabs", "dream-command.side-panel-tabs"].sort());
     expect(workspace.fs.listCalls.at(-1)?.root).toBe("C:/next");
   });
 
@@ -1293,7 +1301,11 @@ describe("App shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Messages" }));
     await settle();
     expect(workspace.git.watching).toBe(0);
+    // Files opens its own tab; Changes is one click away
     press(/^files$/i);
+    await settle();
+    expect(workspace.git.watching).toBe(0);
+    fireEvent.click(screen.getByRole("tab", { name: /^changes$/i }));
     await settle();
     expect(workspace.git.watching).toBe(1);
     openAudit();
