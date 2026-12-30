@@ -10,7 +10,9 @@
 .command-overview-metric span { color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
 .command-overview-metric strong { font-size: var(--ui-type-lead); line-height: 1.1; overflow-wrap: anywhere; }
 .command-overview-metric strong:not(:first-child) { font-variant-numeric: tabular-nums; }
-.command-overview-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: var(--ui-space-5); }
+.command-overview-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: var(--ui-space-5); grid-auto-flow: dense; align-items: start; }
+/* Projects is the long list, so it spans two rows: in a tall, narrow window Recent updates fills the space under Needs attention instead of leaving a gap. */
+.command-overview-sections > .command-overview-block:nth-child(2) { grid-row: span 2; }
 .command-overview-block { min-width: 0; padding: var(--ui-space-3) 0; border-top: 1px solid var(--ui-border-faint); }
 .command-overview-block-heading { display: flex; justify-content: space-between; align-items: baseline; gap: var(--ui-space-2); margin-bottom: var(--ui-space-3); }
 .command-overview-block-heading h3 { margin: 0; font-size: var(--ui-type-title-small); }
@@ -32,7 +34,7 @@
 .command-recent-row span { color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
 .command-overview-readonly { margin: 0; line-height: 1.45; }
 .app-shell.has-panel .command-overview-sections { grid-template-columns: minmax(0, 1fr); }
-@media (max-width: 1000px) { .command-overview-sections { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) { .command-overview-sections { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .command-overview-heading { flex-wrap: wrap; } .command-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 button.command-overview-metric, button.command-attention-row, button.command-recent-row { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 button.command-overview-metric:hover, button.command-attention-row:hover, button.command-recent-row:hover { background: var(--ui-hover); }
