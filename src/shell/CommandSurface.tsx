@@ -1,7 +1,6 @@
-import { Activity, Archive, Bot, CheckCircle2, CircleDashed, ClipboardCheck, FileSearch, Gauge, GitBranch, Lock, Radar, Route, ShieldCheck, Sparkles } from "lucide-react";
+import { Activity, Bot, Lock, Radar, Route, Sparkles } from "lucide-react";
 import type { Capability, DreamCommandDashboardData, DreamProject } from "../api/types";
 import { latestOpenWork } from "../api/nextAction";
-import { roomQueue } from "../api/roomQueue";
 import { postureClass } from "./ProjectSelector";
 import { CommandCenterOverview } from "../components/CommandCenterOverview/CommandCenterOverview";
 import { CommandInput } from "../components/CommandInput";
@@ -14,12 +13,14 @@ function frameIcon(frame: Capability["frame"]) {
   return <Route size={16} aria-hidden="true" />;
 }
 
+/** The Overview: the open project in a line, then what needs attention, how every project stands and what changed. The data-source map is in Insights. */
 export function CommandSurface({
   data,
   selectedProject,
   onSelectProject,
   onOpenPanel,
   onGo,
+  liveSessions,
   onRetry,
   embedded = false
 }: {
@@ -28,17 +29,24 @@ export function CommandSurface({
   onSelectProject: (id: string) => void;
   onOpenPanel?: (panel: PanelId) => void;
   onGo?: (place: Place) => void;
+  /** Sessions running now, for the card that opens Messages. */
+  liveSessions?: number;
   /** Reads the dashboard again. */
   onRetry?: () => void;
   embedded?: boolean;
 }) {
-  const queue = roomQueue(data.workOrders.workOrders, selectedProject.id);
-  const projectEvidence = data.evidence.evidence.filter((item) => item.projectId === selectedProject.id);
-
   const Surface = embedded ? "section" : "main";
   return (
     <Surface className="command-surface" aria-label={embedded ? "Workspace overview" : undefined}>
-      <CommandCenterOverview data={data} selectedProjectId={selectedProject.id} onSelectProject={onSelectProject} onOpenPanel={onOpenPanel} onGo={onGo} onRetry={onRetry} />
+      <section className="hero-strip">
+        <div>
+          <span className="eyebrow">Open project</span>
+          <h2>{selectedProject.name}</h2>
+          <p>{selectedProject.summary}</p>
+        </div>
+        <span className={postureClass(selectedProject.posture)}>{selectedProject.posture}</span>
+      </section>
+      <CommandCenterOverview data={data} selectedProjectId={selectedProject.id} onSelectProject={onSelectProject} onOpenPanel={onOpenPanel} onGo={onGo} liveSessions={liveSessions} onRetry={onRetry} />
       {data.errors.length > 0 && (
         <section className="load-errors" role="alert">
           <strong>Some Dream Studio data could not be loaded</strong>
@@ -52,139 +60,7 @@ export function CommandSurface({
           {onRetry ? <Button onClick={onRetry}>Retry</Button> : null}
         </section>
       )}
-
-      <section className="hero-strip">
-        <div>
-          <span className="eyebrow">{data.status.authority.mode}</span>
-          <h2>{selectedProject.name}</h2>
-          <p>{selectedProject.summary}</p>
-        </div>
-        <div className="authority-chip">
-          <ShieldCheck size={18} aria-hidden="true" />
-          <span>{data.status.authority.canonicalSource}</span>
-        </div>
-      </section>
-
-      <section className="surface-grid">
-        <div className="panel wide">
-          <div className="panel-heading">
-            <div>
-              <span className="section-label">Command Surface</span>
-              <h3>{selectedProject.phase}</h3>
-            </div>
-            <span className={postureClass(selectedProject.posture)}>{selectedProject.posture}</span>
-          </div>
-          <div className="signal-grid">
-            {selectedProject.signals.map((signal) => (
-              <div className="signal-tile" key={signal}>
-                <CheckCircle2 size={17} aria-hidden="true" />
-                <span>{signal}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <details className="advanced-details">
-          <summary>Advanced</summary>
-          <div className="surface-grid">
-        <div className="panel">
-          <div className="panel-heading">
-            <span className="section-label">Telemetry</span>
-            <Gauge size={18} aria-hidden="true" />
-          </div>
-          <div className="freshness-list">
-            {data.freshness.freshness
-              .filter((signal) => signal.projectId === "*" || signal.projectId === selectedProject.id)
-              .map((signal) => (
-              <div className="freshness-row" key={signal.id}>
-                <div>
-                  <strong>{signal.label}</strong>
-                  <small>
-                    {signal.source}
-                    {signal.age ? ` · ${signal.age}` : ""}
-                  </small>
-                </div>
-                <span className={postureClass(signal.state)}>{signal.state}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <ContractAtlas data={data} />
-          </div>
-        </details>
-
-        <div className="panel">
-          <div className="panel-heading">
-            <span className="section-label">Room Queue</span>
-            <ClipboardCheck size={18} aria-hidden="true" />
-          </div>
-          {queue.items.length > 0 ? (
-            <div className="queue-list">
-              {queue.items.map((workOrder) => (
-                <div className="queue-row" key={workOrder.id}>
-                  <strong>{workOrder.title}</strong>
-                  <span>{workOrder.nextAction}</span>
-                </div>
-              ))}
-              {queue.hidden > 0 && <div className="empty-state">+{queue.hidden} more open work orders not shown.</div>}
-            </div>
-          ) : (
-            <div className="empty-state">No open work orders for this room.</div>
-          )}
-        </div>
-
-        <div className="panel">
-          <div className="panel-heading">
-            <span className="section-label">Evidence</span>
-            <Archive size={18} aria-hidden="true" />
-          </div>
-          {projectEvidence.length > 0 ? (
-            <div className="evidence-list">
-              {projectEvidence.map((item) => (
-                <div className="evidence-row" key={item.id}>
-                  <FileSearch size={18} aria-hidden="true" />
-                  <div>
-                    <strong>{item.title}</strong>
-                    <small>{item.summary}</small>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="empty-state">No handoffs recorded for this project.</div>
-          )}
-        </div>
-      </section>
     </Surface>
-  );
-}
-
-function ContractAtlas({ data }: { data: DreamCommandDashboardData }) {
-  return (
-    <div className="panel wide atlas-panel">
-      <div className="panel-heading">
-        <div>
-          <span className="section-label">Data sources</span>
-          <h3>What Dream Command reads from Dream Studio</h3>
-        </div>
-        <GitBranch size={18} aria-hidden="true" />
-      </div>
-      <div className="atlas-map">
-        {data.contractAtlas.nodes.map((node) => (
-          <div className={`atlas-node node-${node.state}`} key={node.id}>
-            <CircleDashed size={15} aria-hidden="true" />
-            <strong>{node.label}</strong>
-            <small>{node.kind}</small>
-          </div>
-        ))}
-      </div>
-      <div className="edge-strip">
-        {data.contractAtlas.edges.slice(0, 4).map((edge) => (
-          <span key={`${edge.from}-${edge.to}-${edge.label}`}>{edge.label}</span>
-        ))}
-      </div>
-    </div>
   );
 }
 

@@ -1316,8 +1316,6 @@ html, body, #root {
 }
 @keyframes boot-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
-.advanced-details { grid-column: 1 / -1; }
-.advanced-details > summary { cursor: pointer; color: var(--ui-foreground-secondary); padding: var(--ui-space-2) 0; }
 
 .empty-state { display: grid; gap: var(--ui-space-1); justify-items: start; padding: var(--ui-space-3) 0; color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
 .empty-state p { margin: 0; }
@@ -1383,3 +1381,10 @@ html, body, #root {
 .app-shell.mode-overview.has-top-bar { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 .app-shell.mode-overview .left-rail { display: none; }
 .app-shell.mode-overview.has-top-bar .command-surface { grid-column: 1; grid-row: 2; }
+
+/* The Overview uses the whole window: its lists sit side by side and add a column as the window widens. */
+.app-shell.mode-overview .command-surface { display: flex; flex-direction: column; gap: var(--ui-space-5); }
+.app-shell.mode-overview .hero-strip { align-items: flex-start; }
+.app-shell.mode-overview .hero-strip h2 { font-size: var(--ui-type-lead); }
+.hero-strip .eyebrow { color: var(--ui-foreground-secondary); font-size: var(--ui-type-small); }
+.data-sources-body { overflow: auto; padding: var(--ui-space-4); }

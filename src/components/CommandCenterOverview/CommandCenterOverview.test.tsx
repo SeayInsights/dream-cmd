@@ -8,19 +8,24 @@ import { CommandCenterOverview } from "./CommandCenterOverview";
 afterEach(cleanup);
 
 describe("CommandCenterOverview", () => {
-  it("shows actual projection totals and opens existing panels and project rooms", async () => {
+  it("shows actual projection totals, and each card opens the page it comes from", async () => {
     const data = await loadDreamCommandDashboard(new FixtureDreamCommandClient());
     const select = vi.fn();
     const open = vi.fn();
-    render(<CommandCenterOverview data={data} selectedProjectId={data.projects.projects[0].id} onSelectProject={select} onOpenPanel={open} />);
+    const go = vi.fn();
+    render(<CommandCenterOverview data={data} selectedProjectId={data.projects.projects[0].id} onSelectProject={select} onOpenPanel={open} onGo={go} liveSessions={2} />);
     const totals = screen.getByRole("region", { name: "Operational totals" });
-    expect(within(totals).getByText("Projects").nextElementSibling?.textContent).toBe(String(data.projects.projects.length));
     expect(within(totals).getByText("Open work orders").nextElementSibling?.textContent).toBe(String(data.workOrders.workOrders.filter((work) => work.state !== "approved_placeholder").length));
-    fireEvent.click(screen.getByRole("button", { name: "Open tasks" }));
-    expect(open).toHaveBeenCalledWith("tasks");
-    fireEvent.click(screen.getByRole("button", { name: new RegExp(data.projects.projects[1].name) }));
+    expect(within(totals).getByText("Live sessions").nextElementSibling?.textContent).toBe("2");
+    fireEvent.click(within(totals).getByRole("button", { name: "Open the approval gate" }));
+    expect(open).toHaveBeenCalledWith("gate");
+    fireEvent.click(within(totals).getByRole("button", { name: "Open Connections" }));
+    expect(open).toHaveBeenCalledWith("connections");
+    fireEvent.click(within(totals).getAllByRole("button", { name: "Open the Plan page" })[0]);
+    fireEvent.click(within(totals).getByRole("button", { name: "Open Messages" }));
+    expect(go.mock.calls.map(([place]) => place)).toEqual(["plan", "messages"]);
+    fireEvent.click(within(screen.getByRole("region", { name: "Projects" })).getByRole("button", { name: new RegExp(data.projects.projects[1].name) }));
     expect(select).toHaveBeenCalledWith(data.projects.projects[1].id);
-    expect(screen.getByText(/global commands are unavailable/i)).toBeTruthy();
   });
 
   it("distinguishes a failed source from a real zero and avoids fabricated agent metrics", async () => {
@@ -34,7 +39,8 @@ describe("CommandCenterOverview", () => {
     expect(within(totals).getByText("Online adapters").nextElementSibling?.textContent).toBe("Unavailable");
     expect(screen.getByText(/some attention sources could not be loaded/i)).toBeTruthy();
     expect(screen.queryByText(/active agents/i)).toBeNull();
-    expect(screen.getByRole("button", { name: "Open agents" }).hasAttribute("disabled")).toBe(true);
+    // with nothing to open the cards are plain, not buttons
+    expect(within(totals).queryByRole("button")).toBeNull();
   });
 
   it("a failed load offers retry and retry loads again", async () => {

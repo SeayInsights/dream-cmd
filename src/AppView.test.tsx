@@ -107,21 +107,6 @@ describe("AppView", () => {
     expect(html).not.toContain("has-top-bar");
   });
 
-  it("shows only the selected project's open work orders in the room queue", async () => {
-    const data = await baseData();
-    const project = data.projects.projects[0];
-    data.workOrders.workOrders = [
-      wo("open1", { projectId: project.id }),
-      wo("closed1", { projectId: project.id, state: "approved_placeholder" }),
-      wo("other1", { projectId: "someone-else" })
-    ];
-    const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
-    const roomQueue = html.split('<div class="queue-list">')[1]?.split("</section>")[0] ?? "";
-    expect(roomQueue).toContain("Title open1");
-    expect(roomQueue).not.toContain("Title closed1");
-    expect(roomQueue).not.toContain("Title other1");
-  });
-
   it("labels the right rail as the latest open work, with its state, not as a next action", async () => {
     const data = await baseData();
     const project = data.projects.projects[0];
@@ -176,17 +161,6 @@ describe("AppView", () => {
     expect(html).toContain("Could not load approvals");
   });
 
-  it("shows each freshness signal's age when it has one", async () => {
-    const data = await baseData();
-    data.freshness.freshness = [
-      { id: "f", label: "Last session handoff", state: "fresh", age: "2026-10-19T13:24:13Z", source: "raw_handoffs", projectId: "*" }
-    ];
-    const html = renderToStaticMarkup(
-      <AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />
-    );
-    expect(html).toContain("2026-10-19T13:24:13Z");
-  });
-
   it("lists open work in every state, not only drafts", async () => {
     const data = await baseData();
     const project = data.projects.projects[0];
@@ -199,39 +173,15 @@ describe("AppView", () => {
     for (const id of ["a", "b", "c"]) expect(html).toContain(`Title ${id}`);
   });
 
-  it("filters evidence to the selected project", async () => {
-    const data = await baseData();
-    const project = data.projects.projects[0];
-    data.evidence.evidence = [
-      { id: "e1", title: "Mine", projectId: project.id, kind: "handoff", status: "available", summary: "", capturedAt: "x" },
-      { id: "e2", title: "Theirs", projectId: "someone-else", kind: "handoff", status: "available", summary: "", capturedAt: "x" }
-    ];
-    const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
-    expect(html).toContain("Mine");
-    expect(html).not.toContain("Theirs");
-  });
-
-  it("says how many open work orders are not shown", async () => {
-    const data = await baseData();
-    const project = data.projects.projects[0];
-    data.workOrders.workOrders = Array.from({ length: 30 }, (_, i) => wo(`w${i}`, { projectId: project.id }));
-    const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
-    expect(html).toContain("+5 more open work orders not shown.");
-  });
-
-  it("shows capabilities, freshness and posture exactly as given", async () => {
+  it("shows capabilities and posture exactly as given", async () => {
     const data = await baseData();
     const project = data.projects.projects[0];
     data.projects.projects[0] = { ...project, posture: "blocked" };
     data.projects.projects[1] = { ...data.projects.projects[1], posture: "nominal" };
     data.projects.projects[2] = { ...data.projects.projects[2], posture: "unknown" };
     data.capabilities.capabilities = [{ id: "c", name: "Zed:Specific", frame: "Observe", status: "disabled", summary: "" }];
-    data.freshness.freshness = [{ id: "f", label: "Odd Label", state: "stale", age: "", source: "src-x", projectId: "*" }];
     const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
     expect(html).toContain("<strong>Zed:Specific</strong><small>disabled</small>");
-    expect(html).toContain("Odd Label");
-    expect(html).toContain("state-stale");
-    expect(html).toContain("src-x");
     expect(html).toContain("state state-blocked");
     expect(html).toContain("state state-nominal");
     expect(html).toContain("state state-unknown");
@@ -282,8 +232,7 @@ describe("AppView", () => {
     const html = renderToStaticMarkup(
       <AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />
     );
-    expect(html).toContain(">read_only<");
-    expect(html).not.toContain("read_write");
+    expect(html).toContain("Read only · Dream Studio");
     expect(html).toContain("mode: tauri");
     data.status.operator.dataMode = "api";
     expect(
@@ -291,37 +240,15 @@ describe("AppView", () => {
     ).toContain("mode: api");
   });
 
-  it("shows telemetry for the selected project and the global signals, not another project's", async () => {
-    const data = await baseData();
-    const [first, second] = data.projects.projects;
-    data.freshness.freshness = [
-      { id: "h1", label: "First handoff", state: "fresh", age: "", source: "raw_handoffs", projectId: first.id },
-      { id: "h2", label: "Second handoff", state: "stale", age: "", source: "raw_handoffs", projectId: second.id },
-      { id: "g", label: "Global count", state: "unknown", age: "", source: "reg_gotchas", projectId: "*" }
-    ];
-    const html = renderToStaticMarkup(<AppView data={data} selectedId={first.id} onSelect={() => {}} />);
-    expect(html).toContain("First handoff");
-    expect(html).toContain("Global count");
-    expect(html).not.toContain("Second handoff");
-  });
-
-  it("shows the project's signals, the atlas nodes, evidence summaries, the latest work's time and approval rows", async () => {
+  it("shows the latest work's time and the approval rows", async () => {
     const data = await baseData();
     const project = data.projects.projects[0];
-    data.projects.projects[0] = { ...project, signals: ["Signal Zero", "Signal One"] };
-    data.contractAtlas.nodes = [
-      { id: "n1", label: "Atlas Node One", kind: "adapter", state: "placeholder" },
-      { id: "n2", label: "Atlas Node Two", kind: "adapter", state: "projected" }
-    ];
-    data.evidence.evidence = [
-      { id: "e", title: "Ev", projectId: project.id, kind: "handoff", status: "available", summary: "Summary Text Here", capturedAt: "x" }
-    ];
     data.workOrders.workOrders = [wo("u", { projectId: project.id, updatedAt: "2026-10-19 09:30:00", status: "in_review" })];
     data.approvals.approvals = [
       { id: "ap", workOrderId: "u", title: "Approval Row Title", state: "pending", risk: "unknown", note: "" }
     ];
     const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
-    for (const text of ["Signal Zero", "Signal One", "Atlas Node One", "Atlas Node Two", "Summary Text Here", "2026-10-19 09:30:00", "Approval Row Title"]) {
+    for (const text of ["2026-10-19 09:30:00", "Approval Row Title"]) {
       expect(html, text).toContain(text);
     }
   });
@@ -329,33 +256,20 @@ describe("AppView", () => {
   it("uses the selected project everywhere, not the first one", async () => {
     const data = await baseData();
     const [first, second] = data.projects.projects;
-    data.projects.projects[0] = { ...first, posture: "nominal", signals: ["First signal"] };
-    data.projects.projects[1] = { ...second, posture: "blocked", signals: ["Second signal"] };
+    data.projects.projects[0] = { ...first, posture: "nominal" };
+    data.projects.projects[1] = { ...second, posture: "blocked" };
     data.workOrders.workOrders = [
       wo("w1", { projectId: first.id, title: "First room work" }),
       wo("w2", { projectId: second.id, title: "Second room work", status: "ci_issues", updatedAt: "2026-10-19 11:00:00" })
     ];
-    data.evidence.evidence = [
-      { id: "e1", title: "First evidence", projectId: first.id, kind: "handoff", status: "available", summary: "", capturedAt: "x" },
-      { id: "e2", title: "Second evidence", projectId: second.id, kind: "handoff", status: "available", summary: "", capturedAt: "x" }
-    ];
-    data.freshness.freshness = [
-      { id: "f1", label: "First telemetry", state: "fresh", age: "", source: "s", projectId: first.id },
-      { id: "f2", label: "Second telemetry", state: "stale", age: "", source: "s", projectId: second.id }
-    ];
 
     const html = renderToStaticMarkup(<AppView data={data} selectedId={second.id} onSelect={() => {}} />);
 
-    for (const present of ["Second room work", "Second evidence", "Second telemetry", "Second signal", "ci_issues"]) {
-      expect(html, present).toContain(present);
-    }
-    const selectedRoom = html.split('<section class="hero-strip">')[1] ?? "";
-    for (const absent of ["First room work", "First evidence", "First telemetry", "First signal"]) {
-      expect(selectedRoom, absent).not.toContain(absent);
-    }
+    for (const present of ["Second room work", "ci_issues"]) expect(html, present).toContain(present);
+    const latest = html.split('aria-label="Operational rail"')[1] ?? "";
+    expect(latest).not.toContain("First room work");
     expect(html).toContain(`<h2>${second.name}</h2>`);
     expect(html).toContain('class="state state-blocked">blocked</span>');
-    expect(selectedRoom).not.toContain('class="state state-nominal">nominal</span>');
   });
 
   it("shows the time the status route reports, not the current time", async () => {
@@ -365,29 +279,6 @@ describe("AppView", () => {
       <AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />
     );
     expect(html).toContain(`generated: ${new Date("2001-02-03T04:05:06Z").toLocaleString()}`);
-  });
-
-  it("shows no telemetry row for a signal that belongs to no project", async () => {
-    const data = await baseData();
-    data.freshness.freshness = [
-      { id: "orphan", label: "Orphan handoff", state: "fresh", age: "", source: "raw_handoffs", projectId: "" },
-      { id: "elsewhere", label: "Elsewhere handoff", state: "fresh", age: "", source: "raw_handoffs", projectId: "no-such-project" }
-    ];
-    const html = renderToStaticMarkup(
-      <AppView data={data} selectedId={data.projects.projects[0].id} onSelect={() => {}} />
-    );
-    expect(html).not.toContain("Orphan handoff");
-    expect(html).not.toContain("Elsewhere handoff");
-  });
-
-  it("says exactly one open work order is hidden when there are 26", async () => {
-    const data = await baseData();
-    const project = data.projects.projects[0];
-    data.workOrders.workOrders = Array.from({ length: 26 }, (_, i) => wo(`o${i}`, { projectId: project.id }));
-    const html = renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />);
-    expect(html).toContain("+1 more open work orders not shown.");
-    data.workOrders.workOrders = data.workOrders.workOrders.slice(0, 25);
-    expect(renderToStaticMarkup(<AppView data={data} selectedId={project.id} onSelect={() => {}} />)).not.toContain("more open work orders");
   });
 
   it("falls back to the first project when the selection matches nothing, by name", async () => {

@@ -15,7 +15,7 @@
       "id": "command-center-overview",
       "area": "Command Center",
       "covers": ["component:CommandCenterOverview"],
-      "reached": "Choose Command Center, then Overview; inspect project health, work orders, blockers and approvals, or open Agents, Sessions or Tasks",
+      "reached": "Open the window (it lands on Overview); inspect the totals, what needs attention, project health and recent updates, or press a card to open Plan, the Gate tab, Connections or Messages",
       "fixture": "dream-studio-database",
       "evidence": ["screenshot", "text", "a11y"],
       "risk": "medium",
