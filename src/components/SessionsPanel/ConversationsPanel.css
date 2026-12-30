@@ -431,3 +431,6 @@
 .wc-thread-head .wc-thread-menu { margin-left: auto; }
 .wc-thread-head .wc-find + .wc-thread-menu { margin-left: 0; }
 .wc-compose-foot .wc-add { flex: none; }
+
+/* Agents keep their rows: the section does not shrink below its content, up to half the left panel, so about five agents show before it scrolls. Threads take what is left. */
+.wc-layout-command .wc-sidebar > .wc-side-section.wc-agents { flex: 0 0 auto; max-height: 50%; }
