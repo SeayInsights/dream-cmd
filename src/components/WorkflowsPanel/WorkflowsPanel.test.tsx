@@ -52,6 +52,7 @@ describe("WorkflowsPanel and workflowEngine", () => {
     };
 
     render(<WorkflowsPanel folder="C:/repo" sessionsClient={client} agentsClient={{ list: async () => [], backends: async () => [], create: async () => { throw new Error("unused"); }, update: async () => { throw new Error("unused"); }, setOrchestrator: async () => { throw new Error("unused"); }, remove: async () => {}, start: async () => { throw new Error("unused"); } }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
     fireEvent.click(screen.getByRole("button", { name: "Run workflow" }));
 
     await waitFor(() => {

@@ -50,6 +50,7 @@ const ALLOWED_EDGES: readonly string[] = [
   "TopBar -> SessionsPanel",
   "TopBar -> TasksPanel",
   "WorkflowsPanel -> AgentsPanel",
+  "WorkflowsPanel -> Wizard",
   "WorkflowsPanel -> SessionsPanel",
   "WorkspacePanel -> Terminal"
 ];

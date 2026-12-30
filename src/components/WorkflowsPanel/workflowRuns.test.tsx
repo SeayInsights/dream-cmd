@@ -116,6 +116,7 @@ describe("workflow approval, resume and history", () => {
     const c = client();
     render(<WorkflowsPanel folder="C:/repo" sessionsClient={c.api} agentsClient={{ list: async () => [] } as never} />);
     fireEvent.click(screen.getAllByLabelText("Ask me before this step starts")[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
     fireEvent.click(screen.getByRole("button", { name: "Run workflow" }));
     const card = await screen.findByRole("alertdialog", { name: "Approve this step" });
     expect(card.textContent).toContain("Implement the following plan");
@@ -123,5 +124,19 @@ describe("workflow approval, resume and history", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Start this step" })); });
     await waitFor(() => expect(screen.getByText(/\(completed\)/)).toBeTruthy());
     expect(c.sent.length).toBe(3);
+  });
+
+  it("is a wizard: it opens on the goal, the review lists what was chosen including where it pauses, and nothing runs before the last step", () => {
+    const c = client();
+    render(<WorkflowsPanel folder="C:/repo" sessionsClient={c.api} agentsClient={{ list: async () => [] } as never} />);
+    expect(screen.getByRole("heading", { name: "Goal" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Run workflow" })).toBeNull();
+    fireEvent.click(screen.getAllByLabelText("Ask me before this step starts")[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    const review = screen.getByText("Pauses for you").closest("div") as HTMLElement;
+    expect(review.textContent).toContain("Implement");
+    expect(screen.getByText("Steps", { selector: "dt" }).closest("div")?.textContent).toContain("Plan → Implement → Review");
+    expect(c.sent).toEqual([]);
+    expect(screen.getByRole("button", { name: "Run workflow" })).toBeTruthy();
   });
 });
