@@ -37,6 +37,7 @@ const ALLOWED_EDGES: readonly string[] = [
   "ConnectionsPanel -> AgentsPanel",
   "ConnectionsPanel -> SessionsPanel",
   "ConnectionsPanel -> Wizard",
+  "MapPanel -> SessionsPanel",
   "OnboardingDialog -> AccountDialog",
   "OnboardingDialog -> AgentsPanel",
   "ReviewPanel -> GitPanel",

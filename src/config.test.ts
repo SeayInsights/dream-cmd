@@ -289,8 +289,8 @@ describe("Tauri hardening", () => {
     expect(accountProfiles).toEqual(["profile_create", "profile_github_status", "profile_list", "profile_select", "profile_sign_in", "profile_sign_in_open", "profile_sign_in_read", "profile_sign_in_submit", "profile_tool_status"]);
     expect(skills).toEqual(["skill_list", "skill_save"]);
     expect(pullRequests).toEqual(["repo_pull_request", "repo_pull_request_create", "repo_pull_requests"]);
-    // the Map tab (work orders 93936b51 and 4266599a): counts the files of the open folder and reads its source files for their imports; reads only, starts no program and opens no database
-    expect(repoMap).toEqual(["map_files", "map_imports"]);
+    // the Map tab (work orders 93936b51, 4266599a and 200a98cb): counts the files of the open folder, reads its source files for their imports, and saves a PNG of the diagram where the owner chooses in the system's save dialog; reads only, starts no program and opens no database
+    expect(repoMap).toEqual(["map_files", "map_imports", "map_save_png"]);
     expect(verifiedRun).toEqual(["verified_run_approve", "verified_run_capabilities", "verified_run_list", "verified_run_marker", "verified_run_promote", "verified_run_show", "verified_run_start"]);
     expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...dialog, ...diagnostics, ...workOrders, ...board, ...projectWrites, ...audit, ...gate, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests, ...repoMap, ...verifiedRun].sort());
     expect(calledDashboard).toEqual(dashboard);

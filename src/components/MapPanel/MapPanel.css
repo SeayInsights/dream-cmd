@@ -64,3 +64,10 @@
 .map-focused .map-arrow:not(.map-near) .map-line { opacity: 0.12; }
 .map-focused .map-arrow.map-near .map-line { stroke: var(--ui-accent); opacity: 1; }
 .map-detail h4 { display: flex; align-items: baseline; gap: var(--ui-space-2); margin: var(--ui-space-2) 0 var(--ui-space-1-5); font-size: var(--ui-type-body); font-weight: 600; }
+
+.map-actions { display: flex; flex-wrap: wrap; gap: var(--ui-space-1-5); padding: var(--ui-space-2) var(--ui-space-3) 0; }
+.map-confirm { margin: var(--ui-space-2) var(--ui-space-3) 0; padding: var(--ui-space-2); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-raised); }
+.map-confirm p { margin: 0; font-size: var(--ui-type-small); }
+.map-confirm .map-actions { padding: var(--ui-space-2) 0 0; }
+.map-pad { padding: var(--ui-space-1-5) var(--ui-space-3) 0; }
+.map-source { display: block; box-sizing: border-box; width: calc(100% - var(--ui-space-3) * 2); height: 8rem; margin: var(--ui-space-1-5) var(--ui-space-3) 0; padding: var(--ui-space-1-5); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-canvas); color: var(--ui-foreground); font-family: ui-monospace, Consolas, monospace; font-size: var(--ui-type-small); resize: vertical; }

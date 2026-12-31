@@ -2,29 +2,12 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MapPanel, countAuthors, orderBranches } from "./MapPanel";
-import type { MapClient, MapImports } from "./mapClient";
+import { IMPORTS } from "./fakeMap";
+import type { MapClient } from "./mapClient";
 
 afterEach(() => cleanup());
 
 const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
-
-export const IMPORTS: MapImports = {
-  layers: [{ name: "app", files: 2, rank: 0 }, { name: "ui", files: 3, rank: 1 }, { name: "lib", files: 5, rank: 2 }],
-  links: [
-    { from: "app", to: "ui", pairs: 2, examples: [{ from: "app/main.ts", line: 12, to: "ui/index.tsx" }, { from: "app/other.ts", line: 3, to: "ui/button.tsx" }] },
-    { from: "app", to: "lib", pairs: 1, examples: [{ from: "app/main.ts", line: 4, to: "lib/core.ts" }] },
-    { from: "lib", to: "app", pairs: 1, examples: [{ from: "lib/hooks.ts", line: 9, to: "app/state.ts" }] }
-  ],
-  files: [
-    { path: "lib/core.ts", layer: "lib", imports: 0, importedBy: 4 },
-    { path: "lib/hooks.ts", layer: "lib", imports: 1, importedBy: 1 },
-    { path: "app/main.ts", layer: "app", imports: 3, importedBy: 0 }
-  ],
-  parsed: 10,
-  skipped: 0,
-  truncated: false,
-  notices: []
-};
 
 const client = (over: Partial<MapClient> = {}): MapClient => ({
   files: async () => ({
@@ -38,6 +21,8 @@ const client = (over: Partial<MapClient> = {}): MapClient => ({
   branches: async () => ({ names: ["main", "feat/map", "old"], current: "feat/map", inWorktree: ["main"], truncated: false }),
   changed: async () => ({ files: ["src/a.ts", "README.md"], total: 2 }),
   imports: async () => IMPORTS,
+  save: async () => undefined,
+  savePng: async () => null,
   ...over
 });
 
@@ -123,6 +108,77 @@ describe("the import diagram", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Imports" }));
     await settle();
     expect(imports).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("exporting the map", () => {
+  it("saves the map as Markdown and JSON in the project, counted from the files, and says where", async () => {
+    const save = vi.fn(async (_root: string, _path: string, _text: string) => undefined);
+    render(<MapPanel repo="C:/work/repo" client={client({ save })} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Save map for agents" }));
+    await settle();
+    expect(save.mock.calls.map((call) => call[1])).toEqual([".dream-command/map.md", ".dream-command/map.json"]);
+    expect(save.mock.calls[0][0]).toBe("C:/work/repo");
+    expect(String(save.mock.calls[0][2])).toContain("## Folders");
+    expect(screen.getByRole("status").textContent).toContain(".dream-command/map.md and .dream-command/map.json");
+  });
+
+  it("copies the diagram as Mermaid source", async () => {
+    const writeText = vi.fn(async (_text: string) => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(<MapPanel repo="C:/work/repo" client={client()} />);
+    await settle();
+    fireEvent.click(screen.getByRole("tab", { name: "Imports" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Copy Mermaid" }));
+    await settle();
+    expect(String(writeText.mock.calls[0][0]).startsWith("flowchart TD")).toBe(true);
+  });
+
+  it("shows the Mermaid source to copy by hand when the clipboard cannot be written, and does not leave the panel waiting", async () => {
+    Object.assign(navigator, { clipboard: { writeText: () => Promise.reject(new Error("blocked")) } });
+    render(<MapPanel repo="C:/work/repo" client={client()} />);
+    await settle();
+    fireEvent.click(screen.getByRole("tab", { name: "Imports" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Copy Mermaid" }));
+    await settle();
+    expect((screen.getByLabelText("Mermaid source") as HTMLTextAreaElement).value.startsWith("flowchart TD")).toBe(true);
+    expect((screen.getByRole("button", { name: "Save map for agents" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("asks an agent only after the owner has seen what is sent and said send, and saves the answer next to the map", async () => {
+    const summarize = vi.fn(async (_root: string, _prompt: string) => "A short summary.");
+    const save = vi.fn(async (_root: string, _path: string, _text: string) => undefined);
+    render(<MapPanel repo="C:/work/repo" client={client({ summarize, save })} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Summarize this folder" }));
+    await settle();
+    expect(summarize, "nothing is sent by the first press").not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Ask an agent" }).textContent).toContain("the only part of the Map that uses a model");
+    fireEvent.click(screen.getByRole("button", { name: "Send to an agent" }));
+    await settle();
+    expect(summarize).toHaveBeenCalledTimes(1);
+    expect(String(summarize.mock.calls[0][1])).toContain("do not use any tool");
+    expect(save.mock.calls.map((call) => call[1])).toEqual([".dream-command/map-summary.md"]);
+    expect(String(save.mock.calls[0][2])).toContain("A short summary.");
+  });
+
+  it("offers no summary where there is no agent to ask, and shows a failure instead of saving", async () => {
+    const view = render(<MapPanel repo="C:/work/repo" client={client()} />);
+    await settle();
+    expect(screen.queryByRole("button", { name: "Summarize this folder" })).toBeNull();
+    view.unmount();
+    const save = vi.fn(async (_root: string, _path: string, _text: string) => undefined);
+    render(<MapPanel repo="C:/work/repo" client={client({ save, summarize: async () => { throw new Error("The agent asked to use Bash."); } })} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Summarize this folder" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Send to an agent" }));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe("The agent asked to use Bash.");
+    expect(save).not.toHaveBeenCalled();
   });
 });
 
