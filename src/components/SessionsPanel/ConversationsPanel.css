@@ -446,3 +446,7 @@
 .wc-picker ul { display: grid; gap: var(--ui-space-1); margin: 0; padding: 0; list-style: none; max-height: 8rem; overflow: auto; }
 .wc-picker li button { width: 100%; text-align: left; border: 0; background: none; color: inherit; cursor: pointer; padding: var(--ui-space-1); }
 .wc-picker li button:hover { background: var(--ui-hover); }
+
+/* The context meter in the foot of the message box: a thin bar under an estimate. */
+.wc-compose-foot .wc-meter { position: relative; flex: none; padding-bottom: var(--ui-space-1); white-space: nowrap; }
+.wc-meter i { position: absolute; left: 0; bottom: 0; height: 2px; max-width: 100%; border-radius: var(--ui-radius-md); background: var(--ui-accent); }

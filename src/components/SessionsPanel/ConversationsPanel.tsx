@@ -3,7 +3,9 @@ import { createPortal } from "react-dom";
 import { ChevronUp, History, PanelRight, Plus, Reply, Send, Square, Trash2, X } from "lucide-react";
 import type { GitClient } from "../GitPanel/gitClient";
 import { tauriGitClient } from "../GitPanel/tauriGit";
-import { changesChip, threadChip, withContext, workOrderChip, type ContextChip } from "./messageContext";
+import { CONTEXT_WINDOW_TOKENS, changesChip, estimateTokens, threadChip, tokenWords, withContext, workOrderChip, type ContextChip } from "./messageContext";
+import { FILE_DRAG_TYPE, type FsClient } from "../../fs/fsClient";
+import { tauriFsClient } from "../../fs/tauriFs";
 import { tauriWorkOrderGraphClient } from "../TasksPanel/tauriWorkOrders";
 import { agentInitials } from "../AgentsPanel/agentImage";
 import { AGENT_DRAFT_EVENT, type AgentDraftDetail } from "../AgentsPanel/choices";
@@ -47,6 +49,8 @@ export interface ConversationsPanelProps {
   workOrders?: WorkOrderGraphClient;
   /** Reads the changed files for "Add context". Tests pass a stand-in. */
   git?: Pick<GitClient, "status">;
+  /** Reads a file dragged in from Files. Tests pass a stand-in. */
+  fs?: Pick<FsClient, "read" | "list">;
   /** The worktrees of the open repository. Absent: the left panel says they are read in the desktop app. */
   worktrees?: WorktreeReader;
   /** Opens the template library from the command context, outside the message window. */
@@ -99,7 +103,7 @@ function keepTabs(folder: string, tabs: string[], selected: string | null) {
   try { window.localStorage.setItem(TABS_KEY, JSON.stringify({ ...readSaved(), [folder]: { tabs, selected } })); } catch { /* the tabs last for this window */ }
 }
 
-export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient, handoffsClient, selectedProjectId, layout = "workspace", prompt = "Message Dream Command...", workHost, workView, pullRequests, workOrders, git = tauriGitClient, worktrees, onBringIn, requestedThread = null, agentsVersion = 0, onOpenFile }: ConversationsPanelProps) {
+export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient, handoffsClient, selectedProjectId, layout = "workspace", prompt = "Message Dream Command...", workHost, workView, pullRequests, workOrders, git = tauriGitClient, fs = tauriFsClient, worktrees, onBringIn, requestedThread = null, agentsVersion = 0, onOpenFile }: ConversationsPanelProps) {
   const [threads, setThreads] = useState<WorkspaceThread[] | null>(null);
   const [loadedFolder, setLoadedFolder] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -208,11 +212,25 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     if (file.size > 100_000) { setError("That file is too large to attach to the message."); return; }
     void file.text().then((body) => {
       if (body.includes("\u0000")) { setError("That file is not text."); return; }
-      const block = `\n\n[file: ${file.name}]\n${body.slice(0, 2_000)}`;
-      setDrafts((held) => ({ ...held, [key]: `${held[key] ?? ""}${block}` }));
-      setError(null);
-      setAttachNote(body.length > 2_000 ? `Only the first 2,000 of ${body.length.toLocaleString()} characters of ${file.name} were attached.` : null);
+      addAttachment(file.name, body);
     });
+  };
+  const addAttachment = (name: string, body: string, label = "file") => {
+    const block = `\n\n[${label}: ${name}]\n${body.slice(0, 2_000)}`;
+    setDrafts((held) => ({ ...held, [key]: `${held[key] ?? ""}${block}` }));
+    setError(null);
+    setAttachNote(body.length > 2_000 ? `Only the first 2,000 of ${body.length.toLocaleString()} characters of ${name} were attached.` : null);
+  };
+  // A row dragged from Files: a file's text, or a folder's listing, goes into the draft like an attached file.
+  const dropFromFiles = (raw: string) => {
+    let dragged: { root: string; path: string; kind: string };
+    try { dragged = JSON.parse(raw); } catch { return; }
+    if (dragged.root !== folder) { setError("That file is from another folder."); return; }
+    if (dragged.kind === "directory") {
+      fs.list(folder, dragged.path, false).then((listing) => addAttachment(dragged.path, listing.entries.map((entry) => `${entry.name}${entry.kind === "directory" ? "/" : ""}`).join("\n"), "folder"), (reason) => setError(`That folder could not be read: ${errorWords(reason)}`));
+    } else {
+      fs.read(folder, dragged.path).then((file) => { if (file.text.includes("\u0000")) setError("That file is not text."); else addAttachment(dragged.path, file.text); }, (reason) => setError(`That file could not be read: ${errorWords(reason)}`));
+    }
   };
   const addChip = (chip: ContextChip) => { setContext((held) => ({ ...held, [key]: [...(held[key] ?? []).filter((item) => item.id !== chip.id), chip] })); setPicker(null); };
   const addChanges = () => {
@@ -477,6 +495,9 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     return () => window.clearInterval(timer);
   }, [recipientSession?.state, recipientSession?.session_id]);
   const workingSince = recipientSession?.state === "running" ? [...rows].reverse().find((row) => row.event.session_id === recipientSession.session_id && row.event.kind.type === "message_sent")?.event.at_ms : undefined;
+  // How much of the window this conversation would fill: what is said so far, the draft and the chips. An estimate from text length.
+  const usedTokens = estimateTokens(rows.map((row) => (row.event.kind.type === "message_sent" || row.event.kind.type === "agent_text" ? row.event.kind.text : "")).join("")) + estimateTokens(draft) + (context[key] ?? []).reduce((sum, chip) => sum + estimateTokens(chip.body), 0);
+  const usedShare = Math.min(100, Math.round((usedTokens / CONTEXT_WINDOW_TOKENS) * 100));
   const queuedHere = queue[key] ?? [];
   const nextQueued = queuedHere[0];
   const queuedSession = nextQueued ? [...sessions].reverse().find((session) => session.agent_id === nextQueued.agentId && memberIds.has(session.session_id) && session.state !== "ended") : undefined;
@@ -655,9 +676,9 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
               </article>;
             })}
           </div>
-          <form className="wc-compose" onSubmit={send} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file) attachFile(file); }}>
+          <form className="wc-compose" onSubmit={send} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const dragged = event.dataTransfer.getData(FILE_DRAG_TYPE); if (dragged) { dropFromFiles(dragged); return; } const file = event.dataTransfer.files?.[0]; if (file) attachFile(file); }}>
             <label htmlFor="wc-message">Message</label>
-            <textarea id="wc-message" ref={composerRef} value={draft} rows={2} placeholder={`${prompt.replace(/\.{3}$/, "")} (@ picks an agent)`} onChange={(event) => setDrafts((held) => ({ ...held, [key]: event.target.value }))} onKeyDown={(event) => {
+            <textarea id="wc-message" ref={composerRef} value={draft} rows={2} onPaste={(event) => { if ([...event.clipboardData.items].some((item) => item.type.startsWith("image/"))) { event.preventDefault(); setAttachNote("A pasted picture cannot be attached yet: the agents here read text. Save it in the folder and drag it from Files to add its name."); } }} placeholder={`${prompt.replace(/\.{3}$/, "")} (@ picks an agent)`} onChange={(event) => setDrafts((held) => ({ ...held, [key]: event.target.value }))} onKeyDown={(event) => {
               if (event.key !== "Enter" || event.shiftKey) return;
               event.preventDefault();
               if (mention?.kind === "pick" && mentionChoices.length === 1) { putMention(mentionChoices[0].name); return; }
@@ -682,7 +703,7 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
                 { id: "order", label: "Add a work order…", onSelect: () => openPicker("order") },
                 { id: "thread", label: "Add a conversation…", onSelect: () => openPicker("thread") },
                 { id: "mention", label: "Mention an agent", onSelect: () => { setDrafts((held) => { const text = held[key] ?? ""; return { ...held, [key]: `${text}${text && !/\s$/.test(text) ? " " : ""}@` }; }); composerRef.current?.focus(); } }
-              ]} /><span>{recipientSession?.state === "running" && interruptRequestedId === recipientSession.session_id
+              ]} /><span className="wc-meter" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={usedShare} title={`About ${usedTokens.toLocaleString()} of ${CONTEXT_WINDOW_TOKENS.toLocaleString()} tokens, estimated from text length (about four characters a token). The real window depends on the model.`}><i style={{ width: `${usedShare}%` }} />≈ {tokenWords(usedTokens)} tokens · {usedShare}%</span><span>{recipientSession?.state === "running" && interruptRequestedId === recipientSession.session_id
               ? "Interrupt requested. Your reply is still a draft; send it when this turn ends."
               : (draft.trim() ? sendBlock : null) ?? (recipientSession?.state === "running" ? `Working${workingSince ? ` for ${elapsedWords(Date.now() - workingSince)}` : ""}${recipientSession.model ? ` on ${recipientSession.model}` : ""}. A message you send now is queued until it finishes.` : "")}</span>
               {recipientSession?.state === "running" && interruptRequestedId !== recipientSession.session_id ? <IconButton label="Interrupt to reply" hint={busy === "interrupt" ? "Interrupting…" : "Stops this agent's current turn. The reply remains a draft."} disabled={!draft.trim() || busy !== null} onClick={() => void interruptForReply()}><Square size={14} aria-hidden="true" /></IconButton> : null}
