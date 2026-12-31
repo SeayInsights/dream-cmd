@@ -43,3 +43,24 @@
 .map-file { max-width: 100%; padding: 0; border: 0; background: none; color: var(--ui-accent-strong); font: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-file:hover { text-decoration: underline; }
 .map-file:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+
+.map-views { padding: 0 var(--ui-space-3); border-bottom: 1px solid var(--ui-border-subtle); }
+
+.map-diagram { overflow: auto; margin: var(--ui-space-2) 0; border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-md); background: var(--ui-canvas); }
+.map-diagram svg { display: block; }
+.map-box rect { fill: var(--ui-raised); stroke: var(--ui-border); stroke-width: 1; }
+.map-box { cursor: pointer; }
+.map-box:hover rect, .map-box.map-on rect, .map-box:focus-visible rect { stroke: var(--ui-accent); }
+.map-box:focus-visible, .map-arrow:focus-visible { outline: none; }
+.map-box-name { fill: var(--ui-foreground); font: inherit; font-size: var(--ui-type-small); }
+.map-box-count { fill: var(--ui-foreground-secondary); font: inherit; font-size: var(--ui-type-caption); }
+.map-arrow { cursor: pointer; }
+.map-hit { fill: none; stroke: transparent; stroke-width: 12; }
+.map-line { fill: none; stroke: var(--ui-foreground-secondary); opacity: 0.55; }
+.map-back .map-line { stroke-dasharray: 4 3; }
+.map-arrow:hover .map-line, .map-arrow.map-on .map-line, .map-arrow:focus-visible .map-line { stroke: var(--ui-accent); opacity: 1; }
+.map-head { fill: var(--ui-foreground-secondary); }
+.map-detail { position: sticky; top: calc(var(--ui-space-2) * -1); z-index: 1; min-height: 5.5rem; max-height: 11rem; overflow: auto; margin: 0 calc(var(--ui-space-3) * -1); padding: var(--ui-space-1) var(--ui-space-3) var(--ui-space-2); background: var(--ui-surface); border-bottom: 1px solid var(--ui-border-subtle); }
+.map-focused .map-arrow:not(.map-near) .map-line { opacity: 0.12; }
+.map-focused .map-arrow.map-near .map-line { stroke: var(--ui-accent); opacity: 1; }
+.map-detail h4 { display: flex; align-items: baseline; gap: var(--ui-space-2); margin: var(--ui-space-2) 0 var(--ui-space-1-5); font-size: var(--ui-type-body); font-weight: 600; }

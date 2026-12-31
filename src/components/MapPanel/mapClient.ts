@@ -42,7 +42,49 @@ export interface MapClient {
   authors(repo: string): Promise<string[]>;
   branches(repo: string): Promise<MapBranches>;
   changed(repo: string): Promise<MapChanged>;
+  /** The imports of the folder's source files, grouped into layers. */
+  imports(root: string): Promise<MapImports>;
 }
 
 /** How many of the most recent commits the contributors are counted from. */
 export const COMMITS_READ = 200;
+
+/** The imports of the folder's source files, grouped into layers (see `imports.rs`). Layers are folders; the ones nothing imports are in row 0. */
+export interface ImportLayer {
+  /** A folder; "" for the files directly in the folder. */
+  name: string;
+  files: number;
+  rank: number;
+}
+
+export interface ImportExample {
+  from: string;
+  /** 1-based line of the import in `from`. */
+  line: number;
+  to: string;
+}
+
+export interface ImportLink {
+  from: string;
+  to: string;
+  /** Pairs of files, one in each layer, where the first imports the second. */
+  pairs: number;
+  examples: ImportExample[];
+}
+
+export interface ImportFile {
+  path: string;
+  layer: string;
+  imports: number;
+  importedBy: number;
+}
+
+export interface MapImports {
+  layers: ImportLayer[];
+  links: ImportLink[];
+  files: ImportFile[];
+  parsed: number;
+  skipped: number;
+  truncated: boolean;
+  notices: string[];
+}

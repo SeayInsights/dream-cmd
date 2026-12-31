@@ -2,11 +2,29 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MapPanel, countAuthors, orderBranches } from "./MapPanel";
-import type { MapClient } from "./mapClient";
+import type { MapClient, MapImports } from "./mapClient";
 
 afterEach(() => cleanup());
 
 const settle = () => act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 0))));
+
+export const IMPORTS: MapImports = {
+  layers: [{ name: "app", files: 2, rank: 0 }, { name: "ui", files: 3, rank: 1 }, { name: "lib", files: 5, rank: 2 }],
+  links: [
+    { from: "app", to: "ui", pairs: 2, examples: [{ from: "app/main.ts", line: 12, to: "ui/index.tsx" }, { from: "app/other.ts", line: 3, to: "ui/button.tsx" }] },
+    { from: "app", to: "lib", pairs: 1, examples: [{ from: "app/main.ts", line: 4, to: "lib/core.ts" }] },
+    { from: "lib", to: "app", pairs: 1, examples: [{ from: "lib/hooks.ts", line: 9, to: "app/state.ts" }] }
+  ],
+  files: [
+    { path: "lib/core.ts", layer: "lib", imports: 0, importedBy: 4 },
+    { path: "lib/hooks.ts", layer: "lib", imports: 1, importedBy: 1 },
+    { path: "app/main.ts", layer: "app", imports: 3, importedBy: 0 }
+  ],
+  parsed: 10,
+  skipped: 0,
+  truncated: false,
+  notices: []
+};
 
 const client = (over: Partial<MapClient> = {}): MapClient => ({
   files: async () => ({
@@ -19,6 +37,7 @@ const client = (over: Partial<MapClient> = {}): MapClient => ({
   authors: async () => ["Ada", "Lin", "Ada", "Ada", "Lin", "Grace"],
   branches: async () => ({ names: ["main", "feat/map", "old"], current: "feat/map", inWorktree: ["main"], truncated: false }),
   changed: async () => ({ files: ["src/a.ts", "README.md"], total: 2 }),
+  imports: async () => IMPORTS,
   ...over
 });
 
@@ -63,6 +82,47 @@ describe("MapPanel", () => {
     view.rerender(<MapPanel repo="C:/b" client={client({ files })} />);
     await settle();
     expect(files).toHaveBeenLastCalledWith("C:/b");
+  });
+});
+
+describe("the import diagram", () => {
+  const open = async (onOpenFile = vi.fn()) => {
+    render(<MapPanel repo="C:/work/repo" client={client()} onOpenFile={onOpenFile} />);
+    await settle();
+    fireEvent.click(screen.getByRole("tab", { name: "Imports" }));
+    await settle();
+    return onOpenFile;
+  };
+
+  it("draws a box per folder and an arrow per link, and hovering an arrow shows the file and line behind it", async () => {
+    await open();
+    expect(screen.getAllByRole("button").filter((el) => /files$/.test(el.getAttribute("aria-label") ?? "")).map((el) => el.getAttribute("aria-label"))).toEqual(["app, 2 files", "ui, 3 files", "lib, 5 files"]);
+    const arrow = screen.getByRole("button", { name: /^app imports ui/ });
+    fireEvent.mouseEnter(arrow);
+    expect(within(screen.getByRole("list", { name: "Imports behind this arrow" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["app/main.ts:12 → ui/index.tsx", "app/other.ts:3 → ui/button.tsx"]);
+    // an arrow that runs back up is drawn dashed
+    expect(screen.getByRole("button", { name: /^lib imports app/ }).getAttribute("class")).toContain("map-back");
+  });
+
+  it("lists a box's files, opens one, and keeps what was clicked when the pointer leaves", async () => {
+    const onOpenFile = await open();
+    const box = screen.getByRole("button", { name: "lib, 5 files" });
+    fireEvent.click(box);
+    fireEvent.mouseLeave(box);
+    const files = within(screen.getByRole("list", { name: "Files in this folder" }));
+    expect(files.getAllByRole("button").map((b) => b.textContent)).toEqual(["lib/core.ts", "lib/hooks.ts"]);
+    fireEvent.click(files.getByRole("button", { name: "lib/hooks.ts" }));
+    expect(onOpenFile).toHaveBeenCalledWith("lib/hooks.ts");
+  });
+
+  it("reads the imports only when the diagram is asked for", async () => {
+    const imports = vi.fn(async () => IMPORTS);
+    render(<MapPanel repo="C:/work/repo" client={client({ imports })} />);
+    await settle();
+    expect(imports).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("tab", { name: "Imports" }));
+    await settle();
+    expect(imports).toHaveBeenCalledTimes(1);
   });
 });
 

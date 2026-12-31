@@ -13,6 +13,9 @@ use serde::Serialize;
 use super::fs::{open_root, FsError};
 use super::fs_search::walk;
 
+mod imports;
+pub use imports::MapImports;
+
 /// The most layers, second-level folders per layer and file types returned.
 const MAX_LAYERS: usize = 30;
 const MAX_INSIDE: usize = 8;
@@ -107,6 +110,14 @@ pub fn map_files_in(root: &Path) -> Result<MapFiles, FsError> {
 #[tauri::command]
 pub async fn map_files(root: String) -> Result<MapFiles, FsError> {
     tauri::async_runtime::spawn_blocking(move || map_files_in(Path::new(&root)))
+        .await
+        .map_err(|e| FsError::Io(format!("reading did not finish: {e}")))?
+}
+
+/// The imports of the folder's source files, grouped into layers (see `imports`).
+#[tauri::command]
+pub async fn map_imports(root: String) -> Result<MapImports, FsError> {
+    tauri::async_runtime::spawn_blocking(move || imports::map_imports_in(Path::new(&root)))
         .await
         .map_err(|e| FsError::Io(format!("reading did not finish: {e}")))?
 }
