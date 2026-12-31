@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ChevronDown, ChevronRight, File as FileIcon, FilePlus, Folder, FolderOpen, FolderPlus, Link2, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { Button, IconButton } from "../../ui";
 import "./FileTree.css";
-import type { FsClient, FsKind, FsListing } from "../../fs/fsClient";
+import { FILE_DRAG_TYPE, type FsClient, type FsKind, type FsListing } from "../../fs/fsClient";
 
 /** Every row is this tall, which is what lets the tree draw only the rows in view. */
 export const ROW_HEIGHT = 24;
@@ -401,6 +401,8 @@ export function FileTree({ root, client, onOpen, selectedPath = null, viewportHe
                   aria-selected={selected}
                   aria-expanded={row.kind === "directory" ? row.expanded : undefined}
                   style={style}
+                  draggable
+                  onDragStart={(event) => { event.dataTransfer.setData(FILE_DRAG_TYPE, JSON.stringify({ root, path: row.path, kind: row.kind })); event.dataTransfer.effectAllowed = "copy"; }}
                   onClick={() => choose(row)}
                 >
                   {row.kind === "directory" ? (

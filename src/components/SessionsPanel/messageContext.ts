@@ -31,6 +31,14 @@ export function threadChip(threadId: string, title: string, events: ThreadEvent[
   return { id: `thread:${threadId}`, label: `Thread: ${title.length > 24 ? `${title.slice(0, 24)}…` : title}`, body: cut(`Conversation "${title}", last ${lines.length} messages:\n${lines.join("\n")}`) };
 }
 
+/** An estimate, not a count: about four characters to a token. No model is asked. */
+export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
+
+/** The window the meter is measured against. Models differ; this is the common size, so the meter is a rough guide. */
+export const CONTEXT_WINDOW_TOKENS = 200_000;
+
+export const tokenWords = (tokens: number) => (tokens >= 1_000 ? `${(tokens / 1_000).toFixed(tokens >= 10_000 ? 0 : 1)}k` : String(tokens));
+
 /** The message as it is sent: each chip's text in front of what the owner wrote. */
 export function withContext(text: string, chips: ContextChip[]): string {
   return chips.length === 0 ? text : `${chips.map((chip) => `[context: ${chip.label}]\n${chip.body}`).join("\n\n")}\n\n${text}`;

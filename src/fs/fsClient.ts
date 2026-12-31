@@ -23,6 +23,9 @@ export interface FsListing {
   notices: string[];
 }
 
+/** What a dragged Files row carries, for a drop target (the message box) to read: JSON of { root, path, kind }. */
+export const FILE_DRAG_TYPE = "application/x-dream-command-file";
+
 export interface FsFile {
   /** The text exactly as on disk, without a byte order mark. Line endings are as they are on disk. */
   text: string;

@@ -587,3 +587,32 @@ it("adds the current changes as a chip above the box, sends them in front of the
   expect(sent.endsWith("src/a.ts\n\nCheck these")).toBe(true);
   expect(screen.queryByRole("list", { name: "Context added to the message" })).toBeNull();
 });
+
+it("shows a context meter that grows with the draft, takes a file dragged from Files, and says a pasted picture cannot be attached", async () => {
+  const { agents, sessions, threads, handoffs } = fixture();
+  const fs = {
+    read: async (_root: string, path: string) => ({ text: `contents of ${path}`, bom: false, size: 10, version: "v" }),
+    list: async () => ({ entries: [{ name: "a.ts", kind: "file" }, { name: "lib", kind: "directory" }], truncated: false, total: 2, hidden: [] })
+  } as never;
+  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} fs={fs} />);
+  await settle();
+  fireEvent.change(screen.getByRole("textbox", { name: "New conversation" }), { target: { value: "Build review" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await settle();
+  const meter = () => Number(screen.getByRole("meter", { name: "Context used" }).getAttribute("aria-valuenow"));
+  const before = screen.getByRole("meter", { name: "Context used" }).textContent;
+  fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "x".repeat(40_000) } });
+  expect(meter(), "40,000 characters is about 10,000 of 200,000 tokens").toBe(5);
+  expect(screen.getByRole("meter", { name: "Context used" }).textContent).not.toBe(before);
+  fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Look at this" } });
+  const form = screen.getByRole("textbox", { name: "Message" }).closest("form") as HTMLElement;
+  const drop = (kind: string, path: string) => fireEvent.drop(form, { dataTransfer: { getData: (type: string) => (type === "application/x-dream-command-file" ? JSON.stringify({ root: "C:\\work", path, kind }) : ""), files: [] } });
+  drop("file", "src/a.ts");
+  await settle();
+  expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("Look at this\n\n[file: src/a.ts]\ncontents of src/a.ts");
+  drop("directory", "src");
+  await settle();
+  expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value.endsWith("[folder: src]\na.ts\nlib/")).toBe(true);
+  fireEvent.paste(screen.getByRole("textbox", { name: "Message" }), { clipboardData: { items: [{ type: "image/png" }] } });
+  expect(screen.getByRole("status").textContent).toMatch(/picture cannot be attached/);
+});
