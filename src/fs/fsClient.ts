@@ -44,6 +44,12 @@ export interface FsImage {
   size: number;
 }
 
+/** A PDF as the window can show it: its bytes in base64, made into a local blob. */
+export interface FsPdf {
+  base64: string;
+  size: number;
+}
+
 export interface FsWritten {
   /** The version of the file as it is on disk after the save. */
   version: string;
@@ -89,6 +95,8 @@ export interface FsClient {
   read(root: string, path: string): Promise<FsFile>;
   /** A PNG, JPEG, GIF, WebP, BMP or ICO file for viewing, up to 5 MiB. Absent on a client that cannot (the editor then says so). */
   readImage?(root: string, path: string): Promise<FsImage>;
+  /** A PDF for viewing, up to 20 MiB. Absent on a client that cannot (the editor then says so). */
+  readPdf?(root: string, path: string): Promise<FsPdf>;
   /** Replaces the file's text; refused with kind "conflict" when the file is no longer at `expectedVersion`. */
   write(root: string, path: string, text: string, bom: boolean, expectedVersion: string): Promise<FsWritten>;
   /** Makes an empty file or a folder; refused when the name is taken. Absent on a client that cannot (the tree then offers no button). */

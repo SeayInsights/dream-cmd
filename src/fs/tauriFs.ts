@@ -28,6 +28,7 @@ export const tauriFsClient: FsClient = {
   list: (root, dir, all) => rethrow(invoke("fs_list", { root, dir, all })),
   read: (root, path) => rethrow(invoke("fs_read", { root, path })),
   readImage: (root, path) => rethrow(invoke("fs_read_image", { root, path })),
+  readPdf: (root, path) => rethrow(invoke("fs_read_pdf", { root, path })),
   write: (root, path, text, bom, expectedVersion) => rethrow(invoke("fs_write", { root, path, text, bom, expectedVersion })),
   create: (root, path, kind) => rethrow(invoke("fs_create", { root, path, kind })),
   rename: (root, from, to) => rethrow(invoke("fs_rename", { root, from, to })),

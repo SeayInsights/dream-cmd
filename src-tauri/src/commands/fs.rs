@@ -372,8 +372,8 @@ fn image_mime(bytes: &[u8]) -> Option<&'static str> {
     else { None }
 }
 
-/// Reads a picture for viewing. Read-only, inside the folder like `read`, and only a picture: PNG, JPEG, GIF, WebP, BMP or ICO by its first bytes.
-pub fn read_image(root: &Path, path: &str) -> Result<FsImage, FsError> {
+/// The bytes of a regular file inside the folder, refused when larger than `limit`. Read-only; the callers check what the bytes are.
+fn read_limited(root: &Path, path: &str, limit: u64, what: &str) -> Result<Vec<u8>, FsError> {
     let (_, full) = resolve(root, path, false)?;
     let label = format!("\"{path}\"");
     let kind = fs::metadata(&full).map_err(|e| io_error(&label, e))?;
@@ -383,16 +383,43 @@ pub fn read_image(root: &Path, path: &str) -> Result<FsImage, FsError> {
     if !kind.is_file() {
         return Err(FsError::PathRefused("it is not a regular file (a pipe, a device or a socket)".into()));
     }
-    if kind.len() > MAX_IMAGE_BYTES {
-        return Err(FsError::TooLarge(format!("{label} is {} bytes; the limit for a picture is {MAX_IMAGE_BYTES}", kind.len())));
+    if kind.len() > limit {
+        return Err(FsError::TooLarge(format!("{label} is {} bytes; the limit for {what} is {limit}", kind.len())));
     }
     let mut bytes = Vec::with_capacity(kind.len() as usize);
-    (&mut File::open(&full).map_err(|e| io_error(&label, e))?).take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes).map_err(|e| io_error(&label, e))?;
-    if bytes.len() as u64 > MAX_IMAGE_BYTES {
-        return Err(FsError::TooLarge(format!("{label} is larger than the limit of {MAX_IMAGE_BYTES} bytes for a picture")));
+    (&mut File::open(&full).map_err(|e| io_error(&label, e))?).take(limit + 1).read_to_end(&mut bytes).map_err(|e| io_error(&label, e))?;
+    if bytes.len() as u64 > limit {
+        return Err(FsError::TooLarge(format!("{label} is larger than the limit of {limit} bytes for {what}")));
     }
+    Ok(bytes)
+}
+
+/// Reads a picture for viewing. Read-only, inside the folder like `read`, and only a picture: PNG, JPEG, GIF, WebP, BMP or ICO by its first bytes.
+pub fn read_image(root: &Path, path: &str) -> Result<FsImage, FsError> {
+    let label = format!("\"{path}\"");
+    let bytes = read_limited(root, path, MAX_IMAGE_BYTES, "a picture")?;
     let mime = image_mime(&bytes).ok_or_else(|| FsError::NotText(format!("{label} is not a picture this window can show")))?;
     Ok(FsImage { mime: mime.to_string(), data_url: format!("data:{mime};base64,{}", base64(&bytes)), size: bytes.len() as u64 })
+}
+
+/// A PDF as the window can show it: its bytes in base64, for a local blob. Nothing is fetched.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsPdf {
+    pub base64: String,
+    pub size: u64,
+}
+
+/// The largest PDF shown; a bigger one is refused, not cut.
+pub const MAX_PDF_BYTES: u64 = 20 * 1024 * 1024;
+
+/// Reads a PDF for viewing: read-only, inside the folder like `read`, and only a file that begins `%PDF-`.
+pub fn read_pdf(root: &Path, path: &str) -> Result<FsPdf, FsError> {
+    let bytes = read_limited(root, path, MAX_PDF_BYTES, "a PDF")?;
+    if !bytes.starts_with(b"%PDF-") {
+        return Err(FsError::NotText(format!("\"{path}\" is not a PDF")));
+    }
+    Ok(FsPdf { base64: base64(&bytes), size: bytes.len() as u64 })
 }
 
 pub fn read(root: &Path, path: &str) -> Result<FsFile, FsError> {
@@ -517,6 +544,13 @@ pub async fn fs_read(root: String, path: String) -> Result<FsFile, FsError> {
 #[tauri::command]
 pub async fn fs_read_image(root: String, path: String) -> Result<FsImage, FsError> {
     tauri::async_runtime::spawn_blocking(move || read_image(Path::new(&root), &path))
+        .await
+        .map_err(|e| FsError::Io(format!("reading did not finish: {e}")))?
+}
+
+#[tauri::command]
+pub async fn fs_read_pdf(root: String, path: String) -> Result<FsPdf, FsError> {
+    tauri::async_runtime::spawn_blocking(move || read_pdf(Path::new(&root), &path))
         .await
         .map_err(|e| FsError::Io(format!("reading did not finish: {e}")))?
 }

@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
 import { FsError, type FsClient } from "../../fs/fsClient";
+import { parseDelimited } from "./csv";
 import { renderMarkdown } from "./markdown";
 
 /** What a file can be shown as besides text. */
-export type PreviewKind = "markdown" | "html" | "svg";
+export type PreviewKind = "markdown" | "html" | "svg" | "csv" | "tsv";
 
-const PREVIEWS: Record<string, PreviewKind> = { md: "markdown", markdown: "markdown", html: "html", htm: "html", svg: "svg" };
+const PREVIEWS: Record<string, PreviewKind> = { md: "markdown", markdown: "markdown", html: "html", htm: "html", svg: "svg", csv: "csv", tsv: "tsv" };
 const IMAGES = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico"]);
 const extensionOf = (path: string) => path.slice(path.lastIndexOf(".") + 1).toLowerCase();
 
 export const previewKindOf = (path: string): PreviewKind | null => (path.includes(".") ? PREVIEWS[extensionOf(path)] ?? null : null);
+export const isPdfPath = (path: string) => path.includes(".") && extensionOf(path) === "pdf";
 export const isImagePath = (path: string) => path.includes(".") && IMAGES.has(extensionOf(path));
 
 // What a previewed document may do: nothing. No script, no form, no popup, no link followed (sandbox with no
@@ -29,11 +31,54 @@ export function previewDocument(kind: PreviewKind, text: string): string {
 }
 
 export function Preview({ kind, text, path }: { kind: PreviewKind; text: string; path: string }) {
+  if (kind === "csv" || kind === "tsv") return <Table text={text} delimiter={kind === "csv" ? "," : "\t"} />;
   if (kind === "svg") {
     // A picture in an image element runs no script, whatever the file says.
     return <div className="ed-preview ed-picture"><img alt={path} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`} /></div>;
   }
   return <div className="ed-preview"><iframe title={`Preview of ${path}`} sandbox="" srcDoc={previewDocument(kind, text)} /></div>;
+}
+
+const TABLE_ROWS = 1_000;
+
+/** Separated text as a read-only table: the first row is the header, and at most the first 1,000 rows are drawn. */
+function Table({ text, delimiter }: { text: string; delimiter: "," | "\t" }) {
+  const { rows, total } = parseDelimited(text, delimiter, TABLE_ROWS + 1);
+  if (rows.length === 0) return <div className="ed-preview"><p className="ed-message">This file has no rows.</p></div>;
+  const [head, ...body] = rows;
+  const shown = body.slice(0, TABLE_ROWS);
+  return (
+    <div className="ed-preview ed-table">
+      <table>
+        <thead><tr>{head.map((cell, at) => <th key={at}>{cell}</th>)}</tr></thead>
+        <tbody>{shown.map((row, at) => <tr key={at}>{row.map((cell, index) => <td key={index}>{cell}</td>)}</tr>)}</tbody>
+      </table>
+      {total - 1 > shown.length ? <p className="ed-message" role="note">Showing the first {shown.length.toLocaleString()} rows of {(total - 1).toLocaleString()}.</p> : null}
+    </div>
+  );
+}
+
+/** A PDF file: shown by the window's own PDF viewer, from a blob made here. Nothing is fetched. */
+export function PdfView({ root, path, client }: { root: string; path: string; client: FsClient }) {
+  const [shown, setShown] = useState<{ path: string; url: string | null; problem: string | null } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    let url: string | null = null;
+    setShown(null);
+    if (!client.readPdf) { setShown({ path, url: null, problem: "This build cannot show PDFs." }); return; }
+    client.readPdf(root, path).then(
+      (pdf) => {
+        if (!alive) return;
+        const bytes = Uint8Array.from(atob(pdf.base64), (char) => char.charCodeAt(0));
+        url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+        setShown({ path, url, problem: null });
+      },
+      (error: unknown) => { if (alive) setShown({ path, url: null, problem: error instanceof Error ? error.message : String(error) }); }
+    );
+    return () => { alive = false; if (url) URL.revokeObjectURL(url); };
+  }, [root, path, client]);
+  if (!shown || shown.path !== path) return <div role="status" className="ed-message">Loading…</div>;
+  return shown.url ? <div className="ed-preview"><iframe title={`PDF ${path}`} src={shown.url} /></div> : <div role="alert" className="ed-banner ed-problem"><span>{shown.problem}</span></div>;
 }
 
 /** A picture file: read as a picture, not as text. */
