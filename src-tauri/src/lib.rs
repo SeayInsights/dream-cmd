@@ -28,7 +28,7 @@ use commands::connections::{
 use commands::dialog::{notify_owner, pick_folder, set_unsaved_work};
 use commands::diagnostics::{diagnostics_export, diagnostics_report};
 use commands::gate::{approval_why, gate_overview, gate_rule_remove};
-use commands::fs::{fs_list, fs_read, fs_write};
+use commands::fs::{fs_list, fs_read, fs_read_image, fs_write};
 use commands::fs_ops::{fs_create, fs_delete, fs_rename};
 use commands::fs_search::{fs_find, fs_search};
 use commands::git::{git_branch_create, git_commit, git_discard, git_history, git_push, git_stage, git_worktree_add, git_worktree_prune, git_worktree_remove, git_worktree_states, git_unstage, git_diff, git_review_changes, git_review_diff, git_status, git_worktrees};
@@ -180,6 +180,7 @@ pub fn run() {
             diagnostics_export,
             fs_list,
             fs_read,
+            fs_read_image,
             fs_write,
             fs_create,
             fs_rename,

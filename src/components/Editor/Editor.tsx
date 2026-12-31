@@ -2,12 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, 
 import { basicSetup } from "codemirror";
 import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { Save, SaveAll, WrapText, X } from "lucide-react";
+import { Eye, Pencil, Save, SaveAll, WrapText, X } from "lucide-react";
 import "./Editor.css";
 import { FsError, type FsClient } from "../../fs/fsClient";
 import { editorHighlight, editorTheme } from "./editorTheme";
 import { languageFor } from "./language";
 import { fromEditorText } from "./lineEndings";
+import { ImageView, Preview, isImagePath, previewKindOf } from "./Preview";
 import { initialTabs, tabsReducer, type Tab } from "./tabsModel";
 import { StatusCue, useStatusCue } from "../../shell/StatusCue";
 import { Button, IconButton } from "../../ui";
@@ -71,6 +72,8 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
   const [wrap, setWrap] = useState(savedWrap);
   const [fontSize, setFontSize] = useState(savedFont);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  // Files shown as a preview (Markdown, HTML, SVG) hold the text they were opened with while the editor is hidden.
+  const [previews, setPreviews] = useState<Record<string, string>>({});
   const wrapRef = useRef(wrap);
   wrapRef.current = wrap;
   const host = useRef<HTMLDivElement>(null);
@@ -228,6 +231,10 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
       // the choice lasts for this window when storage is unavailable
     }
   };
+  const togglePreview = (path: string) => setPreviews((held) => {
+    if (path in held) { const { [path]: _gone, ...rest } = held; return rest; }
+    return { ...held, [path]: view.current?.state.doc.toString() ?? "" };
+  });
   const chooseWrap = () => {
     setWrap(!wrap);
     remember(WRAP_KEY, String(!wrap));
@@ -399,6 +406,9 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
     dispatch({ type: "activate", path: state.tabs[target].path });
   };
 
+  // A picture is not text, so it fails to open as text; it is shown as a picture instead.
+  const asPicture = !!active && active.status === "failed" && isImagePath(active.path) && !!client.readImage;
+  const previewing = active && ready && active.path in previews ? previewKindOf(active.path) : null;
   const closingTab = closing === null ? null : (state.tabs.find((t) => t.path === closing) ?? null);
 
   return (
@@ -446,6 +456,11 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
           <IconButton className="ed-tool" label="Save all" disabled={!anyDirty} onClick={() => void saveAll()}>
             <SaveAll size={15} aria-hidden="true" />
           </IconButton>
+          {active && ready && previewKindOf(active.path) ? (
+            <IconButton className="ed-tool" label={active.path in previews ? "Edit" : "Preview"} hint={active.path in previews ? "Back to the text" : "Show this file as it will look; nothing in it runs"} aria-pressed={active.path in previews} onClick={() => togglePreview(active.path)}>
+              {active.path in previews ? <Pencil size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+            </IconButton>
+          ) : null}
           <StatusCue text={cue} label="Editor activity" />
           <IconButton className="ed-tool" label="Wrap long lines" aria-pressed={wrap} onClick={chooseWrap}>
             <WrapText size={15} aria-hidden="true" />
@@ -470,7 +485,7 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
         </div>
       ) : null}
 
-      {active?.status === "failed" ? (
+      {active?.status === "failed" && !asPicture ? (
         <div role="alert" className="ed-banner ed-problem">
           <span>{active.error}</span>
           <Button onClick={() => {
@@ -521,7 +536,9 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
       ) : null}
       {state.tabs.length === 0 ? <div className="ed-message">Open a file from the tree.</div> : null}
 
-      <div className={`ed-host${ready ? "" : " ed-hidden"}`} ref={host} role="tabpanel" aria-label={active ? active.path : "Editor"} style={{ "--ed-font-size": `${fontSize}px` } as React.CSSProperties} />
+      {asPicture && active ? <ImageView root={root} path={active.path} client={client} /> : null}
+      {previewing && active ? <Preview kind={previewing} text={previews[active.path]} path={active.path} /> : null}
+      <div className={`ed-host${ready && !previewing ? "" : " ed-hidden"}`} ref={host} role="tabpanel" aria-label={active ? active.path : "Editor"} style={{ "--ed-font-size": `${fontSize}px` } as React.CSSProperties} />
 
       {active && ready ? (
         <div className="ed-status">

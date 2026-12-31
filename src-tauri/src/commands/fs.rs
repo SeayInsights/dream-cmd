@@ -335,6 +335,66 @@ fn list_limited(root: &Path, dir: &str, all: bool, max_scan: usize) -> Result<Fs
     Ok(FsListing { entries, truncated, total, hidden, notices })
 }
 
+/// A picture as the window can show it: a `data:` URL, so nothing is fetched and the window needs no new permission.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsImage {
+    pub mime: String,
+    pub data_url: String,
+    /// Bytes on disk.
+    pub size: u64,
+}
+
+/// The largest picture shown; a bigger one is refused, not cut.
+pub const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
+
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
+        out.push(ALPHABET[(n >> 18) as usize & 63] as char);
+        out.push(ALPHABET[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 { ALPHABET[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 2 { ALPHABET[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+/// The kind of picture the first bytes say it is. The file name is not trusted: a `.png` that is not a PNG is refused.
+fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") { Some("image/png") }
+    else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) { Some("image/jpeg") }
+    else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") { Some("image/gif") }
+    else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" { Some("image/webp") }
+    else if bytes.starts_with(b"BM") { Some("image/bmp") }
+    else if bytes.starts_with(&[0, 0, 1, 0]) { Some("image/x-icon") }
+    else { None }
+}
+
+/// Reads a picture for viewing. Read-only, inside the folder like `read`, and only a picture: PNG, JPEG, GIF, WebP, BMP or ICO by its first bytes.
+pub fn read_image(root: &Path, path: &str) -> Result<FsImage, FsError> {
+    let (_, full) = resolve(root, path, false)?;
+    let label = format!("\"{path}\"");
+    let kind = fs::metadata(&full).map_err(|e| io_error(&label, e))?;
+    if kind.is_dir() {
+        return Err(FsError::IsADirectory(format!("{label} is a directory")));
+    }
+    if !kind.is_file() {
+        return Err(FsError::PathRefused("it is not a regular file (a pipe, a device or a socket)".into()));
+    }
+    if kind.len() > MAX_IMAGE_BYTES {
+        return Err(FsError::TooLarge(format!("{label} is {} bytes; the limit for a picture is {MAX_IMAGE_BYTES}", kind.len())));
+    }
+    let mut bytes = Vec::with_capacity(kind.len() as usize);
+    (&mut File::open(&full).map_err(|e| io_error(&label, e))?).take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes).map_err(|e| io_error(&label, e))?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return Err(FsError::TooLarge(format!("{label} is larger than the limit of {MAX_IMAGE_BYTES} bytes for a picture")));
+    }
+    let mime = image_mime(&bytes).ok_or_else(|| FsError::NotText(format!("{label} is not a picture this window can show")))?;
+    Ok(FsImage { mime: mime.to_string(), data_url: format!("data:{mime};base64,{}", base64(&bytes)), size: bytes.len() as u64 })
+}
+
 pub fn read(root: &Path, path: &str) -> Result<FsFile, FsError> {
     let (_, full) = resolve(root, path, false)?;
     let label = format!("\"{path}\"");
@@ -450,6 +510,13 @@ pub async fn fs_list(root: String, dir: String, all: bool) -> Result<FsListing, 
 #[tauri::command]
 pub async fn fs_read(root: String, path: String) -> Result<FsFile, FsError> {
     tauri::async_runtime::spawn_blocking(move || read(Path::new(&root), &path))
+        .await
+        .map_err(|e| FsError::Io(format!("reading did not finish: {e}")))?
+}
+
+#[tauri::command]
+pub async fn fs_read_image(root: String, path: String) -> Result<FsImage, FsError> {
+    tauri::async_runtime::spawn_blocking(move || read_image(Path::new(&root), &path))
         .await
         .map_err(|e| FsError::Io(format!("reading did not finish: {e}")))?
 }

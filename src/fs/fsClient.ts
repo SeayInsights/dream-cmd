@@ -33,6 +33,14 @@ export interface FsFile {
   version: string;
 }
 
+/** A picture as the window can show it. */
+export interface FsImage {
+  mime: string;
+  /** A `data:` URL; nothing is fetched. */
+  dataUrl: string;
+  size: number;
+}
+
 export interface FsWritten {
   /** The version of the file as it is on disk after the save. */
   version: string;
@@ -76,6 +84,8 @@ export interface FsClient {
   /** One directory of the folder `root`; `dir` is relative to it, "" for the folder itself. */
   list(root: string, dir: string, all: boolean): Promise<FsListing>;
   read(root: string, path: string): Promise<FsFile>;
+  /** A PNG, JPEG, GIF, WebP, BMP or ICO file for viewing, up to 5 MiB. Absent on a client that cannot (the editor then says so). */
+  readImage?(root: string, path: string): Promise<FsImage>;
   /** Replaces the file's text; refused with kind "conflict" when the file is no longer at `expectedVersion`. */
   write(root: string, path: string, text: string, bom: boolean, expectedVersion: string): Promise<FsWritten>;
   /** Makes an empty file or a folder; refused when the name is taken. Absent on a client that cannot (the tree then offers no button). */

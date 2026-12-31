@@ -653,3 +653,33 @@ describe("Editor", () => {
     });
   });
 });
+
+describe("viewers", () => {
+  it("previews Markdown and HTML in a frame with every sandbox allowance off, and goes back to the text", async () => {
+    const h = await mount({ "README.md": "# Hello\n\nbody", "page.html": "<h1>Hi</h1><script>window.top.x=1</script>", "a.ts": "let a" });
+    await h.open("README.md");
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const frame = screen.getByTitle("Preview of README.md") as HTMLIFrameElement;
+    expect(frame.getAttribute("sandbox"), "an empty list: no script, form, popup or same-origin").toBe("");
+    expect(frame.getAttribute("srcdoc")).toContain("<h1>Hello</h1>");
+    expect(frame.getAttribute("srcdoc")).toContain("default-src 'none'");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByTitle("Preview of README.md")).toBeNull();
+    await h.open("page.html");
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect((screen.getByTitle("Preview of page.html") as HTMLIFrameElement).getAttribute("sandbox")).toBe("");
+    await h.open("a.ts");
+    expect(screen.queryByRole("button", { name: "Preview" }), "code has no preview button").toBeNull();
+  });
+
+  it("shows a picture file as a picture instead of a failed text open", async () => {
+    const h = await mount({ "logo.png": "binary" });
+    h.client.read = async () => { throw new FsError("notText", "\"logo.png\" has NUL bytes, so it is not text"); };
+    (h.client as { readImage?: unknown }).readImage = async () => ({ mime: "image/png", dataUrl: "data:image/png;base64,AAAA", size: 4 });
+    await h.open("logo.png");
+    await settle();
+    const image = screen.getByRole("img", { name: "logo.png" }) as HTMLImageElement;
+    expect(image.getAttribute("src")).toBe("data:image/png;base64,AAAA");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+});
