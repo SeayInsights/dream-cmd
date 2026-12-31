@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { Files, GitCompare, ScanSearch, Terminal as TerminalIcon, type LucideIcon } from "lucide-react";
+import { Files, GitCompare, Map as MapIcon, ScanSearch, Terminal as TerminalIcon, type LucideIcon } from "lucide-react";
 import "./WorkspacePanel.css";
 import { FilesPanel } from "../FilesPanel";
 import { GitPanel } from "../GitPanel";
+import { MapPanel } from "../MapPanel";
+import type { MapClient } from "../MapPanel";
 import { ReviewPanel } from "../ReviewPanel";
 import type { ReviewClient } from "../ReviewPanel";
 import { tauriReviewClient } from "../ReviewPanel";
@@ -14,12 +16,13 @@ import { tauriGitClient } from "../GitPanel";
 import type { PtyClient } from "../Terminal";
 import { tauriPtyClient } from "../Terminal/tauriPty";
 
-export type TabId = "files" | "changes" | "review" | "terminal";
+export type TabId = "files" | "changes" | "review" | "map" | "terminal";
 
 const TABS: Array<{ id: TabId; label: string; icon: LucideIcon }> = [
   { id: "files", label: "Files", icon: Files },
   { id: "changes", label: "Changes", icon: GitCompare },
   { id: "review", label: "Review", icon: ScanSearch },
+  { id: "map", label: "Map", icon: MapIcon },
   { id: "terminal", label: "Terminal", icon: TerminalIcon }
 ];
 
@@ -28,6 +31,8 @@ export interface WorkspacePanelProps {
   fs?: FsClient;
   git?: GitClient;
   review?: ReviewClient;
+  /** Counts and reads for the Map tab; defaults to the Rust commands and git. */
+  map?: MapClient;
   pty?: PtyClient;
   /** A folder to open at the start. */
   initialRoot?: string;
@@ -59,7 +64,7 @@ export interface WorkspacePanelProps {
  *   the folder that is open at that moment and does not follow a later change: a changed folder would end the
  *   session, which is the shell's to keep, not this panel's to throw away.
  */
-export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, review = tauriReviewClient, pty = tauriPtyClient, initialRoot = "", shown = true, onRootChange, requestedRoot = null, onRootRequestResult, onDirtyChange, requestedFile = null, tab, onTabChange }: WorkspacePanelProps) {
+export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, review = tauriReviewClient, map, pty = tauriPtyClient, initialRoot = "", shown = true, onRootChange, requestedRoot = null, onRootRequestResult, onDirtyChange, requestedFile = null, tab, onTabChange }: WorkspacePanelProps) {
   const [localActive, setLocalActive] = useState<TabId>("files");
   const active = tab ?? localActive;
   const setActive = (next: TabId | ((current: TabId) => TabId)) => {
@@ -78,7 +83,7 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
   const [dockHeight, setDockHeight] = useState(300);
   const bodyRef = useRef<HTMLDivElement>(null);
   const ids = useId();
-  const tabs = useRef<Record<TabId, HTMLButtonElement | null>>({ files: null, changes: null, review: null, terminal: null });
+  const tabs = useRef<Record<TabId, HTMLButtonElement | null>>({ files: null, changes: null, review: null, map: null, terminal: null });
 
   useEffect(() => {
     if (requestedRoot) {
@@ -219,6 +224,14 @@ export function WorkspacePanel({ fs = tauriFsClient, git = tauriGitClient, revie
             <div className="wp-empty">Open a folder in Files first.</div>
           ) : (
             <ReviewPanel repo={root} client={review} />
+          )}
+        </div>
+
+        <div id={panelId("map")} role="tabpanel" aria-labelledby={tabId("map")} className="wp-panel" hidden={active !== "map"}>
+          {active !== "map" || !shown ? null : root === "" ? (
+            <div className="wp-empty">Open a folder in Files first.</div>
+          ) : (
+            <MapPanel repo={root} client={map} onOpenFile={openInEditor} onOpenChanges={() => show("changes")} />
           )}
         </div>
       </div>

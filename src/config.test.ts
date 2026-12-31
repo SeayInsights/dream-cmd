@@ -27,6 +27,8 @@ import tauriPtyRaw from "./components/Terminal/tauriPty.ts?raw";
 import fsRaw from "../src-tauri/src/commands/fs.rs?raw";
 import fsOpsRaw from "../src-tauri/src/commands/fs_ops.rs?raw";
 import fsSearchRaw from "../src-tauri/src/commands/fs_search.rs?raw";
+import repoMapRaw from "../src-tauri/src/commands/repo_map.rs?raw";
+import tauriMapRaw from "./components/MapPanel/tauriMap.ts?raw";
 import tauriFsRaw from "./fs/tauriFs.ts?raw";
 import unsavedWorkRaw from "./api/unsavedWork.ts?raw";
 import gateRaw from "../src-tauri/src/commands/gate.rs?raw";
@@ -81,7 +83,7 @@ function otherProgramsOrFiles(source: string): string[] {
   return [...found, ...modules.map((name) => `mod ${name}`)];
 }
 
-const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|dialog|diagnostics|git(_watch)?|fs(_ops|_search)?|work_orders|board_write|project_write|ds_write|verified_run|audit_log|gate|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
+const databaseSources = Object.fromEntries(Object.entries(commandSources).filter(([file]) => !/\/(analytics|dialog|diagnostics|git(_watch)?|fs(_ops|_search)?|repo_map|work_orders|board_write|project_write|ds_write|verified_run|audit_log|gate|sessions|agents|skills|handoffs|connections|profiles|pull_requests)\.rs$/.test(file)));
 import packageRaw from "../package.json?raw";
 
 const tauriConf = JSON.parse(tauriConfRaw) as { app: { security: { csp: string | null } } };
@@ -245,6 +247,7 @@ describe("Tauri hardening", () => {
     const accountProfiles = names(profilesCommandsRaw);
     const skills = names(skillsCommandsRaw);
     const pullRequests = names(pullRequestsRaw);
+    const repoMap = names(repoMapRaw);
     const verifiedRun = names(verifiedRunRaw);
     const registered = [...(libRaw.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/([a-z_:]+),/g)]
       .map((m) => m[1].split("::").pop() as string)
@@ -286,8 +289,10 @@ describe("Tauri hardening", () => {
     expect(accountProfiles).toEqual(["profile_create", "profile_github_status", "profile_list", "profile_select", "profile_sign_in", "profile_sign_in_open", "profile_sign_in_read", "profile_sign_in_submit", "profile_tool_status"]);
     expect(skills).toEqual(["skill_list", "skill_save"]);
     expect(pullRequests).toEqual(["repo_pull_request", "repo_pull_request_create", "repo_pull_requests"]);
+    // the Map tab (work order 93936b51): counts the files of the open folder; reads only, starts no program and opens no database
+    expect(repoMap).toEqual(["map_files"]);
     expect(verifiedRun).toEqual(["verified_run_approve", "verified_run_capabilities", "verified_run_list", "verified_run_marker", "verified_run_promote", "verified_run_show", "verified_run_start"]);
-    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...dialog, ...diagnostics, ...workOrders, ...board, ...projectWrites, ...audit, ...gate, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests, ...verifiedRun].sort());
+    expect(registered).toEqual([...dashboard, ...analytics, ...terminal, ...git, ...files, ...dialog, ...diagnostics, ...workOrders, ...board, ...projectWrites, ...audit, ...gate, ...sessions, ...agents, ...skills, ...handoffs, ...connections, ...accountProfiles, ...pullRequests, ...repoMap, ...verifiedRun].sort());
     expect(calledDashboard).toEqual(dashboard);
     expect(calledAnalytics).toEqual(analytics);
     expect([...new Set(calledTerminal)].sort()).toEqual(terminal);
@@ -321,6 +326,7 @@ describe("Tauri hardening", () => {
     expect([...new Set(calledProfiles)].sort()).toEqual([...accountProfiles, "connection_secret_set"].sort());
     const calledPullRequests = [...tauriPullRequestsRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g), ...tauriGitRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"(repo_pull_request_create)"/g)].map((m) => m[1]);
     expect([...new Set(calledPullRequests)].sort()).toEqual(pullRequests);
+    expect([...tauriMapRaw.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1])).toEqual(repoMap);
     expect(tauriConnectionsRaw).not.toMatch(/api\/event/);
     // the parameter of the feed command: a rename on one side (Rust `on_event`, the page's `onEvent`) leaves the feed with no channel
     expect(sessionsRaw).toMatch(/pub async fn session_watch\(state: State<'_, SessionsState>, on_event: Channel<Event>\)[^{]*\{\s*watch_into\(&state, on_event\)\s*\}/);

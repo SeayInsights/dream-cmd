@@ -13,6 +13,7 @@ pub mod fs;
 pub mod fs_ops;
 pub mod fs_search;
 pub mod office;
+pub mod repo_map;
 pub mod git;
 pub mod git_watch;
 pub mod work_orders;

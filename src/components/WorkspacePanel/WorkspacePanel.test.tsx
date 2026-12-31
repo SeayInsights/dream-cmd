@@ -91,7 +91,7 @@ describe("WorkspacePanel", () => {
     const c = clients();
     render(<WorkspacePanel fs={c.fs} git={c.git} pty={c.pty} />);
     await settle();
-    expect(screen.getAllByRole("tab").map((el) => el.getAttribute("aria-label"))).toEqual(["Files", "Changes", "Review", "Terminal"]);
+    expect(screen.getAllByRole("tab").map((el) => el.getAttribute("aria-label"))).toEqual(["Files", "Changes", "Review", "Map", "Terminal"]);
     expect(tab(/^files$/i).getAttribute("aria-selected")).toBe("true");
     expect(tab(/^changes$/i).getAttribute("aria-selected")).toBe("false");
     // a terminal is a process: none starts until the owner asks for one
@@ -210,8 +210,8 @@ describe("WorkspacePanel", () => {
     await settle();
     // every tab names a panel that exists, shown or not
     const panels = screen.getAllByRole("tabpanel", { hidden: true });
-    // the four of the workspace and the one of the terminal that is open in its dock
-    expect(panels).toHaveLength(5);
+    // the five of the workspace (Files, Changes, Review, Map, Terminal) and the terminals open in its dock
+    expect(panels).toHaveLength(6);
     expect(panelOf0(panels, /^review$/i).hidden).toBe(true);
     const panelOf = (name: RegExp) => panels.find((el) => el.id === tab(name).getAttribute("aria-controls"))!;
     expect(panelOf(/^files$/i).hidden).toBe(false);

@@ -367,6 +367,14 @@
       "reason": "Walks the owner's folder for file names; covered by src-tauri/tests/fs_search.rs."
     },
     {
+      "target": "component:MapPanel",
+      "reason": "A read-only summary of the open folder; covered by MapPanel.test.tsx and the run in the real window."
+    },
+    {
+      "target": "command:map_files",
+      "reason": "Counts the files of the owner's folder by folder and type for the Map tab; covered by the tests in src-tauri/src/commands/repo_map/tests.rs and MapPanel.test.tsx."
+    },
+    {
       "target": "command:fs_read_office",
       "reason": "Reads one Excel or Word file inside the owner's folder as cells or text for the Files viewer; covered by the tests in src-tauri/src/commands/office/tests.rs and OfficeView in Editor.test.tsx."
     },

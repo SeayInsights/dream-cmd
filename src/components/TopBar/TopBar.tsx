@@ -11,7 +11,7 @@ import { ProjectMenu } from "./ProjectMenu";
 import { PLACES, type Place } from "./places";
 import "./TopBar.css";
 
-export type PanelId = "overview" | "files" | "changes" | "review" | "terminal" | "handoffs" | "sessions" | "agents" | "templates" | "connections" | "workflows" | "studio-runs" | "tasks" | "audit" | "gate";
+export type PanelId = "overview" | "files" | "changes" | "review" | "map" | "terminal" | "handoffs" | "sessions" | "agents" | "templates" | "connections" | "workflows" | "studio-runs" | "tasks" | "audit" | "gate";
 
 export interface TopBarProps {
   theme?: ThemeSetting;

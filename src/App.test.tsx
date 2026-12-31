@@ -124,7 +124,7 @@ describe("App load wiring", () => {
     const side = screen.getByRole("complementary", { name: "Side panel" });
     const tab = (name: string) => within(side).getByRole("tab", { name });
     // two groups, Dev and Agentic; Dev is open on its Work orders tab, and there is no Overview tab
-    expect(within(side).getAllByRole("tab").map((item) => item.textContent)).toEqual(["Dev", "Agentic", "Files", "Changes", "Review", "Terminal", "Work orders", "Gate"]);
+    expect(within(side).getAllByRole("tab").map((item) => item.textContent)).toEqual(["Dev", "Agentic", "Files", "Changes", "Review", "Map", "Terminal", "Work orders", "Gate"]);
     expect(tab("Work orders").getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("tab", { name: "Gate" }));
     expect(tab("Gate").getAttribute("aria-selected")).toBe("true");
