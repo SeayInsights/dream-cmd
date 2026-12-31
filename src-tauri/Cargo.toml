@@ -30,6 +30,7 @@ sha2 = "0.10"
 toml = "0.8"
 keyring-core = "1.1"
 zeroize = "1"
+flate2 = "1"
 rmcp = { version = "3.16", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "process", "sync"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }

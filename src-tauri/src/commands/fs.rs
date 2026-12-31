@@ -38,6 +38,8 @@ use std::time::UNIX_EPOCH;
 
 use serde::Serialize;
 
+use super::office::{self, FsOffice};
+
 /// The most entries a listing returns; the response says how many there were in all.
 pub const MAX_ENTRIES: usize = 5000;
 
@@ -422,6 +424,20 @@ pub fn read_pdf(root: &Path, path: &str) -> Result<FsPdf, FsError> {
     Ok(FsPdf { base64: base64(&bytes), size: bytes.len() as u64 })
 }
 
+/// The largest Excel or Word file opened; a bigger one is refused, not cut.
+pub const MAX_OFFICE_BYTES: u64 = 10 * 1024 * 1024;
+
+/// Reads an Excel (`.xlsx`) or Word (`.docx`) file for viewing, as cells or as blocks of text (see `office`). Read-only
+/// and inside the folder like `read`; the file name picks the kind and a file that is not that kind is refused.
+pub fn read_office(root: &Path, path: &str) -> Result<FsOffice, FsError> {
+    let extension = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if !path.contains('.') || !matches!(extension.as_str(), "xlsx" | "docx") {
+        return Err(FsError::NotText(format!("\"{path}\" is not an Excel or Word file this window can show")));
+    }
+    let bytes = read_limited(root, path, MAX_OFFICE_BYTES, "a spreadsheet or document")?;
+    office::parse(&extension, &bytes, office::MAX_PART_BYTES).map_err(|why| FsError::NotText(format!("\"{path}\" cannot be shown: {why}")))
+}
+
 pub fn read(root: &Path, path: &str) -> Result<FsFile, FsError> {
     let (_, full) = resolve(root, path, false)?;
     let label = format!("\"{path}\"");
@@ -551,6 +567,13 @@ pub async fn fs_read_image(root: String, path: String) -> Result<FsImage, FsErro
 #[tauri::command]
 pub async fn fs_read_pdf(root: String, path: String) -> Result<FsPdf, FsError> {
     tauri::async_runtime::spawn_blocking(move || read_pdf(Path::new(&root), &path))
+        .await
+        .map_err(|e| FsError::Io(format!("reading did not finish: {e}")))?
+}
+
+#[tauri::command]
+pub async fn fs_read_office(root: String, path: String) -> Result<FsOffice, FsError> {
+    tauri::async_runtime::spawn_blocking(move || read_office(Path::new(&root), &path))
         .await
         .map_err(|e| FsError::Io(format!("reading did not finish: {e}")))?
 }

@@ -50,6 +50,23 @@ export interface FsPdf {
   size: number;
 }
 
+/** An Excel or Word file as plain data (see `office.rs`): cells per sheet, or blocks of text. Never markup. */
+export interface OfficeSheet {
+  name: string;
+  /** The first row is the header; cut at 1,001 rows. */
+  rows: string[][];
+  /** Rows the sheet has, header included. */
+  totalRows: number;
+}
+
+export type OfficeBlock =
+  | { kind: "paragraph"; text: string }
+  | { kind: "heading"; level: number; text: string }
+  | { kind: "listItem"; text: string }
+  | { kind: "table"; rows: string[][] };
+
+export type FsOffice = { kind: "sheets"; sheets: OfficeSheet[] } | { kind: "document"; blocks: OfficeBlock[]; truncated: boolean };
+
 export interface FsWritten {
   /** The version of the file as it is on disk after the save. */
   version: string;
@@ -97,6 +114,8 @@ export interface FsClient {
   readImage?(root: string, path: string): Promise<FsImage>;
   /** A PDF for viewing, up to 20 MiB. Absent on a client that cannot (the editor then says so). */
   readPdf?(root: string, path: string): Promise<FsPdf>;
+  /** An Excel (.xlsx) or Word (.docx) file as cells or blocks of text. */
+  readOffice?(root: string, path: string): Promise<FsOffice>;
   /** Replaces the file's text; refused with kind "conflict" when the file is no longer at `expectedVersion`. */
   write(root: string, path: string, text: string, bom: boolean, expectedVersion: string): Promise<FsWritten>;
   /** Makes an empty file or a folder; refused when the name is taken. Absent on a client that cannot (the tree then offers no button). */
