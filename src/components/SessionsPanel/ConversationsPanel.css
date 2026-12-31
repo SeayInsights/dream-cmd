@@ -217,7 +217,7 @@
 .wc-message-actions { display: flex; align-items: center; gap: var(--ui-space-1); color: var(--ui-foreground-muted); font-size: var(--ui-type-small); opacity: 0; }
 .wc-message:hover .wc-message-actions, .wc-message:focus-within .wc-message-actions { opacity: 1; }
 .wc-message p { margin: var(--ui-space-half) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.wc-compose { padding: var(--ui-space-2); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); }
+.wc-compose { padding: var(--ui-space-2); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-md); background: var(--ui-surface); }
 .wc-compose textarea { border: 0; background: transparent; }
 .wc-compose-foot { align-items: flex-start; }
 .wc-compose-foot span { max-width: none; }
@@ -241,7 +241,7 @@
   .wc-panel .wc-create-row button { min-height: 24px; }
 }
 .wc-thread-list .wc-thread-menu,
-.wc-compose { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "box box" "mentions mentions" "foot foot"; align-items: end; gap: var(--ui-space-1-5); width: min(720px, calc(100% - 48px)); margin: var(--ui-space-3) auto var(--ui-space-5); }
+.wc-compose { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "box box" "context context" "mentions mentions" "foot foot"; align-items: end; gap: var(--ui-space-1-5); width: min(720px, calc(100% - 48px)); margin: var(--ui-space-3) auto var(--ui-space-5); }
 .wc-compose textarea { grid-area: box; min-height: 44px; max-height: 180px; field-sizing: content; overflow-y: auto; resize: none; }
 .wc-mentions { grid-area: mentions; display: flex; flex-wrap: wrap; gap: var(--ui-space-1-5); margin: 0; padding: 0; list-style: none; }
 .wc-mentions button { height: 28px; min-height: 28px; padding: 0 var(--ui-space-2-5); border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-md); background: var(--ui-sidebar); color: var(--ui-foreground); font-size: var(--ui-type-body); }
@@ -252,7 +252,7 @@
 .wc-start .wc-create { width: min(720px, calc(100% - 48px)); margin: 0 auto var(--ui-space-5); }
 .wc-create-row { align-items: center; }
 .wc-panel .wc-create-row textarea { flex: 1 1 0; width: auto; min-width: 0; field-sizing: content; min-height: 44px; max-height: 160px; overflow-y: auto; resize: none; border-radius: 16px; padding: var(--ui-space-2-5) var(--ui-space-3); background: var(--ui-sidebar); font-size: var(--ui-type-small); }
-.wc-start .wc-create { box-sizing: border-box; padding: var(--ui-space-2) var(--ui-space-2) var(--ui-space-2) var(--ui-space-3); border: 1px solid var(--ui-border); border-radius: 12px; background: var(--ui-surface); }
+.wc-start .wc-create { box-sizing: border-box; padding: var(--ui-space-2) var(--ui-space-2) var(--ui-space-2) var(--ui-space-3); border: 1px solid var(--ui-border-subtle); border-radius: 12px; background: var(--ui-surface); }
 .wc-compose > p { grid-column: 1 / -1; margin: 0; color: var(--ui-foreground-muted); font-size: var(--ui-type-caption); }
 .wc-compose-foot { grid-area: foot; }
 .wc-panel { container-type: inline-size; container-name: threads; }
@@ -434,3 +434,15 @@
 
 /* Agents keep their rows: the section does not shrink below its content, up to half the left panel, so about five agents show before it scrolls. Threads take what is left. */
 .wc-layout-command .wc-sidebar > .wc-side-section.wc-agents { flex: 0 0 auto; max-height: 50%; }
+
+/* Context added to the message: chips above the box, and the small list to pick a work order or a conversation from. */
+.wc-context { grid-area: context; display: grid; gap: var(--ui-space-1); }
+.wc-context:empty { display: none; }
+.wc-chips { display: flex; flex-wrap: wrap; gap: var(--ui-space-1); margin: 0; padding: 0; list-style: none; }
+.wc-chips li { display: inline-flex; align-items: center; gap: var(--ui-space-1); padding: 0 var(--ui-space-2); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); color: var(--ui-foreground-secondary); font-size: var(--ui-type-caption); }
+.wc-chips button { display: inline-flex; line-height: 1; border: 0; background: none; color: inherit; cursor: pointer; padding: 0; }
+.wc-picker { display: grid; gap: var(--ui-space-1); padding: var(--ui-space-2); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-md); }
+.wc-picker p { margin: 0; color: var(--ui-foreground-secondary); }
+.wc-picker ul { display: grid; gap: var(--ui-space-1); margin: 0; padding: 0; list-style: none; max-height: 8rem; overflow: auto; }
+.wc-picker li button { width: 100%; text-align: left; border: 0; background: none; color: inherit; cursor: pointer; padding: var(--ui-space-1); }
+.wc-picker li button:hover { background: var(--ui-hover); }

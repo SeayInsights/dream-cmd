@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { ChevronUp, History, PanelRight, Plus, Reply, Send, Square, Trash2, X } from "lucide-react";
+import type { GitClient } from "../GitPanel/gitClient";
+import { tauriGitClient } from "../GitPanel/tauriGit";
+import { changesChip, threadChip, withContext, workOrderChip, type ContextChip } from "./messageContext";
+import { tauriWorkOrderGraphClient } from "../TasksPanel/tauriWorkOrders";
 import { agentInitials } from "../AgentsPanel/agentImage";
 import { AGENT_DRAFT_EVENT, type AgentDraftDetail } from "../AgentsPanel/choices";
 import type { AgentsClient, Agent } from "../AgentsPanel/agents";
@@ -41,6 +45,8 @@ export interface ConversationsPanelProps {
   pullRequests?: PullRequestClient;
   /** Open work orders for the selected project. Tests pass a stand-in. */
   workOrders?: WorkOrderGraphClient;
+  /** Reads the changed files for "Add context". Tests pass a stand-in. */
+  git?: Pick<GitClient, "status">;
   /** The worktrees of the open repository. Absent: the left panel says they are read in the desktop app. */
   worktrees?: WorktreeReader;
   /** Opens the template library from the command context, outside the message window. */
@@ -93,7 +99,7 @@ function keepTabs(folder: string, tabs: string[], selected: string | null) {
   try { window.localStorage.setItem(TABS_KEY, JSON.stringify({ ...readSaved(), [folder]: { tabs, selected } })); } catch { /* the tabs last for this window */ }
 }
 
-export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient, handoffsClient, selectedProjectId, layout = "workspace", prompt = "Message Dream Command...", workHost, workView, pullRequests, workOrders, worktrees, onBringIn, requestedThread = null, agentsVersion = 0, onOpenFile }: ConversationsPanelProps) {
+export function ConversationsPanel({ folder, client = tauriThreadsClient, sessionsClient = tauriSessionsClient, agentsClient = tauriAgentsClient, handoffsClient, selectedProjectId, layout = "workspace", prompt = "Message Dream Command...", workHost, workView, pullRequests, workOrders, git = tauriGitClient, worktrees, onBringIn, requestedThread = null, agentsVersion = 0, onOpenFile }: ConversationsPanelProps) {
   const [threads, setThreads] = useState<WorkspaceThread[] | null>(null);
   const [loadedFolder, setLoadedFolder] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -115,6 +121,9 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
   const [findOpen, setFindOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [attachNote, setAttachNote] = useState<string | null>(null);
+  // Context chips wait above the box per conversation; the picker lists work orders or other conversations to add.
+  const [context, setContext] = useState<Record<string, ContextChip[]>>({});
+  const [picker, setPicker] = useState<{ kind: "order" | "thread"; items: ContextChip[] | null } | null>(null);
   const [, setTick] = useState(0);
   const [title, setTitle] = useState("");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -204,6 +213,26 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
       setError(null);
       setAttachNote(body.length > 2_000 ? `Only the first 2,000 of ${body.length.toLocaleString()} characters of ${file.name} were attached.` : null);
     });
+  };
+  const addChip = (chip: ContextChip) => { setContext((held) => ({ ...held, [key]: [...(held[key] ?? []).filter((item) => item.id !== chip.id), chip] })); setPicker(null); };
+  const addChanges = () => {
+    const cwd = folder;
+    git.status(cwd, false).then(
+      (status) => { const chip = changesChip(status); if (folderRef.current !== cwd) return; if (chip) { addChip(chip); setAttachNote(null); } else setAttachNote("There are no changes to add."); },
+      (reason) => { if (folderRef.current === cwd) setError(`The changes could not be read: ${errorWords(reason)}`); }
+    );
+  };
+  const openPicker = (kind: "order" | "thread") => {
+    const cwd = folder;
+    setPicker({ kind, items: null });
+    const done = (items: ContextChip[]) => { if (folderRef.current === cwd) setPicker((held) => (held && held.kind === kind ? { kind, items } : held)); };
+    const failed = (reason: unknown) => { if (folderRef.current === cwd) { setPicker(null); setError(`That could not be read: ${errorWords(reason)}`); } };
+    if (kind === "order") {
+      if (!selectedProjectId) { done([]); return; }
+      (workOrders ?? tauriWorkOrderGraphClient).graph(selectedProjectId).then((graph) => done(graph.workOrders.map(workOrderChip)), failed);
+    } else {
+      Promise.all((threads ?? []).filter((item) => item.thread_id !== thread?.thread_id).slice(0, 8).map((item) => client.events(item.thread_id, cwd, 0, null).then((events) => threadChip(item.thread_id, item.title, events)))).then((chips) => done(chips.flatMap((chip) => (chip ? [chip] : []))), failed);
+    }
   };
   const exportThread = () => {
     if (!thread) return;
@@ -397,16 +426,21 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
     const cwd = folder;
     const scope = scopeRef.current;
     const text = draft.trim();
+    const chips = context[key] ?? [];
+    const full = withContext(text, chips);
+    const spent = () => setContext((held) => (held[draftKey(cwd, id)] === chips ? { ...held, [draftKey(cwd, id)]: [] } : held));
     if (recipientSession?.state === "running") {
       // the agent is mid-turn: keep the message and send it when the turn ends, in the order it was written
-      setQueue((held) => ({ ...held, [draftKey(cwd, id)]: [...(held[draftKey(cwd, id)] ?? []), { agentId: recipientAgent.id, text }] }));
+      setQueue((held) => ({ ...held, [draftKey(cwd, id)]: [...(held[draftKey(cwd, id)] ?? []), { agentId: recipientAgent.id, text: full }] }));
       setDrafts((held) => ({ ...held, [draftKey(cwd, id)]: "" }));
+      spent();
       return;
     }
     setBusy("send");
     setError(null);
     try {
-      await client.send(id, cwd, recipientAgent.id, text);
+      await client.send(id, cwd, recipientAgent.id, full);
+      if (scopeRef.current === scope) spent();
       if (scopeRef.current === scope) setDrafts((held) => held[draftKey(cwd, id)]?.trim() === text ? { ...held, [draftKey(cwd, id)]: "" } : held);
       await refreshAfterAction(id, cwd, scope);
     } catch (reason) { if (scopeRef.current === scope && folderRef.current === cwd) setError(errorWords(reason)); }
@@ -636,9 +670,17 @@ export function ConversationsPanel({ folder, client = tauriThreadsClient, sessio
               if (file) attachFile(file);
             }} />
             {attachNote ? <p className="wc-attach-note" role="status">{attachNote}</p> : null}
+            <div className="wc-context">{(context[key] ?? []).length > 0 ? <ul className="wc-chips" aria-label="Context added to the message">{(context[key] ?? []).map((chip) => <li key={chip.id} title={chip.body}><span>{chip.label}</span><button type="button" aria-label={`Remove ${chip.label}`} onClick={() => setContext((held) => ({ ...held, [key]: (held[key] ?? []).filter((item) => item.id !== chip.id) }))}><X size={12} aria-hidden="true" /></button></li>)}</ul> : null}
+            {picker ? <div className="wc-picker" role="group" aria-label={picker.kind === "order" ? "Add a work order" : "Add a conversation"}>
+              {picker.items === null ? <p>Reading…</p> : picker.items.length === 0 ? <p>{picker.kind === "order" ? "No open work orders to add." : "No other conversations with messages yet."}</p> : <ul>{picker.items.map((item) => <li key={item.id}><button type="button" onClick={() => addChip(item)}>{item.label}</button></li>)}</ul>}
+              <Button onClick={() => setPicker(null)}>Close</Button>
+            </div> : null}</div>
             {queuedHere.length > 0 ? <ul className="wc-queued" aria-label="Queued messages">{queuedHere.map((item, index) => <li key={`${index}-${item.text}`}><span>Queued: {item.text.length > 80 ? `${item.text.slice(0, 80)}…` : item.text}</span><Button onClick={() => setQueue((held) => ({ ...held, [key]: (held[key] ?? []).filter((_, at) => at !== index) }))}>Remove</Button></li>)}</ul> : null}
             <div className="wc-compose-foot"><Menu className="wc-add" above fromStart label="Add to message" icon={<Plus size={16} aria-hidden="true" />} items={[
                 { id: "attach", label: "Attach a file…", onSelect: () => fileInput.current?.click() },
+                { id: "changes", label: "Add current changes", onSelect: addChanges },
+                { id: "order", label: "Add a work order…", onSelect: () => openPicker("order") },
+                { id: "thread", label: "Add a conversation…", onSelect: () => openPicker("thread") },
                 { id: "mention", label: "Mention an agent", onSelect: () => { setDrafts((held) => { const text = held[key] ?? ""; return { ...held, [key]: `${text}${text && !/\s$/.test(text) ? " " : ""}@` }; }); composerRef.current?.focus(); } }
               ]} /><span>{recipientSession?.state === "running" && interruptRequestedId === recipientSession.session_id
               ? "Interrupt requested. Your reply is still a draft; send it when this turn ends."
