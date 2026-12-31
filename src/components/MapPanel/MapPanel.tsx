@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { Button, IconButton } from "../../ui";
+import { Button, IconButton, Tabs } from "../../ui";
 import "./MapPanel.css";
-import { COMMITS_READ, type MapBranches, type MapChanged, type MapClient, type MapFiles } from "./mapClient";
+import { ImportDiagram } from "./ImportDiagram";
+import { COMMITS_READ, type MapBranches, type MapChanged, type MapClient, type MapFiles, type MapImports } from "./mapClient";
 import { tauriMapClient } from "./tauriMap";
 
 export interface MapPanelProps {
@@ -52,6 +53,8 @@ function Section<T>({ title, part, children, note }: { title: string; part: Part
  */
 export function MapPanel({ repo, client = tauriMapClient, onOpenFile, onOpenChanges }: MapPanelProps) {
   const [version, setVersion] = useState(0);
+  const [view, setView] = useState<"overview" | "imports">("overview");
+  const [imports, setImports] = useState<Part<MapImports>>({ state: "loading" });
   const [files, setFiles] = useState<Part<MapFiles>>({ state: "loading" });
   const [authors, setAuthors] = useState<Part<string[]>>({ state: "loading" });
   const [branches, setBranches] = useState<Part<MapBranches>>({ state: "loading" });
@@ -72,6 +75,15 @@ export function MapPanel({ repo, client = tauriMapClient, onOpenFile, onOpenChan
     return () => { live = false; };
   }, [repo, client, version]);
 
+  // The imports are read when the diagram is first asked for, and again for another folder or on Refresh: reading every source file is the costliest part.
+  useEffect(() => {
+    if (view !== "imports") return;
+    let live = true;
+    setImports({ state: "loading" });
+    client.imports(repo).then((data) => { if (live) setImports({ state: "ready", data }); }, (error: unknown) => { if (live) setImports({ state: "failed", message: message(error) }); });
+    return () => { live = false; };
+  }, [repo, client, version, view]);
+
   const name = repo.split(/[\\/]/).filter(Boolean).pop() ?? repo;
   return (
     <div className="map-panel">
@@ -79,6 +91,12 @@ export function MapPanel({ repo, client = tauriMapClient, onOpenFile, onOpenChan
         <h2>Map of {name}</h2>
         <IconButton label="Refresh" onClick={() => setVersion((v) => v + 1)}><RefreshCw size={15} aria-hidden="true" /></IconButton>
       </header>
+      <Tabs label="Map view" items={[{ id: "overview", label: "Overview" }, { id: "imports", label: "Imports" }]} value={view} onChange={(id) => setView(id as "overview" | "imports")} className="map-views" />
+      {view === "imports" ? (
+        <div className="map-body">
+          <Section title="Imports" part={imports}>{(data) => <ImportDiagram data={data} onOpenFile={onOpenFile} />}</Section>
+        </div>
+      ) : (
       <div className="map-body">
         <Section title="Files" part={files} note={files.state === "ready" ? `${files.data.total.toLocaleString()} files` : undefined}>
           {(data) => {
@@ -138,6 +156,7 @@ export function MapPanel({ repo, client = tauriMapClient, onOpenFile, onOpenChan
           )}
         </Section>
       </div>
+      )}
     </div>
   );
 }

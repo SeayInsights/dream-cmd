@@ -13,6 +13,7 @@ async function rethrow<T>(call: Promise<T>): Promise<T> {
 
 export const tauriMapClient: MapClient = {
   files: (root) => rethrow(invoke("map_files", { root })),
+  imports: (root) => rethrow(invoke("map_imports", { root })),
   async authors(repo) {
     const commits = (await tauriGitClient.history?.(repo, COMMITS_READ)) ?? [];
     return commits.map((commit) => commit.author);

@@ -371,6 +371,10 @@
       "reason": "A read-only summary of the open folder; covered by MapPanel.test.tsx and the run in the real window."
     },
     {
+      "target": "command:map_imports",
+      "reason": "Reads the owner's source files inside the folder for the Map tab's import diagram; covered by the tests in src-tauri/src/commands/repo_map/imports/tests.rs and the diagram tests in src/components/MapPanel/MapPanel.test.tsx."
+    },
+    {
       "target": "command:map_files",
       "reason": "Counts the files of the owner's folder by folder and type for the Map tab; covered by the tests in src-tauri/src/commands/repo_map/tests.rs and MapPanel.test.tsx."
     },
