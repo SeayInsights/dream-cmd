@@ -108,7 +108,10 @@ const ALLOWED_PROD: Record<string, string[]> = {
   "img-src": ["'self'", "data:"],
   "connect-src": ["'self'", "ipc:", "http://ipc.localhost"],
   "base-uri": ["'self'"],
-  "form-action": ["'none'"]
+  "form-action": ["'none'"],
+  // the Files viewer shows a PDF in the window's own PDF viewer from a blob the app made itself; no other origin may be framed
+  "frame-src": ["'self'", "blob:"],
+  "object-src": ["blob:"]
 };
 
 describe("Tauri hardening", () => {
@@ -259,7 +262,7 @@ describe("Tauri hardening", () => {
     expect(analytics).toEqual(["get_analytics", "get_analytics_work"]);
     expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
     expect(git).toEqual(["git_branch_create", "git_commit", "git_diff", "git_discard", "git_history", "git_push", "git_review_changes", "git_review_diff", "git_stage", "git_status", "git_unstage", "git_unwatch", "git_watch", "git_worktree_add", "git_worktree_prune", "git_worktree_remove", "git_worktree_states", "git_worktrees"]);
-    expect(files).toEqual(["fs_create", "fs_delete", "fs_find", "fs_list", "fs_read", "fs_read_image", "fs_rename", "fs_search", "fs_write"]);
+    expect(files).toEqual(["fs_create", "fs_delete", "fs_find", "fs_list", "fs_read", "fs_read_image", "fs_read_pdf", "fs_rename", "fs_search", "fs_write"]);
     // the folder dialog is opened by the Rust side; the window needs no permission for it and gets back only the chosen path
     expect(dialog).toEqual(["notify_owner", "pick_folder", "set_unsaved_work"]);
     // the Data and privacy page: the sizes of the folders Dream Command writes, and a file of the report and the end of the log, saved where the owner chooses
@@ -473,12 +476,12 @@ describe("Tauri hardening", () => {
     expect(fsModuleFiles.map((file) => file.split("/").pop())).toEqual(["tests.rs"]);
     expect(fsRaw).not.toMatch(/open_db|Connection::open|rusqlite/);
     // the commands are async, so a slow disk runs on a worker thread and never on the thread that draws the window
-    for (const command of ["fs_list", "fs_read", "fs_read_image", "fs_write"]) {
+    for (const command of ["fs_list", "fs_read", "fs_read_image", "fs_read_pdf", "fs_write"]) {
       expect(fsRaw, command).toMatch(new RegExp(`#\\[tauri::command\\]\\s*pub async fn ${command}\\(`));
     }
     expect(fsRaw).toMatch(/spawn_blocking/);
     const signatures = [...fsRaw.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)\(([^)]*)\)/g)];
-    expect(signatures).toHaveLength(4);
+    expect(signatures).toHaveLength(5);
     const namesOf = (params: string) => [...params.matchAll(/\b([a-z_]+)\s*:(?!:)/g)].map((m) => m[1]);
     for (const [, name, list] of signatures) {
       for (const forbidden of ["program", "command", "cmd", "args", "argv", "shell", "exe", "executable", "env", "environment", "envs"]) {
@@ -489,6 +492,7 @@ describe("Tauri hardening", () => {
       fs_list: ["root", "dir", "all"],
       fs_read: ["root", "path"],
       fs_read_image: ["root", "path"],
+      fs_read_pdf: ["root", "path"],
       fs_write: ["root", "path", "text", "bom", "expected_version"]
     });
     // the checks that keep a path inside the folder, and the save that cannot lose a file
@@ -693,9 +697,9 @@ describe("Tauri config, exactly", () => {
     expect(tauriConf.app).toEqual({
       windows: [{ title: "Dream Command", width: 1280, height: 800, minWidth: 640, minHeight: 480, resizable: true, fullscreen: false, dragDropEnabled: false }],
       security: {
-        csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; base-uri 'self'; form-action 'none'",
+        csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; base-uri 'self'; form-action 'none'; frame-src 'self' blob:; object-src blob:",
         devCsp:
-          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://localhost:5173 ws://localhost:5173; base-uri 'self'; form-action 'none'"
+          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://localhost:5173 ws://localhost:5173; base-uri 'self'; form-action 'none'; frame-src 'self' blob:; object-src blob:"
       }
     });
   });
