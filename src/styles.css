@@ -1252,24 +1252,41 @@ html, body, #root {
   box-shadow: var(--ui-shadow);
 }
 
+/* The first-run notice sits in the status bar's empty right side (see FirstRunNotice.tsx), so it covers no control. Its details open above it. */
 .first-run-note {
   position: fixed;
-  z-index: 20;
-  left: var(--ui-space-4);
-  bottom: var(--ui-space-4);
+  z-index: 6;
+  right: 0;
+  bottom: 0;
   display: flex;
-  align-items: flex-start;
-  gap: var(--ui-space-3);
-  max-width: min(440px, calc(100vw - 32px));
+  align-items: center;
+  gap: var(--ui-space-2);
+  max-width: min(560px, 62vw);
+  height: var(--status-bar-height);
+  padding: 0 var(--ui-space-2) 0 var(--ui-space-3);
+  background: var(--ui-canvas);
+  color: var(--ui-foreground-secondary);
+  font-size: var(--ui-type-caption);
+}
+.first-run-note details { min-width: 0; }
+.first-run-note summary { overflow: hidden; cursor: pointer; text-overflow: ellipsis; white-space: nowrap; }
+.first-run-note strong { color: var(--ui-foreground); }
+.first-run-note .frn-more {
+  position: absolute;
+  right: var(--ui-space-2);
+  bottom: calc(100% + var(--ui-space-1));
+  width: min(440px, calc(100vw - 32px));
   padding: var(--ui-space-3) var(--ui-space-4);
   border: 1px solid var(--ui-info-border);
   border-radius: var(--ui-radius-lg);
   background: var(--ui-info-surface);
   color: var(--ui-foreground);
   box-shadow: 0 8px 28px var(--ui-shadow);
+  white-space: normal;
 }
-.first-run-note p { margin: var(--ui-space-1) 0; color: var(--ui-foreground-secondary); }
+.first-run-note p { margin: 0 0 var(--ui-space-2); color: var(--ui-foreground-secondary); }
 .first-run-note code { overflow-wrap: anywhere; font-size: var(--ui-type-caption); }
+@media (max-width: 720px) { .first-run-note .frn-short { display: none; } }
 
 .boot-screen button { cursor: pointer; }
 .boot-details { max-width: min(560px, 90vw); color: var(--ui-foreground-secondary); }
