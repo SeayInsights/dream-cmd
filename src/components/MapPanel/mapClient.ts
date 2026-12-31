@@ -44,6 +44,12 @@ export interface MapClient {
   changed(repo: string): Promise<MapChanged>;
   /** The imports of the folder's source files, grouped into layers. */
   imports(root: string): Promise<MapImports>;
+  /** Writes a text file inside the folder, replacing one of that name. The Map's own saved files. */
+  save(root: string, path: string, text: string): Promise<void>;
+  /** Asks the owner where to save a PNG (given as base64) and writes it there. The path chosen, or null when the owner cancelled. */
+  savePng(base64: string): Promise<string | null>;
+  /** One bounded request to an agent, and its reply. Absent where there is no agent to ask. */
+  summarize?(root: string, prompt: string): Promise<string>;
 }
 
 /** How many of the most recent commits the contributors are counted from. */

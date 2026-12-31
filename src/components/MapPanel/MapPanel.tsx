@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button, IconButton, Tabs } from "../../ui";
 import "./MapPanel.css";
 import { ImportDiagram } from "./ImportDiagram";
+import { svgToPngBase64 } from "./exportPng";
+import { MAP_JSON, MAP_MARKDOWN, MAP_SUMMARY, mapJson, mapMarkdown, mermaidOf, summaryPrompt } from "./mapDocument";
 import { COMMITS_READ, type MapBranches, type MapChanged, type MapClient, type MapFiles, type MapImports } from "./mapClient";
 import { tauriMapClient } from "./tauriMap";
 
@@ -84,6 +86,66 @@ export function MapPanel({ repo, client = tauriMapClient, onOpenFile, onOpenChan
     return () => { live = false; };
   }, [repo, client, version, view]);
 
+  // What is saved or sent is read fresh, so it matches the folder as it is now, whichever view is open.
+  const [note, setNote] = useState<{ text: string; problem: boolean } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
+  // the Mermaid source, shown to copy by hand when the system clipboard cannot be written
+  const [typed, setTyped] = useState<string | null>(null);
+  const diagram = useRef<HTMLDivElement>(null);
+  const run = async (what: string, job: () => Promise<string>) => {
+    setBusy(what);
+    setNote(null);
+    try {
+      setNote({ text: await job(), problem: false });
+    } catch (error) {
+      setNote({ text: message(error), problem: true });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const gather = async () => {
+    const [counted, imported] = await Promise.all([client.files(repo), client.imports(repo)]);
+    return { counted, imported };
+  };
+  const saveMap = () => run("save", async () => {
+    const { counted, imported } = await gather();
+    await client.save(repo, MAP_MARKDOWN, mapMarkdown(counted, imported));
+    await client.save(repo, MAP_JSON, mapJson(counted, imported));
+    return `Saved ${MAP_MARKDOWN} and ${MAP_JSON}. Agents can read them instead of reading the code again.`;
+  });
+  const prepareSummary = () => run("prepare", async () => {
+    const { counted, imported } = await gather();
+    setAsking(summaryPrompt(mapMarkdown(counted, imported)));
+    return "";
+  });
+  const sendSummary = (prompt: string) => run("summary", async () => {
+    setAsking(null);
+    const reply = await client.summarize!(repo, prompt);
+    await client.save(repo, MAP_SUMMARY, `# Summary of ${name}\n\nWritten by an agent from the map in ${MAP_MARKDOWN}, when the owner asked. It can be wrong; the map is counted from the files.\n\n${reply}\n`);
+    return `Saved the agent's summary to ${MAP_SUMMARY}.`;
+  });
+  const copyMermaid = () => run("copy", async () => {
+    if (imports.state !== "ready") throw new Error("The imports have not been read yet.");
+    const source = mermaidOf(imports.data);
+    setTyped(null);
+    try {
+      // a clipboard that is never answered (a window without focus) must not leave the panel waiting
+      await Promise.race([navigator.clipboard.writeText(source), new Promise<never>((_, reject) => setTimeout(() => reject(new Error("no answer")), 1500))]);
+    } catch {
+      setTyped(source);
+      return "The clipboard could not be written. The Mermaid source is below: select it and copy it.";
+    }
+    return "Copied the Mermaid source of this diagram.";
+  });
+  const savePng = () => run("png", async () => {
+    const svg = diagram.current?.querySelector("svg");
+    if (!svg) throw new Error("There is no diagram to save.");
+    const background = getComputedStyle(document.documentElement).getPropertyValue("--ui-canvas").trim() || "#0d0f11";
+    const path = await client.savePng(await svgToPngBase64(svg, background));
+    return path === null ? "" : `Saved the picture to ${path}.`;
+  });
+
   const name = repo.split(/[\\/]/).filter(Boolean).pop() ?? repo;
   return (
     <div className="map-panel">
@@ -92,8 +154,30 @@ export function MapPanel({ repo, client = tauriMapClient, onOpenFile, onOpenChan
         <IconButton label="Refresh" onClick={() => setVersion((v) => v + 1)}><RefreshCw size={15} aria-hidden="true" /></IconButton>
       </header>
       <Tabs label="Map view" items={[{ id: "overview", label: "Overview" }, { id: "imports", label: "Imports" }]} value={view} onChange={(id) => setView(id as "overview" | "imports")} className="map-views" />
+      <div className="map-actions">
+        <Button onClick={() => void saveMap()} disabled={busy !== null} title={`Writes ${MAP_MARKDOWN} and ${MAP_JSON} in this folder, counted from the files, for agents to read`}>Save map for agents</Button>
+        {client.summarize ? <Button onClick={() => void prepareSummary()} disabled={busy !== null || asking !== null} title="Asks an agent for a written summary of this folder; the only part of the Map that uses a model">Summarize this folder</Button> : null}
+        {view === "imports" ? (
+          <>
+            <Button onClick={() => void copyMermaid()} disabled={busy !== null || imports.state !== "ready"}>Copy Mermaid</Button>
+            <Button onClick={() => void savePng()} disabled={busy !== null || imports.state !== "ready"}>Save PNG</Button>
+          </>
+        ) : null}
+      </div>
+      {asking !== null ? (
+        <div role="group" aria-label="Ask an agent" className="map-confirm">
+          <p>This sends the map ({asking.length.toLocaleString()} characters) to an agent as one request, and saves its answer next to the map. It is the only part of the Map that uses a model.</p>
+          <div className="map-actions">
+            <Button variant="primary" onClick={() => void sendSummary(asking)}>Send to an agent</Button>
+            <Button variant="quiet" onClick={() => setAsking(null)}>Cancel</Button>
+          </div>
+        </div>
+      ) : null}
+      {typed !== null ? <textarea readOnly className="map-source" aria-label="Mermaid source" value={typed} onFocus={(event) => event.currentTarget.select()} /> : null}
+      {busy === "summary" ? <p role="status" className="map-quiet map-pad">Waiting for the agent…</p> : null}
+      {note && note.text !== "" ? <p role={note.problem ? "alert" : "status"} className={`${note.problem ? "map-problem" : "map-quiet"} map-pad`}>{note.text}</p> : null}
       {view === "imports" ? (
-        <div className="map-body">
+        <div className="map-body" ref={diagram}>
           <Section title="Imports" part={imports}>{(data) => <ImportDiagram data={data} onOpenFile={onOpenFile} />}</Section>
         </div>
       ) : (

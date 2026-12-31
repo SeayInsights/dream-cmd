@@ -114,6 +114,59 @@ pub async fn map_files(root: String) -> Result<MapFiles, FsError> {
         .map_err(|e| FsError::Io(format!("reading did not finish: {e}")))?
 }
 
+/// The largest picture saved; a bigger one is refused.
+pub const MAX_PNG_BYTES: usize = 20 * 1024 * 1024;
+
+/// The bytes of a base64 text (standard alphabet, padding optional, line breaks ignored); None when it holds anything else.
+fn decode_base64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut bits, mut have) = (0u32, 0u32);
+    for c in text.bytes().filter(|c| !matches!(c, b'\r' | b'\n' | b'=')) {
+        let value = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        bits = (bits << 6) | u32::from(value);
+        have += 6;
+        if have >= 8 {
+            have -= 8;
+            out.push((bits >> have) as u8);
+            bits &= (1 << have) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// The bytes of a PNG given as base64: refused when it is not base64, is larger than `MAX_PNG_BYTES`, or does not begin as a PNG does.
+pub fn png_bytes(base64: &str) -> Result<Vec<u8>, String> {
+    if base64.len() > MAX_PNG_BYTES / 3 * 4 + 8 {
+        return Err("the picture is too large to save".to_string());
+    }
+    let bytes = decode_base64(base64).ok_or("the picture is not valid base64")?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("it is not a PNG picture".to_string());
+    }
+    Ok(bytes)
+}
+
+/// Asks where to save, then writes the picture there: the owner chooses the place in the system's own dialog, as for the diagnostics.
+/// None when the owner closed the dialog.
+#[tauri::command]
+pub async fn map_save_png(png_base64: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = png_bytes(&png_base64)?;
+        let Some(target) = rfd::FileDialog::new().set_title("Save the map as a picture").set_file_name("dream-command-map.png").add_filter("PNG picture", &["png"]).save_file() else { return Ok(None) };
+        std::fs::write(&target, bytes).map_err(|e| e.to_string())?;
+        Ok(Some(target.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// The imports of the folder's source files, grouped into layers (see `imports`).
 #[tauri::command]
 pub async fn map_imports(root: String) -> Result<MapImports, FsError> {

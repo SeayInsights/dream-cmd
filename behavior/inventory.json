@@ -371,6 +371,10 @@
       "reason": "A read-only summary of the open folder; covered by MapPanel.test.tsx and the run in the real window."
     },
     {
+      "target": "command:map_save_png",
+      "reason": "Saves the Map's picture where the owner chooses in the system's own save dialog, and only bytes that are a PNG; covered by the test in src-tauri/src/commands/repo_map/tests.rs and the Save PNG run in the real window."
+    },
+    {
       "target": "command:map_imports",
       "reason": "Reads the owner's source files inside the folder for the Map tab's import diagram; covered by the tests in src-tauri/src/commands/repo_map/imports/tests.rs and the diagram tests in src/components/MapPanel/MapPanel.test.tsx."
     },
