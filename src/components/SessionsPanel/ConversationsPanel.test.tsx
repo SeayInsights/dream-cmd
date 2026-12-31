@@ -559,3 +559,31 @@ it("opens the work order that is chosen", async () => {
   expect(within(work).queryByRole("article", { name: "Work order Import folder" })).toBeNull();
   expect(within(work).getByRole("button", { name: "View work order Import folder" }).getAttribute("aria-pressed")).toBe("false");
 });
+
+it("adds the current changes as a chip above the box, sends them in front of the message, and clears the chip after sending", async () => {
+  const { agents, sessions, threads, handoffs, alpha } = fixture();
+  const git = { status: async () => ({ branch: { head: "main", detached: false, oid: null, upstream: null, ahead: null, behind: null }, files: [{ path: "src/a.ts", origPath: null, index: null, worktree: "M", kind: "ordinary" as const }], truncated: false, total: 1, notices: [] }) };
+  render(<ConversationsPanel folder="C:\work" client={threads} agentsClient={agents} sessionsClient={sessions} handoffsClient={handoffs} git={git} />);
+  await settle();
+  fireEvent.change(screen.getByRole("textbox", { name: "New conversation" }), { target: { value: "Build review" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Add current changes" }));
+  await settle();
+  const chips = screen.getByRole("list", { name: "Context added to the message" });
+  expect(within(chips).getByText("Changes (1)")).toBeTruthy();
+  // a chip can be taken off again
+  fireEvent.click(within(chips).getByRole("button", { name: "Remove Changes (1)" }));
+  expect(screen.queryByRole("list", { name: "Context added to the message" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Add current changes" }));
+  await settle();
+  fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Check these" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await settle();
+  const sent = threads.calls[threads.calls.length - 1] ?? "";
+  expect(sent.startsWith(`${alpha.id}:[context: Changes (1)]\nChanged files on main:\n`)).toBe(true);
+  expect(sent.endsWith("src/a.ts\n\nCheck these")).toBe(true);
+  expect(screen.queryByRole("list", { name: "Context added to the message" })).toBeNull();
+});

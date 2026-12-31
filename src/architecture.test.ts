@@ -41,6 +41,7 @@ const ALLOWED_EDGES: readonly string[] = [
   "OnboardingDialog -> AgentsPanel",
   "ReviewPanel -> GitPanel",
   "SessionsPanel -> AgentsPanel",
+  "SessionsPanel -> GitPanel",
   "SessionsPanel -> TasksPanel",
   "TasksPanel -> SessionsPanel",
   "TemplatesPanel -> AgentsPanel",
