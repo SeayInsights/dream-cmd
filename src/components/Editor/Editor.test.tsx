@@ -706,4 +706,43 @@ describe("tables and PDFs", () => {
     expect(made[0].type).toBe("application/pdf");
     expect(read, "a PDF is not read as text").not.toHaveBeenCalled();
   });
+
+  it("opens an Excel file as a table per sheet, with a tab to switch sheets", async () => {
+    const h = await mount({ "book.xlsx": "PK" });
+    const read = vi.spyOn(h.client, "read");
+    (h.client as { readOffice?: unknown }).readOffice = async () => ({
+      kind: "sheets",
+      sheets: [
+        { name: "Sales", rows: [["item", "qty"], ["Widget", "12"], ["Gadget"]], totalRows: 3 },
+        { name: "Notes", rows: [["remember"]], totalRows: 1 }
+      ]
+    });
+    await h.open("book.xlsx");
+    await settle();
+    expect(read, "an Excel file is not read as text").not.toHaveBeenCalled();
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["item", "qty"]);
+    // a short row is padded to the header's width
+    expect(within(table).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["Widget", "12", "Gadget", ""]);
+    fireEvent.click(screen.getByRole("tab", { name: "Notes" }));
+    expect(within(screen.getByRole("table")).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["remember"]);
+  });
+
+  it("opens a Word file in the frame with no allowances, every word of it escaped", async () => {
+    const h = await mount({ "plan.docx": "PK" });
+    (h.client as { readOffice?: unknown }).readOffice = async () => ({
+      kind: "document",
+      truncated: false,
+      blocks: [{ kind: "heading", level: 1, text: "Plan" }, { kind: "paragraph", text: "<img src=x onerror=alert(1)> & more" }, { kind: "listItem", text: "one" }, { kind: "table", rows: [["a", "b"]] }]
+    });
+    await h.open("plan.docx");
+    await settle();
+    const frame = screen.getByTitle("Document plan.docx") as HTMLIFrameElement;
+    expect(frame.getAttribute("sandbox")).toBe("");
+    const page = frame.getAttribute("srcdoc") ?? "";
+    expect(page).toContain("<h1>Plan</h1>");
+    expect(page).toContain("&lt;img src=x onerror=alert(1)&gt; &amp; more");
+    expect(page).not.toContain("<img");
+    expect(page).toContain("<li>one</li>");
+  });
 });

@@ -1041,6 +1041,7 @@ name = "dream-command"
 version = "0.3.0"
 dependencies = [
  "apple-native-keyring-store",
+ "flate2",
  "getrandom 0.3.4",
  "http",
  "keyring-core",

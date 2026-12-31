@@ -3,7 +3,7 @@
 // output cannot carry a script, a style or an attribute the text chose. It is shown in a sandboxed frame as well.
 // Pictures and raw HTML in the text are shown as text. Links are shown, not followed.
 
-const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+export const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 function inline(raw: string): string {
   const codes: string[] = [];

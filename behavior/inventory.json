@@ -367,6 +367,10 @@
       "reason": "Walks the owner's folder for file names; covered by src-tauri/tests/fs_search.rs."
     },
     {
+      "target": "command:fs_read_office",
+      "reason": "Reads one Excel or Word file inside the owner's folder as cells or text for the Files viewer; covered by the tests in src-tauri/src/commands/office/tests.rs and OfficeView in Editor.test.tsx."
+    },
+    {
       "target": "command:fs_read_pdf",
       "reason": "Reads one PDF inside the owner's folder for the Files viewer; covered by the test in src-tauri/src/commands/fs/tests.rs and PdfView in Editor.test.tsx."
     },
