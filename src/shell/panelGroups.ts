@@ -8,6 +8,7 @@ export const PANEL_GROUPS: { id: PanelGroup; label: string; tabs: { id: PanelId;
     { id: "files", label: "Files" },
     { id: "changes", label: "Changes" },
     { id: "review", label: "Review" },
+    { id: "map", label: "Map" },
     { id: "terminal", label: "Terminal" },
     { id: "sessions", label: "Work orders" },
     { id: "gate", label: "Gate" }
@@ -27,7 +28,7 @@ export function groupOf(panel: PanelId | null): PanelGroup {
 }
 
 /** The tabs that are one folder's workspace: they share the Files panel's folder, editor and shell. */
-export const WORKSPACE_TABS = ["files", "changes", "review", "terminal"] as const;
+export const WORKSPACE_TABS = ["files", "changes", "review", "map", "terminal"] as const;
 export type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
 export const isWorkspaceTab = (panel: PanelId | null): panel is WorkspaceTab => (WORKSPACE_TABS as readonly string[]).includes(panel ?? "");
 

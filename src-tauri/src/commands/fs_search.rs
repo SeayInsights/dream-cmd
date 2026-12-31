@@ -99,7 +99,7 @@ pub struct TextMatches {
 }
 
 /// Every file under the folder, as relative paths with `/`, in no particular order. `stopped` says the walk ended before it finished.
-fn walk(root: &Path, mut visit: impl FnMut(&str, &Path) -> bool) -> Result<Option<&'static str>, FsError> {
+pub(crate) fn walk(root: &Path, mut visit: impl FnMut(&str, &Path) -> bool) -> Result<Option<&'static str>, FsError> {
     let rules = fs::read_to_string(root.join(".gitignore")).map(|t| parse_gitignore(&t)).unwrap_or_default();
     let started = Instant::now();
     let mut scanned = 0usize;

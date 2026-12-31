@@ -259,7 +259,7 @@ export function App({ workspace, tasks, audit, gate, sessions, agents, connectio
     setModePanels((current) => ({ ...current, [mode]: next }));
   };
   const WORKSPACE_NAMES: Array<[AvailableWorkspaceMode, string]> = modeOrder.map((id) => [id, modeLabel[id]]);
-  const PANEL_NAMES: Array<[PanelId, string]> = [["files", "Files"], ["changes", "Changes"], ["review", "Review"], ["terminal", "Terminal"], ["sessions", "Work orders"], ["handoffs", "Hand-offs"], ["agents", "Agents"], ["templates", "Skills"], ["connections", "Connections"], ["workflows", "Workflows"], ["studio-runs", "Verified runs"], ["tasks", "Tasks"], ["audit", "Audit log"], ["gate", "Approval gate"]];
+  const PANEL_NAMES: Array<[PanelId, string]> = [["files", "Files"], ["changes", "Changes"], ["review", "Review"], ["map", "Map"], ["terminal", "Terminal"], ["sessions", "Work orders"], ["handoffs", "Hand-offs"], ["agents", "Agents"], ["templates", "Skills"], ["connections", "Connections"], ["workflows", "Workflows"], ["studio-runs", "Verified runs"], ["tasks", "Tasks"], ["audit", "Audit log"], ["gate", "Approval gate"]];
   const paletteActions: PaletteAction[] = [
     ...WORKSPACE_NAMES.map(([id, label], index): PaletteAction => ({ id: `mode-${id}`, group: "Workspace", label, keys: `Ctrl+Alt+${index + 1}`, run: () => changeMode(id) })),
     { id: "chat", group: "Go to", label: "Chat with an agent", run: () => { changeMode("command"); openPanel("sessions"); } },
