@@ -94,3 +94,19 @@ fn the_temporary_file_is_made_beside_the_file_it_replaces_with_a_short_name() {
     assert!(names_in(&dir).iter().all(|n| !n.ends_with(".tmp")), "nothing in the folder's top level");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_picture_is_read_as_a_data_url_by_its_first_bytes_and_anything_else_is_refused() {
+    let dir = temp_dir("image");
+    // the smallest PNG signature is enough: the kind comes from the first bytes, not from the name
+    fs::write(dir.join("a.png"), b"\x89PNG\r\n\x1a\nxyz").unwrap();
+    fs::write(dir.join("fake.png"), b"just words").unwrap();
+    let ok = read_image(&dir, "a.png").unwrap();
+    assert_eq!(ok.mime, "image/png");
+    assert_eq!(ok.data_url, "data:image/png;base64,iVBORw0KGgp4eXo=");
+    assert!(matches!(read_image(&dir, "fake.png"), Err(FsError::NotText(_))), "a name that says png does not make it one");
+    assert!(matches!(read_image(&dir, "../outside.png"), Err(FsError::PathRefused(_))));
+    assert_eq!(base64(b"ab"), "YWI=");
+    assert_eq!(base64(b"abc"), "YWJj");
+    let _ = fs::remove_dir_all(&dir);
+}

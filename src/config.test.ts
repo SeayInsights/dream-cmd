@@ -208,7 +208,15 @@ describe("Tauri hardening", () => {
     expect(JSON.stringify(production)).not.toMatch(/unsafe-eval|https?:\/\/(?!ipc\.localhost)|\*/);
     // And the app's own code never turns text into markup: what an agent, a file or a diff says is shown as text.
     const sinks = /dangerouslySetInnerHTML|\.innerHTML\s*[+]?=|\[\s*["'`](?:inner|outer)HTML["'`]\s*\]|\.outerHTML\s*[+]?=|insertAdjacentHTML|createContextualFragment|document\.write\s*\(|\beval\s*\(|(?<![\w.$])Function\s*\(|set(?:Timeout|Interval)\s*\(\s*["'`]|srcdoc/i;
-    const offenders = Object.entries(appSources).filter(([, source]) => sinks.test(source)).map(([file]) => file);
+    // One file is allowed a sink on purpose: the Files preview shows a Markdown or HTML file in a frame whose sandbox has no
+    // allowance (no script, form, popup or same-origin) and whose own policy fetches nothing. It may hold nothing else.
+    const PREVIEW = "./components/Editor/Preview.tsx";
+    const preview = appSources[PREVIEW] ?? "";
+    expect(preview.match(/srcDoc=/g)?.length, "one frame in the preview file").toBe(1);
+    expect(preview).toContain('sandbox=""');
+    expect(preview).not.toMatch(/allow-|dangerouslySetInnerHTML|\.innerHTML|insertAdjacentHTML|document\.write|\beval\s*\(/);
+    expect(preview).toContain("default-src 'none'");
+    const offenders = Object.entries(appSources).filter(([file, source]) => file !== PREVIEW && sinks.test(source)).map(([file]) => file);
     expect(Object.keys(appSources).length, "the source scan found the app's files").toBeGreaterThan(20);
     expect(offenders, "source that turns text into markup or code").toEqual([]);
   });
@@ -251,7 +259,7 @@ describe("Tauri hardening", () => {
     expect(analytics).toEqual(["get_analytics", "get_analytics_work"]);
     expect(terminal).toEqual(["pty_ack", "pty_kill", "pty_resize", "pty_spawn", "pty_write"]);
     expect(git).toEqual(["git_branch_create", "git_commit", "git_diff", "git_discard", "git_history", "git_push", "git_review_changes", "git_review_diff", "git_stage", "git_status", "git_unstage", "git_unwatch", "git_watch", "git_worktree_add", "git_worktree_prune", "git_worktree_remove", "git_worktree_states", "git_worktrees"]);
-    expect(files).toEqual(["fs_create", "fs_delete", "fs_find", "fs_list", "fs_read", "fs_rename", "fs_search", "fs_write"]);
+    expect(files).toEqual(["fs_create", "fs_delete", "fs_find", "fs_list", "fs_read", "fs_read_image", "fs_rename", "fs_search", "fs_write"]);
     // the folder dialog is opened by the Rust side; the window needs no permission for it and gets back only the chosen path
     expect(dialog).toEqual(["notify_owner", "pick_folder", "set_unsaved_work"]);
     // the Data and privacy page: the sizes of the folders Dream Command writes, and a file of the report and the end of the log, saved where the owner chooses
@@ -465,12 +473,12 @@ describe("Tauri hardening", () => {
     expect(fsModuleFiles.map((file) => file.split("/").pop())).toEqual(["tests.rs"]);
     expect(fsRaw).not.toMatch(/open_db|Connection::open|rusqlite/);
     // the commands are async, so a slow disk runs on a worker thread and never on the thread that draws the window
-    for (const command of ["fs_list", "fs_read", "fs_write"]) {
+    for (const command of ["fs_list", "fs_read", "fs_read_image", "fs_write"]) {
       expect(fsRaw, command).toMatch(new RegExp(`#\\[tauri::command\\]\\s*pub async fn ${command}\\(`));
     }
     expect(fsRaw).toMatch(/spawn_blocking/);
     const signatures = [...fsRaw.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)\(([^)]*)\)/g)];
-    expect(signatures).toHaveLength(3);
+    expect(signatures).toHaveLength(4);
     const namesOf = (params: string) => [...params.matchAll(/\b([a-z_]+)\s*:(?!:)/g)].map((m) => m[1]);
     for (const [, name, list] of signatures) {
       for (const forbidden of ["program", "command", "cmd", "args", "argv", "shell", "exe", "executable", "env", "environment", "envs"]) {
@@ -480,6 +488,7 @@ describe("Tauri hardening", () => {
     expect(Object.fromEntries(signatures.map(([, name, list]) => [name, namesOf(list)]))).toEqual({
       fs_list: ["root", "dir", "all"],
       fs_read: ["root", "path"],
+      fs_read_image: ["root", "path"],
       fs_write: ["root", "path", "text", "bom", "expected_version"]
     });
     // the checks that keep a path inside the folder, and the save that cannot lose a file
