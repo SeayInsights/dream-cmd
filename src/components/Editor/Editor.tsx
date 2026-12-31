@@ -8,7 +8,7 @@ import { FsError, type FsClient } from "../../fs/fsClient";
 import { editorHighlight, editorTheme } from "./editorTheme";
 import { languageFor } from "./language";
 import { fromEditorText } from "./lineEndings";
-import { ImageView, Preview, isImagePath, previewKindOf } from "./Preview";
+import { ImageView, PdfView, Preview, isImagePath, isPdfPath, previewKindOf } from "./Preview";
 import { initialTabs, tabsReducer, type Tab } from "./tabsModel";
 import { StatusCue, useStatusCue } from "../../shell/StatusCue";
 import { Button, IconButton } from "../../ui";
@@ -110,6 +110,11 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
 
   const load = (path: string) => {
     const mine = rootGeneration.current;
+    // A picture or a PDF is shown by its own viewer; it is not read as text (it may even read as text, and then be edited).
+    if ((isPdfPath(path) && client.readPdf) || (isImagePath(path) && client.readImage)) {
+      dispatch({ type: "failed", path, message: "Shown as a file, not as text." });
+      return;
+    }
     client.read(root, path).then(
       (file) => {
         if (mine === rootGeneration.current) dispatch({ type: "loaded", path, file });
@@ -408,6 +413,7 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
 
   // A picture is not text, so it fails to open as text; it is shown as a picture instead.
   const asPicture = !!active && active.status === "failed" && isImagePath(active.path) && !!client.readImage;
+  const asPdf = !!active && active.status === "failed" && isPdfPath(active.path) && !!client.readPdf;
   const previewing = active && ready && active.path in previews ? previewKindOf(active.path) : null;
   const closingTab = closing === null ? null : (state.tabs.find((t) => t.path === closing) ?? null);
 
@@ -485,7 +491,7 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
         </div>
       ) : null}
 
-      {active?.status === "failed" && !asPicture ? (
+      {active?.status === "failed" && !asPicture && !asPdf ? (
         <div role="alert" className="ed-banner ed-problem">
           <span>{active.error}</span>
           <Button onClick={() => {
@@ -537,6 +543,7 @@ export function Editor({ root, client, openRequest, onActiveChange, onDirtyChang
       {state.tabs.length === 0 ? <div className="ed-message">Open a file from the tree.</div> : null}
 
       {asPicture && active ? <ImageView root={root} path={active.path} client={client} /> : null}
+      {asPdf && active ? <PdfView root={root} path={active.path} client={client} /> : null}
       {previewing && active ? <Preview kind={previewing} text={previews[active.path]} path={active.path} /> : null}
       <div className={`ed-host${ready && !previewing ? "" : " ed-hidden"}`} ref={host} role="tabpanel" aria-label={active ? active.path : "Editor"} style={{ "--ed-font-size": `${fontSize}px` } as React.CSSProperties} />
 

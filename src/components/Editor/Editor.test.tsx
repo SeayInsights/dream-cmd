@@ -683,3 +683,27 @@ describe("viewers", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });
+
+describe("tables and PDFs", () => {
+  it("previews a CSV file as a read-only table with its first row as the header", async () => {
+    const h = await mount({ "people.csv": 'name,note\nAda,"first, programmer"\n' });
+    await h.open("people.csv");
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["name", "note"]);
+    expect(within(table).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["Ada", "first, programmer"]);
+  });
+
+  it("opens a PDF in the PDF viewer from a local blob, without reading it as text", async () => {
+    const h = await mount({ "doc.pdf": "%PDF-1.4" });
+    const read = vi.spyOn(h.client, "read");
+    (h.client as { readPdf?: unknown }).readPdf = async () => ({ base64: "JVBERi0xLjQK", size: 9 });
+    const made: Blob[] = [];
+    Object.assign(URL, { createObjectURL: (blob: Blob) => { made.push(blob); return "blob:local/1"; }, revokeObjectURL: vi.fn() });
+    await h.open("doc.pdf");
+    await settle();
+    expect((screen.getByTitle("PDF doc.pdf") as HTMLIFrameElement).getAttribute("src")).toBe("blob:local/1");
+    expect(made[0].type).toBe("application/pdf");
+    expect(read, "a PDF is not read as text").not.toHaveBeenCalled();
+  });
+});

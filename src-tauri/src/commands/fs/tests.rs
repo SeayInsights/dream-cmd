@@ -110,3 +110,15 @@ fn a_picture_is_read_as_a_data_url_by_its_first_bytes_and_anything_else_is_refus
     assert_eq!(base64(b"abc"), "YWJj");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_pdf_is_read_as_base64_only_when_it_begins_with_the_pdf_mark() {
+    let dir = temp_dir("pdf");
+    fs::write(dir.join("a.pdf"), b"%PDF-1.4\n").unwrap();
+    fs::write(dir.join("fake.pdf"), b"just words").unwrap();
+    let ok = read_pdf(&dir, "a.pdf").unwrap();
+    assert_eq!(ok.base64, "JVBERi0xLjQK");
+    assert!(matches!(read_pdf(&dir, "fake.pdf"), Err(FsError::NotText(_))), "a name that says pdf does not make it one");
+    assert!(matches!(read_pdf(&dir, "../outside.pdf"), Err(FsError::PathRefused(_))));
+    let _ = fs::remove_dir_all(&dir);
+}
